@@ -21,7 +21,7 @@
  *
  * KEY ELEMENTS:
  *   - SpatialAoi, PolygonSpatialAoi, RadiusSpatialAoi, MonitoredRegister, MonitoringCadence
- *   - isValidLngLat, validateSpatialAoi, aoiToEsriPolygonGeometry
+ *   - isValidLngLat, validateSpatialAoi, aoiToEsriPolygonGeometry, aoiToSpatialBuckets
  *   - haversineMeters, isPointInPolygon, geometryIntersectsAoi
  *
  * DEPENDENCIES:
@@ -31,10 +31,12 @@
  *   Input:
  *     Raw AOI definitions and GeoJSON or ArcGIS JSON feature geometries in EPSG:4326
  *   Output:
- *     Validation verdicts, normalized Esri polygon payloads, and boolean
- *     spatial intersection results
+ *     Validation verdicts, normalized Esri polygon payloads, zoom-13 spatial
+ *     bucket keys (`z13/{x}/{y}`), and boolean spatial intersection results
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added `aoiToSpatialBuckets` matching `src/server/tiles/spatialBuckets.ts`
+ *     (`z13/{x}/{y}`) for indexed `erfs` queries.
  *   - 2026-12-29: Initial self-contained EPSG:4326 spatial monitoring geometry module.
  *
  * AI AGENT NOTES:
@@ -45,6 +47,9 @@
 
 export const NULL_ISLAND_EPSILON = 1e-4;
 export const MAX_RADIUS_METERS = 50_000;
+export const SPATIAL_BUCKET_ZOOM = 13;
+export const MAX_MERCATOR_LAT = 85.05112878;
+export const MAX_AOI_SPATIAL_BUCKETS = 256;
 const EARTH_RADIUS_METERS = 6_371_008.8;
 const RADIUS_POLYGON_SIDES = 32;
 
@@ -561,4 +566,100 @@ export function geometryIntersectsAoi(geometry: unknown, aoi: SpatialAoi): boole
   }
 
   return false;
+}
+
+/**
+ * Formats a canonical Web Mercator spatial bucket key (e.g. `z13/4515/4922`),
+ * matching `src/server/tiles/spatialBuckets.ts`.
+ */
+export function formatSpatialBucketKey(z: number, x: number, y: number): string {
+  return `z${z}/${x}/${y}`;
+}
+
+/**
+ * Projects a validated EPSG:4326 [lng, lat] point to Web Mercator slippy-map
+ * tile coordinates at `zoom`. Throws on invalid coordinates or Null Island.
+ */
+export function lonLatToTileXY(
+  lng: number,
+  lat: number,
+  zoom: number = SPATIAL_BUCKET_ZOOM
+): { x: number; y: number } {
+  if (!Number.isInteger(zoom) || zoom < 0 || zoom > 22) {
+    throw new RangeError(`Invalid tile zoom level: ${zoom}`);
+  }
+  if (
+    !isValidLngLat(lng, lat) ||
+    lat < -MAX_MERCATOR_LAT ||
+    lat > MAX_MERCATOR_LAT
+  ) {
+    throw new RangeError(`Invalid EPSG:4326 coordinate for Web Mercator: [${lng}, ${lat}]`);
+  }
+
+  const n = Math.pow(2, zoom);
+  const rawX = Math.floor(((lng + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const rawY = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
+  );
+
+  return {
+    x: Math.min(n - 1, Math.max(0, rawX)),
+    y: Math.min(n - 1, Math.max(0, rawY)),
+  };
+}
+
+/**
+ * Computes the deterministic, sorted list of zoom-13 `z13/{x}/{y}` spatial
+ * bucket keys covering a validated polygon or radius AOI bounding box.
+ * Returns `[]` if the AOI exceeds `maxBuckets` or has invalid coordinates.
+ */
+export function aoiToSpatialBuckets(
+  aoi: SpatialAoi,
+  bucketZoom: number = SPATIAL_BUCKET_ZOOM,
+  maxBuckets: number = MAX_AOI_SPATIAL_BUCKETS
+): string[] {
+  const rings = aoi.type === 'polygon' ? aoi.rings : radiusAoiToPolygonRings(aoi);
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let hasPoints = false;
+
+  for (const ring of rings) {
+    for (const [lng, lat] of ring) {
+      if (!isValidLngLat(lng, lat) || lat < -MAX_MERCATOR_LAT || lat > MAX_MERCATOR_LAT) {
+        continue;
+      }
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      hasPoints = true;
+    }
+  }
+
+  if (!hasPoints) {
+    return [];
+  }
+
+  const nw = lonLatToTileXY(minLng, maxLat, bucketZoom);
+  const se = lonLatToTileXY(maxLng, minLat, bucketZoom);
+  const minX = Math.min(nw.x, se.x);
+  const maxX = Math.max(nw.x, se.x);
+  const minY = Math.min(nw.y, se.y);
+  const maxY = Math.max(nw.y, se.y);
+
+  const totalTiles = (maxX - minX + 1) * (maxY - minY + 1);
+  if (totalTiles <= 0 || totalTiles > maxBuckets) {
+    return [];
+  }
+
+  const keys: string[] = [];
+  for (let bx = minX; bx <= maxX; bx += 1) {
+    for (let by = minY; by <= maxY; by += 1) {
+      keys.push(formatSpatialBucketKey(bucketZoom, bx, by));
+    }
+  }
+  return keys.sort();
 }

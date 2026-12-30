@@ -2,14 +2,19 @@
  * ============================================================
  * FILE: functions/src/spatialMonitoringAgent.ts
  * PURPOSE:
- *   Scheduled Firebase v2 Cloud Function (`onSchedule`) that turns saved
+ *   Scheduled Firebase v2 Cloud Functions pipeline that turns saved
  *   CapeWise watchlists with spatial Areas of Interest (AOIs) into
- *   autonomous monitoring agents across City of Cape Town registers and
- *   tenant-scoped Firestore `erfs` valuation records.
+ *   horizontally scalable autonomous monitoring agents across City of
+ *   Cape Town registers and tenant-scoped Firestore `erfs` valuation records.
  *
  * RESPONSIBILITIES:
- *   - Evaluate active, due watchlists according to `monitoringCadence`
- *     (`daily`, `weekly`, or `paused`) with bounded concurrency
+ *   - Maintain server-managed schedule records in `watchlist_monitor_state/{watchlistId}`
+ *     via `syncWatchlistMonitorState` (`onDocumentWritten('watchlists/{watchlistId}')`)
+ *   - Query only due active watchlists (`active == true && nextDueAt <= now`) in
+ *     paginated batches inside `scheduledSpatialMonitoringAgent` and fan out
+ *     per-watchlist tasks to `processSpatialMonitoringWatchlist` (`onTaskDispatched`)
+ *   - Run each watchlist's due registers in parallel inside an isolated Cloud Tasks
+ *     worker with bounded rate limits, retries, and per-task timeout
  *   - Validate all AOI coordinates in EPSG:4326 and reject Null Island [0, 0]
  *     before making any upstream FeatureServer request
  *   - Enforce strict outbound host allowlist (`services6.arcgis.com` and
@@ -17,41 +22,61 @@
  *     and per-request timeouts (8–12s)
  *   - Poll CoCT Building Plan Approvals, live HPOZ gazettes, CoCT Property &
  *     Zoning FeatureServers, and tenant-scoped Firestore `erfs` valuations
+ *     using `(tenantId, spatialBuckets)` with a single cached tenant fallback
  *   - Persist per-watchlist register baselines in
  *     `watchlist_monitor_snapshots/{snapshotId}` and preserve prior baselines
  *     on upstream failures without emitting false alerts
  *   - Compute deterministic diffs (`changeSummary`, SHA-256 `changeHash`) and
- *     deduplicate `match_logs` writes by `(watchlistId, changeHash)`
+ *     write idempotent `match_logs` keyed by `(watchlistId, changeHash)`
+ *     without full `match_logs` collection scans
+ *   - Advance `nextDueAt` in `watchlist_monitor_state/{watchlistId}` after
+ *     successful register runs while preserving retry eligibility on failures
  *   - Enforce multi-tenant isolation by verifying `/users/{ownerUid}.tenantId`
  *     before matching tenant-scoped `erfs` (never `.where('tenantId')` on watchlists)
  *
  * ARCHITECTURE ROLE:
- *   Scheduled Cloud Function re-exported from `functions/src/index.ts`.
+ *   Cloud Functions triggers (`scheduledSpatialMonitoringAgent`,
+ *   `processSpatialMonitoringWatchlist`, `syncWatchlistMonitorState`)
+ *   re-exported from `functions/src/index.ts`.
  *   Self-contained inside `functions/src/` with zero cross-root imports.
  *
  * KEY ELEMENTS:
- *   - scheduledSpatialMonitoringAgent — Firebase v2 `onSchedule` trigger
- *   - runScheduledSpatialMonitoring — testable orchestrator with DI
+ *   - scheduledSpatialMonitoringAgent — Firebase v2 `onSchedule` paginated dispatcher
+ *   - processSpatialMonitoringWatchlist — Firebase v2 `onTaskDispatched` worker
+ *   - syncWatchlistMonitorState — Firebase v2 `onDocumentWritten` state synchronizer
+ *   - dispatchDueWatchlists, runWatchlistMonitoringWorker, handleWatchlistWritten
+ *   - runScheduledSpatialMonitoring — testable batch orchestrator with DI
+ *   - buildMatchLogDocId, computeNextDueAt, buildWatchlistMonitorState
  *   - assertAllowedOutboundHost, isWatchlistDue, computeRegisterDiff
  *   - pollBuildingPlans, pollHpozRegister, pollCoctPropertyAndZoning, pollErfValuations
  *
  * DEPENDENCIES:
- *   - node:crypto (SHA-256 deterministic change hashing)
+ *   - node:crypto (SHA-256 deterministic change & match_log ID hashing)
  *   - firebase-functions/v2/scheduler (onSchedule)
+ *   - firebase-functions/v2/tasks (onTaskDispatched)
+ *   - firebase-functions/v2/firestore (onDocumentWritten)
  *   - firebase-admin/firestore (Firestore type)
- *   - ./admin (getAdminDb)
+ *   - ./admin (getAdminDb, getAdminFunctions)
  *   - ./spatialMonitoringGeometry
  *
  * DATA FLOW:
  *   Input:
- *     Scheduled Cloud Scheduler trigger -> Firestore `watchlists`, `/users/{ownerUid}`,
- *     `watchlist_monitor_snapshots`, `erfs`, and verified CoCT FeatureServers
+ *     `watchlists/{watchlistId}` writes -> `watchlist_monitor_state/{watchlistId}`
+ *     Cloud Scheduler (`every 6 hours`) -> paginated `watchlist_monitor_state` query ->
+ *     Cloud Tasks queue (`processSpatialMonitoringWatchlist`) -> isolated worker reads
+ *     single watchlist, `/users/{ownerUid}`, `watchlist_monitor_snapshots`, bucketed `erfs`,
+ *     and verified CoCT FeatureServers
  *   Output:
- *     Updated `watchlist_monitor_snapshots/{snapshotId}` baselines and deduplicated
+ *     Updated `watchlist_monitor_snapshots/{snapshotId}` baselines, advanced
+ *     `watchlist_monitor_state/{watchlistId}.nextDueAt`, and idempotent deterministic
  *     unread `match_logs` documents with `sourceRegister`, `changeSummary`,
  *     `changeHash`, and `retrievedAt`
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced full `watchlists`/`match_logs`/`erfs` scans with
+ *     `watchlist_monitor_state` scheduling, Cloud Tasks fan-out, parallel register
+ *     polling, deterministic keyed `match_logs`, and `(tenantId, spatialBuckets)`
+ *     `erfs` queries with cached legacy fallback.
  *   - 2026-12-29: Initial implementation of scheduled spatial monitoring agents.
  *
  * AI AGENT NOTES:
@@ -63,10 +88,13 @@
 
 import { createHash } from 'node:crypto';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onTaskDispatched } from 'firebase-functions/v2/tasks';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
-import { getAdminDb } from './admin';
+import { getAdminDb, getAdminFunctions } from './admin';
 import {
   aoiToEsriPolygonGeometry,
+  aoiToSpatialBuckets,
   extractValidLngLat,
   geometryIntersectsAoi,
   pointIntersectsAoi,
@@ -110,6 +138,12 @@ export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
 export const MAX_UPSTREAM_TIMEOUT_MS = 12_000;
 export const MAX_CONCURRENT_WATCHLISTS = 5;
+export const SPATIAL_MONITORING_TASK_QUEUE = 'processSpatialMonitoringWatchlist';
+export const DEFAULT_DISPATCH_PAGE_SIZE = 100;
+export const MAX_DISPATCH_PAGES = 1_000;
+export const TASK_DISPATCH_CONCURRENCY = 10;
+export const FIRESTORE_ARRAY_CONTAINS_ANY_LIMIT = 30;
+export const MAX_SPATIAL_BUCKET_QUERY_KEYS = 90;
 const FIRESTORE_BATCH_WRITE_LIMIT = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -158,13 +192,67 @@ export interface SpatialErfDoc {
   data: () => Record<string, unknown> | undefined;
 }
 
+export interface WatchlistMonitorStateDoc {
+  watchlistId: string;
+  ownerUid: string;
+  active: boolean;
+  cadence: MonitoringCadence | null;
+  nextDueAt: string | null;
+  lastDispatchedAt?: string | null;
+  lastRunAt?: string | null;
+  lastSuccessAt?: string | null;
+  updatedAt: string;
+}
+
+export interface WatchlistMonitorStatePage {
+  docs: Array<{ id: string; data: WatchlistMonitorStateDoc }>;
+  nextCursor: unknown | null;
+}
+
+export interface WatchlistTaskPayload {
+  watchlistId: string;
+  scheduledAt: string;
+}
+
+export interface DispatchRunSummary {
+  pagesRead: number;
+  dueWatchlists: number;
+  tasksEnqueued: number;
+  enqueueErrors: number;
+}
+
+export interface WorkerRunResult {
+  watchlistId: string;
+  status: 'evaluated' | 'skipped' | 'invalid_aoi' | 'missing';
+  alertsWritten: number;
+  upstreamErrors: number;
+  registersPolled: number;
+  nextDueAt: string | null;
+}
+
 export interface SpatialMonitoringDbAdapter {
   getWatchlists: () => Promise<SpatialWatchlistDoc[]>;
+  getWatchlistDoc?: (watchlistId: string) => Promise<SpatialWatchlistDoc | null>;
+  getMonitorState?: (watchlistId: string) => Promise<WatchlistMonitorStateDoc | null>;
+  saveMonitorState?: (watchlistId: string, state: WatchlistMonitorStateDoc) => Promise<void>;
+  deleteMonitorState?: (watchlistId: string) => Promise<void>;
+  getDueMonitorStatesPage?: (
+    nowIso: string,
+    pageSize: number,
+    cursor?: unknown
+  ) => Promise<WatchlistMonitorStatePage>;
   getUserDoc: (uid: string) => Promise<SpatialUserDoc>;
   getSnapshot: (snapshotId: string) => Promise<MonitorSnapshotDoc | null>;
   saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) => Promise<void>;
   getErfsForTenant: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
+  getErfsForTenantBySpatialBuckets?: (
+    tenantId: string | null,
+    spatialBuckets: string[]
+  ) => Promise<SpatialErfDoc[]>;
+  tenantHasSpatialBucketedErfs?: (tenantId: string | null) => Promise<boolean>;
   getExistingChangeHashes: (watchlistId: string) => Promise<Set<string>>;
+  hasMatchLogByHash?: (watchlistId: string, changeHash: string) => Promise<boolean>;
+  createMatchLogIfAbsent?: (docId: string, entry: Record<string, unknown>) => Promise<boolean>;
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
 }
 
@@ -176,6 +264,9 @@ export interface SpatialMonitoringDeps {
   maxResultRecordCount?: number;
   maxConcurrentWatchlists?: number;
   endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
+  pageSize?: number;
+  maxPages?: number;
+  enqueueWatchlistTask?: (payload: WatchlistTaskPayload) => Promise<void>;
 }
 
 export interface MonitoringRunSummary {
@@ -219,6 +310,49 @@ export function clampRecordCount(limit?: number): number {
 export function buildSnapshotId(watchlistId: string, register: MonitoredRegister): string {
   const safeWatchlistId = watchlistId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `${safeWatchlistId}__${register}`;
+}
+
+export function buildMatchLogDocId(watchlistId: string, changeHash: string): string {
+  const digest = createHash('sha256')
+    .update(`${watchlistId}:${changeHash}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `sm_${digest}`;
+}
+
+export function cadenceToMs(cadence: MonitoringCadence | undefined | null): number | null {
+  if (cadence === 'daily') return DAY_MS;
+  if (cadence === 'weekly') return WEEK_MS;
+  return null;
+}
+
+export function computeNextDueAt(
+  cadence: MonitoringCadence | undefined | null,
+  lastSuccessAt: string | undefined | null,
+  now: Date
+): string | null {
+  const intervalMs = cadenceToMs(cadence);
+  if (intervalMs === null) {
+    return null;
+  }
+  if (!lastSuccessAt) {
+    return now.toISOString();
+  }
+  const lastMs = Date.parse(lastSuccessAt);
+  if (Number.isNaN(lastMs)) {
+    return now.toISOString();
+  }
+  return new Date(lastMs + intervalMs).toISOString();
+}
+
+function isAlreadyExistsError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (code === 6 || code === '6' || code === 'already-exists' || code === 'ALREADY_EXISTS') {
+    return true;
+  }
+  const message = (err as { message?: unknown }).message;
+  return typeof message === 'string' && message.toUpperCase().includes('ALREADY_EXISTS');
 }
 
 export function isWatchlistDue(
@@ -670,21 +804,83 @@ function erfIntersectsAoi(erfData: Record<string, unknown>, aoi: SpatialAoi): bo
   return false;
 }
 
+export interface PollErfValuationsOptions {
+  ownerResolved?: boolean;
+  ownerExists?: boolean;
+  ownerTenantId?: string | null;
+  tenantErfCache?: Map<string, Promise<SpatialErfDoc[]>>;
+  tenantBucketProbeCache?: Map<string, Promise<boolean>>;
+}
+
 export async function pollErfValuations(
   aoi: SpatialAoi,
   ownerUid: string,
-  adapter: SpatialMonitoringDbAdapter
+  adapter: SpatialMonitoringDbAdapter,
+  options?: PollErfValuationsOptions
 ): Promise<{ records: Record<string, NormalizedRegisterRecord>; ownerTenantId: string | null }> {
-  const userSnap = await adapter.getUserDoc(ownerUid);
-  if (!userSnap || !userSnap.exists) {
-    // Fail closed when owner user document is missing
-    return { records: {}, ownerTenantId: null };
+  let ownerTenantId: string | null = null;
+  if (options?.ownerResolved) {
+    if (options.ownerExists === false) {
+      return { records: {}, ownerTenantId: null };
+    }
+    ownerTenantId = options.ownerTenantId ?? null;
+  } else {
+    const userSnap = await adapter.getUserDoc(ownerUid);
+    if (!userSnap || !userSnap.exists) {
+      // Fail closed when owner user document is missing
+      return { records: {}, ownerTenantId: null };
+    }
+
+    const rawTenant = userSnap.data()?.tenantId;
+    ownerTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
   }
 
-  const rawTenant = userSnap.data()?.tenantId;
-  const ownerTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+  const tenantCacheKey = ownerTenantId ?? '';
+  const readCachedTenantErfs = (): Promise<SpatialErfDoc[]> => {
+    const cache = options?.tenantErfCache;
+    if (cache) {
+      let pending = cache.get(tenantCacheKey);
+      if (!pending) {
+        pending = adapter.getErfsForTenant(ownerTenantId);
+        cache.set(tenantCacheKey, pending);
+      }
+      return pending;
+    }
+    return adapter.getErfsForTenant(ownerTenantId);
+  };
 
-  const erfDocs = await adapter.getErfsForTenant(ownerTenantId);
+  let erfDocs: SpatialErfDoc[];
+  const aoiBuckets = aoiToSpatialBuckets(aoi);
+
+  if (
+    adapter.getErfsForTenantBySpatialBuckets &&
+    aoiBuckets.length > 0 &&
+    aoiBuckets.length <= MAX_SPATIAL_BUCKET_QUERY_KEYS
+  ) {
+    const bucketedDocs = await adapter.getErfsForTenantBySpatialBuckets(ownerTenantId, aoiBuckets);
+    if (bucketedDocs.length > 0) {
+      erfDocs = bucketedDocs;
+    } else if (adapter.tenantHasSpatialBucketedErfs) {
+      let hasBuckets: boolean;
+      const probeCache = options?.tenantBucketProbeCache;
+      if (probeCache) {
+        let pendingProbe = probeCache.get(tenantCacheKey);
+        if (!pendingProbe) {
+          pendingProbe = adapter.tenantHasSpatialBucketedErfs(ownerTenantId);
+          probeCache.set(tenantCacheKey, pendingProbe);
+        }
+        hasBuckets = await pendingProbe;
+      } else {
+        hasBuckets = await adapter.tenantHasSpatialBucketedErfs(ownerTenantId);
+      }
+      erfDocs = hasBuckets ? [] : await readCachedTenantErfs();
+    } else {
+      erfDocs = await readCachedTenantErfs();
+    }
+  } else {
+    erfDocs = await readCachedTenantErfs();
+  }
+
   const records: Record<string, NormalizedRegisterRecord> = {};
 
   for (const doc of erfDocs) {
@@ -728,7 +924,7 @@ export async function pollErfValuations(
   return { records, ownerTenantId };
 }
 
-function extractWatchlistMonitoringConfig(data: Record<string, unknown>): {
+export function extractWatchlistMonitoringConfig(data: Record<string, unknown>): {
   ownerUid: string;
   alertsEnabled: boolean;
   cadence: MonitoringCadence | undefined;
@@ -774,6 +970,110 @@ function extractWatchlistMonitoringConfig(data: Record<string, unknown>): {
   return { ownerUid, alertsEnabled, cadence, rawAoi, registers };
 }
 
+export function buildWatchlistMonitorState(
+  watchlistId: string,
+  data: Record<string, unknown>,
+  existingState: WatchlistMonitorStateDoc | null,
+  now: Date,
+  beforeData?: Record<string, unknown> | null
+): WatchlistMonitorStateDoc {
+  const nowIso = now.toISOString();
+  const config = extractWatchlistMonitoringConfig(data);
+  const aoiValidation = config.rawAoi ? validateSpatialAoi(config.rawAoi) : { valid: false };
+  const active = Boolean(
+    config.ownerUid &&
+      config.alertsEnabled &&
+      config.cadence &&
+      config.cadence !== 'paused' &&
+      config.registers.length > 0 &&
+      aoiValidation.valid
+  );
+
+  if (!active) {
+    return {
+      watchlistId,
+      ownerUid: config.ownerUid,
+      active: false,
+      cadence: config.cadence ?? null,
+      nextDueAt: null,
+      lastDispatchedAt: existingState?.lastDispatchedAt ?? null,
+      lastRunAt: existingState?.lastRunAt ?? null,
+      lastSuccessAt: existingState?.lastSuccessAt ?? null,
+      updatedAt: nowIso,
+    };
+  }
+
+  let nextDueAt: string;
+  if (!existingState || !existingState.active || !existingState.nextDueAt) {
+    nextDueAt = nowIso;
+  } else {
+    const prevConfig = beforeData ? extractWatchlistMonitoringConfig(beforeData) : null;
+    const addedRegisters =
+      prevConfig !== null &&
+      config.registers.some((register) => !prevConfig.registers.includes(register));
+    const aoiChanged =
+      prevConfig !== null &&
+      JSON.stringify(prevConfig.rawAoi ?? null) !== JSON.stringify(config.rawAoi ?? null);
+
+    if (addedRegisters || aoiChanged) {
+      nextDueAt = nowIso;
+    } else if (existingState.cadence !== config.cadence) {
+      nextDueAt = computeNextDueAt(config.cadence, existingState.lastSuccessAt, now) ?? nowIso;
+    } else {
+      nextDueAt = existingState.nextDueAt;
+    }
+  }
+
+  return {
+    watchlistId,
+    ownerUid: config.ownerUid,
+    active: true,
+    cadence: config.cadence ?? null,
+    nextDueAt,
+    lastDispatchedAt: existingState?.lastDispatchedAt ?? null,
+    lastRunAt: existingState?.lastRunAt ?? null,
+    lastSuccessAt: existingState?.lastSuccessAt ?? null,
+    updatedAt: nowIso,
+  };
+}
+
+export async function handleWatchlistWritten(
+  watchlistId: string,
+  beforeData: Record<string, unknown> | null,
+  afterData: Record<string, unknown> | null,
+  deps: { dbAdapter?: SpatialMonitoringDbAdapter; now?: () => Date } = {}
+): Promise<WatchlistMonitorStateDoc | null> {
+  const adapter = deps.dbAdapter ?? createSpatialMonitoringFirestoreAdapter(getAdminDb());
+  const nowDate = (deps.now ?? (() => new Date()))();
+
+  if (!afterData) {
+    await adapter.deleteMonitorState?.(watchlistId);
+    return null;
+  }
+
+  const existingState = (await adapter.getMonitorState?.(watchlistId)) ?? null;
+  const nextState = buildWatchlistMonitorState(
+    watchlistId,
+    afterData,
+    existingState,
+    nowDate,
+    beforeData
+  );
+
+  if (
+    existingState &&
+    existingState.ownerUid === nextState.ownerUid &&
+    existingState.active === nextState.active &&
+    existingState.cadence === nextState.cadence &&
+    existingState.nextDueAt === nextState.nextDueAt
+  ) {
+    return existingState;
+  }
+
+  await adapter.saveMonitorState?.(watchlistId, nextState);
+  return nextState;
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -805,6 +1105,42 @@ export function createSpatialMonitoringFirestoreAdapter(
       const snap = await db.collection('watchlists').get();
       return snap.docs as SpatialWatchlistDoc[];
     },
+    getWatchlistDoc: async (watchlistId: string) => {
+      const snap = await db.collection('watchlists').doc(watchlistId).get();
+      if (!snap.exists) return null;
+      return snap as unknown as SpatialWatchlistDoc;
+    },
+    getMonitorState: async (watchlistId: string) => {
+      const snap = await db.collection('watchlist_monitor_state').doc(watchlistId).get();
+      if (!snap.exists) return null;
+      return snap.data() as WatchlistMonitorStateDoc;
+    },
+    saveMonitorState: async (watchlistId: string, state: WatchlistMonitorStateDoc) => {
+      await db.collection('watchlist_monitor_state').doc(watchlistId).set(state);
+    },
+    deleteMonitorState: async (watchlistId: string) => {
+      await db.collection('watchlist_monitor_state').doc(watchlistId).delete();
+    },
+    getDueMonitorStatesPage: async (nowIso: string, pageSize: number, cursor?: unknown) => {
+      let query = db
+        .collection('watchlist_monitor_state')
+        .where('active', '==', true)
+        .where('nextDueAt', '<=', nowIso)
+        .orderBy('nextDueAt', 'asc')
+        .limit(pageSize);
+
+      if (cursor !== undefined && cursor !== null) {
+        query = query.startAfter(cursor);
+      }
+
+      const snap = await query.get();
+      const docs = snap.docs.map((doc) => ({
+        id: doc.id,
+        data: doc.data() as WatchlistMonitorStateDoc,
+      }));
+      const nextCursor = snap.docs.length === pageSize ? snap.docs[snap.docs.length - 1] : null;
+      return { docs, nextCursor };
+    },
     getUserDoc: async (uid: string) => {
       return (await db.collection('users').doc(uid).get()) as SpatialUserDoc;
     },
@@ -817,13 +1153,52 @@ export function createSpatialMonitoringFirestoreAdapter(
       await db.collection('watchlist_monitor_snapshots').doc(snapshotId).set(snapshot);
     },
     getErfsForTenant: async (tenantId: string | null) => {
-      if (tenantId) {
-        const snap = await db.collection('erfs').where('tenantId', '==', tenantId).get();
-        return snap.docs as SpatialErfDoc[];
-      }
-      // Legacy user without tenantId: only inspect legacy public erfs (tenantId == '')
-      const snap = await db.collection('erfs').where('tenantId', '==', '').get();
+      const tenantKey = tenantId ?? '';
+      const snap = await db.collection('erfs').where('tenantId', '==', tenantKey).get();
       return snap.docs as SpatialErfDoc[];
+    },
+    getErfsForTenantBySpatialBuckets: async (
+      tenantId: string | null,
+      spatialBuckets: string[]
+    ) => {
+      if (spatialBuckets.length === 0) return [];
+      const tenantKey = tenantId ?? '';
+      const deduped = new Map<string, SpatialErfDoc>();
+      const chunks: string[][] = [];
+      for (let i = 0; i < spatialBuckets.length; i += FIRESTORE_ARRAY_CONTAINS_ANY_LIMIT) {
+        chunks.push(spatialBuckets.slice(i, i + FIRESTORE_ARRAY_CONTAINS_ANY_LIMIT));
+      }
+      const snapshots = await Promise.all(
+        chunks.map((chunk) =>
+          db
+            .collection('erfs')
+            .where('tenantId', '==', tenantKey)
+            .where('spatialBuckets', 'array-contains-any', chunk)
+            .get()
+        )
+      );
+      for (const snap of snapshots) {
+        for (const doc of snap.docs) {
+          if (!deduped.has(doc.id)) {
+            deduped.set(doc.id, doc as SpatialErfDoc);
+          }
+        }
+      }
+      return Array.from(deduped.values());
+    },
+    tenantHasSpatialBucketedErfs: async (tenantId: string | null) => {
+      const tenantKey = tenantId ?? '';
+      const snap = await db
+        .collection('erfs')
+        .where('tenantId', '==', tenantKey)
+        .limit(1)
+        .select('spatialBuckets')
+        .get();
+      if (snap.empty || snap.docs.length === 0) {
+        return true;
+      }
+      const sample = snap.docs[0].data();
+      return Array.isArray(sample?.spatialBuckets) && sample.spatialBuckets.length > 0;
     },
     getExistingChangeHashes: async (watchlistId: string) => {
       const snap = await db
@@ -839,6 +1214,27 @@ export function createSpatialMonitoringFirestoreAdapter(
       }
       return hashes;
     },
+    hasMatchLogByHash: async (watchlistId: string, changeHash: string) => {
+      const snap = await db
+        .collection('match_logs')
+        .where('watchlistId', '==', watchlistId)
+        .where('changeHash', '==', changeHash)
+        .limit(1)
+        .select('changeHash')
+        .get();
+      return !snap.empty && snap.docs.length > 0;
+    },
+    createMatchLogIfAbsent: async (docId: string, entry: Record<string, unknown>) => {
+      try {
+        await db.collection('match_logs').doc(docId).create(entry);
+        return true;
+      } catch (err: unknown) {
+        if (isAlreadyExistsError(err)) {
+          return false;
+        }
+        throw err;
+      }
+    },
     commitMatchLogs: async (entries: Array<Record<string, unknown>>) => {
       for (let i = 0; i < entries.length; i += FIRESTORE_BATCH_WRITE_LIMIT) {
         const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
@@ -851,6 +1247,432 @@ export function createSpatialMonitoringFirestoreAdapter(
       }
     },
   };
+}
+
+interface ProcessWatchlistContext {
+  adapter: SpatialMonitoringDbAdapter;
+  fetchImpl: typeof fetch;
+  nowDate: Date;
+  nowIso: string;
+  timeoutMs: number;
+  maxRecordCount: number;
+  endpoints: typeof COCT_MONITORING_ENDPOINTS;
+  tenantErfCache: Map<string, Promise<SpatialErfDoc[]>>;
+  tenantBucketProbeCache: Map<string, Promise<boolean>>;
+}
+
+async function processWatchlistDocument(
+  doc: SpatialWatchlistDoc,
+  ctx: ProcessWatchlistContext
+): Promise<WorkerRunResult> {
+  const {
+    adapter,
+    fetchImpl,
+    nowDate,
+    nowIso,
+    timeoutMs,
+    maxRecordCount,
+    endpoints,
+    tenantErfCache,
+    tenantBucketProbeCache,
+  } = ctx;
+
+  const data = doc.data();
+  if (!data) {
+    return {
+      watchlistId: doc.id,
+      status: 'skipped',
+      alertsWritten: 0,
+      upstreamErrors: 0,
+      registersPolled: 0,
+      nextDueAt: null,
+    };
+  }
+
+  const config = extractWatchlistMonitoringConfig(data);
+  if (
+    !config.ownerUid ||
+    !config.alertsEnabled ||
+    !config.cadence ||
+    config.cadence === 'paused' ||
+    config.registers.length === 0 ||
+    !config.rawAoi
+  ) {
+    if (adapter.saveMonitorState) {
+      const existing = (await adapter.getMonitorState?.(doc.id)) ?? null;
+      await adapter.saveMonitorState(
+        doc.id,
+        buildWatchlistMonitorState(doc.id, data, existing, nowDate)
+      );
+    }
+    return {
+      watchlistId: doc.id,
+      status: 'skipped',
+      alertsWritten: 0,
+      upstreamErrors: 0,
+      registersPolled: 0,
+      nextDueAt: null,
+    };
+  }
+
+  const aoiValidation = validateSpatialAoi(config.rawAoi);
+  if (!aoiValidation.valid || !aoiValidation.normalized) {
+    if (adapter.saveMonitorState) {
+      const existing = (await adapter.getMonitorState?.(doc.id)) ?? null;
+      await adapter.saveMonitorState(
+        doc.id,
+        buildWatchlistMonitorState(doc.id, data, existing, nowDate)
+      );
+    }
+    return {
+      watchlistId: doc.id,
+      status: 'invalid_aoi',
+      alertsWritten: 0,
+      upstreamErrors: 0,
+      registersPolled: 0,
+      nextDueAt: null,
+    };
+  }
+
+  const aoi = aoiValidation.normalized;
+  const cadence = config.cadence;
+
+  // Read all register snapshots in parallel before deciding what is due
+  const snapshotEntries = await Promise.all(
+    config.registers.map(async (register) => {
+      const snapshotId = buildSnapshotId(doc.id, register);
+      const prevSnapshot = await adapter.getSnapshot(snapshotId);
+      return { register, snapshotId, prevSnapshot };
+    })
+  );
+
+  const dueEntries = snapshotEntries.filter((entry) =>
+    isWatchlistDue(cadence, entry.prevSnapshot?.lastSuccessAt, nowDate)
+  );
+
+  const registerLastSuccess = new Map<MonitoredRegister, string | undefined>();
+  for (const entry of snapshotEntries) {
+    registerLastSuccess.set(entry.register, entry.prevSnapshot?.lastSuccessAt);
+  }
+
+  let alertsWritten = 0;
+  let upstreamErrors = 0;
+
+  if (dueEntries.length > 0) {
+    // Resolve owner tenant once per watchlist invocation (shared across parallel register polls)
+    let ownerLookupPromise: Promise<{ exists: boolean; tenantId: string | null }> | null = null;
+    const resolveOwner = (): Promise<{ exists: boolean; tenantId: string | null }> => {
+      if (!ownerLookupPromise) {
+        ownerLookupPromise = adapter.getUserDoc(config.ownerUid).then((userSnap) => {
+          if (!userSnap || !userSnap.exists) {
+            return { exists: false, tenantId: null };
+          }
+          const rawTenant = userSnap.data()?.tenantId;
+          const tenantId =
+            typeof rawTenant === 'string' && rawTenant.trim().length > 0
+              ? rawTenant.trim()
+              : null;
+          return { exists: true, tenantId };
+        });
+      }
+      return ownerLookupPromise;
+    };
+
+    // Only load legacy hash set when the adapter does not support deterministic keyed writes
+    const useKeyedLogs = Boolean(adapter.createMatchLogIfAbsent);
+    const seenHashes = useKeyedLogs
+      ? new Set<string>()
+      : new Set<string>(await adapter.getExistingChangeHashes(doc.id));
+    const legacyNewMatchLogs: Array<Record<string, unknown>> = [];
+
+    // Poll all due registers in parallel
+    await Promise.all(
+      dueEntries.map(async ({ register, snapshotId, prevSnapshot }) => {
+        try {
+          let currentRecords: Record<string, NormalizedRegisterRecord> = {};
+          let ownerTenantId: string | null = null;
+
+          if (register === 'building_plans') {
+            const [records, owner] = await Promise.all([
+              pollBuildingPlans(aoi, {
+                fetchImpl,
+                timeoutMs,
+                maxRecordCount,
+                endpoint: endpoints.buildingPlans,
+              }),
+              resolveOwner(),
+            ]);
+            currentRecords = records;
+            ownerTenantId = owner.tenantId;
+          } else if (register === 'hpoz_gazette') {
+            const [records, owner] = await Promise.all([
+              pollHpozRegister(aoi, {
+                fetchImpl,
+                timeoutMs,
+                maxRecordCount,
+                endpoint: endpoints.hpoz,
+              }),
+              resolveOwner(),
+            ]);
+            currentRecords = records;
+            ownerTenantId = owner.tenantId;
+          } else if (register === 'coct_property_zoning') {
+            const [records, owner] = await Promise.all([
+              pollCoctPropertyAndZoning(aoi, {
+                fetchImpl,
+                timeoutMs,
+                maxRecordCount,
+                propertyEndpoint: endpoints.property,
+                zoningEndpoint: endpoints.zoning,
+              }),
+              resolveOwner(),
+            ]);
+            currentRecords = records;
+            ownerTenantId = owner.tenantId;
+          } else if (register === 'erf_valuations') {
+            const owner = await resolveOwner();
+            const result = await pollErfValuations(aoi, config.ownerUid, adapter, {
+              ownerResolved: true,
+              ownerExists: owner.exists,
+              ownerTenantId: owner.tenantId,
+              tenantErfCache,
+              tenantBucketProbeCache,
+            });
+            currentRecords = result.records;
+            ownerTenantId = result.ownerTenantId;
+          }
+
+          const diffs = computeRegisterDiff(
+            doc.id,
+            register,
+            prevSnapshot?.records ?? {},
+            currentRecords,
+            nowIso
+          );
+
+          for (const diff of diffs) {
+            if (seenHashes.has(diff.changeHash)) {
+              continue;
+            }
+            seenHashes.add(diff.changeHash);
+            const entry: Record<string, unknown> = {
+              watchlistId: doc.id,
+              ownerUid: config.ownerUid,
+              erfNumber: diff.erfNumber,
+              allotmentArea: diff.allotmentArea,
+              matchedAt: nowIso,
+              read: false,
+              sourceRegister: diff.sourceRegister,
+              changeSummary: diff.changeSummary,
+              changeHash: diff.changeHash,
+              retrievedAt: diff.retrievedAt,
+            };
+            if (ownerTenantId) {
+              entry.tenantId = ownerTenantId;
+            }
+
+            if (useKeyedLogs && adapter.createMatchLogIfAbsent) {
+              if (adapter.hasMatchLogByHash) {
+                const legacyExists = await adapter.hasMatchLogByHash(doc.id, diff.changeHash);
+                if (legacyExists) {
+                  continue;
+                }
+              }
+              const docId = buildMatchLogDocId(doc.id, diff.changeHash);
+              const created = await adapter.createMatchLogIfAbsent(docId, entry);
+              if (created) {
+                alertsWritten += 1;
+              }
+            } else {
+              legacyNewMatchLogs.push(entry);
+            }
+          }
+
+          const nextSnapshot: MonitorSnapshotDoc = {
+            watchlistId: doc.id,
+            ownerUid: config.ownerUid,
+            ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
+            register,
+            records: currentRecords,
+            lastRunAt: nowIso,
+            lastSuccessAt: nowIso,
+            lastError: null,
+            status: 'ok',
+          };
+          await adapter.saveSnapshot(snapshotId, nextSnapshot);
+          registerLastSuccess.set(register, nowIso);
+        } catch (err: unknown) {
+          upstreamErrors += 1;
+          const message = err instanceof Error ? err.message : 'Upstream register polling failed';
+          // Preserve prior baseline snapshot records on failure and emit zero false alerts
+          const preservedSnapshot: MonitorSnapshotDoc = {
+            watchlistId: doc.id,
+            ownerUid: config.ownerUid,
+            ...(prevSnapshot?.tenantId ? { tenantId: prevSnapshot.tenantId } : {}),
+            register,
+            records: prevSnapshot?.records ?? {},
+            lastRunAt: nowIso,
+            ...(prevSnapshot?.lastSuccessAt ? { lastSuccessAt: prevSnapshot.lastSuccessAt } : {}),
+            lastError: message,
+            status: 'error',
+          };
+          await adapter.saveSnapshot(snapshotId, preservedSnapshot);
+        }
+      })
+    );
+
+    if (!useKeyedLogs && legacyNewMatchLogs.length > 0) {
+      await adapter.commitMatchLogs(legacyNewMatchLogs);
+      alertsWritten += legacyNewMatchLogs.length;
+    }
+  }
+
+  // Compute earliest nextDueAt across all configured registers:
+  // - All succeeded -> advances by full cadence (now + DAY_MS / WEEK_MS)
+  // - Partial/total failure -> preserves retry eligibility without re-polling succeeded registers
+  let earliestNextDueAt: string | null = null;
+  for (const register of config.registers) {
+    const candidateDue = computeNextDueAt(cadence, registerLastSuccess.get(register), nowDate);
+    if (candidateDue && (!earliestNextDueAt || candidateDue < earliestNextDueAt)) {
+      earliestNextDueAt = candidateDue;
+    }
+  }
+
+  if (adapter.saveMonitorState) {
+    const existingState = (await adapter.getMonitorState?.(doc.id)) ?? null;
+    const updatedState: WatchlistMonitorStateDoc = {
+      watchlistId: doc.id,
+      ownerUid: config.ownerUid,
+      active: true,
+      cadence,
+      nextDueAt: earliestNextDueAt ?? nowIso,
+      lastDispatchedAt: existingState?.lastDispatchedAt ?? null,
+      lastRunAt: nowIso,
+      lastSuccessAt:
+        upstreamErrors === 0 && dueEntries.length > 0
+          ? nowIso
+          : (existingState?.lastSuccessAt ?? null),
+      updatedAt: nowIso,
+    };
+    await adapter.saveMonitorState(doc.id, updatedState);
+  }
+
+  return {
+    watchlistId: doc.id,
+    status: 'evaluated',
+    alertsWritten,
+    upstreamErrors,
+    registersPolled: dueEntries.length,
+    nextDueAt: earliestNextDueAt,
+  };
+}
+
+export async function runWatchlistMonitoringWorker(
+  watchlistId: string,
+  deps: SpatialMonitoringDeps = {}
+): Promise<WorkerRunResult> {
+  const adapter = deps.dbAdapter ?? createSpatialMonitoringFirestoreAdapter(getAdminDb());
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const nowIso = nowDate.toISOString();
+  const timeoutMs = clampTimeoutMs(deps.timeoutMs);
+  const maxRecordCount = clampRecordCount(deps.maxResultRecordCount);
+  const endpoints = {
+    ...COCT_MONITORING_ENDPOINTS,
+    ...(deps.endpoints ?? {}),
+  };
+
+  let doc: SpatialWatchlistDoc | null = null;
+  if (adapter.getWatchlistDoc) {
+    doc = await adapter.getWatchlistDoc(watchlistId);
+  } else {
+    const all = await adapter.getWatchlists();
+    doc = all.find((w) => w.id === watchlistId) ?? null;
+  }
+
+  if (!doc || !doc.data()) {
+    await adapter.deleteMonitorState?.(watchlistId);
+    return {
+      watchlistId,
+      status: 'missing',
+      alertsWritten: 0,
+      upstreamErrors: 0,
+      registersPolled: 0,
+      nextDueAt: null,
+    };
+  }
+
+  return processWatchlistDocument(doc, {
+    adapter,
+    fetchImpl,
+    nowDate,
+    nowIso,
+    timeoutMs,
+    maxRecordCount,
+    endpoints,
+    tenantErfCache: new Map<string, Promise<SpatialErfDoc[]>>(),
+    tenantBucketProbeCache: new Map<string, Promise<boolean>>(),
+  });
+}
+
+export async function dispatchDueWatchlists(
+  deps: SpatialMonitoringDeps = {}
+): Promise<DispatchRunSummary> {
+  const adapter = deps.dbAdapter ?? createSpatialMonitoringFirestoreAdapter(getAdminDb());
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const nowIso = nowDate.toISOString();
+  const pageSize = Math.max(1, Math.min(500, deps.pageSize ?? DEFAULT_DISPATCH_PAGE_SIZE));
+  const maxPages = Math.max(1, deps.maxPages ?? MAX_DISPATCH_PAGES);
+
+  const enqueueTask =
+    deps.enqueueWatchlistTask ??
+    (async (payload: WatchlistTaskPayload) => {
+      const queue = getAdminFunctions().taskQueue<WatchlistTaskPayload>(
+        SPATIAL_MONITORING_TASK_QUEUE
+      );
+      await queue.enqueue(payload, { dispatchDeadlineSeconds: 60 });
+    });
+
+  const summary: DispatchRunSummary = {
+    pagesRead: 0,
+    dueWatchlists: 0,
+    tasksEnqueued: 0,
+    enqueueErrors: 0,
+  };
+
+  if (!adapter.getDueMonitorStatesPage) {
+    throw new Error('SpatialMonitoringDbAdapter must implement getDueMonitorStatesPage for dispatch');
+  }
+
+  let cursor: unknown | null = null;
+
+  while (summary.pagesRead < maxPages) {
+    const page = await adapter.getDueMonitorStatesPage(nowIso, pageSize, cursor);
+    summary.pagesRead += 1;
+
+    if (page.docs.length === 0) {
+      break;
+    }
+
+    summary.dueWatchlists += page.docs.length;
+
+    await mapWithConcurrency(page.docs, TASK_DISPATCH_CONCURRENCY, async (stateDoc) => {
+      const watchlistId = stateDoc.data?.watchlistId || stateDoc.id;
+      try {
+        await enqueueTask({ watchlistId, scheduledAt: nowIso });
+        summary.tasksEnqueued += 1;
+      } catch {
+        summary.enqueueErrors += 1;
+      }
+    });
+
+    if (!page.nextCursor || page.docs.length < pageSize) {
+      break;
+    }
+    cursor = page.nextCursor;
+  }
+
+  return summary;
 }
 
 export async function runScheduledSpatialMonitoring(
@@ -876,164 +1698,31 @@ export async function runScheduledSpatialMonitoring(
     upstreamErrors: 0,
   };
 
+  const tenantErfCache = new Map<string, Promise<SpatialErfDoc[]>>();
+  const tenantBucketProbeCache = new Map<string, Promise<boolean>>();
   const watchlistDocs = await adapter.getWatchlists();
 
   await mapWithConcurrency(watchlistDocs, maxConcurrent, async (doc) => {
-    const data = doc.data();
-    if (!data) {
-      summary.skippedWatchlists += 1;
-      return;
-    }
+    const result = await processWatchlistDocument(doc, {
+      adapter,
+      fetchImpl,
+      nowDate,
+      nowIso,
+      timeoutMs,
+      maxRecordCount,
+      endpoints,
+      tenantErfCache,
+      tenantBucketProbeCache,
+    });
 
-    const config = extractWatchlistMonitoringConfig(data);
-    if (
-      !config.ownerUid ||
-      !config.alertsEnabled ||
-      !config.cadence ||
-      config.cadence === 'paused' ||
-      config.registers.length === 0 ||
-      !config.rawAoi
-    ) {
+    if (result.status === 'skipped' || result.status === 'missing') {
       summary.skippedWatchlists += 1;
-      return;
-    }
-
-    const aoiValidation = validateSpatialAoi(config.rawAoi);
-    if (!aoiValidation.valid || !aoiValidation.normalized) {
+    } else if (result.status === 'invalid_aoi') {
       summary.invalidAoiWatchlists += 1;
-      return;
-    }
-
-    const aoi = aoiValidation.normalized;
-    summary.evaluatedWatchlists += 1;
-
-    const existingHashes = await adapter.getExistingChangeHashes(doc.id);
-    const seenHashes = new Set<string>(existingHashes);
-    const newMatchLogs: Array<Record<string, unknown>> = [];
-
-    let cachedOwnerTenantId: string | null | undefined;
-    const resolveOwnerTenantId = async (): Promise<string | null> => {
-      if (cachedOwnerTenantId !== undefined) return cachedOwnerTenantId;
-      const userSnap = await adapter.getUserDoc(config.ownerUid);
-      if (!userSnap || !userSnap.exists) {
-        cachedOwnerTenantId = null;
-        return null;
-      }
-      const rawTenant = userSnap.data()?.tenantId;
-      cachedOwnerTenantId =
-        typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
-      return cachedOwnerTenantId;
-    };
-
-    for (const register of config.registers) {
-      const snapshotId = buildSnapshotId(doc.id, register);
-      const prevSnapshot = await adapter.getSnapshot(snapshotId);
-
-      if (!isWatchlistDue(config.cadence, prevSnapshot?.lastSuccessAt, nowDate)) {
-        continue;
-      }
-
-      try {
-        let currentRecords: Record<string, NormalizedRegisterRecord> = {};
-        let ownerTenantId: string | null = null;
-
-        if (register === 'building_plans') {
-          currentRecords = await pollBuildingPlans(aoi, {
-            fetchImpl,
-            timeoutMs,
-            maxRecordCount,
-            endpoint: endpoints.buildingPlans,
-          });
-          ownerTenantId = await resolveOwnerTenantId();
-        } else if (register === 'hpoz_gazette') {
-          currentRecords = await pollHpozRegister(aoi, {
-            fetchImpl,
-            timeoutMs,
-            maxRecordCount,
-            endpoint: endpoints.hpoz,
-          });
-          ownerTenantId = await resolveOwnerTenantId();
-        } else if (register === 'coct_property_zoning') {
-          currentRecords = await pollCoctPropertyAndZoning(aoi, {
-            fetchImpl,
-            timeoutMs,
-            maxRecordCount,
-            propertyEndpoint: endpoints.property,
-            zoningEndpoint: endpoints.zoning,
-          });
-          ownerTenantId = await resolveOwnerTenantId();
-        } else if (register === 'erf_valuations') {
-          const result = await pollErfValuations(aoi, config.ownerUid, adapter);
-          currentRecords = result.records;
-          ownerTenantId = result.ownerTenantId;
-          cachedOwnerTenantId = ownerTenantId;
-        }
-
-        const diffs = computeRegisterDiff(
-          doc.id,
-          register,
-          prevSnapshot?.records ?? {},
-          currentRecords,
-          nowIso
-        );
-
-        for (const diff of diffs) {
-          if (seenHashes.has(diff.changeHash)) {
-            continue;
-          }
-          seenHashes.add(diff.changeHash);
-          const entry: Record<string, unknown> = {
-            watchlistId: doc.id,
-            ownerUid: config.ownerUid,
-            erfNumber: diff.erfNumber,
-            allotmentArea: diff.allotmentArea,
-            matchedAt: nowIso,
-            read: false,
-            sourceRegister: diff.sourceRegister,
-            changeSummary: diff.changeSummary,
-            changeHash: diff.changeHash,
-            retrievedAt: diff.retrievedAt,
-          };
-          if (ownerTenantId) {
-            entry.tenantId = ownerTenantId;
-          }
-          newMatchLogs.push(entry);
-        }
-
-        const nextSnapshot: MonitorSnapshotDoc = {
-          watchlistId: doc.id,
-          ownerUid: config.ownerUid,
-          ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
-          register,
-          records: currentRecords,
-          lastRunAt: nowIso,
-          lastSuccessAt: nowIso,
-          lastError: null,
-          status: 'ok',
-        };
-        await adapter.saveSnapshot(snapshotId, nextSnapshot);
-      } catch (err: unknown) {
-        summary.upstreamErrors += 1;
-        const message = err instanceof Error ? err.message : 'Upstream register polling failed';
-        // Preserve prior baseline snapshot records on failure and emit zero false alerts
-        const preservedSnapshot: MonitorSnapshotDoc = {
-          watchlistId: doc.id,
-          ownerUid: config.ownerUid,
-          ...(prevSnapshot?.tenantId ? { tenantId: prevSnapshot.tenantId } : {}),
-          register,
-          records: prevSnapshot?.records ?? {},
-          lastRunAt: nowIso,
-          ...(prevSnapshot?.lastSuccessAt ? { lastSuccessAt: prevSnapshot.lastSuccessAt } : {}),
-          lastError: message,
-          status: 'error',
-        };
-        await adapter.saveSnapshot(snapshotId, preservedSnapshot);
-      }
-    }
-
-    if (newMatchLogs.length > 0) {
-      await adapter.commitMatchLogs(newMatchLogs);
-      summary.alertsWritten += newMatchLogs.length;
+    } else {
+      summary.evaluatedWatchlists += 1;
+      summary.alertsWritten += result.alertsWritten;
+      summary.upstreamErrors += result.upstreamErrors;
     }
   });
 
@@ -1044,11 +1733,49 @@ export const scheduledSpatialMonitoringAgent = onSchedule(
   {
     schedule: 'every 6 hours',
     timeZone: 'Africa/Johannesburg',
-    memory: '512MiB',
+    memory: '256MiB',
     timeoutSeconds: 300,
     retryCount: 1,
   },
   async () => {
-    await runScheduledSpatialMonitoring();
+    await dispatchDueWatchlists();
+  }
+);
+
+export const processSpatialMonitoringWatchlist = onTaskDispatched<WatchlistTaskPayload>(
+  {
+    retryConfig: {
+      maxAttempts: 3,
+      minBackoffSeconds: 30,
+      maxBackoffSeconds: 300,
+      maxDoublings: 3,
+    },
+    rateLimits: {
+      maxConcurrentDispatches: 5,
+      maxDispatchesPerSecond: 2,
+    },
+    memory: '256MiB',
+    timeoutSeconds: 60,
+  },
+  async (req) => {
+    const watchlistId = typeof req.data?.watchlistId === 'string' ? req.data.watchlistId.trim() : '';
+    if (!watchlistId) {
+      return;
+    }
+    await runWatchlistMonitoringWorker(watchlistId);
+  }
+);
+
+export const syncWatchlistMonitorState = onDocumentWritten(
+  'watchlists/{watchlistId}',
+  async (event) => {
+    const watchlistId = event.params.watchlistId;
+    const beforeData = event.data?.before?.exists
+      ? (event.data.before.data() as Record<string, unknown>)
+      : null;
+    const afterData = event.data?.after?.exists
+      ? (event.data.after.data() as Record<string, unknown>)
+      : null;
+    await handleWatchlistWritten(watchlistId, beforeData, afterData);
   }
 );
