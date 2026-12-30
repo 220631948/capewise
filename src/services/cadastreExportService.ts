@@ -34,6 +34,8 @@
  *   - @/types/domain (LngLatTuple guards), @/services/SpatialComputationService (CoCT math)
  *   - @/utils/geoExport (convertGeoJsonToDxf)
  *   - @/services/coordinateTransformService (wgs84ToLo19, formatLoDisplay)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText)
+ *   - @/services/branding/pdfBrandingAdapter (resolveContrastForegroundRgb)
  *
  * DATA FLOW:
  *   Input:
@@ -43,6 +45,9 @@
  *     Triggers browser download of Blob; returns filename for toast; throws on empty set
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Hardened GIS PDF exporter with sanitizePdfText, WCAG 2.1 AA
+ *     contrast palette, 60pt legend pagination guard, unified per-page footer
+ *     stamping, and removed the window.print() fallback on PDF errors.
  *   - FY2025 export explanations include the band rebate and integer rounding.
  *   - BOM \uFEFF prepended for Excel UTF-8 correctness
  *   - CSV cells RFC4180: wrap when containing comma/quote/newline, escape "" doubling
@@ -80,6 +85,24 @@ import {
   ENRICHED_IMPORT_CSV_HEADERS,
   type EnrichedImportExportRow,
 } from '@/utils/enrichedImportCsv';
+import { sanitizePdfText } from '@/services/pdf/pdfTextLayout';
+import { resolveContrastForegroundRgb } from '@/services/branding/pdfBrandingAdapter';
+
+export const CADASTRE_PDF_PALETTE = {
+  /** WCAG AA primary ink/banner blue (5.93:1 with white, 5.56:1 on cardBg) */
+  primary: { r: 0.012, g: 0.412, b: 0.631 },
+  surface900: { r: 0.06, g: 0.09, b: 0.16 },
+  surface500: { r: 0.39, g: 0.45, b: 0.55 },
+  border: { r: 0.85, g: 0.88, b: 0.92 },
+  cardBg: { r: 0.96, g: 0.97, b: 0.98 },
+  rowEvenBg: { r: 0.98, g: 0.98, b: 0.99 },
+  whiteBg: { r: 1, g: 1, b: 1 },
+  slate: { r: 0.12, g: 0.16, b: 0.23 },
+  /** WCAG AA commercial zoning ink (5.93:1 on alternating row) */
+  commercialZoning: { r: 0.02, g: 0.4, b: 0.62 },
+  /** WCAG AA dark amber residential zoning ink (6.86:1 on alternating row) */
+  residentialZoning: { r: 0.57, g: 0.25, b: 0.05 },
+} as const;
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 export { buildEnrichedImportCsvContent, ENRICHED_IMPORT_CSV_HEADERS };
@@ -681,13 +704,63 @@ export async function buildCadastreGisPdfBytes(
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-  // Palette — approximates surface/primary/state tokens for print (light paper)
-  const primary = rgb(0.055, 0.596, 0.851); // primary-500 #0e98d9
-  const surface900 = rgb(0.06, 0.09, 0.16); // surface-900 approx
-  const surface500 = rgb(0.39, 0.45, 0.55);
-  const border = rgb(0.85, 0.88, 0.92);
-  const cardBg = rgb(0.96, 0.97, 0.98);
-  const slate = rgb(0.12, 0.16, 0.23);
+  // Palette — WCAG 2.1 AA compliant inks (>= 4.5:1) for print (light paper)
+  const primary = rgb(
+    CADASTRE_PDF_PALETTE.primary.r,
+    CADASTRE_PDF_PALETTE.primary.g,
+    CADASTRE_PDF_PALETTE.primary.b,
+  );
+  const bannerContrast = resolveContrastForegroundRgb(CADASTRE_PDF_PALETTE.primary);
+  const bannerPrimaryInk = rgb(
+    bannerContrast.primary.r,
+    bannerContrast.primary.g,
+    bannerContrast.primary.b,
+  );
+  const bannerMutedInk = rgb(
+    bannerContrast.muted.r,
+    bannerContrast.muted.g,
+    bannerContrast.muted.b,
+  );
+  const surface900 = rgb(
+    CADASTRE_PDF_PALETTE.surface900.r,
+    CADASTRE_PDF_PALETTE.surface900.g,
+    CADASTRE_PDF_PALETTE.surface900.b,
+  );
+  const surface500 = rgb(
+    CADASTRE_PDF_PALETTE.surface500.r,
+    CADASTRE_PDF_PALETTE.surface500.g,
+    CADASTRE_PDF_PALETTE.surface500.b,
+  );
+  const border = rgb(
+    CADASTRE_PDF_PALETTE.border.r,
+    CADASTRE_PDF_PALETTE.border.g,
+    CADASTRE_PDF_PALETTE.border.b,
+  );
+  const cardBg = rgb(
+    CADASTRE_PDF_PALETTE.cardBg.r,
+    CADASTRE_PDF_PALETTE.cardBg.g,
+    CADASTRE_PDF_PALETTE.cardBg.b,
+  );
+  const rowEvenBg = rgb(
+    CADASTRE_PDF_PALETTE.rowEvenBg.r,
+    CADASTRE_PDF_PALETTE.rowEvenBg.g,
+    CADASTRE_PDF_PALETTE.rowEvenBg.b,
+  );
+  const slate = rgb(
+    CADASTRE_PDF_PALETTE.slate.r,
+    CADASTRE_PDF_PALETTE.slate.g,
+    CADASTRE_PDF_PALETTE.slate.b,
+  );
+  const commercialZoningInk = rgb(
+    CADASTRE_PDF_PALETTE.commercialZoning.r,
+    CADASTRE_PDF_PALETTE.commercialZoning.g,
+    CADASTRE_PDF_PALETTE.commercialZoning.b,
+  );
+  const residentialZoningInk = rgb(
+    CADASTRE_PDF_PALETTE.residentialZoning.r,
+    CADASTRE_PDF_PALETTE.residentialZoning.g,
+    CADASTRE_PDF_PALETTE.residentialZoning.b,
+  );
 
   const addPage = (): ReturnType<typeof pdfDoc.addPage> => pdfDoc.addPage([842, 595]); // A4 landscape for table
   let page: ReturnType<typeof pdfDoc.addPage> = addPage();
@@ -701,7 +774,9 @@ export async function buildCadastreGisPdfBytes(
     color = rgb(0.12, 0.12, 0.12),
     f = font,
   ): void => {
-    page.drawText(text, { x, y, size, font: f, color });
+    const safeText = sanitizePdfText(text);
+    if (!safeText) return;
+    page.drawText(safeText, { x, y, size, font: f, color });
   };
 
   const drawRect = (x: number, y: number, w: number, h: number, color = cardBg, bc = border): void => {
@@ -710,11 +785,11 @@ export async function buildCadastreGisPdfBytes(
 
   // ── Header banner
   page.drawRectangle({ x: 0, y: 595 - 44, width: 842, height: 44, color: primary });
-  drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, rgb(1, 1, 1), fontBold);
-  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, rgb(0.92, 0.96, 1));
+  drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, bannerPrimaryInk, fontBold);
+  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, bannerMutedInk);
   const tenantLabel = opts.tenantId ? `Tenant: ${String(opts.tenantId).slice(0, 22)}` : 'Tenant: current workspace';
-  drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, rgb(1, 1, 1), fontMono);
-  drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, rgb(0.92, 0.96, 1));
+  drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, bannerPrimaryInk, fontMono);
+  drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, bannerMutedInk);
 
   let cursorY = 595 - 58;
 
@@ -850,10 +925,10 @@ export async function buildCadastreGisPdfBytes(
     const { monthlyRates, isCommercial, utilityEstimate } = coctRateFor(r);
     const utility = (r.utilityEstimateZar ?? utilityEstimate);
     const isEven = idx % 2 === 0;
-    if (isEven) page.drawRectangle({ x: margin, y: cursorY - rowH, width: 842 - margin * 2, height: rowH, color: rgb(0.98, 0.98, 0.99), borderColor: border, borderWidth: 0.4 });
+    if (isEven) page.drawRectangle({ x: margin, y: cursorY - rowH, width: 842 - margin * 2, height: rowH, color: rowEvenBg, borderColor: border, borderWidth: 0.4 });
     drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
     drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
-    drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? rgb(0.02, 0.4, 0.62) : rgb(0.68, 0.52, 0.04), fontMono);
+    drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? commercialZoningInk : residentialZoningInk, fontMono);
     drawText(formatNumberZa(Number(r.extentM2)), colX[3], cursorY - 8, 6, slate, fontMono);
     drawText(`R ${formatNumberZa(Number(r.valuationZar))}`, colX[4], cursorY - 8, 6, slate, fontMono);
     drawText(`R ${formatNumberZa(Number(monthlyRates))}`, colX[5], cursorY - 8, 6, primary, fontMono);
@@ -875,7 +950,14 @@ export async function buildCadastreGisPdfBytes(
   }
 
   // ── Legend + disclaimer
-  flushPageIfNeeded();
+  const footerY = 18;
+  const footerDividerY = footerY + 14; // y = 32
+  const legendBlockHeight = 60;
+  cursorY -= 6;
+  if (cursorY - legendBlockHeight < footerDividerY) {
+    page = addPage();
+    cursorY = 595 - margin;
+  }
   drawText('LEGEND  ·  ZONING & PROVENANCE', margin, cursorY, 7, slate, fontBold);
   cursorY -= 12;
   const legendItems: Array<{ swatch: unknown; label: string }> = [
@@ -892,19 +974,42 @@ export async function buildCadastreGisPdfBytes(
   });
   cursorY -= 8;
 
-  // ── Disclaimer footer (brand + demo)
-  const footerY = 18;
-  page.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
-  drawText('CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.', margin, footerY + 6, 5.5, surface500);
-  drawText(`Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.`, margin, footerY - 2, 5.5, surface500);
-  drawText(`Page 1 of ${pdfDoc.getPageCount()}`, 842 - margin - 62, footerY + 6, 5.5, surface500, fontMono);
-
-  // Add page numbers to any overflow pages
+  // ── Disclaimer footer (brand + demo) stamped on every page
+  const footerLine1 = sanitizePdfText(
+    'CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.',
+  );
+  const footerLine2 = sanitizePdfText(
+    'Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.',
+  );
   const pages = pdfDoc.getPages();
   pages.forEach((pg, idx) => {
-    if (idx === 0) return;
-    pg.drawText(`Page ${idx + 1} of ${pages.length}`, { x: 842 - margin - 62, y: footerY + 6, size: 5.5, font: fontMono, color: surface500 });
-    pg.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
+    pg.drawLine({
+      start: { x: margin, y: footerDividerY },
+      end: { x: 842 - margin, y: footerDividerY },
+      thickness: 0.5,
+      color: border,
+    });
+    pg.drawText(footerLine1, {
+      x: margin,
+      y: footerY + 6,
+      size: 5.5,
+      font,
+      color: surface500,
+    });
+    pg.drawText(footerLine2, {
+      x: margin,
+      y: footerY - 2,
+      size: 5.5,
+      font,
+      color: surface500,
+    });
+    pg.drawText(sanitizePdfText(`Page ${idx + 1} of ${pages.length}`), {
+      x: 842 - margin - 62,
+      y: footerY + 6,
+      size: 5.5,
+      font: fontMono,
+      color: surface500,
+    });
   });
 
   return pdfDoc.save();
@@ -924,13 +1029,7 @@ export async function generateCadastreGisPdf(
     downloadBlob(blob, filename);
     return filename;
   } catch (err) {
-    // Graceful fallback: attempt print
-    console.warn('[cadastreExportService] PDF generation failed, falling back to print', err);
-    try {
-      window.print();
-    } catch {
-      // noop
-    }
+    console.warn('[cadastreExportService] PDF generation failed', err);
     throw err;
   }
 }
