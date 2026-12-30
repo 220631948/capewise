@@ -43,10 +43,9 @@
  * ============================================================
  */
 
-import { useState, useEffect, useCallback } from 'react';
-import { auth } from '@/lib/firebase';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useParcelAccessibility } from '@/hooks/useParcelAccessibility';
 import { scorecardToIsochronesGeoJSON } from '@/services/urban/scorecardGeoJson';
-import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import { loadPlanningOverlayServices } from './planningOverlayLoader';
 
 interface UsePlanningOverlaysDeps {
@@ -57,119 +56,65 @@ interface UsePlanningOverlaysDeps {
   getIdToken?: () => Promise<string | null>;
 }
 
-async function defaultGetIdToken(): Promise<string | null> {
-  const user = auth?.currentUser;
-  if (!user || typeof user.getIdToken !== 'function') return null;
-  try {
-    return await user.getIdToken();
-  } catch {
-    return null;
-  }
-}
+const DEFAULT_ISOCHRONE_CENTER: [number, number] = [18.4735, -34.0583]; // Cafda Village / Retreat center
 
 export function usePlanningOverlays({
   activeLayers,
   selectedErf,
   toast,
-  fetchImpl = fetch,
-  getIdToken = defaultGetIdToken,
+  fetchImpl,
+  getIdToken,
 }: UsePlanningOverlaysDeps) {
-  const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
   const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
-  const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
-  const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
+  const [layerOverlayError, setLayerOverlayError] = useState<string | null>(null);
+  const [layerOverlayLoading, setLayerOverlayLoading] = useState(false);
 
-  // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
-  const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
-  useEffect(() => {
-    if (!activeLayers.includes('planning_isochrones')) {
-      setPlanningIsochronesGeoJSON(null);
-      setPlanningOverlayLoading(false);
-      setPlanningOverlayError(null);
-      return;
+  const isochronesActive = activeLayers.includes('planning_isochrones');
+  const selectedCenter: [number, number] = useMemo(() => {
+    if (!selectedErf?.center) return DEFAULT_ISOCHRONE_CENTER;
+    if (Array.isArray(selectedErf.center)) {
+      return [selectedErf.center[0], selectedErf.center[1]];
     }
-    const center: [number, number] = selectedErf?.center
-      ? (Array.isArray(selectedErf.center)
-          ? [selectedErf.center[0], selectedErf.center[1]]
-          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
-      : [18.4735, -34.0583]; // Cafda Village / Retreat center
-    const parcelSg26 = String(selectedErf?.sg26 || selectedErf?.id || 'capetown-viewport');
-    let cancelled = false;
-    const controller = new AbortController();
-    setPlanningOverlayLoading(true);
-    setPlanningOverlayError(null);
+    return [(selectedErf.center as any).lng, (selectedErf.center as any).lat];
+  }, [selectedErf?.center]);
 
-    (async () => {
-      try {
-        const token = await getIdToken();
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        };
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-        const response = await fetchImpl('/api/accessibility/scorecard', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            parcelSg26,
-            origin: center,
-          }),
-          signal: controller.signal,
-        });
+  const parcelSg26 = String(selectedErf?.sg26 || selectedErf?.id || 'capetown-viewport');
 
-        if (!response.ok) {
-          const payload = (await response.json().catch(() => ({}))) as { message?: string };
-          throw new Error(payload.message || `Accessibility scorecard request failed (HTTP ${response.status}).`);
-        }
+  const {
+    scorecard: accessibilityScorecard,
+    isLoading: accessibilityLoading,
+    error: accessibilityError,
+    retry: retryAccessibility,
+  } = useParcelAccessibility({
+    parcelSg26,
+    origin: selectedCenter,
+    enabled: isochronesActive,
+    fetchImpl,
+    getIdToken,
+  });
 
-        const scorecard = (await response.json()) as AccessibilityScorecard;
-        if (cancelled) return;
-
-        const geojson = scorecardToIsochronesGeoJSON(scorecard);
-        if (!geojson) {
-          setPlanningIsochronesGeoJSON(null);
-          setPlanningOverlayError(
-            scorecard.unavailableReason ||
-              'Pedestrian street-network routing is currently unavailable for this parcel.'
-          );
-          return;
-        }
-        setPlanningIsochronesGeoJSON(geojson);
-      } catch (err: any) {
-        if (cancelled || err?.name === 'AbortError') return;
-        console.error('Failed to load network-backed 15-minute city isochrones:', err);
-        setPlanningIsochronesGeoJSON(null);
-        setPlanningOverlayError(err?.message || 'Failed to compute walking contours');
-      } finally {
-        if (!cancelled) setPlanningOverlayLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [activeLayers, selectedErf?.id, selectedErf?.sg26, selectedErf?.center, selectedCenterStr, fetchImpl, getIdToken]);
+  const planningIsochronesGeoJSON = useMemo(
+    () => (isochronesActive ? scorecardToIsochronesGeoJSON(accessibilityScorecard) : null),
+    [isochronesActive, accessibilityScorecard]
+  );
 
   useEffect(() => {
     let cancelled = false;
     if ((activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && !planningFloodlinesGeoJSON) {
-      setPlanningOverlayLoading(true);
-      setPlanningOverlayError(null);
+      setLayerOverlayLoading(true);
+      setLayerOverlayError(null);
       loadPlanningOverlayServices()
         .then(({ ClimateResilienceService }) => ClimateResilienceService.getFloodlinesGeoJSON())
         .then((geojson) => {
           if (cancelled) return;
           setPlanningFloodlinesGeoJSON(geojson);
-          setPlanningOverlayLoading(false);
+          setLayerOverlayLoading(false);
         })
         .catch(err => {
           if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
-          setPlanningOverlayLoading(false);
+          setLayerOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
+          setLayerOverlayLoading(false);
         });
     }
     return () => {
@@ -180,19 +125,19 @@ export function usePlanningOverlays({
   useEffect(() => {
     let cancelled = false;
     if (activeLayers.includes('planning_hotspots') && !planningHotspotsGeoJSON) {
-      setPlanningOverlayLoading(true);
-      setPlanningOverlayError(null);
+      setLayerOverlayLoading(true);
+      setLayerOverlayError(null);
       loadPlanningOverlayServices()
         .then(({ ServiceHotspotService }) => ServiceHotspotService.getHotspotsGeoJSON())
         .then((geojson) => {
           if (cancelled) return;
           setPlanningHotspotsGeoJSON(geojson);
-          setPlanningOverlayLoading(false);
+          setLayerOverlayLoading(false);
         })
         .catch(err => {
           if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
-          setPlanningOverlayLoading(false);
+          setLayerOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
+          setLayerOverlayLoading(false);
         });
     }
     return () => {
@@ -200,12 +145,17 @@ export function usePlanningOverlays({
     };
   }, [activeLayers, planningHotspotsGeoJSON]);
 
+  const planningOverlayError = layerOverlayError || (isochronesActive ? accessibilityError : null);
+  const planningOverlayLoading = layerOverlayLoading || (isochronesActive && accessibilityLoading);
+
   const handleRetryPlanningOverlays = useCallback(() => {
-    setPlanningOverlayError(null);
+    setLayerOverlayError(null);
     setPlanningFloodlinesGeoJSON(null);
     setPlanningHotspotsGeoJSON(null);
-    setPlanningIsochronesGeoJSON(null);
-  }, []);
+    if (isochronesActive) {
+      retryAccessibility();
+    }
+  }, [isochronesActive, retryAccessibility]);
 
   // Surface planning overlay loading failures (loading/empty/error/stale) via toast, not silent console only
   useEffect(() => {

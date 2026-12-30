@@ -92,6 +92,8 @@ export interface AccessibilityScorecardOptions {
   networkVersion?: string;
 }
 
+export type AccessibilityScorecardRunner = Pick<AccessibilityScorecardService, 'computeScorecard'>;
+
 export class AccessibilityScorecardService {
   private readonly networkProvider: AccessibilityNetworkProvider;
   private readonly timeoutMs: number;
@@ -109,6 +111,44 @@ export class AccessibilityScorecardService {
     this.amenityCatalog =
       options.amenityCatalog ??
       new LocalAmenityCatalog({ transportProvider: options.transportProvider });
+  }
+
+  public getNetworkVersion(): string {
+    return this.networkVersion;
+  }
+
+  public async scoreFromContours(
+    parcelSg26: string,
+    rawContours: NetworkContourSet,
+    amenities?: readonly AccessibilityAmenity[]
+  ): Promise<AccessibilityScorecard> {
+    if (!parcelSg26 || typeof parcelSg26 !== 'string') {
+      throw new ValidationError('parcelSg26 is required.', 'invalid-parcel');
+    }
+
+    const contours = validateContourSet(rawContours);
+    const resolvedAmenities =
+      amenities !== undefined
+        ? amenities
+        : await this.amenityCatalog.queryByContour(contours.minutes15);
+    const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+    return {
+      parcelSg26,
+      status: 'available',
+      walkScore15Min: Math.min(100, total * 10),
+      transitScore15Min: Math.min(
+        100,
+        counts.mycitiBusStops * 20 + counts.railStations * 30
+      ),
+      amenitiesWithin15MinWalk: counts,
+      isochroneContours: contours,
+      provenance: {
+        networkVersion: contours.networkVersion,
+        evidenceTier: 'Tier 0'
+      }
+    };
   }
 
   public async computeScorecard(
@@ -144,29 +184,7 @@ export class AccessibilityScorecardService {
       };
     }
 
-    const contours = validateContourSet(result.contours);
-    const resolvedAmenities =
-      amenities !== undefined
-        ? amenities
-        : await this.amenityCatalog.queryByContour(contours.minutes15);
-    const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
-    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-
-    return {
-      parcelSg26,
-      status: 'available',
-      walkScore15Min: Math.min(100, total * 10),
-      transitScore15Min: Math.min(
-        100,
-        counts.mycitiBusStops * 20 + counts.railStations * 30
-      ),
-      amenitiesWithin15MinWalk: counts,
-      isochroneContours: contours,
-      provenance: {
-        networkVersion: contours.networkVersion,
-        evidenceTier: 'Tier 0'
-      }
-    };
+    return this.scoreFromContours(parcelSg26, result.contours, amenities);
   }
 }
 

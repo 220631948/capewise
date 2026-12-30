@@ -1198,7 +1198,9 @@ export const PlanningPage: React.FC = () => {
                   15-Minute-City Accessibility Studio
                 </h2>
                 <p className="text-xs text-surface-500">
-                  Straight-line radial catchment evaluation for {selectedGeography}.
+                  {workspace?.studios.accessibility.provenance.availability === 'live'
+                    ? `Network-routed 5/10/15-minute pedestrian catchment for ${selectedGeography} (${accessProfile?.networkDatasetVersion || workspace.studios.accessibility.provenance.version}).`
+                    : `15-minute pedestrian street-network catchment evaluation for ${selectedGeography}.`}
                 </p>
               </div>
               <div className="flex items-center gap-4">

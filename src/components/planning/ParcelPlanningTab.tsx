@@ -72,11 +72,12 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useContext } from 'react';
 import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
-import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
+import { AuthContext } from '@/contexts/AuthContext';
+import { isAbortError } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -152,6 +153,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   blockerDebounceMs,
 }) => {
   const navigate = useNavigate();
+  const authContext = useContext(AuthContext);
+  const user = authContext?.user ?? null;
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -207,46 +210,90 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   }, [feature]);
 
 
-  const featureRef = React.useRef(feature);
-  featureRef.current = feature;
+  const [potentialRetryTick, setPotentialRetryTick] = useState(0);
+  const parcelPotentialId = String(feature.id || feature.erfNumber || '').trim();
 
-  // Load baseline potential score on mount or feature change
+  // Fetch server-computed parcel potential profile (backed by shared cached accessibility facade)
   useEffect(() => {
+    if (!parcelPotentialId) {
+      setPotentialProfile(null);
+      setPotentialError('Parcel identifier unavailable for potential evaluation.');
+      setIsLoadingPotential(false);
+      return;
+    }
+
     let isMounted = true;
+    const controller = new AbortController();
     setIsLoadingPotential(true);
     setPotentialError(null);
 
-    ParcelPotentialService.evaluateParcelPotential(featureRef.current)
-      .then(profile => {
-        if (isMounted) {
-          setPotentialProfile(profile);
-          setIsLoadingPotential(false);
+    (async () => {
+      try {
+        const headers: Record<string, string> = {
+          Accept: 'application/json',
+        };
+        if (user && typeof user.getIdToken === 'function') {
+          const token = await user.getIdToken().catch(() => null);
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
         }
-      })
-      .catch(err => {
-        console.warn('Failed to compute parcel potential profile:', err);
-        if (isMounted) {
-          setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
-          setIsLoadingPotential(false);
+        if (controller.signal.aborted || !isMounted) return;
+
+        const response = await fetch(
+          `/api/planning/parcel/${encodeURIComponent(parcelPotentialId)}/potential`,
+          {
+            method: 'GET',
+            headers,
+            signal: controller.signal,
+          }
+        );
+
+        if (controller.signal.aborted || !isMounted) return;
+
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as {
+            error?: string;
+            message?: string;
+          };
+          throw new Error(
+            payload.error ||
+              payload.message ||
+              `Potential evaluation request failed (HTTP ${response.status}).`
+          );
         }
-      });
 
-    return () => { isMounted = false; };
-  }, [feature.id, feature.erfNumber]);
+        const payload = (await response.json()) as {
+          success?: boolean;
+          data?: ParcelPotentialProfile;
+        };
+        if (controller.signal.aborted || !isMounted) return;
 
-  const handleRetryPotential = () => {
-    setIsLoadingPotential(true);
-    setPotentialError(null);
-    ParcelPotentialService.evaluateParcelPotential(feature)
-      .then(profile => {
-        setPotentialProfile(profile);
+        if (!payload?.data) {
+          throw new Error('Parcel potential profile payload was empty.');
+        }
+
+        setPotentialProfile(payload.data);
         setIsLoadingPotential(false);
-      })
-      .catch(err => {
+      } catch (err: unknown) {
+        if (controller.signal.aborted || !isMounted || isAbortError(err)) {
+          return;
+        }
+        setPotentialProfile(null);
         setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
         setIsLoadingPotential(false);
-      });
-  };
+      }
+    })();
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [parcelPotentialId, user, potentialRetryTick]);
+
+  const handleRetryPotential = useCallback(() => {
+    setPotentialRetryTick((tick) => tick + 1);
+  }, []);
 
   const feasibilityTier = !potentialProfile
     ? 'Insufficient data'

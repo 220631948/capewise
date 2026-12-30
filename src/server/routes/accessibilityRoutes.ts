@@ -18,12 +18,15 @@
  */
 
 import { Router, type Request, type Response } from 'express';
-import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService';
+import {
+  AccessibilityScorecardService,
+  type AccessibilityScorecardRunner
+} from '../../services/urban/AccessibilityScorecardService';
 import type { AccessibilityAmenity } from '../../types/accessibilityScorecard';
 import type { Wgs84Coord } from '../../types/spatial';
 
 export function createAccessibilityRouter(
-  service = new AccessibilityScorecardService(),
+  service: AccessibilityScorecardRunner = new AccessibilityScorecardService(),
   requireAuthMiddleware?: (req: Request, res: Response, next: () => void) => unknown
 ): Router {
   const router = Router();

@@ -87,6 +87,8 @@ import {
 } from '../../services/planning/HousingSuitabilityService.ts';
 import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
+import { FifteenMinuteCityService } from '../../services/planning/FifteenMinuteCityService.ts';
+import type { AccessibilityScorecardRunner } from '../../services/urban/AccessibilityScorecardService.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 import type { ParcelRecord } from '../../types/domain.ts';
@@ -179,6 +181,7 @@ export interface PlanningWorkspaceDependencies {
   isCommercialClearanceApproved?: () => boolean;
   increment?: (n: number) => unknown;
   now?: () => Date;
+  accessibilityScorecardService?: AccessibilityScorecardRunner;
 }
 
 export function resetCommunityRateBucketsForTest(): void {
@@ -752,90 +755,83 @@ function buildInfrastructureScenario(
   return { result, provenance };
 }
 
-function buildAccessibilityProfile(
+async function buildAccessibilityProfile(
   center: [number, number],
   suburb: string,
   activeParcel: ParcelRecord | null,
-  commercialClearanceApproved: boolean,
-  bqSummary: { featureCount: number; amenityCount: number; available: boolean },
+  accessibilityScorecardService: AccessibilityScorecardRunner | undefined,
   nowIso: string,
-): { profile: FifteenMinuteCityProfile | null; provenance: StudioProvenance } {
-  if (!commercialClearanceApproved && !bqSummary.available) {
+): Promise<{ profile: FifteenMinuteCityProfile | null; provenance: StudioProvenance }> {
+  if (!accessibilityScorecardService) {
     return {
       profile: null,
       provenance: {
-        source: 'CoCT Social Facilities & Transit Layers',
-        custodian: 'City of Cape Town Open Data Portal',
+        source: 'Pedestrian Street Network + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
         lastUpdated: nowIso.slice(0, 10),
-        version: 'COCT-GATED',
-        availability: 'gated',
-        note: 'Municipal social facility and transit layers require commercial redistribution clearance before activation.',
+        version: 'UNAVAILABLE',
+        availability: 'unavailable',
+        note: 'Pedestrian street-network routing service is not configured for this workspace.',
       },
     };
   }
 
-  const baseScore = Math.min(92, Math.max(35, Math.round(45 + Math.log10(Math.max(1, bqSummary.amenityCount + 1)) * 22)));
-  const radiusDeg = (minutes: number) => (minutes * 75) / 111_320;
-  const makeRing = (r: number): [number, number][][] => [
-    [
-      [center[0] - r, center[1] - r],
-      [center[0] + r, center[1] - r],
-      [center[0] + r, center[1] + r],
-      [center[0] - r, center[1] + r],
-      [center[0] - r, center[1] - r],
-    ],
-  ];
+  const parcelSg26 = String(
+    (activeParcel as (ParcelRecord & { sg26?: string }) | null)?.sg26 ||
+      activeParcel?.id ||
+      `suburb:${normalizeName(suburb)}`,
+  );
 
-  const emptyCoverage = {
-    school: 0,
-    early_childhood: 0,
-    clinic: 0,
-    hospital: 0,
-    library: 0,
-    park_open_space: 0,
-    sports_facility: 0,
-    public_transport_stop: 0,
-    employment_hub: 0,
-    food_grocery: 0,
-    civic_social_service: 0,
-    digital_access_centre: 0,
-  };
+  try {
+    const scorecard = await accessibilityScorecardService.computeScorecard(parcelSg26, center);
+    const profile = FifteenMinuteCityService.profileFromScorecard(
+      scorecard,
+      center,
+      activeParcel?.id,
+    );
 
-  const profile: FifteenMinuteCityProfile = {
-    id: `access-${activeParcel?.id ?? normalizeName(suburb)}`,
-    parcelId: activeParcel?.id,
-    originCoordinates: center,
-    overallScore: baseScore,
-    walkingScore: baseScore,
-    cyclingScore: Math.min(100, baseScore + 8),
-    transitScore: Math.max(25, baseScore - 5),
-    isochroneBands: [5, 10, 15].map((minutes) => ({
-      timeMinutes: minutes,
-      mode: 'walking',
-      geometryKind: 'straight-line-estimate',
-      polygon: makeRing(radiusDeg(minutes)),
-      destinationsCovered: [],
-      categoryCoverage: { ...emptyCoverage },
-    })),
-    missingDestinations: [],
-    keyRecommendations: [
-      `Straight-line radial catchment estimate centered on ${suburb}. Verify walking routes against local street topology.`,
-    ],
-    evaluatedAt: nowIso,
-    networkDatasetVersion: 'OSM-BQ-2025',
-  };
+    if (scorecard.status !== 'available') {
+      return {
+        profile: null,
+        provenance: {
+          source: 'Pedestrian Street Network + Local Amenity Catalog',
+          custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
+          lastUpdated: nowIso.slice(0, 10),
+          version: scorecard.provenance.networkVersion,
+          availability: 'unavailable',
+          note:
+            scorecard.unavailableReason ||
+            'Pedestrian street-network routing is currently unavailable for this geography.',
+        },
+      };
+    }
 
-  return {
-    profile,
-    provenance: {
-      source: 'OpenStreetMap Amenities (BigQuery)',
-      custodian: 'OpenStreetMap Contributors (ODbL)',
-      lastUpdated: nowIso.slice(0, 10),
-      version: 'OSM-BQ-2025',
-      availability: 'derived',
-      note: 'Radial straight-line distance estimate; not a routed street network isochrone.',
-    },
-  };
+    return {
+      profile,
+      provenance: {
+        source: 'Pedestrian Street Network + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
+        lastUpdated: nowIso.slice(0, 10),
+        version: scorecard.provenance.networkVersion,
+        availability: 'live',
+        note: `Network-routed 5/10/15-minute pedestrian catchment for ${suburb} (${scorecard.provenance.networkVersion}).`,
+      },
+    };
+  } catch (err: unknown) {
+    const reason =
+      err instanceof Error ? err.message : 'Pedestrian street-network routing request failed.';
+    return {
+      profile: null,
+      provenance: {
+        source: 'Pedestrian Street Network + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
+        lastUpdated: nowIso.slice(0, 10),
+        version: 'UNAVAILABLE',
+        availability: 'unavailable',
+        note: reason,
+      },
+    };
+  }
 }
 
 function buildClimateProfile(
@@ -1142,12 +1138,19 @@ export function createPlanningWorkspaceGetHandler(
           ? [activeParcel.center.lng, activeParcel.center.lat]
           : resolveSuburbCenter(resolvedSuburb));
 
-      // 2. Tenant-scoped Firestore reads + guarded BigQuery spatial summary in parallel
+      // 2. Tenant-scoped Firestore reads + guarded BigQuery spatial summary + cached accessibility in parallel
       const db = deps.getDb();
-      const [communityResult, changeResult, bqSummary] = await Promise.all([
+      const [communityResult, changeResult, bqSummary, accessibility] = await Promise.all([
         fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
         fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
         queryBigQuerySpatialSummary(center, deps),
+        buildAccessibilityProfile(
+          center,
+          resolvedSuburb,
+          activeParcel,
+          deps.accessibilityScorecardService,
+          nowIso,
+        ),
       ]);
 
       // 3. Assemble studio payloads with explicit provenance
@@ -1157,14 +1160,6 @@ export function createPlanningWorkspaceGetHandler(
         suburbStats,
         infraUnits,
         verified.tenantId,
-        nowIso,
-      );
-      const accessibility = buildAccessibilityProfile(
-        center,
-        resolvedSuburb,
-        activeParcel,
-        commercialClearanceApproved,
-        bqSummary,
         nowIso,
       );
       const climate = buildClimateProfile(

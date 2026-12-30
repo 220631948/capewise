@@ -2904,7 +2904,12 @@ async function startServer() {
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
-  const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
+  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+
+  const enrichPropertyContextHandler = createEnrichPropertyContextHandler({
+    getDb,
+    accessibilityService: accessibilityScorecardService,
+  });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
     enrichPropertyContextHandler(req, res, next)
   );
@@ -5639,7 +5644,6 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
@@ -5946,6 +5950,7 @@ async function startServer() {
     setBigQueryClient: (client) => {
       bqClient = client as unknown as BigQuery;
     },
+    accessibilityScorecardService,
   };
 
   app.get(
