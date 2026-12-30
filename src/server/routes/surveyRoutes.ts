@@ -8,7 +8,8 @@
  *
  * RESPONSIBILITIES:
  *   - POST /api/survey/import-package: Authenticated package ingestion
- *     with SHA-256 validation, SQLite schema extraction, and ACID insertion
+ *     with async SHA-256 validation, bounded-concurrency photo processing,
+ *     SQLite schema extraction, and ACID insertion
  *   - GET /api/survey/inspections/:parcelId: Parcel inspection history
  *   - POST /api/survey/inspections/:id/qa-review: QA approval state machine
  *
@@ -62,6 +63,7 @@ const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
 const EXTRACTOR_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+const PHOTO_PROCESSING_CONCURRENCY = 4;
 
 const ROOT_DIR = process.cwd();
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
@@ -108,6 +110,11 @@ function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
       reject(err instanceof Error ? err : new Error(String(err)));
     }
   });
+}
+
+async function sha256HexAsync(data: Buffer): Promise<string> {
+  const digest = await crypto.webcrypto.subtle.digest('SHA-256', data);
+  return Buffer.from(digest).toString('hex');
 }
 
 const SURVEY_TENANT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -224,7 +231,7 @@ export function createSurveyRouter(
       const gpkgData = await readZipEntryAsync(gpkgEntry);
 
       // D. Verify SHA-256 Checksum against manifest
-      const computedGpkgSha = crypto.createHash('sha256').update(gpkgData).digest('hex');
+      const computedGpkgSha = await sha256HexAsync(gpkgData);
       const expectedGpkgSha = manifest.checksums?.['survey_data.gpkg'];
 
       if (expectedGpkgSha && expectedGpkgSha !== computedGpkgSha) {
@@ -350,15 +357,23 @@ export function createSurveyRouter(
         }
       }
 
-      const validatedPhotos: InspectionPhotoInput[] = [];
       const tenantPhotoDir = path.resolve(UPLOADS_ROOT, tenantId);
       if (!tenantPhotoDir.startsWith(`${UPLOADS_ROOT}${path.sep}`)) {
         return res.status(400).json({ error: 'Invalid tenant storage path.' });
       }
-      if (rawPhotos.length > 0) {
-        await fs.promises.mkdir(tenantPhotoDir, { recursive: true });
+
+      // Pre-validate all photo entries and storage paths before starting any disk writes
+      interface PreparedPhotoJob {
+        index: number;
+        photo: Record<string, unknown>;
+        resolvedInspectionId: string;
+        rawFilePath: string;
+        photoEntry: AdmZip.IZipEntry | null;
+        serverPhotoId: string;
+        destPath: string;
       }
 
+      const preparedPhotos: PreparedPhotoJob[] = [];
       for (let i = 0; i < rawPhotos.length; i++) {
         const photo = rawPhotos[i];
         const resolvedInspectionId = resolvedPhotoInspectionIds[i];
@@ -378,7 +393,6 @@ export function createSurveyRouter(
         }
 
         const serverPhotoId = crypto.randomUUID();
-        let photoSha = photo.sha256_hash || '';
         let destPath = '';
 
         if (photoEntry) {
@@ -388,37 +402,114 @@ export function createSurveyRouter(
             });
           }
 
-          const photoBytes = await readZipEntryAsync(photoEntry);
-          if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
-            return res.status(400).json({
-              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
-            });
-          }
-
-          photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
           const photoFileName = `${serverPhotoId}.jpg`;
           destPath = path.resolve(tenantPhotoDir, photoFileName);
           if (!destPath.startsWith(`${tenantPhotoDir}${path.sep}`)) {
             return res.status(400).json({ error: 'Invalid photo storage path.' });
           }
-
-          // Write photo to persistent tenant storage
-          await fs.promises.writeFile(destPath, photoBytes);
-          writtenPhotoPaths.push(destPath);
         }
 
-        validatedPhotos.push({
-          id: serverPhotoId,
-          inspectionId: resolvedInspectionId,
-          blobPath: destPath ? `/uploads/survey/${tenantId}/${path.basename(destPath)}` : rawFilePath,
-          caption: photo.caption || '',
-          compassHeadingDeg: photo.compass_heading_deg || photo.compassHeadingDeg || '0.0',
-          sha256Hash: photoSha,
+        preparedPhotos.push({
+          index: i,
+          photo,
+          resolvedInspectionId,
+          rawFilePath,
+          photoEntry,
+          serverPhotoId,
+          destPath,
         });
       }
 
+      // Start hashing the full archive off the event loop before photo processing begins
+      const archiveSha256Promise = sha256HexAsync(zipBuffer);
+      archiveSha256Promise.catch(() => undefined);
+
+      if (preparedPhotos.length > 0) {
+        await fs.promises.mkdir(tenantPhotoDir, { recursive: true });
+      }
+
+      const validatedPhotos: InspectionPhotoInput[] = new Array(preparedPhotos.length);
+      let nextPhotoIndex = 0;
+      let firstFailure:
+        | { kind: 'client'; status: number; body: Record<string, unknown> }
+        | { kind: 'server'; error: unknown }
+        | null = null;
+
+      const workerCount = Math.min(PHOTO_PROCESSING_CONCURRENCY, preparedPhotos.length);
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (firstFailure === null) {
+          const currentIndex = nextPhotoIndex++;
+          if (currentIndex >= preparedPhotos.length) {
+            break;
+          }
+
+          const item = preparedPhotos[currentIndex];
+          try {
+            let photoSha =
+              typeof item.photo.sha256_hash === 'string' ? item.photo.sha256_hash : '';
+
+            if (item.photoEntry) {
+              const photoBytes = await readZipEntryAsync(item.photoEntry);
+              if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
+                if (firstFailure === null) {
+                  firstFailure = {
+                    kind: 'client',
+                    status: 400,
+                    body: {
+                      error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
+                    },
+                  };
+                }
+                break;
+              }
+
+              if (firstFailure !== null) {
+                break;
+              }
+
+              // Track destination path before writing so finally cleanup removes partial/completed writes on failure
+              writtenPhotoPaths.push(item.destPath);
+              const [computedPhotoSha] = await Promise.all([
+                sha256HexAsync(photoBytes),
+                fs.promises.writeFile(item.destPath, photoBytes),
+              ]);
+              photoSha = computedPhotoSha;
+            }
+
+            const caption = typeof item.photo.caption === 'string' ? item.photo.caption : '';
+            const heading =
+              item.photo.compass_heading_deg ?? item.photo.compassHeadingDeg ?? '0.0';
+
+            validatedPhotos[item.index] = {
+              id: item.serverPhotoId,
+              inspectionId: item.resolvedInspectionId,
+              blobPath: item.destPath
+                ? `/uploads/survey/${tenantId}/${path.basename(item.destPath)}`
+                : item.rawFilePath,
+              caption,
+              compassHeadingDeg: String(heading || '0.0'),
+              sha256Hash: photoSha,
+            };
+          } catch (workerErr) {
+            if (firstFailure === null) {
+              firstFailure = { kind: 'server', error: workerErr };
+            }
+            break;
+          }
+        }
+      });
+
+      await Promise.allSettled(workers);
+
+      if (firstFailure !== null) {
+        if (firstFailure.kind === 'client') {
+          return res.status(firstFailure.status).json(firstFailure.body);
+        }
+        throw firstFailure.error;
+      }
+
       // I. Persist Batch, Inspections, and Photos Transactionally
-      const archiveSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+      const archiveSha256 = await archiveSha256Promise;
 
       await createFieldImportBatch({
         id: batchId,

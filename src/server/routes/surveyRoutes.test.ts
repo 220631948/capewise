@@ -322,6 +322,324 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
   });
 });
 
+describe('POST /api/survey/import-package multi-photo concurrency & cleanup', () => {
+  const MULTI_TENANT = 'tenant_survey_multiphoto_test';
+  const MULTI_PHOTO_DIR = path.join(ROOT_DIR, 'uploads', 'survey', MULTI_TENANT);
+  let srv: http.Server;
+  let baseUrl: string;
+  let stubDir: string;
+  let activeLagMonitor: ReturnType<typeof monitorEventLoopDelay> | null = null;
+
+  before(async () => {
+    stubDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'capewise_survey_multi_stub_'));
+    const dynamicExtractorPath = path.join(stubDir, 'dynamic_extract_gpkg.py');
+    await fs.promises.writeFile(dynamicExtractorPath, DYNAMIC_EXTRACTOR_PY, 'utf8');
+
+    const app = express();
+    app.use(express.raw({ type: 'application/zip', limit: '50mb' }));
+    app.get('/api/health', (_req, res) => {
+      res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+    });
+
+    // Enable lag monitoring after body parsing completes so measurements isolate handler execution
+    app.use('/api/survey/import-package', (_req, res, next) => {
+      if (activeLagMonitor) {
+        activeLagMonitor.enable();
+        setImmediate(() => activeLagMonitor?.reset());
+        res.once('finish', () => {
+          activeLagMonitor?.disable();
+        });
+      }
+      next();
+    });
+
+    const mockAuth = (
+      req: express.Request & { auth?: unknown },
+      _res: express.Response,
+      next: express.NextFunction
+    ) => {
+      req.auth = {
+        decodedToken: { uid: 'surveyor_multiphoto_test' },
+        identity: {
+          uid: 'surveyor_multiphoto_test',
+          role: 'tenant_admin',
+          tenantId: MULTI_TENANT,
+          isSuperAdmin: true,
+        },
+      };
+      next();
+    };
+    const mockRole =
+      () => (_req: express.Request, _res: express.Response, next: express.NextFunction) =>
+        next();
+
+    app.use(createSurveyRouter(mockAuth, mockRole, { extractorScript: dynamicExtractorPath }));
+
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, resolve));
+    const port = (srv.address() as { port: number }).port;
+    baseUrl = `http://127.0.0.1:${port}`;
+
+    const warmRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(warmRes.status, 200);
+  });
+
+  after(async () => {
+    if (srv) {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+    if (stubDir) {
+      await fs.promises.rm(stubDir, { recursive: true, force: true });
+    }
+    await fs.promises.rm(MULTI_PHOTO_DIR, { recursive: true, force: true });
+  });
+
+  it('imports multiple multi-megabyte photos concurrently without stalling /api/health or the event loop and verifies SHA-256 digests', async () => {
+    await fs.promises.rm(MULTI_PHOTO_DIR, { recursive: true, force: true });
+    const tmpBefore = listCapewiseImportTmpDirs();
+
+    const photoCount = 8;
+    const photoSizeBytes = 2 * 1024 * 1024; // 2 MiB each = 16 MiB total
+    const expectedDigests = new Map<string, number>();
+    const zip = new AdmZip();
+    const photosMeta: Record<string, unknown>[] = [];
+
+    for (let i = 0; i < photoCount; i++) {
+      const photoBytes = crypto.randomBytes(photoSizeBytes);
+      const digest = crypto.createHash('sha256').update(photoBytes).digest('hex');
+      expectedDigests.set(digest, (expectedDigests.get(digest) ?? 0) + 1);
+      const entryName = `DCIM/multi_photo_${i}.jpg`;
+      zip.addFile(entryName, photoBytes);
+      photosMeta.push({
+        id: `multi-photo-${i}`,
+        inspection_id: 'insp-multi-001',
+        file_path: entryName,
+        caption: `Multi photo ${i}`,
+        compass_heading_deg: String(i * 45),
+        sha256_hash: '',
+      });
+    }
+
+    const gpkgPayload = {
+      inspections: [
+        {
+          id: 'insp-multi-001',
+          parcel_id: 'PARCEL_MULTI_CONCURRENCY',
+          access_status: 'full_access',
+          lat: '-33.9249',
+          lng: '18.4241',
+          notes: 'Multi-photo concurrency test',
+        },
+      ],
+      photos: photosMeta,
+    };
+    const gpkgBytes = Buffer.from(JSON.stringify(gpkgPayload), 'utf8');
+    const gpkgSha = crypto.createHash('sha256').update(gpkgBytes).digest('hex');
+    const manifest = {
+      package_uuid: `multi-pkg-${crypto.randomUUID()}`,
+      checksums: { 'survey_data.gpkg': gpkgSha },
+    };
+    zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
+    zip.addFile('survey_data.gpkg', gpkgBytes);
+    const zipBuf = zip.toBuffer();
+
+    const lagMonitor = monitorEventLoopDelay({ resolution: 10 });
+    activeLagMonitor = lagMonitor;
+
+    const healthLatencies: number[] = [];
+    let importInFlight = true;
+    const healthPoller = (async () => {
+      while (importInFlight) {
+        const t0 = performance.now();
+        const res = await fetch(`${baseUrl}/api/health`);
+        assert.equal(res.status, 200);
+        await res.json();
+        healthLatencies.push(performance.now() - t0);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    })();
+
+    const importStart = performance.now();
+    const importRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/zip',
+        'x-tenant-id': MULTI_TENANT,
+      },
+      body: zipBuf,
+    });
+    const importDurationMs = performance.now() - importStart;
+    const importBody = (await importRes.json()) as Record<string, unknown>;
+
+    importInFlight = false;
+    await healthPoller;
+    lagMonitor.disable();
+    activeLagMonitor = null;
+
+    const maxEventLoopLagMs = lagMonitor.max / 1e6;
+    const maxHealthLatencyMs = Math.max(...healthLatencies);
+
+    assert.equal(importRes.status, 200, `Expected 200, got ${importRes.status}`);
+    assert.equal(importBody.success, true);
+    assert.equal(importBody.importedInspections, 1);
+    assert.equal(importBody.importedPhotos, photoCount);
+    assert.ok(
+      healthLatencies.length >= 2,
+      `Expected concurrent /api/health polling during multi-photo import (${importDurationMs.toFixed(1)}ms), got ${healthLatencies.length}`
+    );
+    assert.ok(
+      maxHealthLatencyMs < 150,
+      `Concurrent /api/health stalled during multi-photo import: max latency was ${maxHealthLatencyMs.toFixed(1)}ms`
+    );
+    assert.ok(
+      maxEventLoopLagMs < 150,
+      `Event loop stalled during multi-photo import: max lag was ${maxEventLoopLagMs.toFixed(1)}ms`
+    );
+
+    // Verify all written photo files exist on disk and match expected SHA-256 digests
+    const writtenFiles = (await fs.promises.readdir(MULTI_PHOTO_DIR)).filter((f) => f.endsWith('.jpg'));
+    assert.equal(writtenFiles.length, photoCount);
+
+    const actualDigests = new Map<string, number>();
+    for (const fileName of writtenFiles) {
+      const diskBytes = await fs.promises.readFile(path.join(MULTI_PHOTO_DIR, fileName));
+      const diskSha = crypto.createHash('sha256').update(diskBytes).digest('hex');
+      actualDigests.set(diskSha, (actualDigests.get(diskSha) ?? 0) + 1);
+    }
+    assert.deepEqual(actualDigests, expectedDigests, 'Written photo SHA-256 digests must match input buffers');
+
+    const leakedDirs = await waitForTempDirsCleanup(tmpBefore);
+    assert.deepEqual(leakedDirs, [], `Temp directories leaked after multi-photo import: ${leakedDirs.join(', ')}`);
+  });
+
+  it('cleans up all sibling photo writes when a mid-batch photo entry fails decompression', async () => {
+    await fs.promises.rm(MULTI_PHOTO_DIR, { recursive: true, force: true });
+    const tmpBefore = listCapewiseImportTmpDirs();
+
+    const photoCount = 6;
+    const corruptIndex = 3;
+    const zip = new AdmZip();
+    const photosMeta: Record<string, unknown>[] = [];
+
+    for (let i = 0; i < photoCount; i++) {
+      const entryName = `DCIM/cleanup_photo_${i}.jpg`;
+      // Use compressible bytes for the corrupt target so AdmZip deflates it and CRC32 check triggers
+      const photoBytes =
+        i === corruptIndex
+          ? Buffer.alloc(1024 * 1024, 0x5a)
+          : crypto.randomBytes(1024 * 1024);
+      zip.addFile(entryName, photoBytes);
+      photosMeta.push({
+        id: `cleanup-photo-${i}`,
+        inspection_id: 'insp-cleanup-001',
+        file_path: entryName,
+        caption: `Cleanup photo ${i}`,
+      });
+    }
+
+    const gpkgPayload = {
+      inspections: [
+        {
+          id: 'insp-cleanup-001',
+          parcel_id: 'PARCEL_MID_BATCH_CLEANUP',
+          access_status: 'full_access',
+          lat: '-33.9250',
+          lng: '18.4250',
+        },
+      ],
+      photos: photosMeta,
+    };
+    const gpkgBytes = Buffer.from(JSON.stringify(gpkgPayload), 'utf8');
+    const gpkgSha = crypto.createHash('sha256').update(gpkgBytes).digest('hex');
+    const manifest = {
+      package_uuid: `cleanup-pkg-${crypto.randomUUID()}`,
+      checksums: { 'survey_data.gpkg': gpkgSha },
+    };
+    zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
+    zip.addFile('survey_data.gpkg', gpkgBytes);
+
+    const zipBuf = Buffer.from(zip.toBuffer());
+    const targetName = `DCIM/cleanup_photo_${corruptIndex}.jpg`;
+    const headerOffset = zipBuf.indexOf(Buffer.from(targetName, 'utf8'));
+    assert.ok(headerOffset > 0, 'Target photo header must exist in zip buffer');
+    // Flip a byte inside the compressed payload right after the local file header filename
+    const payloadOffset = headerOffset + targetName.length + 16;
+    zipBuf[payloadOffset] ^= 0xff;
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/zip',
+        'x-tenant-id': MULTI_TENANT,
+      },
+      body: zipBuf,
+    });
+    assert.equal(res.status, 500, `Mid-batch corrupt photo entry must return 500, got ${res.status}`);
+
+    // Verify zero orphaned photo files remain on disk
+    const remainingFiles = fs.existsSync(MULTI_PHOTO_DIR)
+      ? await fs.promises.readdir(MULTI_PHOTO_DIR)
+      : [];
+    assert.deepEqual(
+      remainingFiles,
+      [],
+      `Mid-batch failure must leave no orphaned photo files, found: ${remainingFiles.join(', ')}`
+    );
+
+    const leakedDirs = await waitForTempDirsCleanup(tmpBefore);
+    assert.deepEqual(leakedDirs, [], `Temp directories leaked after mid-batch error: ${leakedDirs.join(', ')}`);
+  });
+
+  it('pre-validates oversized photo headers before writing any sibling photos to disk', async () => {
+    await fs.promises.rm(MULTI_PHOTO_DIR, { recursive: true, force: true });
+
+    const zip = new AdmZip();
+    zip.addFile('DCIM/preval_ok_0.jpg', crypto.randomBytes(256 * 1024));
+    zip.addFile('DCIM/preval_ok_1.jpg', crypto.randomBytes(256 * 1024));
+    zip.addFile('DCIM/preval_oversize.jpg', Buffer.alloc(11 * 1024 * 1024, 0x42));
+
+    const gpkgPayload = {
+      inspections: [
+        {
+          id: 'insp-preval-001',
+          parcel_id: 'PARCEL_PREVAL_OVERSIZE',
+          access_status: 'full_access',
+          lat: '-33.9251',
+          lng: '18.4251',
+        },
+      ],
+      photos: [
+        { id: 'p0', inspection_id: 'insp-preval-001', file_path: 'DCIM/preval_ok_0.jpg' },
+        { id: 'p1', inspection_id: 'insp-preval-001', file_path: 'DCIM/preval_ok_1.jpg' },
+        { id: 'p2', inspection_id: 'insp-preval-001', file_path: 'DCIM/preval_oversize.jpg' },
+      ],
+    };
+    const gpkgBytes = Buffer.from(JSON.stringify(gpkgPayload), 'utf8');
+    const gpkgSha = crypto.createHash('sha256').update(gpkgBytes).digest('hex');
+    const manifest = {
+      package_uuid: `preval-pkg-${crypto.randomUUID()}`,
+      checksums: { 'survey_data.gpkg': gpkgSha },
+    };
+    zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
+    zip.addFile('survey_data.gpkg', gpkgBytes);
+
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/zip',
+        'x-tenant-id': MULTI_TENANT,
+      },
+      body: zip.toBuffer(),
+    });
+    assert.equal(res.status, 400);
+
+    const remainingFiles = fs.existsSync(MULTI_PHOTO_DIR)
+      ? await fs.promises.readdir(MULTI_PHOTO_DIR)
+      : [];
+    assert.deepEqual(remainingFiles, [], 'Pre-validation rejection must not write any files to disk');
+  });
+});
+
 const DYNAMIC_EXTRACTOR_PY = `
 import json
 import os
