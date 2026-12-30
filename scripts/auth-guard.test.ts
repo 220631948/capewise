@@ -249,3 +249,175 @@ test('guard delegates to the injected resolver with the verified token', async (
   assert.equal(seen.length, 1);
   assert.equal(seen[0], DECODED, 'resolver must receive the verified decoded token');
 });
+
+async function runGuardWithMethod(
+  handler: (req: Request, res: Response, next: (err?: unknown) => void) => unknown,
+  headers: Record<string, string>,
+  method: string,
+  originalUrl: string
+): Promise<RunResult> {
+  const req = { headers, method, originalUrl, baseUrl: '', path: originalUrl } as unknown as Request;
+  const res = makeRes();
+  let nextCalled = false;
+  let nextErr: unknown;
+  let finish!: () => void;
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const originalJson = res.json.bind(res);
+  res.json = (payload: unknown) => {
+    originalJson(payload);
+    finish();
+    return res;
+  };
+  const next = (err?: unknown) => {
+    nextCalled = true;
+    nextErr = err;
+    finish();
+  };
+  const result = handler(req, res as unknown as Response, next);
+  if (result instanceof Promise) {
+    result.then(
+      () => finish(),
+      () => finish()
+    );
+  }
+  await done;
+  return {
+    status: res.headersSent ? res.statusCode : null,
+    body: res.body,
+    auth: (req as AuthedRequest).auth,
+    nextErr,
+    nextCalled,
+  };
+}
+
+test('requireAuth attaches effectiveTarget on GET/HEAD with valid X-View-As-Token and blocks mutating methods with 403', async () => {
+  const adminDeps: AuthGuardDeps = {
+    verifyToken: async () => ({ uid: 'admin-1', email: 'admin@example.com' } as unknown as DecodedIdToken),
+    resolveIdentity: async () => ({
+      uid: 'admin-1',
+      email: 'admin@example.com',
+      role: 'super_admin',
+      isSuperAdmin: true,
+      tenantId: null,
+    }),
+    resolveViewAsSession: async (token, identity) => {
+      if (token !== 'valid-view-as') {
+        return { valid: false, status: 401, code: 'VIEW_AS_INVALID', error: 'Invalid View-As token' };
+      }
+      if (identity.uid !== 'admin-1') {
+        return { valid: false, status: 403, code: 'VIEW_AS_ADMIN_MISMATCH', error: 'Admin mismatch' };
+      }
+      return {
+        valid: true,
+        effectiveTarget: {
+          uid: 'target-1',
+          email: 'target@tenant-a.test',
+          role: 'standard_user',
+          tenantId: 'tenant-a',
+          sessionId: 'sess-1',
+          mode: 'read-only',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          justification: 'SUP-404: inspect',
+        },
+      };
+    },
+  };
+
+  const handler = createRequireAuth(adminDeps);
+
+  // GET allowed and attaches effectiveTarget alongside real admin identity
+  const getOut = await runGuardWithMethod(
+    handler,
+    { authorization: 'Bearer good-token', 'x-view-as-token': 'valid-view-as' },
+    'GET',
+    '/api/view-as/tenant-dashboard'
+  );
+  assert.equal(getOut.status, null);
+  assert.equal(getOut.nextCalled, true);
+  assert.equal(getOut.auth?.identity.uid, 'admin-1');
+  assert.equal(getOut.auth?.effectiveTarget?.uid, 'target-1');
+  assert.equal(getOut.auth?.effectiveTarget?.tenantId, 'tenant-a');
+
+  // HEAD allowed
+  const headOut = await runGuardWithMethod(
+    handler,
+    { authorization: 'Bearer good-token', 'x-view-as-token': 'valid-view-as' },
+    'HEAD',
+    '/api/workspaces'
+  );
+  assert.equal(headOut.status, null);
+  assert.equal(headOut.nextCalled, true);
+
+  // Mutating methods blocked with 403
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    const mutOut = await runGuardWithMethod(
+      handler,
+      { authorization: 'Bearer good-token', 'x-view-as-token': 'valid-view-as' },
+      method,
+      '/api/admin/create-user'
+    );
+    assert.equal(mutOut.status, 403, `${method} must be blocked with 403 during View-As`);
+    assert.equal((mutOut.body as { code?: string }).code, 'VIEW_AS_READ_ONLY');
+    assert.equal(mutOut.nextCalled, false);
+  }
+
+  // POST to stop-impersonation routes is explicitly allowed
+  for (const stopPath of ['/api/auth/stop-impersonation', '/api/stop-impersonation']) {
+    const stopOut = await runGuardWithMethod(
+      handler,
+      { authorization: 'Bearer good-token', 'x-view-as-token': 'valid-view-as' },
+      'POST',
+      stopPath
+    );
+    assert.equal(stopOut.status, null, `POST ${stopPath} must be allowed during View-As`);
+    assert.equal(stopOut.nextCalled, true);
+  }
+
+  // Invalid/expired token returns 401
+  const badTokOut = await runGuardWithMethod(
+    handler,
+    { authorization: 'Bearer good-token', 'x-view-as-token': 'expired-token' },
+    'GET',
+    '/api/workspaces'
+  );
+  assert.equal(badTokOut.status, 401);
+  assert.equal(badTokOut.nextCalled, false);
+});
+
+test('requireAuth rejects X-View-As-Token immediately when admin role has been revoked', async () => {
+  const revokedAdminDeps: AuthGuardDeps = {
+    verifyToken: async () => ({ uid: 'admin-1', email: 'admin@example.com' } as unknown as DecodedIdToken),
+    resolveIdentity: async () => ({
+      uid: 'admin-1',
+      email: 'admin@example.com',
+      role: 'standard_user',
+      isSuperAdmin: false,
+      tenantId: 'tenant-a',
+    }),
+    resolveViewAsSession: async () => ({
+      valid: true,
+      effectiveTarget: {
+        uid: 'target-1',
+        email: 'target@tenant-a.test',
+        role: 'standard_user',
+        tenantId: 'tenant-a',
+        sessionId: 'sess-1',
+        mode: 'read-only',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        justification: 'SUP-404: inspect',
+      },
+    }),
+  };
+
+  const out = await runGuardWithMethod(
+    createRequireAuth(revokedAdminDeps),
+    { authorization: 'Bearer good-token', 'x-view-as-token': 'valid-view-as' },
+    'GET',
+    '/api/workspaces'
+  );
+  assert.equal(out.status, 403);
+  assert.equal((out.body as { code?: string }).code, 'VIEW_AS_UNAUTHORIZED');
+  assert.equal(out.nextCalled, false);
+});
