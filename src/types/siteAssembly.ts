@@ -153,6 +153,38 @@ export interface SiteAssemblyScenarioOverrides {
   maxCoveragePercent?: number | null;
 }
 
+export interface SiteAssemblySummary {
+  id: string;
+  tenantId: string;
+  ownerUid?: string;
+  createdByUid: string;
+  projectId: string | null;
+  title: string;
+  parcelCount: number;
+  combinedAreaSqm: number;
+  asIsZoningCode: string;
+  proposedZoningCode: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteAssemblyDetailPayload {
+  tenantId: string;
+  ownerUid?: string;
+  createdByUid?: string;
+  parcels: AssembledParcel[];
+  mergedGeometry: Feature<Polygon | MultiPolygon> | null;
+  combinedPerimeterMeters: number;
+  asIsScenario: BulkScenario;
+  proposedScenario: BulkScenario;
+  proposedOverrides?: SiteAssemblyScenarioOverrides;
+  comparison: ScenarioComparison;
+  proformaInputs?: DevelopmentProformaInputs;
+  proformaSummary?: DevelopmentProformaSummary;
+  feasibilityReport?: StatutoryFeasibilityReport;
+  updatedAt?: string;
+}
+
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;

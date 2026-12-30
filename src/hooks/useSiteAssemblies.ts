@@ -9,12 +9,15 @@
  *   statutory feasibility reports.
  *
  * RESPONSIBILITIES:
- *   - Subscribe to tenant-scoped `site_assemblies` documents via
- *     useTenantFirestoreCollection
+ *   - Subscribe to bounded tenant-scoped `site_assemblies` summary documents via
+ *     useTenantFirestoreCollection (ordered by updatedAt desc with limit)
  *   - Validate EPSG:4326 [longitude, latitude] geometries and reject [0, 0]
  *     coordinates before persisting
- *   - Serialize GeoJSON polygon geometries to JSON strings on write (avoiding
- *     Firestore's nested-array restriction) and parse them back on read
+ *   - Store lightweight summary metadata in `/site_assemblies/{assemblyId}` and
+ *     heavy GeoJSON/proforma/report payloads in
+ *     `/site_assemblies/{assemblyId}/payload/detail` atomically via writeBatch
+ *   - Fetch and deserialize single-scenario detail payloads on demand via
+ *     loadAssemblyDetail(id) with fallback to legacy monolithic parent documents
  *   - Enforce tenantId and ownerUid metadata matching firestore.rules
  *   - Provide optimistic create, update, and delete mutations with rollback
  *
@@ -23,29 +26,38 @@
  *   named development scenarios across browser sessions.
  *
  * KEY ELEMENTS:
+ *   - DEFAULT_SITE_ASSEMBLIES_LIMIT
  *   - NewSiteAssemblyInput, SiteAssemblyUpdateInput, UseSiteAssembliesOptions
  *   - serializeAssemblyForFirestore, deserializeAssemblyFromFirestore
+ *   - serializeAssemblySummaryForFirestore, serializeAssemblyDetailForFirestore
+ *   - splitAssemblyForFirestore, extractAssemblySummary, hydrateAssemblyDetail
  *   - assertValidSiteAssemblyId
  *   - useSiteAssemblies(projectId?, options?)
  *
  * DEPENDENCIES:
- *   - react (useMemo)
- *   - firebase/firestore (doc, deleteDoc, serverTimestamp)
- *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - react (useMemo, useCallback)
+ *   - firebase/firestore (doc, getDoc, serverTimestamp)
+ *   - @/lib/safeFirestore (commitBatchOperations, BatchWriteOperation)
  *   - @/lib/firebase (db)
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/lib/firestoreUtils (sanitizeForFirestore)
+ *   - @/lib/firestoreRetry (withFirestoreRetry)
  *   - @/hooks/useTenantFirestoreCollection (useTenantFirestoreCollection)
  *   - @/services/siteAssemblyService (assertValidAssemblyGeometries)
- *   - @/types/siteAssembly (AssembledParcel, SiteAssemblyProject)
+ *   - @/types/siteAssembly (AssembledParcel, SiteAssemblyProject, SiteAssemblySummary)
  *
  * DATA FLOW:
  *   Input:
  *     Optional projectId filter, hook options, authenticated user tenant context
  *   Output:
- *     assemblies list + createAssembly, updateAssembly, deleteAssembly, fetchAssemblies
+ *     assemblies summary list + loadAssemblyDetail, createAssembly,
+ *     updateAssembly, deleteAssembly, fetchAssemblies
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Split scenario summary metadata from on-demand
+ *     `/site_assemblies/{assemblyId}/payload/detail` documents using atomic
+ *     writeBatch commits, bounded orderBy/limit list queries, zero-parse list
+ *     snapshots, and legacy monolithic fallback in loadAssemblyDetail.
  *   - 2026-12-28: Created for Site Assembly Studio scenario persistence in
  *     the tenant-isolated `site_assemblies` Firestore collection.
  *
@@ -57,19 +69,33 @@
  * ============================================================
  */
 
-import { useMemo } from 'react';
-import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { useMemo, useCallback } from 'react';
+import { doc, getDoc, serverTimestamp } from 'firebase/firestore';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import { commitBatchOperations, type BatchWriteOperation } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
+import { withFirestoreRetry } from '@/lib/firestoreRetry';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 import { assertValidAssemblyGeometries } from '@/services/siteAssemblyService';
-import type { AssembledParcel, SiteAssemblyProject } from '@/types/siteAssembly';
+import type {
+  AssembledParcel,
+  SiteAssemblyProject,
+  SiteAssemblySummary,
+} from '@/types/siteAssembly';
+
+export const DEFAULT_SITE_ASSEMBLIES_LIMIT = 25;
+
+export interface UseSiteAssembliesDeps {
+  commitBatchOperations?: typeof commitBatchOperations;
+  getDoc?: typeof getDoc;
+}
 
 export interface UseSiteAssembliesOptions {
   enabled?: boolean;
+  limit?: number;
+  deps?: UseSiteAssembliesDeps;
 }
 
 export type NewSiteAssemblyInput = Omit<
@@ -83,9 +109,52 @@ interface SerializedAssembledParcel extends Omit<AssembledParcel, 'geometry'> {
   geometry: string | Feature<Polygon | MultiPolygon>;
 }
 
-interface RawSiteAssemblyDocument extends Omit<SiteAssemblyProject, 'parcels' | 'mergedGeometry'> {
+export interface RawSiteAssemblyDocument {
+  id: string;
+  tenantId: string;
+  ownerUid?: string;
+  createdByUid: string;
+  projectId: string | null;
+  title: string;
+  parcelCount?: number;
+  combinedAreaSqm: number;
+  asIsZoningCode?: string;
+  proposedZoningCode?: string;
+  createdAt: string;
+  updatedAt: string;
+  description?: string;
+  parcels?: SerializedAssembledParcel[];
+  combinedPerimeterMeters?: number;
+  mergedGeometry?: string | Feature<Polygon | MultiPolygon> | null;
+  asIsScenario?: SiteAssemblyProject['asIsScenario'];
+  proposedScenario?: SiteAssemblyProject['proposedScenario'];
+  proposedOverrides?: SiteAssemblyProject['proposedOverrides'];
+  comparison?: SiteAssemblyProject['comparison'];
+  proformaInputs?: SiteAssemblyProject['proformaInputs'];
+  proformaSummary?: SiteAssemblyProject['proformaSummary'];
+  feasibilityReport?: SiteAssemblyProject['feasibilityReport'];
+}
+
+export interface RawSiteAssemblyDetailDocument {
+  tenantId?: string;
+  ownerUid?: string;
+  createdByUid?: string;
   parcels?: SerializedAssembledParcel[];
   mergedGeometry?: string | Feature<Polygon | MultiPolygon> | null;
+  combinedPerimeterMeters?: number;
+  asIsScenario?: SiteAssemblyProject['asIsScenario'];
+  proposedScenario?: SiteAssemblyProject['proposedScenario'];
+  proposedOverrides?: SiteAssemblyProject['proposedOverrides'];
+  comparison?: SiteAssemblyProject['comparison'];
+  proformaInputs?: SiteAssemblyProject['proformaInputs'];
+  proformaSummary?: SiteAssemblyProject['proformaSummary'];
+  feasibilityReport?: SiteAssemblyProject['feasibilityReport'];
+  updatedAt?: unknown;
+}
+
+export interface SplitSiteAssemblyPayloads {
+  summary: Record<string, unknown>;
+  detail: Record<string, unknown>;
 }
 
 export function assertValidSiteAssemblyId(id: unknown): asserts id is string {
@@ -140,6 +209,170 @@ export function serializeAssemblyForFirestore<
   return sanitizeForFirestore(serialized);
 }
 
+export type SiteAssemblySummaryWriteInput = Partial<
+  Omit<SiteAssemblySummary, 'createdAt' | 'updatedAt'>
+> & {
+  createdAt?: unknown;
+  updatedAt?: unknown;
+};
+
+/**
+ * Builds the lightweight summary payload stored in `/site_assemblies/{assemblyId}`.
+ */
+export function serializeAssemblySummaryForFirestore(
+  input: SiteAssemblySummaryWriteInput,
+): Record<string, unknown> {
+  const summary: Record<string, unknown> = {};
+  if (input.id !== undefined) summary.id = input.id;
+  if (input.tenantId !== undefined) summary.tenantId = input.tenantId;
+  if (input.ownerUid !== undefined) summary.ownerUid = input.ownerUid;
+  if (input.createdByUid !== undefined) summary.createdByUid = input.createdByUid;
+  if (input.projectId !== undefined) summary.projectId = input.projectId;
+  if (input.title !== undefined) summary.title = input.title;
+  if (input.parcelCount !== undefined) summary.parcelCount = input.parcelCount;
+  if (input.combinedAreaSqm !== undefined) summary.combinedAreaSqm = input.combinedAreaSqm;
+  if (input.asIsZoningCode !== undefined) summary.asIsZoningCode = input.asIsZoningCode;
+  if (input.proposedZoningCode !== undefined) summary.proposedZoningCode = input.proposedZoningCode;
+  if (input.createdAt !== undefined) summary.createdAt = input.createdAt;
+  if (input.updatedAt !== undefined) summary.updatedAt = input.updatedAt;
+
+  return sanitizeForFirestore(summary);
+}
+
+/**
+ * Builds the heavy detail payload stored in `/site_assemblies/{assemblyId}/payload/detail`.
+ * Preserves EPSG:4326 Null-Island [0, 0] validation and JSON-string geometry serialization.
+ */
+export function serializeAssemblyDetailForFirestore(
+  input: Partial<
+    Pick<
+      SiteAssemblyProject,
+      | 'tenantId'
+      | 'ownerUid'
+      | 'createdByUid'
+      | 'parcels'
+      | 'mergedGeometry'
+      | 'combinedPerimeterMeters'
+      | 'asIsScenario'
+      | 'proposedScenario'
+      | 'proposedOverrides'
+      | 'comparison'
+      | 'proformaInputs'
+      | 'proformaSummary'
+      | 'feasibilityReport'
+    >
+  > & { updatedAt?: unknown },
+): Record<string, unknown> {
+  const detail: Record<string, unknown> = {};
+  if (input.tenantId !== undefined) detail.tenantId = input.tenantId;
+  if (input.ownerUid !== undefined) detail.ownerUid = input.ownerUid;
+  if (input.createdByUid !== undefined) detail.createdByUid = input.createdByUid;
+  if (input.parcels !== undefined) detail.parcels = input.parcels;
+  if (input.mergedGeometry !== undefined) detail.mergedGeometry = input.mergedGeometry;
+  if (input.combinedPerimeterMeters !== undefined) {
+    detail.combinedPerimeterMeters = input.combinedPerimeterMeters;
+  }
+  if (input.asIsScenario !== undefined) detail.asIsScenario = input.asIsScenario;
+  if (input.proposedScenario !== undefined) detail.proposedScenario = input.proposedScenario;
+  if (input.proposedOverrides !== undefined) detail.proposedOverrides = input.proposedOverrides;
+  if (input.comparison !== undefined) detail.comparison = input.comparison;
+  if (input.proformaInputs !== undefined) detail.proformaInputs = input.proformaInputs;
+  if (input.proformaSummary !== undefined) detail.proformaSummary = input.proformaSummary;
+  if (input.feasibilityReport !== undefined) detail.feasibilityReport = input.feasibilityReport;
+  if (input.updatedAt !== undefined) detail.updatedAt = input.updatedAt;
+
+  return serializeAssemblyForFirestore(
+    detail as Partial<Pick<SiteAssemblyProject, 'parcels' | 'mergedGeometry'>>,
+  );
+}
+
+/**
+ * Splits a full site assembly scenario into its lightweight parent summary document
+ * and its on-demand child detail payload document.
+ */
+export function splitAssemblyForFirestore(
+  input: NewSiteAssemblyInput & {
+    id: string;
+    tenantId: string;
+    ownerUid: string;
+    createdByUid: string;
+    createdAt: unknown;
+    updatedAt: unknown;
+  },
+): SplitSiteAssemblyPayloads {
+  const summary = serializeAssemblySummaryForFirestore({
+    id: input.id,
+    tenantId: input.tenantId,
+    ownerUid: input.ownerUid,
+    createdByUid: input.createdByUid,
+    projectId: input.projectId,
+    title: input.title,
+    parcelCount: input.parcels.length,
+    combinedAreaSqm: input.combinedAreaSqm,
+    asIsZoningCode: input.asIsScenario.zoningCode,
+    proposedZoningCode: input.proposedScenario.zoningCode,
+    createdAt: input.createdAt,
+    updatedAt: input.updatedAt,
+  });
+
+  const detail = serializeAssemblyDetailForFirestore({
+    tenantId: input.tenantId,
+    ownerUid: input.ownerUid,
+    createdByUid: input.createdByUid,
+    parcels: input.parcels,
+    mergedGeometry: input.mergedGeometry,
+    combinedPerimeterMeters: input.combinedPerimeterMeters,
+    asIsScenario: input.asIsScenario,
+    proposedScenario: input.proposedScenario,
+    proposedOverrides: input.proposedOverrides,
+    comparison: input.comparison,
+    proformaInputs: input.proformaInputs,
+    proformaSummary: input.proformaSummary,
+    feasibilityReport: input.feasibilityReport,
+    updatedAt: input.updatedAt,
+  });
+
+  return { summary, detail };
+}
+
+/**
+ * Extracts a lightweight `SiteAssemblySummary` from either a new split summary
+ * document or a legacy monolithic document without running `JSON.parse` on geometries.
+ */
+export function extractAssemblySummary(rawDoc: RawSiteAssemblyDocument): SiteAssemblySummary {
+  const parcelCount =
+    typeof rawDoc.parcelCount === 'number' && Number.isFinite(rawDoc.parcelCount)
+      ? rawDoc.parcelCount
+      : Array.isArray(rawDoc.parcels)
+        ? rawDoc.parcels.length
+        : 0;
+
+  const asIsZoningCode =
+    typeof rawDoc.asIsZoningCode === 'string' && rawDoc.asIsZoningCode.length > 0
+      ? rawDoc.asIsZoningCode
+      : rawDoc.asIsScenario?.zoningCode || 'SR1';
+
+  const proposedZoningCode =
+    typeof rawDoc.proposedZoningCode === 'string' && rawDoc.proposedZoningCode.length > 0
+      ? rawDoc.proposedZoningCode
+      : rawDoc.proposedScenario?.zoningCode || 'MU2';
+
+  return {
+    id: rawDoc.id,
+    tenantId: rawDoc.tenantId,
+    ...(rawDoc.ownerUid ? { ownerUid: rawDoc.ownerUid } : {}),
+    createdByUid: rawDoc.createdByUid ?? rawDoc.ownerUid ?? '',
+    projectId: rawDoc.projectId ?? null,
+    title: rawDoc.title ?? '',
+    parcelCount,
+    combinedAreaSqm: typeof rawDoc.combinedAreaSqm === 'number' ? rawDoc.combinedAreaSqm : 0,
+    asIsZoningCode,
+    proposedZoningCode,
+    createdAt: rawDoc.createdAt ?? '',
+    updatedAt: rawDoc.updatedAt ?? '',
+  };
+}
+
 /**
  * Hydrates a Firestore `site_assemblies` document back into a typed
  * `SiteAssemblyProject` with parsed EPSG:4326 GeoJSON features.
@@ -161,15 +394,75 @@ export function deserializeAssemblyFromFirestore(
     : [];
 
   return {
-    ...rawDoc,
+    ...(rawDoc as unknown as SiteAssemblyProject),
     parcels,
     mergedGeometry: parseGeoJsonFeature(rawDoc.mergedGeometry),
   };
 }
 
+/**
+ * Hydrates a single scenario from its parent summary document and child
+ * `/payload/detail` document, falling back to inline `parcels` on legacy
+ * monolithic parent documents when no detail document exists.
+ */
+export function hydrateAssemblyDetail(
+  summaryDoc: RawSiteAssemblyDocument | null,
+  detailDoc: RawSiteAssemblyDetailDocument | null,
+): SiteAssemblyProject | null {
+  if (detailDoc) {
+    const merged: RawSiteAssemblyDocument = {
+      ...(summaryDoc ?? {
+        id: '',
+        tenantId: detailDoc.tenantId ?? '',
+        createdByUid: detailDoc.createdByUid ?? detailDoc.ownerUid ?? '',
+        projectId: null,
+        title: '',
+        combinedAreaSqm: 0,
+        createdAt: '',
+        updatedAt: '',
+      }),
+      ...detailDoc,
+      id: summaryDoc?.id ?? '',
+      tenantId: summaryDoc?.tenantId ?? detailDoc.tenantId ?? '',
+      createdByUid:
+        summaryDoc?.createdByUid ?? detailDoc.createdByUid ?? detailDoc.ownerUid ?? '',
+      projectId: summaryDoc?.projectId ?? null,
+      title: summaryDoc?.title ?? '',
+      combinedAreaSqm: summaryDoc?.combinedAreaSqm ?? 0,
+      createdAt: summaryDoc?.createdAt ?? '',
+      updatedAt: summaryDoc?.updatedAt ?? '',
+    };
+    return deserializeAssemblyFromFirestore(merged);
+  }
+
+  if (summaryDoc && Array.isArray(summaryDoc.parcels)) {
+    return deserializeAssemblyFromFirestore(summaryDoc);
+  }
+
+  return null;
+}
+
+function hasDetailFields(updates: SiteAssemblyUpdateInput): boolean {
+  return (
+    updates.parcels !== undefined ||
+    updates.mergedGeometry !== undefined ||
+    updates.combinedPerimeterMeters !== undefined ||
+    updates.asIsScenario !== undefined ||
+    updates.proposedScenario !== undefined ||
+    updates.proposedOverrides !== undefined ||
+    updates.comparison !== undefined ||
+    updates.proformaInputs !== undefined ||
+    updates.proformaSummary !== undefined ||
+    updates.feasibilityReport !== undefined
+  );
+}
+
 export function useSiteAssemblies(projectId?: string, options?: UseSiteAssembliesOptions) {
   const { user = null } = useOptionalAuth() ?? {};
   const enabled = options?.enabled ?? true;
+  const queryLimit = options?.limit ?? DEFAULT_SITE_ASSEMBLIES_LIMIT;
+  const commitBatchFn = options?.deps?.commitBatchOperations ?? commitBatchOperations;
+  const getDocFn = options?.deps?.getDoc ?? getDoc;
 
   const {
     items: rawAssemblies,
@@ -182,12 +475,70 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     listenerPrefix: 'site-assemblies',
     errorFallback: 'Failed to load saved site assemblies.',
     filters: [{ field: 'projectId', value: projectId }],
+    orderBy: { field: 'updatedAt', direction: 'desc' },
+    limit: queryLimit,
     enabled,
   });
 
-  const assemblies = useMemo<SiteAssemblyProject[]>(
-    () => rawAssemblies.map(deserializeAssemblyFromFirestore),
+  const assemblies = useMemo<SiteAssemblySummary[]>(
+    () => rawAssemblies.map(extractAssemblySummary),
     [rawAssemblies],
+  );
+
+  const loadAssemblyDetail = useCallback(
+    async (id: string): Promise<SiteAssemblyProject> => {
+      assertValidSiteAssemblyId(id);
+
+      const cachedSummary = rawAssemblies.find((item) => item.id === id) ?? null;
+      const detailRef = doc(db, 'site_assemblies', id, 'payload', 'detail');
+      const detailSnap = await withFirestoreRetry(() => getDocFn(detailRef));
+
+      if (detailSnap.exists()) {
+        let parentDoc = cachedSummary;
+        if (!parentDoc) {
+          const parentSnap = await withFirestoreRetry(() =>
+            getDocFn(doc(db, 'site_assemblies', id)),
+          );
+          if (parentSnap.exists()) {
+            parentDoc = {
+              id: parentSnap.id,
+              ...(parentSnap.data() as Omit<RawSiteAssemblyDocument, 'id'>),
+            };
+          }
+        }
+        const hydrated = hydrateAssemblyDetail(
+          parentDoc,
+          detailSnap.data() as RawSiteAssemblyDetailDocument,
+        );
+        if (hydrated) {
+          return { ...hydrated, id };
+        }
+      }
+
+      if (cachedSummary && Array.isArray(cachedSummary.parcels)) {
+        const legacyHydrated = hydrateAssemblyDetail(cachedSummary, null);
+        if (legacyHydrated) {
+          return legacyHydrated;
+        }
+      }
+
+      const parentSnap = await withFirestoreRetry(() =>
+        getDocFn(doc(db, 'site_assemblies', id)),
+      );
+      if (parentSnap.exists()) {
+        const parentDoc: RawSiteAssemblyDocument = {
+          id: parentSnap.id,
+          ...(parentSnap.data() as Omit<RawSiteAssemblyDocument, 'id'>),
+        };
+        const legacyHydrated = hydrateAssemblyDetail(parentDoc, null);
+        if (legacyHydrated) {
+          return legacyHydrated;
+        }
+      }
+
+      throw new Error('Scenario details could not be found.');
+    },
+    [rawAssemblies, getDocFn],
   );
 
   const createAssembly = async (input: NewSiteAssemblyInput): Promise<string> => {
@@ -207,12 +558,16 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     const nowIso = new Date().toISOString();
 
     const optimisticRecord: RawSiteAssemblyDocument = {
-      ...input,
-      title: trimmedTitle,
       id,
       tenantId,
       ownerUid: user.uid,
       createdByUid: user.uid,
+      projectId: input.projectId,
+      title: trimmedTitle,
+      parcelCount: input.parcels.length,
+      combinedAreaSqm: input.combinedAreaSqm,
+      asIsZoningCode: input.asIsScenario.zoningCode,
+      proposedZoningCode: input.proposedScenario.zoningCode,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -220,7 +575,7 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     setRawAssemblies((prev) => [optimisticRecord, ...prev]);
 
     try {
-      const firestorePayload = serializeAssemblyForFirestore({
+      const { summary, detail } = splitAssemblyForFirestore({
         ...input,
         title: trimmedTitle,
         id,
@@ -230,7 +585,17 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await setDoc(doc(db, 'site_assemblies', id), firestorePayload);
+
+      const operations: BatchWriteOperation[] = [
+        { type: 'set', reference: doc(db, 'site_assemblies', id), data: summary },
+        {
+          type: 'set',
+          reference: doc(db, 'site_assemblies', id, 'payload', 'detail'),
+          data: detail,
+        },
+      ];
+
+      await commitBatchFn(db, operations);
       return id;
     } catch (err) {
       setRawAssemblies((prev) => prev.filter((item) => item.id !== id));
@@ -260,26 +625,112 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     }
 
     const previous = rawAssemblies.find((item) => item.id === id) ?? null;
+    const tenantId = previous?.tenantId || user.tenantId || user.uid;
+    const ownerUid = previous?.ownerUid || user.uid;
+    const createdByUid = previous?.createdByUid || user.uid;
     const nowIso = new Date().toISOString();
+
+    const optimisticSummaryPatch: Partial<RawSiteAssemblyDocument> = {
+      ...(normalizedUpdates.projectId !== undefined
+        ? { projectId: normalizedUpdates.projectId }
+        : {}),
+      ...(normalizedUpdates.title !== undefined ? { title: normalizedUpdates.title } : {}),
+      ...(normalizedUpdates.parcels !== undefined
+        ? { parcelCount: normalizedUpdates.parcels.length }
+        : {}),
+      ...(normalizedUpdates.combinedAreaSqm !== undefined
+        ? { combinedAreaSqm: normalizedUpdates.combinedAreaSqm }
+        : {}),
+      ...(normalizedUpdates.asIsScenario?.zoningCode !== undefined
+        ? { asIsZoningCode: normalizedUpdates.asIsScenario.zoningCode }
+        : {}),
+      ...(normalizedUpdates.proposedScenario?.zoningCode !== undefined
+        ? { proposedZoningCode: normalizedUpdates.proposedScenario.zoningCode }
+        : {}),
+      updatedAt: nowIso,
+    };
 
     setRawAssemblies((prev) =>
       prev.map((item) =>
         item.id === id
-          ? ({
+          ? {
               ...item,
-              ...normalizedUpdates,
-              updatedAt: nowIso,
-            } as RawSiteAssemblyDocument)
+              ...optimisticSummaryPatch,
+            }
           : item,
       ),
     );
 
     try {
-      const firestorePayload = serializeAssemblyForFirestore({
-        ...normalizedUpdates,
+      const summaryUpdate = serializeAssemblySummaryForFirestore({
+        ...(normalizedUpdates.projectId !== undefined
+          ? { projectId: normalizedUpdates.projectId }
+          : {}),
+        ...(normalizedUpdates.title !== undefined ? { title: normalizedUpdates.title } : {}),
+        ...(normalizedUpdates.parcels !== undefined
+          ? { parcelCount: normalizedUpdates.parcels.length }
+          : {}),
+        ...(normalizedUpdates.combinedAreaSqm !== undefined
+          ? { combinedAreaSqm: normalizedUpdates.combinedAreaSqm }
+          : {}),
+        ...(normalizedUpdates.asIsScenario?.zoningCode !== undefined
+          ? { asIsZoningCode: normalizedUpdates.asIsScenario.zoningCode }
+          : {}),
+        ...(normalizedUpdates.proposedScenario?.zoningCode !== undefined
+          ? { proposedZoningCode: normalizedUpdates.proposedScenario.zoningCode }
+          : {}),
         updatedAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'site_assemblies', id), firestorePayload);
+
+      const operations: BatchWriteOperation[] = [
+        { type: 'update', reference: doc(db, 'site_assemblies', id), data: summaryUpdate },
+      ];
+
+      if (hasDetailFields(normalizedUpdates)) {
+        const detailUpdate = serializeAssemblyDetailForFirestore({
+          tenantId,
+          ownerUid,
+          createdByUid,
+          ...(normalizedUpdates.parcels !== undefined ? { parcels: normalizedUpdates.parcels } : {}),
+          ...(normalizedUpdates.mergedGeometry !== undefined
+            ? { mergedGeometry: normalizedUpdates.mergedGeometry }
+            : {}),
+          ...(normalizedUpdates.combinedPerimeterMeters !== undefined
+            ? { combinedPerimeterMeters: normalizedUpdates.combinedPerimeterMeters }
+            : {}),
+          ...(normalizedUpdates.asIsScenario !== undefined
+            ? { asIsScenario: normalizedUpdates.asIsScenario }
+            : {}),
+          ...(normalizedUpdates.proposedScenario !== undefined
+            ? { proposedScenario: normalizedUpdates.proposedScenario }
+            : {}),
+          ...(normalizedUpdates.proposedOverrides !== undefined
+            ? { proposedOverrides: normalizedUpdates.proposedOverrides }
+            : {}),
+          ...(normalizedUpdates.comparison !== undefined
+            ? { comparison: normalizedUpdates.comparison }
+            : {}),
+          ...(normalizedUpdates.proformaInputs !== undefined
+            ? { proformaInputs: normalizedUpdates.proformaInputs }
+            : {}),
+          ...(normalizedUpdates.proformaSummary !== undefined
+            ? { proformaSummary: normalizedUpdates.proformaSummary }
+            : {}),
+          ...(normalizedUpdates.feasibilityReport !== undefined
+            ? { feasibilityReport: normalizedUpdates.feasibilityReport }
+            : {}),
+          updatedAt: serverTimestamp(),
+        });
+
+        operations.push({
+          type: 'set',
+          reference: doc(db, 'site_assemblies', id, 'payload', 'detail'),
+          data: detailUpdate,
+          options: { merge: true },
+        });
+      }
+
+      await commitBatchFn(db, operations);
     } catch (err) {
       if (previous) {
         setRawAssemblies((prev) => prev.map((item) => (item.id === id ? previous : item)));
@@ -298,7 +749,11 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     setRawAssemblies((prev) => prev.filter((item) => item.id !== id));
 
     try {
-      await deleteDoc(doc(db, 'site_assemblies', id));
+      const operations: BatchWriteOperation[] = [
+        { type: 'delete', reference: doc(db, 'site_assemblies', id, 'payload', 'detail') },
+        { type: 'delete', reference: doc(db, 'site_assemblies', id) },
+      ];
+      await commitBatchFn(db, operations);
     } catch (err) {
       if (removed) {
         setRawAssemblies(prevSnapshot);
@@ -312,6 +767,7 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     isLoading,
     error,
     fetchAssemblies,
+    loadAssemblyDetail,
     createAssembly,
     updateAssembly,
     deleteAssembly,

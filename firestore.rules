@@ -407,6 +407,42 @@ service cloud.firestore {
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
       allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+
+      match /payload/{docId} {
+        allow read: if isDocTenantMember();
+        allow create: if isRequestTenantMatch()
+          && (isRequestOwnerMatch() || isTenantAdmin(request.resource.data.get('tenantId', '')))
+          && (
+            isSuperAdmin() ||
+            getAfter(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == request.resource.data.get('tenantId', '')
+          );
+        allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged()
+          && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))
+          && (
+            isSuperAdmin() ||
+            get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == resource.data.get('tenantId', '')
+          );
+        allow delete: if (
+          resource != null &&
+          isDocTenantMember() &&
+          (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))
+        ) || (
+          resource == null &&
+          exists(/databases/$(database)/documents/site_assemblies/$(assemblyId)) &&
+          (
+            isSuperAdmin() ||
+            (
+              get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('ownerUid', '') == request.auth.uid &&
+              (
+                get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == '' ||
+                get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == request.auth.uid ||
+                get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+              )
+            ) ||
+            isTenantAdmin(get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', ''))
+          )
+        );
+      }
     }
 
     // ─── Drawings ────────────────────────────────────────────────────

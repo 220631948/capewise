@@ -431,4 +431,52 @@ describe('commitBatchOperations', () => {
       /\[SafeFirestore Error\] Operation: write, Path: deals\/deal-1/,
     );
   });
+
+  test('commits delete operations atomically alongside set and update operations', async () => {
+    const deletedPaths: string[] = [];
+    const setPaths: string[] = [];
+    let commits = 0;
+
+    const committed = await commitBatchOperations(
+      {} as Firestore,
+      [
+        {
+          type: 'set',
+          reference: { path: 'site_assemblies/asm-1' } as unknown as DocumentReference,
+          data: { title: 'Test' },
+        },
+        {
+          type: 'delete',
+          reference: { path: 'site_assemblies/asm-1/payload/detail' } as unknown as DocumentReference,
+        },
+      ],
+      FIRESTORE_BATCH_CHUNK_SIZE,
+      {
+        waitForAuth: async () => {},
+        getUser: () => ({ uid: 'user-1', tenantId: 'tenant-1' }),
+        createBatch: () => {
+          const batch: Pick<WriteBatch, 'set' | 'update' | 'delete' | 'commit'> = {
+            set: (ref: unknown) => {
+              setPaths.push((ref as { path: string }).path);
+              return batch as unknown as WriteBatch;
+            },
+            update: () => batch as unknown as WriteBatch,
+            delete: (ref: unknown) => {
+              deletedPaths.push((ref as { path: string }).path);
+              return batch as unknown as WriteBatch;
+            },
+            commit: async () => {
+              commits += 1;
+            },
+          };
+          return batch;
+        },
+      },
+    );
+
+    assert.equal(committed, 1);
+    assert.equal(commits, 1);
+    assert.deepEqual(setPaths, ['site_assemblies/asm-1']);
+    assert.deepEqual(deletedPaths, ['site_assemblies/asm-1/payload/detail']);
+  });
 });

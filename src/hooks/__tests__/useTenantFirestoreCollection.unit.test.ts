@@ -35,7 +35,9 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { db } from '@/lib/firebase';
 import {
+  buildTenantCollectionQuery,
   buildTenantFilterClauses,
   formatTenantListenerId,
 } from '../useTenantFirestoreCollection';
@@ -140,5 +142,28 @@ describe('formatTenantListenerId', () => {
       formatTenantListenerId('annotations', 'tenant-3', ['proj-1', 'target-9']),
       'annotations-tenant-3-proj-1-target-9',
     );
+  });
+});
+
+describe('buildTenantCollectionQuery', () => {
+  test('applies optional orderBy and limit query constraints when provided', () => {
+    const unbounded = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-1');
+    const bounded = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-1',
+      [{ field: 'projectId', value: 'proj-42' }],
+      { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
+    );
+
+    const unboundedInternal = (unbounded as unknown as { _query?: { explicitOrderBy?: unknown[]; limit?: number | null } })._query;
+    const boundedInternal = (bounded as unknown as { _query?: { explicitOrderBy?: Array<{ field?: { canonicalString?: () => string }; dir?: string }>; limit?: number | null } })._query;
+
+    assert.ok(unboundedInternal, 'expected internal Firestore query representation');
+    assert.ok(boundedInternal, 'expected internal Firestore query representation');
+    assert.equal(unboundedInternal.limit, null);
+    assert.equal(boundedInternal.limit, 25);
+    assert.equal(boundedInternal.explicitOrderBy?.length, 1);
+    assert.equal(boundedInternal.explicitOrderBy?.[0]?.dir, 'desc');
   });
 });
