@@ -85,6 +85,30 @@ import {
   NULL_ISLAND_EPSILON_1E3,
   isValidLngLat,
 } from '@/utils/coordinateGuards';
+import {
+  DOSSIER_CADASTRAL_SOURCE,
+  DOSSIER_STATUTORY_DISCLAIMER,
+  PROVINCIAL_FARM_CADASTRAL_SOURCE,
+  PROVINCIAL_FARM_STATUTORY_DISCLAIMER,
+} from '@/services/dossierStatutoryConstants';
+import {
+  evaluateAgriculturalCompliance,
+  type AgriculturalComplianceAssessment,
+} from '@/services/agriculturalComplianceService';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
+
+export type DossierJurisdictionMode = 'coct_urban' | 'provincial_farm';
+
+export interface ProvincialFarmMetadata {
+  prclKey: string | null;
+  farmName: string | null;
+  portionNo: string | null;
+  rdName: string | null;
+  district: string | null;
+  municipality: string | null;
+  csgLink: string | null;
+  areaM2: number | null;
+}
 
 export type DossierRiskTrend = 'High' | 'Moderate' | 'Low' | 'unknown';
 
@@ -103,6 +127,8 @@ export interface DossierDataQuality {
 }
 
 export interface DossierModel {
+  jurisdictionMode: DossierJurisdictionMode;
+  omitUrbanSections: boolean;
   erfNumber: string;
   allotmentArea: string;
   zoningCode: string;
@@ -113,6 +139,10 @@ export interface DossierModel {
   distanceToCoastKm: number | null;
   history: DossierHistoryPoint[];
   dataQuality: DossierDataQuality;
+  farmMetadata: ProvincialFarmMetadata | null;
+  agriculturalCompliance: AgriculturalComplianceAssessment | null;
+  statutoryDisclaimer: string;
+  cadastralSource: string;
 }
 
 /**
@@ -132,8 +162,10 @@ const OFFICIAL_VALUE_KEYS = [
   'marketValue',
 ] as const;
 
-/** Parcel keys that may carry the erf extent area (square metres). */
+/** Parcel keys that may carry the erf or farm extent area (square metres). */
 const AREA_KEYS = [
+  'AREA_M2',
+  'GEOM_AREA',
   'SHAPE_Area',
   'Shape_Area',
   'Shape__Area',
@@ -218,23 +250,68 @@ function readExplicitSeries(source: any): { year: number; value: number }[] | nu
 export function buildDossierModel(properties: any, lngLat: [number, number]): DossierModel {
   void lngLat;
   const source = properties && typeof properties === 'object' ? properties : {};
+  const isProvincialFarm = isProvincialFarmProperties(source);
+  const jurisdictionMode: DossierJurisdictionMode = isProvincialFarm
+    ? 'provincial_farm'
+    : 'coct_urban';
 
   const erfNumber = asDisplayString(
-    source.erfNumber ?? source.ERF_NO ?? source.OBJECTID,
+    source.PORTION_NO ?? source.portionNo ?? source.erfNumber ?? source.ERF_NO ?? source.OBJECTID,
     'N/A',
   );
-  const allotmentArea = asDisplayString(
-    source.allotmentArea ?? source.ALLOTMENT_,
-    'Cape Town Metro',
-  );
+  const allotmentArea = isProvincialFarm
+    ? asDisplayString(
+        source.RD_name ??
+          source.rdName ??
+          source.MUNICNAME ??
+          source.MUNICIPALITY ??
+          source.municipality ??
+          source.DISTRICT ??
+          source.district ??
+          source.allotmentArea,
+        'Western Cape Province',
+      )
+    : asDisplayString(
+        source.allotmentArea ?? source.ALLOTMENT_,
+        'Cape Town Metro',
+      );
   const zoningCode = asDisplayString(
     source.zoning ?? source.ZONING ?? source.INT_ZONE_C,
-    'N/A',
+    isProvincialFarm ? 'Agricultural (Unverified)' : 'N/A',
   );
 
   const officialValueZar = firstFiniteNumber(source, OFFICIAL_VALUE_KEYS);
   const areaSqm = firstFiniteNumber(source, AREA_KEYS);
   const distanceToCoastKm = firstFiniteNumber(source, COAST_DISTANCE_KEYS);
+
+  const farmMetadata: ProvincialFarmMetadata | null = isProvincialFarm
+    ? {
+        prclKey: asDisplayString(source.PRCL_KEY ?? source.prclKey, '') || null,
+        farmName: asDisplayString(source.FARM_NAME ?? source.farmName, '') || null,
+        portionNo: asDisplayString(source.PORTION_NO ?? source.portionNo ?? source.TAG_VALUE, '') || null,
+        rdName: asDisplayString(source.RD_name ?? source.rdName, '') || null,
+        district: asDisplayString(source.DISTRICT ?? source.DISTRICT_N ?? source.district, '') || null,
+        municipality: asDisplayString(source.MUNICNAME ?? source.MUNICIPALITY ?? source.municipality, '') || null,
+        csgLink: asDisplayString(source.CSG_link ?? source.csgLink, '') || null,
+        areaM2: areaSqm,
+      }
+    : null;
+
+  const agriculturalCompliance = isProvincialFarm
+    ? evaluateAgriculturalCompliance({
+        prclKey: farmMetadata?.prclKey,
+        farmName: farmMetadata?.farmName,
+        portionNo: farmMetadata?.portionNo,
+        rdName: farmMetadata?.rdName,
+        district: farmMetadata?.district,
+        municipality: farmMetadata?.municipality,
+        areaM2: farmMetadata?.areaM2,
+        zoningCode,
+        verifiedSalaExclusionNotice: source.verifiedSalaExclusionNotice ?? null,
+        verifiedWarmsRegistrationNo: source.verifiedWarmsRegistrationNo ?? null,
+        verifiedWaterUseLicenceNo: source.verifiedWaterUseLicenceNo ?? null,
+      })
+    : null;
 
   // The ONLY permitted risk signal: flood-flag derivation. Anything else —
   // including ERF digits — must not influence risk.
@@ -274,6 +351,8 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
   }
 
   return {
+    jurisdictionMode,
+    omitUrbanSections: isProvincialFarm,
     erfNumber,
     allotmentArea,
     zoningCode,
@@ -292,6 +371,14 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
           ? 'official-anchored'
           : 'unavailable',
     },
+    farmMetadata,
+    agriculturalCompliance,
+    statutoryDisclaimer: isProvincialFarm
+      ? PROVINCIAL_FARM_STATUTORY_DISCLAIMER
+      : DOSSIER_STATUTORY_DISCLAIMER,
+    cadastralSource: isProvincialFarm
+      ? PROVINCIAL_FARM_CADASTRAL_SOURCE
+      : DOSSIER_CADASTRAL_SOURCE,
   };
 }
 
@@ -305,6 +392,8 @@ export const DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR = 10000000;
 export interface DossierTaxSection {
   /** False when lngLat is missing, malformed, out-of-bounds, or [0,0]. */
   coordValid: boolean;
+  /** True when omitted because the parcel is a Western Cape provincial farm. */
+  omittedForProvincialFarm?: boolean;
   /** Real UdzTaxService eligibility output, or null when coords are invalid. */
   eligibility: UdzEligibilityResult | null;
   /**
@@ -337,7 +426,16 @@ export function buildTaxSection(
   properties: any,
   lngLat: [number, number],
 ): DossierTaxSection {
-  void properties;
+  if (isProvincialFarmProperties(properties)) {
+    return {
+      coordValid: isValidWgs84Coord(lngLat),
+      omittedForProvincialFarm: true,
+      eligibility: null,
+      illustration: null,
+      boundaryQuality: null,
+      provenanceNote: null,
+    };
+  }
   if (!isValidWgs84Coord(lngLat)) {
     return {
       coordValid: false,
@@ -389,6 +487,7 @@ function safeIllustrativeAmortization(): UdzAmortizationResult | null {
  */
 export interface DossierPlanningSection {
   coordValid: boolean;
+  omittedForProvincialFarm?: boolean;
   heritage: ReturnType<typeof HeritageService.checkHeritageStatus> | null;
   developmentRights: DevelopmentRightsResult | null;
   provenanceNote: string | null;
@@ -404,6 +503,15 @@ export function buildPlanningSection(
   lngLat: [number, number],
   options?: import('@/services/planning/HeritageService').HeritageCheckOptions,
 ): DossierPlanningSection {
+  if (isProvincialFarmProperties(properties)) {
+    return {
+      coordValid: isValidWgs84Coord(lngLat),
+      omittedForProvincialFarm: true,
+      heritage: null,
+      developmentRights: null,
+      provenanceNote: null,
+    };
+  }
   if (!isValidWgs84Coord(lngLat)) {
     return {
       coordValid: false,

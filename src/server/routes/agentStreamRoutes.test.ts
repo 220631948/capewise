@@ -820,4 +820,108 @@ describe('agentStreamRoutes integration', () => {
       }
     );
   });
+
+  test('returns HTTP 401 and creates no session when decodedToken.uid is missing or anonymous', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      const mode = req.headers['x-auth-mode'];
+      if (mode === 'anonymous') {
+        (req as unknown as { auth: unknown }).auth = {
+          decodedToken: { uid: 'anonymous', tenantId: 'tenant-a' },
+          identity: { tenantId: 'tenant-a' },
+        };
+      } else if (mode === 'empty') {
+        (req as unknown as { auth: unknown }).auth = {
+          decodedToken: { uid: '   ', tenantId: 'tenant-a' },
+          identity: { tenantId: 'tenant-a' },
+        };
+      }
+      // When mode === 'missing', req.auth is undefined
+      next();
+    });
+
+    let engineCreated = false;
+    const handlers = createAgentStreamHandlers({
+      createEngine: (() => {
+        engineCreated = true;
+        throw new Error('createEngine must not be called for unauthenticated requests');
+      }) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>,
+    });
+
+    app.post('/api/agent/stream', handlers.streamHandler);
+    app.post('/api/agent/stream/cancel', handlers.cancelHandler);
+
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      for (const authMode of ['missing', 'anonymous', 'empty']) {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-auth-mode': authMode,
+          },
+          body: JSON.stringify({ query: 'Check zoning', center: { lng: 18.42, lat: -33.92 } }),
+        });
+        assert.equal(res.status, 401, `Expected 401 for authMode=${authMode}`);
+        const payload = (await res.json()) as { code?: string };
+        assert.equal(payload.code, 'UNAUTHENTICATED');
+
+        const cancelRes = await fetch(`${baseUrl}/api/agent/stream/cancel`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-auth-mode': authMode,
+          },
+          body: JSON.stringify({ runId: 'run-1' }),
+        });
+        assert.equal(cancelRes.status, 401, `Expected 401 on cancel for authMode=${authMode}`);
+      }
+
+      assert.equal(handlers.sessions.size, 0, 'No session should be created for 401 requests');
+      assert.equal(engineCreated, false, 'Engine must not be created for 401 requests');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('wires resolveHost DNS hook into createEngine for SSRF validation', async () => {
+    let seenResolveHost: unknown;
+    const fakeCreateEngine = ((deps: { resolveHost?: unknown }) => {
+      seenResolveHost = deps.resolveHost;
+      return {
+        run: async (
+          request: RunRequest,
+          _ctx: AgentToolContext,
+          onEvent?: AgentStreamCallback
+        ) => {
+          const result = makeFakeResult(request.query, request.center);
+          await onEvent?.({
+            type: 'done',
+            runId: 'run-dns',
+            result,
+            timestamp: new Date().toISOString(),
+          });
+          return result;
+        },
+      };
+    }) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer({ createEngine: fakeCreateEngine }, async ({ baseUrl }) => {
+      const res = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'Check zoning', center: { lng: 18.42, lat: -33.92 } }),
+      });
+      assert.equal(res.status, 200);
+      await res.text();
+      assert.equal(typeof seenResolveHost, 'function');
+    });
+  });
 });
