@@ -36,6 +36,8 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Removed standalone mount-time hash-scroll useEffect; Landing.tsx now owns
+ *     hash-scroll coordination and force-mounting consistently for all anchored deferred sections.
  *   - 2026-12-29: Added id="pricing" anchor with hash scroll support for /pricing -> /#pricing
  *     redirects and updated the tariff trust badge to FY2026/27 post-SAPOA uniform rates.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
@@ -55,7 +57,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useState } from "react";
 import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
@@ -157,26 +159,11 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     hasPermission("manage_billing");
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const sectionRef = useRef<HTMLElement | null>(null);
   const publicPlans = listPublicPlans();
-
-  useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      window.location.hash === "#pricing" &&
-      typeof sectionRef.current?.scrollIntoView === "function"
-    ) {
-      sectionRef.current.scrollIntoView({
-        behavior: reduceMotion ? "auto" : "smooth",
-        block: "start",
-      });
-    }
-  }, [reduceMotion]);
 
   return (
     <section
       id="pricing"
-      ref={sectionRef}
       className="relative z-10 scroll-mt-20 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
       aria-labelledby="pricing-heading"
     >

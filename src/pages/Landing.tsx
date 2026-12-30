@@ -15,6 +15,10 @@
  *   scrubbing, and strict WCAG 2.2 AA accessibility.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Expose anchorId and scroll-mt-20 on unmounted DeferredSection placeholders
+ *     and SectionSkeleton fallbacks, force-mount targeted deferred sections on hash navigation,
+ *     treat any non-empty landing hash as scroll intent, and re-align hash scroll after lazy
+ *     section mount and async ScrollDirector pinSpacing setup.
  *   - 2026-12-29: Added hash-scroll effect so /pricing -> /#pricing redirects scroll to #pricing.
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
@@ -145,11 +149,37 @@ class SectionErrorBoundary extends React.Component<
 
 const DEFERRED_SECTION_PREFETCH_PX = 400;
 
-const SectionSkeleton = ({ minHeight }: { minHeight?: number }) => (
+const ANCHORED_DEFERRED_SECTION_IDS = new Set([
+  'app-screens-explorer',
+  'product-capabilities-matrix',
+  'spatial-story',
+  'architecture-engineering',
+  'product-roadmap',
+  'pricing',
+]);
+
+const SCROLL_INTENT_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+  ' ',
+]);
+
+const SectionSkeleton = ({
+  minHeight,
+  anchorId,
+}: {
+  minHeight?: number;
+  anchorId?: string;
+}) => (
   <div
+    id={anchorId}
     aria-hidden="true"
     style={minHeight ? { minHeight } : undefined}
-    className="px-4 py-16 sm:px-6"
+    className={anchorId ? "scroll-mt-20 px-4 py-16 sm:px-6" : "px-4 py-16 sm:px-6"}
   >
     <div className="mx-auto max-w-5xl space-y-4">
       <SkeletonBlock height={28} width="38%" rounded="md" />
@@ -159,8 +189,25 @@ const SectionSkeleton = ({ minHeight }: { minHeight?: number }) => (
   </div>
 );
 
+const MountedSentinel: React.FC<{ onMount?: () => void; children: React.ReactNode }> = ({
+  onMount,
+  children,
+}) => {
+  const onMountRef = useRef(onMount);
+  onMountRef.current = onMount;
+
+  useEffect(() => {
+    onMountRef.current?.();
+  }, []);
+
+  return <>{children}</>;
+};
+
 export interface DeferredSectionProps {
   label?: string;
+  anchorId?: string;
+  forceMount?: boolean;
+  onContentMount?: () => void;
   minHeight: number;
   allowLookahead?: boolean;
   children: React.ReactNode;
@@ -168,14 +215,23 @@ export interface DeferredSectionProps {
 
 export const DeferredSection: React.FC<DeferredSectionProps> = ({
   label,
+  anchorId,
+  forceMount = false,
+  onContentMount,
   minHeight,
   allowLookahead,
   children,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [shouldMount, setShouldMount] = useState<boolean>(
-    () => typeof IntersectionObserver === 'undefined',
+    () => forceMount || typeof IntersectionObserver === 'undefined',
   );
+
+  useEffect(() => {
+    if (forceMount && !shouldMount) {
+      setShouldMount(true);
+    }
+  }, [forceMount, shouldMount]);
 
   useEffect(() => {
     if (shouldMount) return;
@@ -236,18 +292,31 @@ export const DeferredSection: React.FC<DeferredSectionProps> = ({
     };
   }, [allowLookahead, shouldMount]);
 
+  const mountedChildren = onContentMount ? (
+    <MountedSentinel onMount={onContentMount}>{children}</MountedSentinel>
+  ) : (
+    children
+  );
+
   return (
     <div ref={containerRef} style={shouldMount ? undefined : { minHeight }}>
       {shouldMount ? (
         label ? (
           <SectionErrorBoundary label={label}>
-            <Suspense fallback={<SectionSkeleton minHeight={minHeight} />}>{children}</Suspense>
+            <Suspense fallback={<SectionSkeleton minHeight={minHeight} anchorId={anchorId} />}>
+              {mountedChildren}
+            </Suspense>
           </SectionErrorBoundary>
         ) : (
-          children
+          mountedChildren
         )
       ) : (
-        <div aria-hidden="true" style={{ minHeight }} />
+        <div
+          id={anchorId}
+          aria-hidden="true"
+          className={anchorId ? 'scroll-mt-20' : undefined}
+          style={{ minHeight }}
+        />
       )}
     </div>
   );
@@ -262,18 +331,59 @@ export const LandingPage: React.FC = () => {
 
   const { isMotionReduced: isReducedMotion } = useMotionPreference();
   const { hash } = useLocation();
+  const activeHashTarget = hash.startsWith('#') ? hash.slice(1) : hash;
+  const activeHashTargetRef = useRef<string>(activeHashTarget);
+  activeHashTargetRef.current = activeHashTarget;
+  const userInteractedRef = useRef<boolean>(false);
+
+  const scrollToHashTarget = useCallback(
+    (targetId: string, behaviorOverride?: ScrollBehavior) => {
+      if (!targetId || typeof document === 'undefined') return;
+      const target = document.getElementById(targetId);
+      if (target && typeof target.scrollIntoView === 'function') {
+        const behavior: ScrollBehavior =
+          behaviorOverride ??
+          (isReducedMotion || ANCHORED_DEFERRED_SECTION_IDS.has(targetId) ? 'auto' : 'smooth');
+        target.scrollIntoView({
+          behavior,
+          block: 'start',
+        });
+      }
+    },
+    [isReducedMotion],
+  );
 
   useEffect(() => {
-    if (!hash) return;
-    const targetId = hash.slice(1);
-    const target = document.getElementById(targetId);
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({
-        behavior: isReducedMotion ? "auto" : "smooth",
-        block: "start",
-      });
-    }
-  }, [hash, isReducedMotion]);
+    if (!activeHashTarget) return;
+    userInteractedRef.current = false;
+    scrollToHashTarget(activeHashTarget);
+  }, [activeHashTarget, scrollToHashTarget]);
+
+  useEffect(() => {
+    if (!activeHashTarget || typeof window === 'undefined') return;
+    const markUserInteracted = () => {
+      userInteractedRef.current = true;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (SCROLL_INTENT_KEYS.has(event.key)) {
+        userInteractedRef.current = true;
+      }
+    };
+    window.addEventListener('wheel', markUserInteracted, { passive: true });
+    window.addEventListener('touchstart', markUserInteracted, { passive: true });
+    window.addEventListener('keydown', onKeyDown, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', markUserInteracted);
+      window.removeEventListener('touchstart', markUserInteracted);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeHashTarget]);
+
+  const handleDeferredSectionMounted = useCallback(() => {
+    const targetId = activeHashTargetRef.current;
+    if (!targetId || userInteractedRef.current) return;
+    scrollToHashTarget(targetId, 'auto');
+  }, [scrollToHashTarget]);
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);
@@ -291,12 +401,13 @@ export const LandingPage: React.FC = () => {
     () => typeof window !== 'undefined' && isWebGL2Available(),
   );
   // Arm the 400px IntersectionObserver lookahead once the visitor scrolls or
-  // navigates to #commercial-sections so initial / load at y=0 fetches zero
+  // navigates to any landing section hash so initial / load at y=0 fetches zero
   // off-screen commercial section chunks.
   const [hasScrolled, setHasScrolled] = useState<boolean>(
     () =>
-      typeof window !== 'undefined' &&
-      (window.scrollY > 0 || window.location.hash === '#commercial-sections'),
+      activeHashTarget.length > 0 ||
+      (typeof window !== 'undefined' &&
+        (window.scrollY > 0 || window.location.hash.length > 1)),
   );
 
   // References
@@ -326,6 +437,12 @@ export const LandingPage: React.FC = () => {
   );
 
   useEffect(() => {
+    if (activeHashTarget.length > 0) {
+      setHasScrolled(true);
+    }
+  }, [activeHashTarget]);
+
+  useEffect(() => {
     if (hasScrolled) return;
     const onScroll = () => {
       if (window.scrollY > 0) {
@@ -333,7 +450,7 @@ export const LandingPage: React.FC = () => {
       }
     };
     const onHashChange = () => {
-      if (window.location.hash === '#commercial-sections') {
+      if (window.location.hash.length > 1) {
         setHasScrolled(true);
       }
     };
@@ -437,6 +554,20 @@ export const LandingPage: React.FC = () => {
         },
       });
       scrollDirectorRef.current = director;
+
+      // Re-align active hash target after ScrollTrigger adds 350% pinSpacing
+      // above #commercial-sections so deep anchors do not drift downward.
+      const pendingHashTarget = activeHashTargetRef.current;
+      if (pendingHashTarget && !userInteractedRef.current) {
+        scrollToHashTarget(pendingHashTarget, 'auto');
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => {
+            if (!cancelled && activeHashTargetRef.current === pendingHashTarget && !userInteractedRef.current) {
+              scrollToHashTarget(pendingHashTarget, 'auto');
+            }
+          });
+        }
+      }
     });
 
     return () => {
@@ -444,7 +575,7 @@ export const LandingPage: React.FC = () => {
       director?.destroy();
       scrollDirectorRef.current = null;
     };
-  }, [isCanvasReady, isReducedMotion]);
+  }, [isCanvasReady, isReducedMotion, scrollToHashTarget]);
 
   // ── Exploration Handoff Handlers ──────────────────────────────────────────
   const handleTakeFlight = useCallback(() => {
@@ -595,6 +726,9 @@ export const LandingPage: React.FC = () => {
       >
         <DeferredSection
           label="App workstations and screens"
+          anchorId="app-screens-explorer"
+          forceMount={activeHashTarget === 'app-screens-explorer'}
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.appScreensExplorer}
           allowLookahead={hasScrolled}
         >
@@ -606,6 +740,7 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Industry solutions"
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.customerSolutions}
           allowLookahead={hasScrolled}
         >
@@ -617,6 +752,7 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Platform capabilities"
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.featureCards}
           allowLookahead={hasScrolled}
         >
@@ -628,6 +764,9 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Product capabilities matrix"
+          anchorId="product-capabilities-matrix"
+          forceMount={activeHashTarget === 'product-capabilities-matrix'}
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.productCapabilitiesMatrix}
           allowLookahead={hasScrolled}
         >
@@ -639,6 +778,9 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Cape Town spatial story"
+          anchorId="spatial-story"
+          forceMount={activeHashTarget === 'spatial-story'}
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.spatialStory}
           allowLookahead={hasScrolled}
         >
@@ -650,6 +792,9 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Architecture and engineering"
+          anchorId="architecture-engineering"
+          forceMount={activeHashTarget === 'architecture-engineering'}
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.architectureEngineering}
           allowLookahead={hasScrolled}
         >
@@ -661,6 +806,7 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Spatial compute chain"
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.spatialWorkflowStrip}
           allowLookahead={hasScrolled}
         >
@@ -672,6 +818,9 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Product roadmap and backlog"
+          anchorId="product-roadmap"
+          forceMount={activeHashTarget === 'product-roadmap'}
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.productRoadmap}
           allowLookahead={hasScrolled}
         >
@@ -683,6 +832,9 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Workspace & Access Paths"
+          anchorId="pricing"
+          forceMount={activeHashTarget === 'pricing'}
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.pricing}
           allowLookahead={hasScrolled}
         >
@@ -694,6 +846,7 @@ export const LandingPage: React.FC = () => {
 
         <DeferredSection
           label="Get started"
+          onContentMount={handleDeferredSectionMounted}
           minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.cta}
           allowLookahead={hasScrolled}
         >

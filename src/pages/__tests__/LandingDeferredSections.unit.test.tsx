@@ -298,6 +298,187 @@ describe('Landing deferred sections and Turf removal', () => {
     });
   });
 
+  it('DeferredSection exposes anchorId while unmounted and suspended, removes placeholder id after lazy child mount, and fires onContentMount', async () => {
+    await withDom(async ({ dom, container }) => {
+      const observers: MockObserverRecord[] = [];
+
+      class MockIntersectionObserver implements IntersectionObserver {
+        readonly root: Element | Document | null = null;
+        readonly rootMargin: string;
+        readonly thresholds: ReadonlyArray<number> = [0];
+        private record: MockObserverRecord;
+
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          this.rootMargin = options?.rootMargin ?? '0px';
+          this.record = { callback, options, observed: [], disconnected: false };
+          observers.push(this.record);
+        }
+
+        observe(target: Element): void {
+          this.record.observed.push(target);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          this.record.disconnected = true;
+        }
+        takeRecords(): IntersectionObserverEntry[] {
+          return [];
+        }
+      }
+
+      (globalThis as Record<string, unknown>).IntersectionObserver = MockIntersectionObserver;
+      Object.defineProperty(dom.window, 'scrollY', { value: 0, configurable: true, writable: true });
+      Object.defineProperty(dom.window, 'innerHeight', { value: 800, configurable: true, writable: true });
+
+      let resolveLazy!: (mod: { default: React.ComponentType }) => void;
+      const LazyPricing = React.lazy(
+        () =>
+          new Promise<{ default: React.ComponentType }>((resolve) => {
+            resolveLazy = resolve;
+          }),
+      );
+
+      let contentMountedCount = 0;
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+
+      try {
+        // 1. Unmounted placeholder state (forceMount=false, scrollY=0, no hash)
+        await act(async () => {
+          root.render(
+            <DeferredSection
+              label="Pricing"
+              anchorId="pricing"
+              forceMount={false}
+              minHeight={1400}
+              onContentMount={() => {
+                contentMountedCount += 1;
+              }}
+            >
+              <LazyPricing />
+            </DeferredSection>,
+          );
+        });
+
+        assert.equal(observers.length, 1, 'Expected observer when forceMount is false');
+        const placeholderMatches = dom.window.document.querySelectorAll('#pricing');
+        assert.equal(placeholderMatches.length, 1, 'Expected single #pricing element while unmounted');
+        const placeholderEl = placeholderMatches[0] as HTMLElement;
+        assert.equal(placeholderEl.tagName, 'DIV');
+        assert.ok(
+          placeholderEl.classList.contains('scroll-mt-20'),
+          'Unmounted placeholder must include scroll-mt-20',
+        );
+        assert.equal(contentMountedCount, 0, 'onContentMount must not fire before mount');
+
+        // 2. Flip forceMount to true -> observer disconnects, Suspense shows SectionSkeleton with #pricing
+        await act(async () => {
+          root.render(
+            <DeferredSection
+              label="Pricing"
+              anchorId="pricing"
+              forceMount={true}
+              minHeight={1400}
+              onContentMount={() => {
+                contentMountedCount += 1;
+              }}
+            >
+              <LazyPricing />
+            </DeferredSection>,
+          );
+        });
+
+        assert.equal(observers[0].disconnected, true, 'Observer must disconnect when forceMount becomes true');
+        const skeletonMatches = dom.window.document.querySelectorAll('#pricing');
+        assert.equal(skeletonMatches.length, 1, 'Expected single #pricing element while suspended');
+        const skeletonEl = skeletonMatches[0] as HTMLElement;
+        assert.equal(skeletonEl.tagName, 'DIV');
+        assert.ok(
+          skeletonEl.classList.contains('scroll-mt-20'),
+          'SectionSkeleton must include scroll-mt-20',
+        );
+        assert.equal(contentMountedCount, 0, 'onContentMount must not fire while lazy child is suspended');
+
+        // 3. Resolve lazy child -> SectionSkeleton unmounts and <section id="pricing"> is sole anchor
+        await act(async () => {
+          resolveLazy({
+            default: () => <section id="pricing" data-testid="mounted-pricing">Pricing Plans</section>,
+          });
+          await Promise.resolve();
+        });
+
+        const mountedMatches = dom.window.document.querySelectorAll('#pricing');
+        assert.equal(mountedMatches.length, 1, 'Must never have duplicate #pricing elements after mount');
+        assert.equal(mountedMatches[0].tagName, 'SECTION', 'Mounted child <section> must own #pricing');
+        assert.ok(
+          container.querySelector('[data-testid="mounted-pricing"]'),
+          'Lazy child content should be rendered',
+        );
+        assert.equal(contentMountedCount, 1, 'onContentMount must fire once lazy child commits');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  });
+
+  it('DeferredSection mounts immediately on initial render when forceMount is true without creating an observer', async () => {
+    await withDom(async ({ dom, container }) => {
+      const observers: MockObserverRecord[] = [];
+
+      class MockIntersectionObserver implements IntersectionObserver {
+        readonly root: Element | Document | null = null;
+        readonly rootMargin: string;
+        readonly thresholds: ReadonlyArray<number> = [0];
+        private record: MockObserverRecord;
+
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          this.rootMargin = options?.rootMargin ?? '0px';
+          this.record = { callback, options, observed: [], disconnected: false };
+          observers.push(this.record);
+        }
+
+        observe(target: Element): void {
+          this.record.observed.push(target);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          this.record.disconnected = true;
+        }
+        takeRecords(): IntersectionObserverEntry[] {
+          return [];
+        }
+      }
+
+      (globalThis as Record<string, unknown>).IntersectionObserver = MockIntersectionObserver;
+      Object.defineProperty(dom.window, 'scrollY', { value: 0, configurable: true, writable: true });
+
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+
+      try {
+        await act(async () => {
+          root.render(
+            <DeferredSection anchorId="product-roadmap" forceMount={true} minHeight={1500}>
+              <section id="product-roadmap" data-testid="roadmap-child">Roadmap</section>
+            </DeferredSection>,
+          );
+        });
+
+        assert.equal(observers.length, 0, 'Should not instantiate IntersectionObserver when forceMount is initially true');
+        const matches = dom.window.document.querySelectorAll('#product-roadmap');
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0].tagName, 'SECTION');
+        assert.ok(container.querySelector('[data-testid="roadmap-child"]'));
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  });
+
   it('LandingMiniMap has no static @turf/* imports and SceneOverlays does not import SpatialComputationService', () => {
     const miniMapSource = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/landing/LandingMiniMap.tsx'),
