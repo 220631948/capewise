@@ -42,9 +42,15 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
   AREA_SUMMARY_MAX_BBOX_SPAN_DEG,
+  OPEN_DEM_PROVENANCE,
+  OPEN_DEM_UNAVAILABLE_PROVENANCE,
+  buildOpenDemElevationUrl,
+  computeTerrainStatsFromElevationGrid,
   createAreaSummaryHandler,
+  sampleOpenDemTerrainStats,
   type AreaSummaryBigQueryClientLike,
   type AreaSummaryBigQueryQueryOptions,
+  type AreaTerrainStats,
 } from './areaSummaryRoutes.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
 import { QUOTA_RESPONSES, TENANT_DAILY_GEMINI_LIMIT } from '../quota/tenantQuotaGuard.ts';
@@ -109,8 +115,18 @@ interface StartServerOptions {
   geminiApiKey?: string;
   bqError?: Error;
   geminiError?: Error;
+  demElevations?: number[];
+  demStatus?: number;
   rateLimitMax?: number;
 }
+
+const DEFAULT_CAPE_TOWN_DEM_GRID = [
+  10, 25, 40, 60, 80,
+  20, 45, 75, 110, 140,
+  35, 80, 150, 220, 260,
+  50, 120, 240, 380, 410,
+  65, 140, 280, 450, 520,
+];
 
 async function startTestServer(opts: StartServerOptions = {}) {
   const capturedQueries: AreaSummaryBigQueryQueryOptions[] = [];
@@ -155,6 +171,17 @@ async function startTestServer(opts: StartServerOptions = {}) {
     next();
   });
 
+  const capturedDemUrls: string[] = [];
+  const mockDemFetch = (async (url: string | URL | Request) => {
+    capturedDemUrls.push(String(url));
+    const status = opts.demStatus ?? 200;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => ({ elevation: opts.demElevations ?? DEFAULT_CAPE_TOWN_DEM_GRID }),
+    };
+  }) as unknown as typeof fetch;
+
   app.post(
     '/api/analytics/area-summary',
     ...middlewares,
@@ -166,7 +193,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
       },
       createBigQueryClient: () => mockBqClient,
       getGeminiApiKey: () => ('geminiApiKey' in opts ? opts.geminiApiKey : 'test-gemini-key'),
-      getEarthEngineApiKey: () => undefined,
+      fetchImpl: mockDemFetch,
       generateSummary: async ({ prompt }) => {
         capturedPrompts.push(prompt);
         if (opts.geminiError) {
@@ -189,6 +216,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
     baseUrl: `http://127.0.0.1:${port}`,
     capturedQueries,
     capturedPrompts,
+    capturedDemUrls,
     mockStore,
   };
 }
@@ -410,4 +438,82 @@ test('server.ts mounts geminiLimiter ahead of requireAuth() on POST /api/analyti
   assert.ok(limiterIdx !== -1, 'geminiLimiter must be mounted on POST /api/analytics/area-summary');
   assert.ok(authIdx !== -1, 'requireAuth() must be mounted on POST /api/analytics/area-summary');
   assert.ok(limiterIdx < authIdx, 'geminiLimiter must be mounted ahead of requireAuth()');
+});
+
+test('computes numeric average elevation and maximum slope from open 30m DEM data with accurate provenance', async () => {
+  const { baseUrl, capturedDemUrls } = await startTestServer();
+
+  const resp = await fetch(`${baseUrl}/api/analytics/area-summary`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bbox: VALID_CAPE_TOWN_BBOX }),
+  });
+
+  assert.equal(resp.status, 200);
+  const body = (await resp.json()) as {
+    success: boolean;
+    data: { terrainStats: AreaTerrainStats };
+  };
+
+  assert.equal(capturedDemUrls.length, 1);
+  const demUrl = new URL(capturedDemUrls[0]);
+  assert.equal(demUrl.origin, 'https://api.open-meteo.com');
+  assert.equal(demUrl.pathname, '/v1/elevation');
+  assert.equal(demUrl.searchParams.get('latitude')?.split(',').length, 25);
+  assert.equal(demUrl.searchParams.get('longitude')?.split(',').length, 25);
+
+  const stats = body.data.terrainStats;
+  assert.equal(typeof stats.avgElevation, 'number');
+  assert.equal(typeof stats.maxSlope, 'number');
+  assert.ok(stats.avgElevation! > 0);
+  assert.ok(stats.maxSlope! > 0);
+  assert.equal(stats.unitElevation, 'm');
+  assert.equal(stats.unitSlope, 'deg');
+  assert.equal(stats.sampleCount, 25);
+  assert.equal(stats.provenance, OPEN_DEM_PROVENANCE);
+});
+
+test('computeTerrainStatsFromElevationGrid returns 0 slope on a flat plane and accurate slope on a ramp', () => {
+  const flatGrid = Array(25).fill(120);
+  const flatStats = computeTerrainStatsFromElevationGrid([18.4, -34.0, 18.5, -33.9], flatGrid, 5);
+  assert.equal(flatStats.avgElevation, 120);
+  assert.equal(flatStats.maxSlope, 0);
+  assert.equal(flatStats.provenance, OPEN_DEM_PROVENANCE);
+
+  // North-south ramp: 0.004 deg span (~445.28m across 4 steps -> dy = 111.32m per step)
+  // Rising 111.32m per step -> dz/dy = 1.0 -> atan(1) = 45.0 degrees
+  const rampGrid: number[] = [];
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      rampGrid.push(r * 111.32);
+    }
+  }
+  const rampStats = computeTerrainStatsFromElevationGrid([18.4, -34.0, 18.404, -33.996], rampGrid, 5);
+  assert.equal(rampStats.avgElevation, 222.6);
+  assert.equal(rampStats.maxSlope, 45);
+});
+
+test('buildOpenDemElevationUrl rejects non-allowlisted hosts and sampleOpenDemTerrainStats degrades gracefully on upstream failure', async () => {
+  assert.throws(
+    () =>
+      buildOpenDemElevationUrl(
+        [{ lat: -33.92, lng: 18.42 }],
+        'https://evil.example.com/v1/elevation',
+      ),
+    /not allowlisted/i,
+  );
+
+  const failingFetch = (async () => ({
+    ok: false,
+    status: 503,
+    json: async () => ({}),
+  })) as unknown as typeof fetch;
+
+  const fallback = await sampleOpenDemTerrainStats([18.35, -34.05, 18.55, -33.85], {
+    fetchImpl: failingFetch,
+  });
+  assert.equal(fallback.avgElevation, null);
+  assert.equal(fallback.maxSlope, null);
+  assert.equal(fallback.sampleCount, 0);
+  assert.equal(fallback.provenance, OPEN_DEM_UNAVAILABLE_PROVENANCE);
 });
