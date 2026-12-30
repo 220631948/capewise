@@ -47,7 +47,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Building2, Search, Plus, Mail, RefreshCw, Edit2, Trash2 } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, serverTimestamp, doc, deleteDoc as firestoreDeleteDoc } from 'firebase/firestore';
@@ -60,6 +60,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -83,7 +84,9 @@ export const TenantsPage: React.FC = () => {
   const { isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const [tenantToDelete, setTenantToDelete] = useState<any | null>(null);
+  const [isDeletingTenant, setIsDeletingTenant] = useState(false);
   const tenantIds = useActionLabelIds('tenant');
+  const tenantsHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const fetchTenants = async () => {
     if (!isSuperAdmin()) return;
@@ -187,14 +190,17 @@ export const TenantsPage: React.FC = () => {
   };
 
   const handleDeleteTenantConfirm = async () => {
-    if (!tenantToDelete) return;
+    if (!tenantToDelete || isDeletingTenant) return;
+    const target = tenantToDelete;
+    setIsDeletingTenant(true);
     try {
-      const tenantRef = doc(db, 'tenants', tenantToDelete.id);
+      const tenantRef = doc(db, 'tenants', target.id);
       await firestoreDeleteDoc(tenantRef);
-      setTenants(prev => prev.filter(t => t.id !== tenantToDelete.id));
+      prepareTenantDeleteFocus(target.id);
+      setTenants(prev => prev.filter(t => t.id !== target.id));
       toast({
         title: "Organization Deleted",
-        description: `Successfully deleted organization "${tenantToDelete.name}".`,
+        description: `Successfully deleted organization "${target.name}".`,
         variant: "success",
       });
     } catch (err: any) {
@@ -204,6 +210,7 @@ export const TenantsPage: React.FC = () => {
         variant: "destructive",
       });
     } finally {
+      setIsDeletingTenant(false);
       setTenantToDelete(null);
     }
   };
@@ -221,11 +228,28 @@ export const TenantsPage: React.FC = () => {
     t.adminEmail?.toLowerCase().includes(search.toLowerCase())
   );
 
+  const visibleTenantIds = useMemo(
+    () => filteredTenants.map((t) => String(t.id)),
+    [filteredTenants],
+  );
+  const {
+    registerItemRef: registerTenantRef,
+    prepareDeleteFocus: prepareTenantDeleteFocus,
+    onDialogCloseAutoFocus: handleTenantDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: visibleTenantIds,
+    fallbackRef: tenantsHeadingRef,
+  });
+
   return (
     <div id="tenants-directory-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
+          <h1
+            ref={tenantsHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-fg-primary font-display focus:outline-none"
+          >
             CapeWise — Multi-Tenant GIS Directory
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -343,6 +367,7 @@ export const TenantsPage: React.FC = () => {
                           <ActionItemContext itemName={tenant.name} />
                         </button>
                         <button
+                          ref={registerTenantRef(String(tenant.id))}
                           onClick={() => handleDeleteTenant(tenant)}
                           aria-labelledby={deleteAction.labelledBy}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:bg-state-error/15 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
@@ -530,8 +555,11 @@ export const TenantsPage: React.FC = () => {
       </Dialog>
       <ConfirmDialog
         open={!!tenantToDelete}
-        onOpenChange={(o) => !o && setTenantToDelete(null)}
+        onOpenChange={(o) => !o && !isDeletingTenant && setTenantToDelete(null)}
         onConfirm={handleDeleteTenantConfirm}
+        isLoading={isDeletingTenant}
+        onCloseAutoFocus={handleTenantDialogCloseAutoFocus}
+        fallbackFocusRef={tenantsHeadingRef}
         title="Delete Organization"
         description={`Are you sure you want to permanently delete organization "${tenantToDelete?.name}"? This is irreversible.`}
         confirmText="Delete"
