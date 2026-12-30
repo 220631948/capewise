@@ -29,6 +29,9 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added provincial farm unit tests covering Enterprise branding,
+ *     non-Enterprise fallback, atomic quota exhaustion (HTTP 402), super-admin
+ *     bypass (role and isSuperAdmin), and fail-closed Firestore errors (HTTP 503).
  *   - 2026-11-17: Created with the S3 extraction, following contextRoutes.test.ts.
  *   - The ledger is injected because the verify routes in server.ts share it.
  *
@@ -727,5 +730,388 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
     assert.equal(persistedSub.exportQuota, 5);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+interface ProvincialTestDbOptions {
+  store?: Map<string, Record<string, any>>;
+  subDocs?: Map<string, Record<string, any>>;
+  failSealSave?: boolean;
+  failQuotaTx?: boolean;
+  onSealSave?: (id: string, data: Record<string, any>) => void;
+  onQuotaTx?: () => void;
+}
+
+function createProvincialFarmTestDb(options: ProvincialTestDbOptions = {}) {
+  const store = options.store ?? new Map<string, Record<string, any>>();
+  const subDocs = options.subDocs ?? new Map<string, Record<string, any>>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: Record<string, any>, setOptions?: { merge?: boolean }) => {
+        if (col === 'report_seals') {
+          options.onSealSave?.(id, data);
+          if (options.failSealSave) {
+            throw new Error('Simulated Firestore write failure on report_seals');
+          }
+        }
+        if (setOptions?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: (sub: string) => ({
+        doc: (subId: string) => {
+          const subKey = `${col}/${id}/${sub}/${subId}`;
+          return {
+            get: async () => ({
+              exists: subDocs.has(subKey),
+              data: () => (subDocs.has(subKey) ? { ...subDocs.get(subKey) } : undefined),
+            }),
+          };
+        },
+      }),
+    };
+  };
+
+  return {
+    store,
+    db: {
+      collection: (col: string) => ({
+        doc: (id: string) => makeDocRef(col, id),
+      }),
+      runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+        options.onQuotaTx?.();
+        if (options.failQuotaTx) {
+          throw new Error('Simulated Firestore transaction failure on subscriptions');
+        }
+        const prev = txLock;
+        let release!: () => void;
+        txLock = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await prev;
+        try {
+          const tx = {
+            get: async (ref: any) => ref.get(),
+            set: (ref: any, data: any, setOptions?: any) => ref.set(data, setOptions),
+            update: (ref: any, data: any) => ref.set(data, { merge: true }),
+          };
+          return await updateFn(tx);
+        } finally {
+          release();
+        }
+      },
+    },
+  };
+}
+
+const SAMPLE_PROVINCIAL_FARM_BODY = {
+  jurisdictionMode: 'provincial_farm',
+  isProvincialFarm: true,
+  PRCL_KEY: 'W053C009000000000162000440',
+  FARM_NAME: 'KAROO PLAINS FARM',
+  PORTION_NO: '1/162',
+  RD_name: 'BEAUFORT WEST',
+  DISTRICT: 'Central Karoo',
+  MUNICNAME: 'Beaufort West Local Municipality',
+  AREA_M2: 450000,
+  coordinates: [22.58, -32.35],
+};
+
+async function startProvincialFarmServer(options: {
+  db: any;
+  tenantId: string;
+  authIdentity?: Record<string, any>;
+  isTokenEntitled?: boolean;
+  ledger?: Map<string, any>;
+}) {
+  const testLedger = options.ledger ?? new Map<string, any>();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    if (options.authIdentity) {
+      (req as any).auth = { identity: options.authIdentity };
+    }
+    if (options.isTokenEntitled) {
+      (req as any).isTokenEntitled = true;
+    }
+    next();
+  });
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => options.db,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: options.tenantId }),
+    verificationLedger: testLedger,
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+  return {
+    url: `http://127.0.0.1:${addr.port}/api/planning/dossier/generate`,
+    ledger: testLedger,
+    close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+  };
+}
+
+test('provincial farm dossier embeds Enterprise white-label branding and uses buildBrandedFilename', async () => {
+  const customDisclaimer = 'Advisory prepared exclusively for Karoo Agricultural Investment Committee.';
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const store = new Map<string, Record<string, any>>([
+    ['tenants/ent-farm-tenant', { id: 'ent-farm-tenant', name: 'Knight Frank Cape Town', tier: 'enterprise', settings: { whiteLabeling: true } }],
+    ['subscriptions/ent-farm-tenant', { tenantId: 'ent-farm-tenant', planId: 'enterprise', status: 'active', exportQuota: 500, exportsUsed: 1, currentPeriodEnd: futurePeriodEnd }],
+  ]);
+  const subDocs = new Map<string, Record<string, any>>([
+    ['tenants/ent-farm-tenant/settings/branding', {
+      agencyName: 'Knight Frank Cape Town',
+      primaryColorHex: '#047857',
+      customDisclaimer,
+      whiteLabeling: true,
+    }],
+  ]);
+  const { db } = createProvincialFarmTestDb({ store, subDocs });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'ent-farm-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.jurisdictionMode, 'provincial_farm');
+    assert.equal(
+      json.filename,
+      'Knight_Frank_Cape_Town_Provincial_Farm_Dossier_W053C009000000000162000440.pdf'
+    );
+    assert.equal(json.certificate.status, 'valid');
+    assert.ok(srv.ledger.has(json.sha256Digest.toLowerCase()));
+
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    assert.equal(pdfDoc.getAuthor(), 'Knight Frank Cape Town');
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes('KNIGHT FRANK CAPE TOWN'), 'White-labeled header must contain tenant name');
+    assert.ok(allText.includes('Karoo Agricultural Investment Committee'), 'PDF must include custom disclaimer');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier retains CapeWise branding and default filename for non-Enterprise tenants', async () => {
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const store = new Map<string, Record<string, any>>([
+    ['tenants/pro-farm-tenant', { id: 'pro-farm-tenant', name: 'Local Broker Co', tier: 'pro' }],
+    ['subscriptions/pro-farm-tenant', { tenantId: 'pro-farm-tenant', planId: 'pro', status: 'active', exportQuota: 50, exportsUsed: 0, currentPeriodEnd: futurePeriodEnd }],
+  ]);
+  const subDocs = new Map<string, Record<string, any>>([
+    ['tenants/pro-farm-tenant/settings/branding', {
+      agencyName: 'Local Broker Co',
+      primaryColorHex: '#7c3aed',
+      customDisclaimer: 'Should not appear for non-Enterprise tenant.',
+      whiteLabeling: true,
+    }],
+  ]);
+  const { db } = createProvincialFarmTestDb({ store, subDocs });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'pro-farm-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(
+      json.filename,
+      'CapeWise_Provincial_Farm_Dossier_W053C009000000000162000440.pdf'
+    );
+
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    assert.equal(pdfDoc.getAuthor(), 'CapeWise Spatial Intelligence Engine');
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes('WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER'));
+    assert.ok(!allText.includes('Should not appear for non-Enterprise tenant.'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier enforces atomic monthly quota cap and returns HTTP 402 QUOTA_EXHAUSTED without saving seal', async () => {
+  let sealSaveCount = 0;
+  const { db, store } = createProvincialFarmTestDb({
+    onSealSave: () => {
+      sealSaveCount += 1;
+    },
+  });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'farm-quota-concurrent' });
+
+  try {
+    const responses = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        realFetch(srv.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ...SAMPLE_PROVINCIAL_FARM_BODY,
+            PORTION_NO: `${idx + 1}/162`,
+          }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
+      )
+    );
+
+    const succeeded = responses.filter((r) => r.status === 200);
+    const exhausted = responses.filter((r) => r.status === 402);
+
+    assert.equal(succeeded.length, 5, 'exactly 5 Free Pilot provincial farm exports must succeed');
+    assert.equal(exhausted.length, 2, 'requests beyond 5 must return HTTP 402');
+    assert.equal(sealSaveCount, 5, 'saveSeal must not be called for quota-exhausted requests');
+    assert.equal(srv.ledger.size, 5, 'verificationLedger must only contain allowed exports');
+
+    for (const item of exhausted) {
+      assert.equal(item.body.code, 'QUOTA_EXHAUSTED');
+      assert.equal(item.body.planId, 'free');
+      assert.equal(item.body.exportsUsed, 5);
+      assert.equal(item.body.exportQuota, 5);
+      assert.ok(typeof item.body.currentPeriodEnd === 'string' && item.body.currentPeriodEnd.length > 0);
+      assert.equal(item.body.upgradeUrl, '/app/settings?tab=billing');
+    }
+
+    const persistedSub = store.get('subscriptions/farm-quota-concurrent');
+    assert.equal(persistedSub?.exportsUsed, 5);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier allows super admins (role: super_admin or isSuperAdmin: true) to bypass quota deduction', async () => {
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const identities = [
+    { label: 'role === super_admin', identity: { uid: 'sa-1', role: 'super_admin' } },
+    { label: 'isSuperAdmin === true', identity: { uid: 'sa-2', role: 'tenant_admin', isSuperAdmin: true } },
+  ];
+
+  for (const tc of identities) {
+    let quotaTxCalled = false;
+    let sealSaveCalled = false;
+    const store = new Map<string, Record<string, any>>([
+      ['subscriptions/exhausted-tenant', {
+        tenantId: 'exhausted-tenant',
+        planId: 'free',
+        status: 'active',
+        exportQuota: 5,
+        exportsUsed: 5,
+        currentPeriodEnd: futurePeriodEnd,
+      }],
+    ]);
+    const { db } = createProvincialFarmTestDb({
+      store,
+      onQuotaTx: () => {
+        quotaTxCalled = true;
+      },
+      onSealSave: () => {
+        sealSaveCalled = true;
+      },
+    });
+    const srv = await startProvincialFarmServer({
+      db,
+      tenantId: 'exhausted-tenant',
+      authIdentity: tc.identity,
+    });
+
+    try {
+      const res = await realFetch(srv.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+      });
+      assert.equal(res.status, 200, `${tc.label}: super admin must bypass exhausted quota`);
+      const json: any = await res.json();
+      assert.equal(json.success, true);
+      assert.equal(json.certificate.status, 'valid');
+      assert.equal(quotaTxCalled, false, `${tc.label}: recordExportUsage must not be called`);
+      assert.equal(sealSaveCalled, true, `${tc.label}: seal must still be persisted`);
+    } finally {
+      await srv.close();
+    }
+  }
+});
+
+test('provincial farm dossier fails closed with HTTP 503 when Firestore saveSeal fails and does not populate verificationLedger', async () => {
+  const { db } = createProvincialFarmTestDb({ failSealSave: true });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'farm-seal-fail-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 503);
+    const json: any = await res.json();
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
+    assert.equal(json.certificate, undefined, 'must never return certificate.status: valid on seal write failure');
+    assert.equal(srv.ledger.size, 0, 'verificationLedger must not be populated when saveSeal fails');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier fails closed with HTTP 503 when Firestore quota transaction fails and does not call saveSeal', async () => {
+  let sealSaveCalled = false;
+  const { db } = createProvincialFarmTestDb({
+    failQuotaTx: true,
+    onSealSave: () => {
+      sealSaveCalled = true;
+    },
+  });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'farm-quota-fail-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 503);
+    const json: any = await res.json();
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'QUOTA_STORE_UNAVAILABLE');
+    assert.equal(sealSaveCalled, false, 'saveSeal must not be called when quota deduction fails');
+    assert.equal(srv.ledger.size, 0, 'verificationLedger must not be populated when quota deduction fails');
+  } finally {
+    await srv.close();
   }
 });

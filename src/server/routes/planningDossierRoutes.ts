@@ -41,6 +41,10 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Patched provincial farm branch in createPlanningDossierHandler
+ *     to resolve Enterprise branding, use buildBrandedFilename, enforce atomic
+ *     export quota (with isSuperAdmin check) ahead of seal persistence, and fail
+ *     closed with HTTP 503 on Firestore quota/seal errors.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -137,6 +141,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (isProvincialFarmRequest) {
         const timestamp = new Date().toISOString();
+        const db = getDb();
+        const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
         const farmProperties: Record<string, unknown> = {
           ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
           PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? raw.parcelId,
@@ -159,6 +165,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             ndvi: raw.ndvi ?? null,
             wildfire: raw.wildfire ?? null,
             generatedAt: timestamp,
+            branding: resolvedBranding,
           },
           {
             tenantId,
@@ -166,24 +173,60 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           },
         );
 
-        const db = getDb();
+        const isSuperAdmin =
+          (req as any).auth?.identity?.role === 'super_admin' ||
+          Boolean((req as any).auth?.identity?.isSuperAdmin);
+
         if (db) {
+          if (!isSuperAdmin && !(req as any).isTokenEntitled) {
+            let usage: Awaited<ReturnType<SubscriptionStore['recordExportUsage']>>;
+            try {
+              const subStore = new SubscriptionStore({ db });
+              usage = await subStore.recordExportUsage(tenantId);
+            } catch (quotaErr) {
+              console.error('[QUOTA] Failed to deduct provincial farm export quota in Firestore:', quotaErr);
+              return res.status(503).json({
+                success: false,
+                error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                code: 'QUOTA_STORE_UNAVAILABLE',
+              });
+            }
+            if (!usage.allowed) {
+              return res.status(402).json({
+                error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+                code: 'QUOTA_EXHAUSTED',
+                planId: usage.planId,
+                exportsUsed: usage.exportsUsed,
+                exportQuota: usage.exportQuota,
+                currentPeriodEnd: usage.currentPeriodEnd,
+                upgradeUrl: '/app/settings?tab=billing',
+              });
+            }
+          }
+
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
-            if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
           } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            console.error('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+              code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+            });
           }
         }
 
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          {
+            defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          }
+        );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
         verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
