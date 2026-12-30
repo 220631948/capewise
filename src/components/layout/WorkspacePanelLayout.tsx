@@ -474,6 +474,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   const [isMounted, setIsMounted] = useState(false);
   const { isMapFullscreen } = useTheme();
   const isGuestMapTipVisible = useOverlayRegistry((s) => s.isGuestMapTipVisible);
+  const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
 
   // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
@@ -1058,7 +1059,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && (
+        {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && activeControlFlyout === 'none' && (
           <div
             data-overlay-id="mobile-reopen-dock"
             className={cn(
@@ -1522,11 +1523,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     if (!isSidebarOpen) onToggleSidebar?.();
                     triggerMapResize();
                   }}
-                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-900/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-fg-primary border border-border-default shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Navigation Sidebar"
                   aria-label="Expand Navigation Sidebar"
                 >
-                  <ChevronRight className="w-4 h-4 text-primary-400" />
+                  <ChevronRight className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                 </button>
               )}
 

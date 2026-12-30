@@ -59,6 +59,8 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
 import { useFocusRestoration } from '@/hooks/useFocusRestoration';
+import type { MarketChatFocusResult } from '@/components/ai/MarketChatPanel';
+import type { CategoryCount, ValuationSummary } from '@/utils/marketChatViewport';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -87,8 +89,16 @@ export interface MapRightRailProps {
     zoom: number | undefined;
     visibleBounds: number[][] | undefined;
     activeLayers: string[];
-    message: string;
+    parcelCount?: number;
+    valuationSummary?: ValuationSummary;
+    topZoningCategories?: CategoryCount[];
+    topSuburbs?: CategoryCount[];
+    message?: string;
   };
+  /** Optional map action callback to focus and select a cited parcel */
+  onFocusParcel?: (parcelRef: { id: string; label?: string }) => MarketChatFocusResult;
+  /** Optional map action callback to fly the map to a cited suburb */
+  onFocusSuburb?: (suburbRef: { name: string; label?: string }) => MarketChatFocusResult;
 }
 
 const UnifiedIntelligenceRail = lazy(() =>
@@ -127,6 +137,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   activeLayers,
   getVisibleFeatures,
   viewportStats,
+  onFocusParcel,
+  onFocusSuburb,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isVisible = showGisAgent || showMarketChat;
@@ -286,6 +298,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
                 onClose={handleClose}
                 viewportStats={viewportStats}
                 getVisibleFeatures={getVisibleFeatures}
+                onFocusParcel={onFocusParcel}
+                onFocusSuburb={onFocusSuburb}
               />
             </Suspense>
           </div>

@@ -170,10 +170,20 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export interface ResolvedHostAddress {
+  address: string;
+  family: number;
+}
+
+export type HostResolver = (
+  hostname: string
+) => Promise<ResolvedHostAddress | ResolvedHostAddress[]>;
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
+  resolveHost?: HostResolver;
   parcelLookup?: (
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
