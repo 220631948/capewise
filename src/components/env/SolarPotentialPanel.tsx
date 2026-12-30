@@ -186,7 +186,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
       ? 'text-state-success bg-state-success/10 border-state-success/20'
       : summary.imageryQuality === 'MEDIUM'
         ? 'text-state-warning bg-state-warning/10 border-state-warning/20'
-        : 'text-surface-500 bg-surface-200/60 border-surface-200';
+        : 'text-fg-secondary bg-muted border-border-default';
 
   const visibleMetricCount =
     1 + (mwhPerYear !== null ? 1 : 0) + (sunshineHours !== null ? 1 : 0);
@@ -225,13 +225,13 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
             <span className="text-sm font-bold text-fg-primary font-mono">
               {kw !== null ? `${kw.toFixed(1)} kW` : 'Unavailable'}
             </span>
-            <span className="text-caption uppercase text-surface-500 font-medium">Est. Max Capacity</span>
+            <span className="text-caption uppercase text-fg-secondary font-medium">Est. Max Capacity</span>
          </div>
          {mwhPerYear !== null && (
            <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
               <Battery className="h-4 w-4 text-state-success mb-1" />
               <span className="text-sm font-bold text-fg-primary font-mono">{mwhPerYear.toFixed(1)} MWh/yr</span>
-              <span className="text-caption uppercase text-surface-500 font-medium">Annual Generation</span>
+              <span className="text-caption uppercase text-fg-secondary font-medium">Annual Generation</span>
            </div>
          )}
          {sunshineHours !== null && (
@@ -240,7 +240,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
               <span className="text-sm font-bold text-fg-primary font-mono">
                 {Math.round(sunshineHours).toLocaleString()} hrs/yr
               </span>
-              <span className="text-caption uppercase text-surface-500 font-medium">Max Sunshine</span>
+              <span className="text-caption uppercase text-fg-secondary font-medium">Max Sunshine</span>
            </div>
          )}
       </div>
@@ -248,7 +248,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
       {mwhPerYear === null && (
         <p
           data-testid="solar-yield-unavailable-notice"
-          className="mb-2.5 rounded-md border border-surface-200 bg-surface-50 px-2.5 py-2 text-xs text-fg-secondary"
+          className="mb-2.5 rounded-md border border-border-default bg-canvas px-2.5 py-2 text-xs text-fg-secondary"
         >
           Modelled annual yield is unavailable because Google Solar did not provide panel configuration data for this roof. No heuristic estimate is shown.
         </p>
