@@ -39,6 +39,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Replaced unsafe sm:justify-center on overflow-x-auto tablist with safe first:ml-auto last:mr-auto centering on tab buttons and added scrollIntoView on keyboard focus to prevent left-edge tab clipping on tablet/narrow viewports.
+ *   - 2026-12-29: Exported STORY_CHAPTERS for contract testing and updated water chapter datasetId from tabular cct-suburb-water-billing to verified spatial dataset cct-wetlands.
  *   - 2026-10-13 (Transformation Lead): Consolidated 320vh (3,296px) pinned scroll
  *     marathon into an accessible, high-impact 6-chapter Layer Explorer (~550px).
  *     Eliminated window useScroll listeners and scroll-jacking. Preserved exact
@@ -66,7 +67,7 @@ const SpatialStoryMap = React.lazy(() =>
   import("./SpatialStoryMap").then((m) => ({ default: m.SpatialStoryMap }))
 );
 
-interface StoryChapter extends StoryCameraState {
+export interface StoryChapter extends StoryCameraState {
   label: string;
   heading: string;
   category: string;
@@ -79,7 +80,7 @@ interface StoryChapter extends StoryCameraState {
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
 }
 
-const STORY_CHAPTERS: StoryChapter[] = [
+export const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "transport",
     label: "Transport & Rail",
@@ -154,7 +155,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
       "Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.",
     sourceNote: "Department of Water and Sanitation & CoCT Water Services",
     limitationNote: "Rate and utility figures model base service tariffs from published tariff bands.",
-    datasetId: "cct-suburb-water-billing",
+    datasetId: "cct-wetlands",
     center: [18.4184, -33.9628],
     zoom: 11.5,
     pitch: 48,
