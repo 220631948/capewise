@@ -30,6 +30,9 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { isPrivateIpAddress } from '../../agent-core/security/egressGuard.ts';
+
+export { isPrivateIpAddress };
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -223,20 +226,6 @@ export function validateProxyTargetUrl(
   }
 
   return { ok: true, parsedUrl };
-}
-
-export function isPrivateIpAddress(address: string, family: number): boolean {
-  return (
-    address.startsWith('10.') ||
-    address.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(address) ||
-    address === '127.0.0.1' ||
-    address === '::1' ||
-    address.startsWith('169.254.') || // link-local
-    address.startsWith('100.64.') || // CGNAT
-    (family === 6 && address.startsWith('fc00:')) || // ULA
-    (family === 6 && address.startsWith('fe80:')) // link-local IPv6
-  );
 }
 
 export const ALLOWED_JSON_MEDIA_TYPES: ReadonlySet<string> = new Set([

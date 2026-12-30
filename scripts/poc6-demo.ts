@@ -45,6 +45,7 @@
  * ============================================================
  */
 import { randomUUID } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from '../src/agent-core/index.ts';
 import type { RunRequest } from '../src/agent-core/index.ts';
 
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
     fetch: globalThis.fetch.bind(globalThis),
     now: () => new Date(),
     newId: () => randomUUID(),
+    resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
   });
 
   const request: RunRequest = {

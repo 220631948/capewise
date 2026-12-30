@@ -330,6 +330,7 @@ describe('Agent-core bylaw_rag_search registration, purity, planner, and streami
       fetch: (async () => new Response('{}')) as unknown as typeof fetch,
       now: () => new Date(),
       newId: () => 'test-id',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     });
     const tool = registry.find((t) => t.name === 'bylaw_rag_search');
     assert.ok(tool);
@@ -382,6 +383,7 @@ describe('Agent-core bylaw_rag_search registration, purity, planner, and streami
       fetch: (async () => new Response('{}')) as unknown as typeof fetch,
       now: () => new Date('2026-12-29T00:00:00.000Z'),
       newId: () => 'rag-run-1',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
       bylawRagSearch: ragCallback,
     });
 

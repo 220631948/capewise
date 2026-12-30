@@ -660,6 +660,7 @@ describe('agentStreamRoutes integration', () => {
       fetch: globalThis.fetch.bind(globalThis),
       now: () => new Date(),
       newId: () => 'id-1',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     });
 
     await assert.rejects(
@@ -794,5 +795,60 @@ describe('agentStreamRoutes integration', () => {
       await res.text();
       assert.equal(typeof seenResolveHost, 'function');
     });
+  });
+
+  test('prioritizes live identity.tenantId over stale decodedToken.tenantId', async () => {
+    let observedTenantId: string | undefined;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as unknown as { auth: unknown }).auth = {
+        decodedToken: { uid: 'user-live', tenantId: 'stale-jwt-tenant' },
+        identity: { tenantId: 'live-claims-tenant', role: 'tenant_admin' },
+      };
+      next();
+    });
+
+    const handlers = createAgentStreamHandlers({
+      createEngine: (() => ({
+        run: async (
+          request: RunRequest,
+          ctx: AgentToolContext,
+          onEvent?: AgentStreamCallback
+        ) => {
+          observedTenantId = ctx.tenantId;
+          const result = makeFakeResult(request.query, request.center);
+          await onEvent?.({
+            type: 'done',
+            runId: ctx.sessionId,
+            result,
+            timestamp: new Date().toISOString(),
+          });
+          return result;
+        },
+      })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>,
+    });
+
+    app.post('/api/agent/stream', handlers.streamHandler);
+
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      const res = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'Check zoning', center: { lng: 18.42, lat: -33.92 } }),
+      });
+      assert.equal(res.status, 200);
+      await res.text();
+      assert.equal(observedTenantId, 'live-claims-tenant');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

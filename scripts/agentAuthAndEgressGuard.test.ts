@@ -65,6 +65,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
         })) as unknown as typeof fetch),
     now: () => new Date('2026-12-28T00:00:00Z'),
     newId: () => 'id-1',
+    resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
   };
 }
 

@@ -43,6 +43,7 @@ const deps: AgentEngineDeps = {
   fetch: (async () => new Response('{}')) as unknown as typeof fetch,
   now: () => new Date('2026-11-28T00:00:00Z'),
   newId: () => 'step-id',
+  resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
 };
 
 function evidenceItem(overrides: Partial<EvidenceItem>): EvidenceItem {

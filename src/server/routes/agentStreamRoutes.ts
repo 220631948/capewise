@@ -50,7 +50,6 @@
  */
 
 import crypto from 'node:crypto';
-import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
 import {
   createEngine,
@@ -58,7 +57,15 @@ import {
   type AgentStreamEvent,
   type HostResolver,
 } from '../../agent-core/index.ts';
-import type { AuthedRequest } from '../authGuard.ts';
+import {
+  buildServerAgentEngine,
+  extractAgentIdentity,
+  parseSafeCenter,
+  sanitizeAgentQuery,
+} from './agentRouteHelpers.ts';
+
+export { parseSafeCenter };
+export const sanitizeStreamQuery = sanitizeAgentQuery;
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -105,35 +112,6 @@ export interface AgentStreamRouteDeps {
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
 }
 
-export function sanitizeStreamQuery(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  let out = '';
-  for (let i = 0; i < raw.length && out.length < 2000; i += 1) {
-    const code = raw.charCodeAt(i);
-    if (
-      (code >= 0x00 && code <= 0x08) ||
-      code === 0x0b ||
-      code === 0x0c ||
-      (code >= 0x0e && code <= 0x1f)
-    ) {
-      continue;
-    }
-    out += raw[i];
-  }
-  return out;
-}
-
-export function parseSafeCenter(raw: unknown): [number, number] | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const candidate = raw as Record<string, unknown>;
-  const lng = Number(candidate.lng ?? candidate.longitude);
-  const lat = Number(candidate.lat ?? candidate.latitude);
-  if (Number.isFinite(lng) && Number.isFinite(lat)) {
-    return [lng, lat];
-  }
-  return undefined;
-}
-
 export function computeAgentRequestFingerprint(
   input: AgentStreamFingerprintInput
 ): string {
@@ -178,40 +156,13 @@ export function computeAgentRequestFingerprint(
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
-function createAbortableFetch(
-  baseFetch: typeof fetch,
-  signal: AbortSignal
-): typeof fetch {
-  return ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    if (signal.aborted) {
-      const abortErr = new Error('Agent run aborted');
-      abortErr.name = 'AbortError';
-      return Promise.reject(abortErr);
-    }
-
-    const combinedSignal =
-      init?.signal && typeof AbortSignal.any === 'function'
-        ? AbortSignal.any([init.signal, signal])
-        : init?.signal ?? signal;
-
-    return baseFetch(input, {
-      ...init,
-      signal: combinedSignal,
-    });
-  }) as typeof fetch;
-}
-
 function formatSseFrame(eventId: number | null, event: AgentStreamEvent): string {
   const idLine = eventId !== null ? `id: ${eventId}\n` : '';
   return `${idLine}event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
 export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
-  const createEngineImpl = deps.createEngine ?? createEngine;
   const now = deps.now ?? (() => Date.now());
-  const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const resolveHost: HostResolver =
-    deps.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
 
   const sessions = new Map<string, AgentRunSession>();
@@ -234,28 +185,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     }
   };
 
-  const extractIdentity = (
-    req: Request
-  ): { verifiedUserId: string; verifiedTenantId: string } | null => {
-    const auth = (req as AuthedRequest).auth;
-    const decodedToken = auth?.decodedToken;
-    const identity = auth?.identity;
-    const rawUid =
-      typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
-    if (!rawUid || rawUid.toLowerCase() === 'anonymous') {
-      return null;
-    }
-    const tokenTenantId = (decodedToken as Record<string, unknown> | undefined)
-      ?.tenantId;
-    const rawTenantId =
-      (typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '') ||
-      (typeof tokenTenantId === 'string' ? tokenTenantId.trim() : '') ||
-      rawUid;
-    return { verifiedUserId: rawUid, verifiedTenantId: rawTenantId };
-  };
-
   const streamHandler = async (req: Request, res: Response) => {
-    const caller = extractIdentity(req);
+    const caller = extractAgentIdentity(req);
     if (!caller) {
       return res.status(401).json({
         error: 'Authentication required',
@@ -495,12 +426,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
-      const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
-        now: () => new Date(now()),
+      const engine = buildServerAgentEngine({
+        createEngine: deps.createEngine,
+        fetchImpl: deps.fetchImpl,
+        resolveHost: deps.resolveHost,
+        signal: abortController.signal,
+        now,
         newId: () => crypto.randomUUID(),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
-        resolveHost,
       });
 
       const primaryListener: AgentStreamListener = {
@@ -586,7 +519,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   };
 
   const cancelHandler = (req: Request, res: Response) => {
-    const caller = extractIdentity(req);
+    const caller = extractAgentIdentity(req);
     if (!caller) {
       return res.status(401).json({
         error: 'Authentication required',

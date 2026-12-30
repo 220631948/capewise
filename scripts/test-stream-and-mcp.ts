@@ -41,6 +41,7 @@
 
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import {
   createEngine,
   validateDagPlan,
@@ -147,6 +148,7 @@ async function testStreamingExecution(): Promise<void> {
     fetch: globalThis.fetch.bind(globalThis),
     now: () => new Date(),
     newId: () => randomUUID(),
+    resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
   });
 
   const result = await engine.run(

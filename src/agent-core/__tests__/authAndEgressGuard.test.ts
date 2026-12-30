@@ -65,6 +65,7 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
     fetch: (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch,
     now: () => new Date('2026-12-29T00:00:00.000Z'),
     newId: () => 'test-id-1',
+    resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     ...overrides,
   };
 }
@@ -227,6 +228,21 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
       { ip: 'fd12:3456::1', family: 6 },
       { ip: '::ffff:127.0.0.1', family: 6 },
       { ip: '::ffff:7f00:1', family: 6 },
+      // 12 empirical audit bypasses: reserved IPv4, expanded IPv4-mapped IPv6,
+      // expanded loopback/unspecified, NAT64 (64:ff9b::/96), and IPv6 multicast
+      { ip: '192.0.0.1', family: 4 },
+      { ip: '198.18.0.1', family: 4 },
+      { ip: '198.19.255.254', family: 4 },
+      { ip: '224.0.0.1', family: 4 },
+      { ip: '240.0.0.1', family: 4 },
+      { ip: '255.255.255.255', family: 4 },
+      { ip: '0:0:0:0:0:ffff:127.0.0.1', family: 6 },
+      { ip: '0:0:0:0:0:ffff:7f00:1', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:0000:0000:0001', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:0000:0000:0000', family: 6 },
+      { ip: '64:ff9b::127.0.0.1', family: 6 },
+      { ip: '64:ff9b::7f00:1', family: 6 },
+      { ip: 'ff02::1', family: 6 },
     ];
     for (const { ip, family } of blocked) {
       assert.equal(isPrivateIpAddress(ip, family), true, `Expected ${ip} to be blocked`);
@@ -253,11 +269,32 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
         baseCalled = true;
         return new Response('{}');
       }) as unknown as typeof fetch,
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     });
 
     await assert.rejects(
       () => guardedFetch('https://services6.arcgis.com/test'),
       (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_DENIED'
+    );
+    assert.equal(baseCalled, false);
+  });
+
+  it('fails closed with EGRESS_DNS_RESOLVER_REQUIRED when resolveHost is omitted at runtime', async () => {
+    let baseCalled = false;
+    const guardedFetch = createToolEgressFetch({
+      toolName: 'cct_parcels',
+      allowedHosts: ['services6.arcgis.com'],
+      baseFetch: (async () => {
+        baseCalled = true;
+        return new Response('{}');
+      }) as unknown as typeof fetch,
+      resolveHost: undefined as unknown as AgentEngineDeps['resolveHost'],
+    });
+
+    await assert.rejects(
+      () => guardedFetch('https://services6.arcgis.com/query'),
+      (err: unknown) =>
+        err instanceof EgressPolicyError && err.code === 'EGRESS_DNS_RESOLVER_REQUIRED'
     );
     assert.equal(baseCalled, false);
   });

@@ -230,6 +230,7 @@ describe('stacSentinelNdviTool — injected fetch, AbortSignal, and fail-loud pr
       fetch: injectedFetch,
       now: () => new Date('2026-12-28T00:00:00.000Z'),
       newId: () => 'id-1',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     });
 
     assert.ok(engine, 'AgentEngine constructed with failing STAC tool');

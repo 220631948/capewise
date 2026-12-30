@@ -440,6 +440,29 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
     assert.equal(isPrivateIpAddress('fc00::1', 6), true);
     assert.equal(isPrivateIpAddress('93.184.216.34', 4), false);
 
+    // Verify all 12 empirical audit bypass IPs are blocked via shared canonical classifier
+    const auditBypassIps: Array<{ ip: string; family: number }> = [
+      { ip: '192.0.0.1', family: 4 },
+      { ip: '198.18.0.1', family: 4 },
+      { ip: '224.0.0.1', family: 4 },
+      { ip: '240.0.0.1', family: 4 },
+      { ip: '255.255.255.255', family: 4 },
+      { ip: '0:0:0:0:0:ffff:127.0.0.1', family: 6 },
+      { ip: '0:0:0:0:0:ffff:7f00:1', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:0000:0000:0001', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:0000:0000:0000', family: 6 },
+      { ip: '64:ff9b::127.0.0.1', family: 6 },
+      { ip: '64:ff9b::7f00:1', family: 6 },
+      { ip: 'ff02::1', family: 6 },
+    ];
+    for (const { ip, family } of auditBypassIps) {
+      assert.equal(
+        isPrivateIpAddress(ip, family),
+        true,
+        `Expected proxyCoordinator isPrivateIpAddress to block ${ip}`
+      );
+    }
+
     await withTestServer(
       (app) => {
         app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);

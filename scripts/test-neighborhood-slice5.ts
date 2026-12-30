@@ -62,6 +62,7 @@ async function runSlice5Tests() {
     fetch: globalThis.fetch,
     now: () => new Date('2026-09-13T12:00:00.000Z'),
     newId: () => 'test-id-123',
+    resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
   };
 
   const mockContext: AgentToolContext = {

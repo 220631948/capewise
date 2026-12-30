@@ -38,10 +38,14 @@
  *   - 2026-12-29: Initial implementation enforcing declared tool.egress,
  *     HTTPS-only, credential rejection, DNS private-IP SSRF checks, and
  *     manual redirect blocking.
+ *   - 2026-12-30: Replaced string-prefix IP checks with canonical IPv4/IPv6
+ *     octet/hextet classification (covering NAT64, expanded IPv4-mapped IPv6,
+ *     IPv6 multicast, and reserved IPv4 ranges) and made resolveHost mandatory
+ *     with fail-closed EGRESS_DNS_RESOLVER_REQUIRED.
  *
  * AI AGENT NOTES:
- *   - Never import node:dns, express, or firebase here; DNS resolution is
- *     injected via AgentEngineDeps.resolveHost from the host runtime.
+ *   - Never import node:dns, undici, express, or firebase here; DNS resolution
+ *     is injected via AgentEngineDeps.resolveHost from the host runtime.
  *   - Keep this module stateless across requests.
  * ============================================================
  */
@@ -54,6 +58,7 @@ export type EgressPolicyErrorCode =
   | 'EGRESS_HTTPS_REQUIRED'
   | 'EGRESS_CREDENTIALS_FORBIDDEN'
   | 'EGRESS_HOST_NOT_ALLOWED'
+  | 'EGRESS_DNS_RESOLVER_REQUIRED'
   | 'EGRESS_DNS_EMPTY'
   | 'EGRESS_PRIVATE_IP'
   | 'EGRESS_REDIRECT_BLOCKED';
@@ -70,32 +75,176 @@ export class EgressPolicyError extends Error {
   }
 }
 
-function isPrivateIpv4(address: string): boolean {
+function parseIpv4Octets(address: string): [number, number, number, number] | null {
   const parts = address.split('.');
   if (parts.length !== 4) {
-    return false;
+    return null;
   }
-  const octets = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
-  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return false;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) {
+      return null;
+    }
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) {
+      return null;
+    }
+    octets.push(n);
   }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
 
-  const [a, b] = octets;
+function isPrivateIpv4Octets(octets: readonly [number, number, number, number]): boolean {
+  const [a, b, c] = octets;
   return (
-    a === 0 || // 0.0.0.0/8 unspecified
-    a === 10 || // 10.0.0.0/8 private
+    a === 0 || // 0.0.0.0/8 unspecified ("this network")
+    a === 10 || // 10.0.0.0/8 RFC 1918 private
     a === 127 || // 127.0.0.0/8 loopback
-    (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 CGNAT
-    (a === 169 && b === 254) || // 169.254.0.0/16 link-local / metadata
-    (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 private
-    (a === 192 && b === 168) // 192.168.0.0/16 private
+    (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 RFC 6598 CGNAT
+    (a === 169 && b === 254) || // 169.254.0.0/16 link-local / cloud metadata
+    (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 RFC 1918 private
+    (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 RFC 6890 IETF protocol assignments
+    (a === 192 && b === 168) || // 192.168.0.0/16 RFC 1918 private
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 RFC 2544 benchmarking
+    a >= 224 // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved & 255.255.255.255 broadcast
   );
 }
 
+function parseHextetSequence(segment: string): number[] | null {
+  if (segment === '') {
+    return [];
+  }
+  const tokens = segment.split(':');
+  const groups: number[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.includes('.')) {
+      // Embedded IPv4 dotted-quad is only valid in the final token
+      if (i !== tokens.length - 1) {
+        return null;
+      }
+      const ipv4 = parseIpv4Octets(token);
+      if (!ipv4) {
+        return null;
+      }
+      groups.push((ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]);
+    } else {
+      if (!/^[0-9a-f]{1,4}$/.test(token)) {
+        return null;
+      }
+      groups.push(parseInt(token, 16));
+    }
+  }
+  return groups;
+}
+
+function parseIpv6Groups(address: string): number[] | null {
+  const doubleColonParts = address.split('::');
+  if (doubleColonParts.length > 2) {
+    return null;
+  }
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseHextetSequence(doubleColonParts[0]);
+    if (!groups || groups.length !== 8) {
+      return null;
+    }
+    return groups;
+  }
+
+  const left = parseHextetSequence(doubleColonParts[0]);
+  const right = parseHextetSequence(doubleColonParts[1]);
+  if (!left || !right) {
+    return null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) {
+    return null;
+  }
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isPrivateIpv6Groups(groups: readonly number[]): boolean {
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+
+  // ::/128 (unspecified) and ::1/128 (loopback)
+  const firstSixZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
+  if (firstSixZero && g6 === 0 && (g7 === 0 || g7 === 1)) {
+    return true;
+  }
+
+  // ::ffff:0:0/96 (IPv4-mapped IPv6, canonical or expanded)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    const embedded: [number, number, number, number] = [
+      (g6 >> 8) & 0xff,
+      g6 & 0xff,
+      (g7 >> 8) & 0xff,
+      g7 & 0xff,
+    ];
+    return isPrivateIpv4Octets(embedded);
+  }
+
+  // ::ffff:0:0:0/96 (RFC 2765 IPv4-translated)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) {
+    const embedded: [number, number, number, number] = [
+      (g6 >> 8) & 0xff,
+      g6 & 0xff,
+      (g7 >> 8) & 0xff,
+      g7 & 0xff,
+    ];
+    return isPrivateIpv4Octets(embedded);
+  }
+
+  // ::/96 (deprecated IPv4-compatible IPv6)
+  if (firstSixZero) {
+    const embedded: [number, number, number, number] = [
+      (g6 >> 8) & 0xff,
+      g6 & 0xff,
+      (g7 >> 8) & 0xff,
+      g7 & 0xff,
+    ];
+    return isPrivateIpv4Octets(embedded);
+  }
+
+  // 64:ff9b::/96 (RFC 6052 well-known NAT64 prefix) and 64:ff9b:1::/48 (RFC 8215 local-use NAT64)
+  if (g0 === 0x0064 && g1 === 0xff9b && ((g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) || g2 === 0x0001)) {
+    return true;
+  }
+
+  // 100::/64 (RFC 6666 discard-only prefix)
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) {
+    return true;
+  }
+
+  // fc00::/7 (RFC 4193 Unique Local Addresses: fc00..fdff)
+  if ((g0 & 0xfe00) === 0xfc00) {
+    return true;
+  }
+
+  // fe80::/10 (RFC 4291 Link-Local: fe80..febf)
+  if ((g0 & 0xffc0) === 0xfe80) {
+    return true;
+  }
+
+  // fec0::/10 (RFC 3879 deprecated Site-Local: fec0..feff)
+  if ((g0 & 0xffc0) === 0xfec0) {
+    return true;
+  }
+
+  // ff00::/8 (RFC 4291 Multicast: ff00..ffff)
+  if ((g0 & 0xff00) === 0xff00) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
- * Checks whether an IPv4 or IPv6 address belongs to a private, loopback,
- * link-local, CGNAT, unspecified, or IPv6 ULA range.
- * Mirrors and hardens `isPrivateIpAddress` in `src/server/http/proxyCoordinator.ts`.
+ * Canonical pure-TypeScript classifier for IPv4 and IPv6 addresses.
+ * Returns true for all RFC private, loopback, link-local, CGNAT, unspecified,
+ * reserved, multicast, ULA, NAT64 (64:ff9b::/96), and private IPv4-mapped
+ * (::ffff:0:0/96) addresses regardless of compressed/expanded notation.
+ * Shared with `src/server/http/proxyCoordinator.ts` and `pinnedEgressFetch.ts`.
  */
 export function isPrivateIpAddress(address: string, family?: number): boolean {
   const raw = address.trim().toLowerCase();
@@ -107,8 +256,16 @@ export function isPrivateIpAddress(address: string, family?: number): boolean {
   const unbracketed =
     raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
   const normalized = unbracketed.split('%')[0];
+  if (!normalized) {
+    return true;
+  }
 
-  if (isPrivateIpv4(normalized)) {
+  const ipv4Octets = parseIpv4Octets(normalized);
+  if (ipv4Octets) {
+    return isPrivateIpv4Octets(ipv4Octets);
+  }
+  if (family === 4) {
+    // Explicit IPv4 family with non-canonical/malformed address fails closed.
     return true;
   }
 
@@ -117,52 +274,20 @@ export function isPrivateIpAddress(address: string, family?: number): boolean {
     return false;
   }
 
-  // IPv6 loopback and unspecified
-  if (
-    normalized === '::1' ||
-    normalized === '::' ||
-    normalized === '0:0:0:0:0:0:0:1' ||
-    normalized === '0:0:0:0:0:0:0:0'
-  ) {
+  const ipv6Groups = parseIpv6Groups(normalized);
+  if (!ipv6Groups) {
+    // Malformed IPv6 literal fails closed.
     return true;
   }
 
-  // IPv4-mapped IPv6 in dotted-quad form (::ffff:127.0.0.1)
-  if (normalized.startsWith('::ffff:')) {
-    const mapped = normalized.slice('::ffff:'.length);
-    if (isPrivateIpv4(mapped)) {
-      return true;
-    }
-    // IPv4-mapped IPv6 in hex form (::ffff:7f00:1 or ::ffff:7f00:0001)
-    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
-    if (hexMatch) {
-      const hi = parseInt(hexMatch[1], 16);
-      const lo = parseInt(hexMatch[2], 16);
-      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      if (isPrivateIpv4(dotted)) {
-        return true;
-      }
-    }
-  }
-
-  // IPv6 Unique Local Addresses (fc00::/7 -> fc00..fdff)
-  if (/^f[cd][0-9a-f]{2}:/.test(normalized)) {
-    return true;
-  }
-
-  // IPv6 Link-Local Addresses (fe80::/10 -> fe80..febf)
-  if (/^fe[89ab][0-9a-f]:/.test(normalized)) {
-    return true;
-  }
-
-  return false;
+  return isPrivateIpv6Groups(ipv6Groups);
 }
 
 export interface ToolEgressFetchOptions {
   toolName: string;
   allowedHosts: readonly string[];
   baseFetch: typeof fetch;
-  resolveHost?: HostResolver;
+  resolveHost: HostResolver;
 }
 
 function extractRawUrl(input: Parameters<typeof fetch>[0]): string | null {
@@ -267,23 +392,29 @@ export function createToolEgressFetch(
       );
     }
 
-    if (resolveHost) {
-      const records = normalizeResolvedAddresses(await resolveHost(hostname));
-      if (records.length === 0) {
+    if (typeof resolveHost !== 'function') {
+      throw new EgressPolicyError(
+        'EGRESS_DNS_RESOLVER_REQUIRED',
+        toolName,
+        `Tool "${toolName}" requires a resolveHost DNS validator for outbound egress`
+      );
+    }
+
+    const records = normalizeResolvedAddresses(await resolveHost(hostname));
+    if (records.length === 0) {
+      throw new EgressPolicyError(
+        'EGRESS_DNS_EMPTY',
+        toolName,
+        `Tool "${toolName}" DNS resolution returned no addresses for "${hostname}"`
+      );
+    }
+    for (const record of records) {
+      if (isPrivateIpAddress(record.address, record.family)) {
         throw new EgressPolicyError(
-          'EGRESS_DNS_EMPTY',
+          'EGRESS_PRIVATE_IP',
           toolName,
-          `Tool "${toolName}" DNS resolution returned no addresses for "${hostname}"`
+          `Tool "${toolName}" blocked private IP resolution ${hostname} -> ${record.address}`
         );
-      }
-      for (const record of records) {
-        if (isPrivateIpAddress(record.address, record.family)) {
-          throw new EgressPolicyError(
-            'EGRESS_PRIVATE_IP',
-            toolName,
-            `Tool "${toolName}" blocked private IP resolution ${hostname} -> ${record.address}`
-          );
-        }
       }
     }
 
