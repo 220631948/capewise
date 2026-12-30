@@ -34,6 +34,7 @@
  *     boolean visibility result, or [minLng, minLat, maxLng, maxLat] AABB tuple
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit `any` types with `unknown` and a structural geometry interface.
  *   - 2026-12-28: Consolidated shared BBox type, radius bbox padding constants,
  *     computeRadiusBBox, isBBoxDisjoint, isPointGeometryDisjoint, and
  *     isGeometryDisjointFromBBox from locationQueryService and spatialAnalysisBus.
@@ -59,28 +60,38 @@ export const METERS_PER_DEG_LAT_CONSERVATIVE = 111000;
 export const RADIUS_BBOX_PAD_FACTOR = 1.05;
 export const RADIUS_BBOX_PAD_EPSILON_DEG = 1e-5;
 
+interface SpatialGeometryLike {
+  type?: string;
+  bbox?: number[];
+  geometry?: unknown;
+  geometries?: unknown[];
+  coordinates?: unknown;
+}
+
 // Module-level caches for PERF TRACK (Bolt ⚡)
 // WeakMap entries auto-garbage collect with their geometry objects.
 const aabbCache = new WeakMap<object, BBox | null>();
 // Bounded Map cache for stringified GeoJSON parsing to prevent redundant JSON.parse calls.
-const jsonGeomCache = new Map<string, any>();
+const jsonGeomCache = new Map<string, unknown>();
 const JSON_GEOM_CACHE_LIMIT = 2000;
 
 /**
  * Computes Axis-Aligned Bounding Box [minLng, minLat, maxLng, maxLat] from GeoJSON geometry coordinates
  * without Turf.js feature allocations. WeakMap cached for O(1) repeated checks.
  */
-export function computeAABB(geom: any): [number, number, number, number] | null {
+export function computeAABB(geom: unknown): [number, number, number, number] | null {
   if (!geom || typeof geom !== 'object') return null;
 
+  const g = geom as SpatialGeometryLike;
+
   // Fast path: pre-computed bbox property on GeoJSON object
-  if (Array.isArray(geom.bbox) && geom.bbox.length >= 4) {
-    return [geom.bbox[0], geom.bbox[1], geom.bbox[2], geom.bbox[3]];
+  if (Array.isArray(g.bbox) && g.bbox.length >= 4) {
+    return [g.bbox[0], g.bbox[1], g.bbox[2], g.bbox[3]];
   }
 
   // Unwrap GeoJSON Feature wrappers to cache on the underlying geometry object
-  if (geom.type === 'Feature' && geom.geometry) {
-    return computeAABB(geom.geometry);
+  if (g.type === 'Feature' && g.geometry) {
+    return computeAABB(g.geometry);
   }
 
   const cached = aabbCache.get(geom);
@@ -91,11 +102,12 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
   let maxLng = -Infinity;
   let maxLat = -Infinity;
 
-  function walk(coords: any) {
+  function walk(coords: unknown) {
     if (!coords) return;
-    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
-      const lng = coords[0];
-      const lat = coords[1];
+    const tuple = coords as { 0?: unknown; 1?: unknown };
+    if (typeof tuple[0] === 'number' && typeof tuple[1] === 'number') {
+      const lng = tuple[0];
+      const lat = tuple[1];
       if (lng < minLng) minLng = lng;
       if (lat < minLat) minLat = lat;
       if (lng > maxLng) maxLng = lng;
@@ -107,9 +119,9 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
     }
   }
 
-  if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
-    for (let i = 0; i < geom.geometries.length; i++) {
-      const childBox = computeAABB(geom.geometries[i]);
+  if (g.type === 'GeometryCollection' && Array.isArray(g.geometries)) {
+    for (let i = 0; i < g.geometries.length; i++) {
+      const childBox = computeAABB(g.geometries[i]);
       if (childBox) {
         if (childBox[0] < minLng) minLng = childBox[0];
         if (childBox[1] < minLat) minLat = childBox[1];
@@ -117,8 +129,8 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
         if (childBox[3] > maxLat) maxLat = childBox[3];
       }
     }
-  } else if (geom.coordinates) {
-    walk(geom.coordinates);
+  } else if (g.coordinates) {
+    walk(g.coordinates);
   }
 
   const result: [number, number, number, number] | null =
@@ -219,7 +231,7 @@ export function isGeometryDisjointFromBBox(
 }
 
 export function isFeatureInBBox(
-  geometry: any,
+  geometry: unknown,
   bbox: [number, number, number, number] | null
 ): boolean {
   if (!bbox) return true;
@@ -236,29 +248,31 @@ export function isFeatureInBBox(
       return false;
     }
 
-    let parsedGeom = geometry;
+    let parsedGeom: unknown = geometry;
     if (typeof geometry === 'string') {
       let cached = jsonGeomCache.get(geometry);
       if (!cached) {
         if (jsonGeomCache.size >= JSON_GEOM_CACHE_LIMIT) {
           jsonGeomCache.clear();
         }
-        cached = JSON.parse(geometry);
+        cached = JSON.parse(geometry) as unknown;
         jsonGeomCache.set(geometry, cached);
       }
       parsedGeom = cached;
     }
 
-    if (!parsedGeom || !parsedGeom.type) return true;
+    const geomObj =
+      parsedGeom && typeof parsedGeom === 'object' ? (parsedGeom as SpatialGeometryLike) : null;
+    if (!geomObj || !geomObj.type) return true;
 
     // Fast path: Point geometry direct coordinate check
-    if (parsedGeom.type === 'Point' && Array.isArray(parsedGeom.coordinates)) {
-      const [lng, lat] = parsedGeom.coordinates;
+    if (geomObj.type === 'Point' && Array.isArray(geomObj.coordinates)) {
+      const [lng, lat] = geomObj.coordinates as [number, number];
       return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat;
     }
 
     // General path: Zero-allocation AABB overlap check against viewport bbox
-    const geomBox = computeAABB(parsedGeom);
+    const geomBox = computeAABB(geomObj);
     if (!geomBox) return true; // Fallback to show feature if box cannot be computed
 
     const [gMinLng, gMinLat, gMaxLng, gMaxLat] = geomBox;
