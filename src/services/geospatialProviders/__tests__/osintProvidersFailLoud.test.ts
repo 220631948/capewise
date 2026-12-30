@@ -334,6 +334,30 @@ describe('OsmTransportProvider — strict transit classification, health probe, 
     const ready = await provider.checkHealth();
     assert.strictEqual(ready.status, 'ready');
   });
+
+  it('omits forbidden browser User-Agent header on Overpass POST requests', async () => {
+    const provider = new OsmTransportProvider();
+    const seenHeaders: Array<Record<string, string>> = [];
+
+    globalThis.fetch = (async (_url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seenHeaders.push(headers);
+      return new Response(JSON.stringify({ elements: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await provider.checkHealth();
+    await provider.getPropertyTransitSummary(18.4255, -33.9255, 800);
+
+    assert.ok(seenHeaders.length >= 3, 'Expected health probe and transit query requests');
+    for (const headers of seenHeaders) {
+      const keys = Object.keys(headers).map((k) => k.toLowerCase());
+      assert.ok(!keys.includes('user-agent'), 'Browser Overpass POST must not set User-Agent header');
+      assert.strictEqual(headers['Content-Type'], 'application/x-www-form-urlencoded');
+    }
+  });
 });
 
 describe('OpenGeoJsonProvider — strict Null Island [0, 0] rejection', () => {

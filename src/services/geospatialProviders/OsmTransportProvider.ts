@@ -39,6 +39,7 @@
  *   - Strictly enforces ODbL attribution
  *   - Enforces Number.isFinite coordinate bounds validation
  *   - 2026-09-10: Added 6000ms AbortController timeout to Overpass mirror fetch requests to prevent hanging on stalled connections.
+ *   - 2026-12-30: Removed forbidden browser User-Agent header from direct Overpass POST requests to avoid unnecessary CORS preflights.
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw structured error
@@ -117,8 +118,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         const res = await fetch(mirror, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
+            'Content-Type': 'application/x-www-form-urlencoded'
           },
           body: `data=${encodeURIComponent(probeQuery)}`,
           signal: AbortSignal.timeout(4000)
@@ -315,8 +315,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         const res = await fetch(mirror, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
+            'Content-Type': 'application/x-www-form-urlencoded'
           },
           body: `data=${encodeURIComponent(qlQuery)}`,
           signal: AbortSignal.timeout(6000)

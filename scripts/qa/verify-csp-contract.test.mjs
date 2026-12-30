@@ -39,13 +39,17 @@
  *     and applies contentSecurityPolicyForMode(), passes cspNonce to Vite in
  *     development, and contains no hardcoded 'unsafe-inline' in script-src or
  *     style-src.
+ *   - 2026-12-30: Added explicit connect-src assertions for the five direct-fetch
+ *     geospatial hosts (esapqa.capetown.gov.za, overpass-api.de,
+ *     overpass.kumi.systems, earthquake.usgs.gov, planetarycomputer.microsoft.com)
+ *     and a client src/ fetch host scanner to reject future CSP drift.
  * ============================================================
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import {
   PRODUCTION_CONTENT_SECURITY_POLICY,
   contentSecurityPolicyForMode,
@@ -184,6 +188,11 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
     'https://*.open-meteo.com',
     'https://*.blob.core.windows.net',
     'https://basemaps.cartocdn.com',
+    'https://esapqa.capetown.gov.za',
+    'https://overpass-api.de',
+    'https://overpass.kumi.systems',
+    'https://earthquake.usgs.gov',
+    'https://planetarycomputer.microsoft.com',
   ]) {
     assert.ok(connect.has(origin), `connect-src is missing ${origin}`);
   }
@@ -192,6 +201,109 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
   assert.ok(
     !connect.has('https://demotiles.maplibre.org'),
     'connect-src must not allow https://demotiles.maplibre.org',
+  );
+});
+
+const SERVER_ONLY_SRC_DIRS = new Set(['__tests__', 'server', 'mcp', 'agent-core']);
+const SERVER_ONLY_SRC_FILES = new Set([
+  'src/services/commercial/CommercialRecoveryEmailService.ts',
+  'src/services/commercial/PaymentGatewayService.ts',
+  'src/services/tenancy/InviteEmailService.ts',
+]);
+
+// Non-fetch URL contexts that appear in client source files alongside fetch() calls
+// (e.g. documentation links, script tags, window.open links, PDF verification text,
+// redirect return URLs, or raster map tile templates covered by img-src).
+const NON_FETCH_LINE_PATTERNS = [
+  /\bdocumentationUrl\s*:/,
+  /\bverificationText\s*:/,
+  /\bwindow\.open\s*\(/,
+  /\bscript\.src\s*=/,
+  /\bDEFAULT_RETURN_URL\b/,
+  /\b(?:documentUrl|slideUrl)\s*=/,
+  /https:\/\/drive\.google\.com\/open\?/,
+  /\/\{z\}\/\{x\}\/\{y\}\.png\b/,
+];
+
+function walkClientSrcFiles(dir, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (SERVER_ONLY_SRC_DIRS.has(entry.name)) continue;
+      walkClientSrcFiles(fullPath, out);
+      continue;
+    }
+    if (!/\.(?:ts|tsx|js|jsx|mjs)$/.test(entry.name) || /\.(?:test|spec)\./.test(entry.name)) {
+      continue;
+    }
+    const relPath = relative(ROOT, fullPath).replace(/\\/g, '/');
+    if (SERVER_ONLY_SRC_FILES.has(relPath)) continue;
+    out.push({ fullPath, relPath });
+  }
+  return out;
+}
+
+function originAllowedByConnectSrc(origin, connectSrcTokens) {
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  for (const token of connectSrcTokens) {
+    if (token === origin) return true;
+    const wildcardMatch = token.match(/^(https?):\/\/\*\.(.+)$/);
+    if (
+      wildcardMatch &&
+      parsed.protocol === `${wildcardMatch[1]}:` &&
+      parsed.hostname.endsWith(`.${wildcardMatch[2]}`)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+test('client src/ files have no direct external fetch() hosts absent from connect-src', () => {
+  const policy = directives(hostedPolicy());
+  const connectTokens = policy.get('connect-src') ?? [];
+  const clientFiles = walkClientSrcFiles(resolve(ROOT, 'src'));
+  const missing = [];
+
+  for (const { fullPath, relPath } of clientFiles) {
+    const source = readFileSync(fullPath, 'utf8');
+    if (!/\b(?:globalThis\.fetch|window\.fetch|fetch|fetchImpl|robustFetch)\s*\(/.test(source)) {
+      continue;
+    }
+
+    // Strip block comments before line scanning so commented URLs are ignored.
+    const withoutBlockComments = source.replace(/\/\*[\s\S]*?\*\//g, (block) =>
+      block.replace(/[^\n]/g, ''),
+    );
+    const lines = withoutBlockComments.split('\n');
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+      if (NON_FETCH_LINE_PATTERNS.some((pattern) => pattern.test(line))) continue;
+
+      const origins = line.match(/https:\/\/[a-zA-Z0-9.-]+/g);
+      if (!origins) continue;
+
+      for (const origin of origins) {
+        if (!originAllowedByConnectSrc(origin, connectTokens)) {
+          missing.push(`${relPath}:${i + 1} -> ${origin}`);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(
+    missing,
+    [],
+    `Client src/ direct external fetch hosts missing from CSP connect-src:\n${missing.join('\n')}`,
   );
 });
 
