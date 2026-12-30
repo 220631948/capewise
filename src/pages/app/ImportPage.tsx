@@ -2271,7 +2271,7 @@ export const ImportPage = ({
                     <tbody>
                       {rowsLoading ? (
                         <tr>
-                          <td colSpan={8} className="px-4 py-6 text-center text-surface-500">
+                          <td colSpan={8} className="px-4 py-6 text-center text-fg-secondary">
                             <span className="inline-flex items-center gap-2">
                               <Loader2 className="h-4 w-4 animate-spin text-primary-500" /> Loading row details...
                             </span>
@@ -2279,7 +2279,7 @@ export const ImportPage = ({
                         </tr>
                       ) : tableRows.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="px-4 py-6 text-center text-surface-500">
+                          <td colSpan={8} className="px-4 py-6 text-center text-fg-secondary">
                             No rows match the selected filter.
                           </td>
                         </tr>
@@ -2368,7 +2368,7 @@ export const ImportPage = ({
                 </div>
 
                 {!rowsLoading && tableRows.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-surface-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-secondary">
                     <span>
                       Showing {tableRows.length.toLocaleString('en-ZA')} of{' '}
                       {Math.max(rowsTotalCount, tableRows.length).toLocaleString('en-ZA')} row(s)
