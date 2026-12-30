@@ -3,13 +3,12 @@
  * FILE: src/pages/app/__tests__/AnalyticsPage.aiGuardrails.unit.test.tsx
  * PURPOSE:
  *   Unit tests verifying AnalyticsPage renders honest demo labeling on static
- *   regional charts, direct links to /app/suburbs and /app/areas on the
- *   Embedded AI Analyst card, and never emits legacy GV2022 or Settings API
- *   key copy.
+ *   regional charts, a single SPA link to /app/suburbs on the Embedded AI
+ *   Analyst card, and never emits legacy GV2022 or Settings API key copy.
  *
  * RESPONSIBILITIES:
  *   - Verify AnalyticsPage renders SEED DATA — DEMO labeling for static charts
- *   - Verify Embedded AI Analyst card provides links to /app/suburbs and /app/areas
+ *   - Verify Embedded AI Analyst card provides a single SPA link to /app/suburbs
  *   - Verify legacy ungrounded GV2022 dataset and Settings API key strings are absent
  *
  * ARCHITECTURE ROLE:
@@ -35,6 +34,7 @@
 
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -101,22 +101,29 @@ function setupDom() {
   };
 }
 
-test('AnalyticsPage retains SEED DATA — DEMO chart badge, live Suburbs/Areas links, and clean copy', async () => {
+test('AnalyticsPage retains SEED DATA — DEMO chart badge, live Suburbs link, and clean copy', async () => {
   const { cleanup } = setupDom();
   try {
     const { AnalyticsPage } = await import('../AnalyticsPage');
     const html = renderToStaticMarkup(
       React.createElement(
-        ProfileContext.Provider,
-        { value: mockProfileContext },
-        React.createElement(AnalyticsPage),
+        MemoryRouter,
+        null,
+        React.createElement(
+          ProfileContext.Provider,
+          { value: mockProfileContext },
+          React.createElement(AnalyticsPage),
+        ),
       ),
     );
 
     assert.ok(html.includes('SEED DATA — DEMO'), 'Page header must include SEED DATA — DEMO badge for static charts');
     assert.ok(html.includes('Live Spatial Brief'), 'Embedded AI Analyst must advertise live spatial brief');
     assert.ok(html.includes('href="/app/suburbs"'), 'Embedded AI Analyst must link to /app/suburbs');
-    assert.ok(html.includes('href="/app/areas"'), 'Embedded AI Analyst must link to /app/areas');
+    assert.ok(
+      !html.includes('href="/app/areas"'),
+      'Embedded AI Analyst must not duplicate legacy /app/areas alias link',
+    );
     assert.ok(
       !html.includes('GV2022 dataset'),
       'Embedded AI Analyst must not claim legacy GV2022 dataset synthesis',
