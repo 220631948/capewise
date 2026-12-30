@@ -197,11 +197,11 @@ describe('Offline cadastre live sync & truthful provenance', () => {
     assert.ok(expectedUrl.includes('/api/cct-cadastre/query?'));
     assert.ok(expectedUrl.includes('upstream=parcels'));
     assert.ok(expectedUrl.includes('outSR=4326'));
-    assert.equal(
-      expectedUrl.includes('TAG_VALUE'),
-      false,
-      'Viewport parcel outFields must not request nonexistent TAG_VALUE'
-    );
+    const expectedOutFields = new URL(expectedUrl).searchParams.get('outFields')?.split(',') ?? [];
+    assert.equal(expectedOutFields.includes('TAG_VALUE'), false, 'Viewport hydration must not request nonexistent TAG_VALUE');
+    assert.ok(expectedOutFields.includes('PRTY_NMBR'), 'Viewport hydration must request PRTY_NMBR');
+    assert.ok(expectedOutFields.includes('OFC_SBRB_NAME'), 'Viewport hydration must request OFC_SBRB_NAME');
+    assert.ok(expectedOutFields.includes('Shape__Area'), 'Viewport hydration must request Shape__Area');
 
     const hydratedCount = await hydrateViewportCadastreBBox(validBBox, MIN_VIEWPORT_HYDRATION_ZOOM, {
       fetcher: mockFetch,
@@ -257,8 +257,10 @@ describe('Offline cadastre live sync & truthful provenance', () => {
     (globalThis as Record<string, unknown>).document = dom.window.document;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
-    const mockRemoteFetcher = (async () =>
-      ({
+    let remoteRequestedUrl = '';
+    const mockRemoteFetcher = (async (input: RequestInfo | URL) => {
+      remoteRequestedUrl = String(input);
+      return {
         ok: true,
         status: 200,
         statusText: 'OK',
@@ -280,7 +282,8 @@ describe('Offline cadastre live sync & truthful provenance', () => {
             },
           ],
         }),
-      }) as Response) as typeof fetch;
+      } as Response;
+    }) as typeof fetch;
 
     let observedIds: string[] = [];
     const Probe: React.FC = () => {
@@ -317,6 +320,9 @@ describe('Offline cadastre live sync & truthful provenance', () => {
       // Must never inject static seed fixture wcgp-2045 (Green Point)
       assert.equal(observedIds.includes('wcgp-2045'), false, 'Must not inject CORE_CAPE_TOWN_SEED_FIXTURES');
       assert.ok(observedIds.includes('cct-88201'), 'Must return live CoCT spatial neighbor');
+      const remoteOutFields = new URL(remoteRequestedUrl, 'http://localhost').searchParams.get('outFields')?.split(',') ?? [];
+      assert.ok(remoteOutFields.includes('Shape__Area'), 'Spatial neighbor query must request Shape__Area');
+      assert.equal(remoteOutFields.includes('SHAPE_Area'), false, 'Spatial neighbor query must not request nonexistent SHAPE_Area');
 
       // Phase 2 live neighbor must be hydrated back into offlineCadastreService
       const stats = await getOfflineCadastreStats();

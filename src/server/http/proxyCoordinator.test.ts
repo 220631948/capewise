@@ -48,7 +48,7 @@ function makeMockResponse(
   body: string,
   init: { status?: number; headers?: Record<string, string> } = {}
 ): globalThis.Response {
-  return new Response(body, {
+  return new globalThis.Response(body, {
     status: init.status ?? 200,
     headers: {
       'content-type': 'application/json; charset=utf-8',
