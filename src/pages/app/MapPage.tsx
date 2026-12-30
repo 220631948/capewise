@@ -562,6 +562,22 @@ import {
 } from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import {
+  HISTORICAL_RASTER_LAYER_ID,
+  RASTER_SOURCE_PREFIX,
+  createRasterLayerFromCatalog,
+  getRasterLayerId,
+  getRasterSourceId,
+  markRasterLayerError,
+  removeRasterLayer,
+  syncHistoricalYearRasterLayer,
+  toActiveInjectedLayer,
+  toggleRasterLayerVisibility,
+  updateRasterLayerOpacity,
+  upsertRasterLayer,
+  type ActiveRasterLayer,
+} from "./map/rasterLayerRegistry";
+import type { DiscoveredGeospatialLayer } from "@/types/geospatialProvider";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
@@ -1101,7 +1117,33 @@ export const MapPage = () => {
     },
     []
   );
-  const historicalRasterPaint = useMemo(() => ({ "raster-opacity": 0.7 }), []);
+  const [activeRasterLayers, setActiveRasterLayers] = useState<ActiveRasterLayer[]>([]);
+
+  useEffect(() => {
+    setActiveRasterLayers((prev) => syncHistoricalYearRasterLayer(prev, historicalYear));
+  }, [historicalYear]);
+
+  const handleAddRasterLayer = useCallback((layer: DiscoveredGeospatialLayer) => {
+    const entry = createRasterLayerFromCatalog(layer);
+    if (!entry) return;
+    setActiveRasterLayers((prev) => upsertRasterLayer(prev, entry));
+  }, []);
+
+  const handleRemoveRasterLayer = useCallback((layerId: string) => {
+    setActiveRasterLayers((prev) => removeRasterLayer(prev, layerId));
+    if (layerId === HISTORICAL_RASTER_LAYER_ID) {
+      setHistoricalYear(null);
+    }
+  }, [setHistoricalYear]);
+
+  const handleToggleRasterLayerVisibility = useCallback((layerId: string) => {
+    setActiveRasterLayers((prev) => toggleRasterLayerVisibility(prev, layerId));
+  }, []);
+
+  const activeRasterLayerIds = useMemo(
+    () => activeRasterLayers.map((l) => l.id),
+    [activeRasterLayers],
+  );
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
@@ -1290,7 +1332,11 @@ export const MapPage = () => {
 
   const handleRemoveInjectedLayer = useCallback((layerId: string) => {
     setInjectedOpenDataLayers(prev => prev.filter(l => l.id !== layerId));
-  }, []);
+    setActiveRasterLayers(prev => removeRasterLayer(prev, layerId));
+    if (layerId === HISTORICAL_RASTER_LAYER_ID) {
+      setHistoricalYear(null);
+    }
+  }, [setHistoricalYear]);
 
   // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
   // loads that verified CoCT open-data layer onto the map on first mount, so a story chapter
@@ -1348,7 +1394,16 @@ export const MapPage = () => {
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
     setInjectedOpenDataLayers(prev => prev.map(l => l.id === layerId ? { ...l, opacity } : l));
+    setActiveRasterLayers(prev => updateRasterLayerOpacity(prev, layerId, opacity));
   }, []);
+
+  const combinedInjectedLayers = useMemo<ActiveInjectedLayer[]>(
+    () => [
+      ...injectedOpenDataLayers,
+      ...activeRasterLayers.map(toActiveInjectedLayer),
+    ],
+    [injectedOpenDataLayers, activeRasterLayers],
+  );
 
   // Handler for syncing Open Data features into CadastreDataTableModal spreadsheet
   const handleOpenDatasetInSpreadsheet = useCallback((dataset: any, payload: any) => {
@@ -4451,6 +4506,16 @@ export const MapPage = () => {
 
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
+    const sourceId: string | undefined = typeof err?.sourceId === 'string' ? err.sourceId : undefined;
+    if (
+      (sourceId && sourceId.startsWith(RASTER_SOURCE_PREFIX)) ||
+      msg.includes('/api/earth-engine/tiles/')
+    ) {
+      const errorDetail = msg || 'Satellite tile provider failed to return raster tile.';
+      setActiveRasterLayers((prev) => markRasterLayerError(prev, sourceId, errorDetail));
+      console.warn('[MapLibre] Satellite raster tile error:', sourceId ?? '', errorDetail);
+      return;
+    }
     if (msg.includes('openaerialmap.org')) {
       if (oamHealthRef.current !== 'offline') {
         setOamHealth('offline');
@@ -6450,19 +6515,26 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {historicalYear !== null && (
-          <React.Fragment key={`ee-historical-${historicalYear}`}>
-            <Source 
-              id={`ee-historical-${historicalYear}`} 
-              type="raster" 
-              tiles={[`/api/earth-engine/tiles/${historicalYear}/{z}/{x}/{y}`]} 
-              tileSize={256} 
-              maxzoom={14}
+        {/* Unified Open STAC / Earth Engine & Historical Satellite Raster Layer Registry */}
+        {activeRasterLayers.map((rasterLayer) => (
+          <React.Fragment key={`raster-registry-${rasterLayer.id}-${rasterLayer.layerKey}`}>
+            <Source
+              id={getRasterSourceId(rasterLayer.id)}
+              type="raster"
+              tiles={[rasterLayer.tileUrlTemplate]}
+              tileSize={rasterLayer.tileSize}
+              maxzoom={rasterLayer.maxzoom}
+              attribution={rasterLayer.attribution}
             >
-              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={historicalRasterPaint} />
+              <Layer
+                id={getRasterLayerId(rasterLayer.id)}
+                type="raster"
+                layout={{ visibility: rasterLayer.visible ? 'visible' : 'none' }}
+                paint={{ 'raster-opacity': rasterLayer.opacity }}
+              />
             </Source>
           </React.Fragment>
-        )}
+        ))}
 
         {/* Topographic Contours Layer */}
         {activeLayers.includes('contours') && (
@@ -7780,9 +7852,10 @@ export const MapPage = () => {
               activeHeatmap={activeHeatmapMode}
               onSelectHeatmap={setActiveHeatmapMode}
               mapRef={mapRef}
-              injectedOpenDataLayers={injectedOpenDataLayers}
+              injectedOpenDataLayers={combinedInjectedLayers}
               onRemoveInjectedLayer={handleRemoveInjectedLayer}
               onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
+              onToggleInjectedLayerVisibility={handleToggleRasterLayerVisibility}
               viewportBBox={viewportBBox}
               mapTheme={mapTheme}
               isDarkSurface={isDarkSurface}
@@ -7948,6 +8021,9 @@ export const MapPage = () => {
                   onClose={() => setIsOpenDataModalOpen(false)}
                   onAddDatasetToMap={handleAddDatasetToMap}
                   onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
+                  activeRasterLayerIds={activeRasterLayerIds}
+                  onAddRasterLayer={handleAddRasterLayer}
+                  onRemoveRasterLayer={handleRemoveRasterLayer}
                 />
               </Suspense>
             )}

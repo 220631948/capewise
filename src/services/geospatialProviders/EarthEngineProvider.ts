@@ -38,6 +38,9 @@
  *     DiscoveredGeospatialLayer specs and tile URL templates
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added live per-layer readiness parsing from /api/earth-engine/status
+ *     so checkHealth() and discoverLayers() accurately reflect upstream probe
+ *     failures, degraded states, and failover providers per layer.
  *   - 2026-12-29: Aligned dynamic-world-landcover tileUrlTemplate with
  *     getTileUrlTemplate() and updated catalog metadata and attribution to
  *     reflect open STAC/COG sources (ESA WorldCover 10m, Copernicus DEM
@@ -61,6 +64,18 @@ import {
   findDiscoveredLayerMetadata
 } from './providerLayerHelpers';
 
+export interface EarthEngineLayerReadiness {
+  layerId: string;
+  available: boolean;
+  status: 'ready' | 'degraded' | 'unavailable';
+  httpStatus?: number | null;
+  latencyMs?: number;
+  providerHost?: string;
+  adapterKind?: string;
+  error?: string;
+  checkedAt?: string;
+}
+
 export class EarthEngineProvider implements GeospatialDataProvider {
   readonly id = 'earth-engine-provider';
   readonly name = 'Open STAC Satellite Studio';
@@ -71,7 +86,13 @@ export class EarthEngineProvider implements GeospatialDataProvider {
     'European Space Agency (Copernicus & ESA WorldCover) & USGS/NASA via Open STAC';
 
   private isConfiguredOnServer = false;
+  private hasCheckedHealth = false;
   private serverStatusMessage = 'Checking open STAC tile service configuration...';
+  private layerReadiness: Record<string, EarthEngineLayerReadiness> = {};
+
+  getLayerReadiness(layerId: string): EarthEngineLayerReadiness | null {
+    return this.layerReadiness[layerId] ?? null;
+  }
 
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
@@ -81,6 +102,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
 
       if (!res.ok) {
         this.isConfiguredOnServer = false;
+        this.hasCheckedHealth = true;
+        this.layerReadiness = {};
         this.serverStatusMessage = `Backend returned status ${res.status}`;
         return {
           status: 'degraded',
@@ -91,22 +114,46 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       }
 
       const data = await res.json();
+      this.hasCheckedHealth = true;
       this.isConfiguredOnServer = Boolean(data.configured);
+
+      const rawLayers =
+        data && typeof data.layers === 'object' && data.layers !== null
+          ? (data.layers as Record<string, EarthEngineLayerReadiness>)
+          : {};
+      this.layerReadiness = rawLayers;
+
       this.serverStatusMessage =
         data.message ||
         (this.isConfiguredOnServer
           ? 'Open STAC & COG tile service active on server'
           : 'Open STAC tile service is currently disabled or unavailable on the server.');
 
+      let providerStatus: ProviderHealthStatus['status'];
+      if (data.status === 'disabled' || data.status === 'unconfigured') {
+        providerStatus = 'unconfigured';
+      } else if (data.status === 'degraded') {
+        providerStatus = 'degraded';
+      } else if (data.status === 'unavailable' || !this.isConfiguredOnServer) {
+        providerStatus = 'offline';
+      } else {
+        providerStatus = 'ready';
+      }
+
       return {
-        status: this.isConfiguredOnServer ? 'ready' : 'unconfigured',
+        status: providerStatus,
         message: this.serverStatusMessage,
         lastChecked: new Date().toISOString(),
         latencyMs,
-        details: data
+        details: {
+          ...data,
+          layers: this.layerReadiness,
+        }
       };
     } catch (err: unknown) {
       this.isConfiguredOnServer = false;
+      this.hasCheckedHealth = true;
+      this.layerReadiness = {};
       this.serverStatusMessage =
         err instanceof Error ? err.message : 'Unable to connect to /api/earth-engine/status';
       return {
@@ -118,15 +165,37 @@ export class EarthEngineProvider implements GeospatialDataProvider {
     }
   }
 
+  private resolveLayerConfiguration(layerId: string): {
+    isConfigured: boolean;
+    unconfiguredReason?: string;
+  } {
+    const probe = this.layerReadiness[layerId];
+    if (probe) {
+      return {
+        isConfigured: Boolean(probe.available),
+        unconfiguredReason: probe.available
+          ? undefined
+          : probe.error || 'Live tile probe failed for this satellite layer.',
+      };
+    }
+    return {
+      isConfigured: this.isConfiguredOnServer,
+      unconfiguredReason: this.isConfiguredOnServer
+        ? undefined
+        : this.serverStatusMessage || 'Open STAC tile service is disabled on the server.',
+    };
+  }
+
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
-    // Refresh status if not checked
-    if (!this.isConfiguredOnServer) {
+    // Refresh status if not checked yet
+    if (!this.hasCheckedHealth) {
       await this.checkHealth();
     }
 
-    const unconfiguredReason = this.isConfiguredOnServer
-      ? undefined
-      : this.serverStatusMessage || 'Open STAC tile service is disabled on the server.';
+    const ndviReadiness = this.resolveLayerConfiguration('sentinel2-ndvi');
+    const lcReadiness = this.resolveLayerConfiguration('dynamic-world-landcover');
+    const demReadiness = this.resolveLayerConfiguration('srtm-elevation');
+    const landsatReadiness = this.resolveLayerConfiguration('landsat-annual');
 
     const satelliteCatalog: DiscoveredGeospatialLayer[] = [
       {
@@ -140,8 +209,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         category: 'environmental',
         geometryKind: 'raster',
         renderType: 'raster_tiles',
-        isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason,
+        isConfigured: ndviReadiness.isConfigured,
+        unconfiguredReason: ndviReadiness.unconfiguredReason,
         featureCountEstimate: '10m Continuous Raster',
         featured: true,
         tileUrlTemplate: this.getTileUrlTemplate('sentinel2-ndvi')!,
@@ -175,8 +244,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         category: 'environmental',
         geometryKind: 'raster',
         renderType: 'raster_tiles',
-        isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason,
+        isConfigured: lcReadiness.isConfigured,
+        unconfiguredReason: lcReadiness.unconfiguredReason,
         featureCountEstimate: '10m Pixel Classification',
         featured: true,
         tileUrlTemplate: this.getTileUrlTemplate('dynamic-world-landcover')!,
@@ -210,8 +279,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         category: 'environmental',
         geometryKind: 'raster',
         renderType: 'raster_tiles',
-        isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason,
+        isConfigured: demReadiness.isConfigured,
+        unconfiguredReason: demReadiness.unconfiguredReason,
         featureCountEstimate: '30m Gridded Elevation',
         featured: false,
         tileUrlTemplate: this.getTileUrlTemplate('srtm-elevation')!,
@@ -245,8 +314,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         category: 'environmental',
         geometryKind: 'raster',
         renderType: 'raster_tiles',
-        isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason,
+        isConfigured: landsatReadiness.isConfigured,
+        unconfiguredReason: landsatReadiness.unconfiguredReason,
         featureCountEstimate: '30m Time Series',
         featured: false,
         tileUrlTemplate: this.getTileUrlTemplate('landsat-annual')!,

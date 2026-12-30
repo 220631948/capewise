@@ -70,6 +70,9 @@ import {
   ShieldCheck,
   Layers,
   X,
+  AlertTriangle,
+  Eye,
+  EyeOff,
   Sliders,
   ChevronUp,
   ChevronDown
@@ -91,12 +94,16 @@ export interface ActiveInjectedLayer {
   color?: string;
   opacity?: number;
   visible?: boolean;
+  layerKind?: 'vector' | 'raster';
+  loadStatus?: 'loading' | 'active' | 'error';
+  errorMessage?: string;
 }
 
 export interface LayerAttributionBarProps {
   activeLayers: ActiveInjectedLayer[];
   onRemoveLayer: (layerId: string) => void;
   onUpdateOpacity?: (layerId: string, opacity: number) => void;
+  onToggleVisibility?: (layerId: string) => void;
   className?: string;
 }
 
@@ -123,6 +130,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   activeLayers,
   onRemoveLayer,
   onUpdateOpacity,
+  onToggleVisibility,
   className
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -143,6 +151,8 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   }
 
   const selectedLayer = activeLayers.find(l => l.id === selectedLayerId) || activeLayers[0];
+  const failedLayers = activeLayers.filter(l => l.loadStatus === 'error');
+  const hasFailures = failedLayers.length > 0;
 
   return (
     <div
@@ -157,7 +167,12 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
         {/* Compact Header Bar */}
         <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-border-default">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-state-success"></span>
+            <span
+              className={cn(
+                'relative inline-flex rounded-full h-2 w-2',
+                hasFailures ? 'bg-state-error' : 'bg-state-success'
+              )}
+            ></span>
             <span className="font-semibold text-fg-primary flex items-center gap-1.5 truncate">
               <Layers className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               <span>{activeLayers.length} Active Spatial {activeLayers.length === 1 ? 'Layer' : 'Layers'}</span>
@@ -190,20 +205,38 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
           </div>
         </div>
 
+        {/* Tile Load Error Banner when any raster overlay fails */}
+        {hasFailures && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 px-3 py-1.5 bg-state-error/10 border-b border-state-error/30 text-[11px] text-state-error"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              Tile load failed for {failedLayers.map(l => l.title).join(', ')}.
+            </span>
+          </div>
+        )}
+
         {/* Horizontal Chip Summary */}
         <div className="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
           {activeLayers.map(layer => {
             const provConfig = PROVENANCE_LABELS[layer.provenance] || PROVENANCE_LABELS.live_external_layer;
             const isSelected = selectedLayerId === layer.id;
+            const isFailed = layer.loadStatus === 'error';
+            const isHidden = layer.visible === false;
 
             return (
               <div
                 key={layer.id}
                 className={cn(
                   'flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors',
-                  isSelected
-                    ? 'bg-muted border-primary-500/60 text-fg-primary'
-                    : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40'
+                  isFailed
+                    ? 'bg-state-error/10 border-state-error/50 text-state-error'
+                    : isSelected
+                      ? 'bg-muted border-primary-500/60 text-fg-primary'
+                      : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
+                  isHidden && 'opacity-60'
                 )}
               >
                 <button
@@ -215,21 +248,40 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   }}
                   className="min-h-6 flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: layer.color || '#0e98d9' }}
-                    aria-hidden="true"
-                  />
+                  {isFailed ? (
+                    <AlertTriangle className="w-3 h-3 text-state-error shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: layer.color || 'var(--color-primary-500)' }}
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="font-medium truncate max-w-[130px]">{layer.title}</span>
                   <span
                     className={cn(
                       'text-[11px] font-mono px-1 rounded border',
-                      provConfig.badgeClass
+                      isFailed
+                        ? 'bg-state-error/15 text-state-error border-state-error/40'
+                        : provConfig.badgeClass
                     )}
                   >
-                    {provConfig.label}
+                    {isFailed ? 'TILE ERROR' : provConfig.label}
                   </span>
                 </button>
+                {onToggleVisibility && layer.layerKind === 'raster' && (
+                  <IconButton
+                    type="button"
+                    size="compact"
+                    variant="ghost"
+                    icon={isHidden ? EyeOff : Eye}
+                    iconClassName="w-3 h-3"
+                    onClick={() => onToggleVisibility(layer.id)}
+                    className="rounded hover:bg-muted text-fg-secondary hover:text-fg-primary"
+                    title={isHidden ? `Show ${layer.title} layer` : `Hide ${layer.title} layer`}
+                    label={isHidden ? `Show ${layer.title} layer` : `Hide ${layer.title} layer`}
+                  />
+                )}
                 <IconButton
                   ref={registerItemRef(layer.id)}
                   type="button"
@@ -284,6 +336,15 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   </Button>
                 </div>
               </div>
+
+              {selectedLayer.loadStatus === 'error' && (
+                <div className="p-2 rounded bg-state-error/10 border border-state-error/30 text-[11px] text-state-error flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    {selectedLayer.errorMessage || 'Unable to load raster tiles from upstream provider.'}
+                  </span>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2 text-[10px] bg-muted/60 p-2 rounded border border-border-default">
                 <div>

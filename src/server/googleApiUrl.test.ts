@@ -42,17 +42,22 @@ import assert from 'node:assert/strict';
 import {
   GoogleApiValidationError,
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
+  OPEN_STAC_HOST_ADAPTER_MAP,
   validateSingleSegmentId,
   validateTileCoords,
   validateCoordinates,
   validatePhotoMaxWidth,
   validateOpenStacTileBaseUrl,
+  validateStacAssetUrl,
+  resolveOpenStacHostConfig,
   resolveEarthEngineMapId,
   resolveOpenStacTileSpec,
   buildMapsTileUrl,
   buildElevationUrl,
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
+  buildPlanetaryComputerMosaicTileUrl,
+  buildStacCogTileUrl,
   buildEarthEngineTileUrl,
   buildOpenStacTileUrl,
   buildPlacesNearbyCacheKey,
@@ -292,7 +297,42 @@ test('validateOpenStacTileBaseUrl allows allowlisted HTTPS hosts and rejects SSR
   }
 });
 
-test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open STAC URLs and reject invalid inputs', () => {
+test('OPEN_STAC_HOST_ADAPTER_MAP maps each allowlisted host to its supported adapter and validates STAC asset URLs', () => {
+  assert.equal(
+    resolveOpenStacHostConfig('https://planetarycomputer.microsoft.com/api/data/v1').adapter,
+    'planetary-computer-pgstac',
+  );
+  assert.equal(
+    resolveOpenStacHostConfig('https://titiler.xyz').adapter,
+    'stac-cog-titiler',
+  );
+  assert.equal(
+    resolveOpenStacHostConfig('https://earth-search.aws.element84.com/v1').adapter,
+    'stac-cog-titiler',
+  );
+  assert.ok(Object.keys(OPEN_STAC_HOST_ADAPTER_MAP).length >= 3);
+
+  assert.equal(
+    validateStacAssetUrl('https://sentinel-cogs.s3.us-west-2.amazonaws.com/s2/B08.tif'),
+    'https://sentinel-cogs.s3.us-west-2.amazonaws.com/s2/B08.tif',
+  );
+  for (const badAsset of [
+    'http://sentinel-cogs.s3.us-west-2.amazonaws.com/s2/B08.tif',
+    'https://169.254.169.254/latest/meta-data',
+    'https://localhost/secret.tif',
+    'https://127.0.0.1/secret.tif',
+    'https://10.0.0.1/internal.tif',
+    'https://user:pass@example.com/a.tif',
+  ]) {
+    assert.throws(
+      () => validateStacAssetUrl(badAsset),
+      GoogleApiValidationError,
+      `expected rejection for STAC asset ${badAsset}`,
+    );
+  }
+});
+
+test('resolveEarthEngineMapId and adapter tile URL builders construct verified Planetary Computer pgstac and TiTiler COG URLs with asset_as_band=true', () => {
   assert.equal(resolveEarthEngineMapId('2021'), 'landsat-annual-2021');
   assert.equal(resolveEarthEngineMapId('landsat-annual'), 'landsat-annual-2024');
   assert.equal(resolveEarthEngineMapId('sentinel2-ndvi'), 'sentinel2-ndvi');
@@ -300,25 +340,84 @@ test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open S
   assert.equal(resolveEarthEngineMapId('dynamic-world-landcover'), 'dynamic-world-landcover');
   assert.equal(resolveEarthEngineMapId('srtm-elevation'), 'srtm-elevation');
 
+  // 1. Planetary Computer titiler-pgstac registered mosaic URL (requires searchId)
   const landsatUrl = new URL(
-    buildEarthEngineTileUrl({
+    buildPlanetaryComputerMosaicTileUrl({
       mapId: resolveEarthEngineMapId('2021'),
+      searchId: 'abc123def456',
       z: '12',
       x: '2000',
       y: '1300',
     }),
   );
   assert.equal(landsatUrl.origin, 'https://planetarycomputer.microsoft.com');
-  assert.equal(landsatUrl.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/12/2000/1300@1x.png');
+  assert.equal(
+    landsatUrl.pathname,
+    '/api/data/v1/mosaic/tiles/abc123def456/WebMercatorQuad/12/2000/1300@1x.png',
+  );
   assert.equal(landsatUrl.searchParams.get('collection'), 'landsat-c2-l2');
   assert.deepEqual(landsatUrl.searchParams.getAll('assets'), ['red', 'green', 'blue']);
-  assert.equal(landsatUrl.searchParams.get('datetime'), '2021-01-01T00:00:00Z/2021-12-31T23:59:59Z');
 
-  const ndviUrl = new URL(
-    buildOpenStacTileUrl({ mapId: 'sentinel2-ndvi', z: 14, x: 3, y: 4 }),
+  const pcNdviUrl = new URL(
+    buildOpenStacTileUrl({
+      mapId: 'sentinel2-ndvi',
+      searchId: 'ndvi_search_42',
+      z: 14,
+      x: 3,
+      y: 4,
+    }),
   );
-  assert.equal(ndviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
-  assert.equal(ndviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(
+    pcNdviUrl.pathname,
+    '/api/data/v1/mosaic/tiles/ndvi_search_42/WebMercatorQuad/14/3/4@1x.png',
+  );
+  assert.equal(pcNdviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
+  assert.equal(pcNdviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(pcNdviUrl.searchParams.get('asset_as_band'), 'true');
+
+  // Rejects unregistered Planetary Computer mosaic call without searchId
+  assert.throws(
+    () => buildOpenStacTileUrl({ mapId: 'sentinel2-ndvi', z: 14, x: 3, y: 4 }),
+    GoogleApiValidationError,
+  );
+
+  // 2. Standard TiTiler COG URL with asset_as_band=true for NDVI expression
+  const cogNdviUrl = new URL(
+    buildStacCogTileUrl({
+      mapId: 'sentinel2-ndvi',
+      assetUrls: [
+        'https://sentinel-cogs.s3.us-west-2.amazonaws.com/s2/B08.tif',
+        'https://sentinel-cogs.s3.us-west-2.amazonaws.com/s2/B04.tif',
+      ],
+      z: 12,
+      x: 2256,
+      y: 2460,
+      baseUrl: 'https://titiler.xyz',
+    }),
+  );
+  assert.equal(cogNdviUrl.origin, 'https://titiler.xyz');
+  assert.equal(cogNdviUrl.pathname, '/cog/tiles/WebMercatorQuad/12/2256/2460@1x.png');
+  assert.equal(
+    cogNdviUrl.searchParams.get('url'),
+    'https://sentinel-cogs.s3.us-west-2.amazonaws.com/s2/B08.tif',
+  );
+  assert.deepEqual(cogNdviUrl.searchParams.getAll('assets'), ['B08', 'B04']);
+  assert.equal(cogNdviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(cogNdviUrl.searchParams.get('asset_as_band'), 'true');
+
+  // 3. Dispatched buildEarthEngineTileUrl routes titiler.xyz to /cog/tiles/
+  const cogDemUrl = new URL(
+    buildEarthEngineTileUrl({
+      mapId: 'srtm-elevation',
+      assetUrls: ['https://copernicus-dem-30m.s3.amazonaws.com/tile.tif'],
+      z: 11,
+      x: 1128,
+      y: 1230,
+      baseUrl: 'https://titiler.xyz',
+    }),
+  );
+  assert.equal(cogDemUrl.origin, 'https://titiler.xyz');
+  assert.equal(cogDemUrl.pathname, '/cog/tiles/WebMercatorQuad/11/1128/1230@1x.png');
 
   const worldCoverSpec = resolveOpenStacTileSpec('dynamic-world-landcover');
   assert.equal(worldCoverSpec.collection, 'esa-worldcover');
@@ -342,6 +441,7 @@ test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open S
     () =>
       buildEarthEngineTileUrl({
         mapId: 'sentinel2-ndvi',
+        searchId: 'abc123',
         z: '1',
         x: '2',
         y: '3',

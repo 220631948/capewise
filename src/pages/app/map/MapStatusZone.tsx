@@ -115,6 +115,7 @@ export interface MapStatusZoneProps {
   injectedOpenDataLayers: any[];
   onRemoveInjectedLayer: (id: string) => void;
   onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
+  onToggleInjectedLayerVisibility?: (id: string) => void;
   viewportBBox: [number, number, number, number] | null;
   mapTheme: string;
   isDarkSurface?: boolean;
@@ -263,6 +264,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   injectedOpenDataLayers,
   onRemoveInjectedLayer,
   onUpdateInjectedLayerOpacity,
+  onToggleInjectedLayerVisibility,
   viewportBBox,
   mapTheme,
   isDarkSurface,
@@ -323,6 +325,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           activeLayers={injectedOpenDataLayers}
           onRemoveLayer={onRemoveInjectedLayer}
           onUpdateOpacity={onUpdateInjectedLayerOpacity}
+          onToggleVisibility={onToggleInjectedLayerVisibility}
           className="bottom-[calc(var(--hud-bottom-inset)+2.75rem)] left-[var(--hud-side-inset)] md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
         />
       )}
