@@ -3000,7 +3000,10 @@ export const MapPage = () => {
     let cancelled = false;
     const controller = new AbortController();
     setSuburbChoroplethLoading(true);
-    fetch(`/api/suburbs/choropleth?metric=${suburbChoroplethMetric}`, { signal: controller.signal })
+    fetch(
+      resolveApiUrl(`/api/suburbs/choropleth?metric=${encodeURIComponent(suburbChoroplethMetric)}`),
+      { signal: controller.signal },
+    )
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
