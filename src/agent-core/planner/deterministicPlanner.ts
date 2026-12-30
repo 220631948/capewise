@@ -138,6 +138,44 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'sea level',
     'floodplain',
   ],
+  development_pipeline: [
+    'pipeline',
+    'submitted cases',
+    'submitted building plan',
+    'submitted land use',
+    'active land use',
+    'in circulation',
+    'bdm case',
+    'bdm cases',
+    'lum case',
+    'lum cases',
+    'pending applications',
+    'active applications',
+  ],
+  grid_capacity: [
+    'grid capacity',
+    'electrical grid',
+    'substation',
+    'mva',
+    '132kv',
+    '66kv',
+    'spare breaker',
+    'transmission capacity',
+    'distribution capacity',
+    'electricity capacity',
+    'power capacity',
+  ],
+  spectral_vegetation: [
+    'ndvi',
+    'ndwi',
+    'nbr',
+    'burn scar',
+    'sentinel-2',
+    'sentinel 2',
+    'vegetation health',
+    'canopy health',
+    'spectral',
+  ],
   comparable_sales: [
     'comparable',
     'comparable parcels',
@@ -194,6 +232,9 @@ export function classifyIntent(query: string): AgentIntent {
     heritage_status: 0,
     flood_risk_check: 0,
     comparable_sales: 0,
+    development_pipeline: 0,
+    grid_capacity: 0,
+    spectral_vegetation: 0,
     parcel_due_diligence: 0,
     bylaw_rag_inquiry: 0,
   };
@@ -210,6 +251,15 @@ export function classifyIntent(query: string): AgentIntent {
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
     return 'parcel_due_diligence';
+  }
+  if (scores.development_pipeline > 0) {
+    return 'development_pipeline';
+  }
+  if (scores.grid_capacity > 0) {
+    return 'grid_capacity';
+  }
+  if (scores.spectral_vegetation > 0) {
+    return 'spectral_vegetation';
   }
   // Explicit comparable-property queries outrank generic "within <radius>" buffer matching.
   if (scores.comparable_sales > 0) {
@@ -641,6 +691,36 @@ export function plan(request: RunRequest): AgentPlan {
       input: { center, radiusMeters, maxFeatures: 10 },
       rationale: 'Query nearby comparable parcels from the CoCT Property FeatureServer.',
     });
+  } else if (intent === 'development_pipeline') {
+    if (!center) {
+      return fallback(query, 'development_pipeline', 'center coordinates are required');
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'development_pipeline',
+      input: { center, radiusMeters },
+      rationale: 'Query active CoCT Submitted BDM and LUM pipeline cases (DATA-031).',
+    });
+  } else if (intent === 'grid_capacity') {
+    if (!center) {
+      return fallback(query, 'grid_capacity', 'center coordinates are required');
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'grid_capacity',
+      input: { center },
+      rationale: 'Query live CoCT Transmission and Distribution substation MVA capacity (DATA-032).',
+    });
+  } else if (intent === 'spectral_vegetation') {
+    if (!center) {
+      return fallback(query, 'spectral_vegetation', 'center coordinates are required');
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'stac_sentinel_ndvi',
+      input: { center, bufferMeters: Math.min(250, radiusMeters), daysLookback: 90, maxCloudCover: 30 },
+      rationale: 'Sample real Sentinel-2 L2A COG pixels (NDVI/NDWI/NBR with SCL cloud masking).',
+    });
   } else if (intent === 'parcel_due_diligence') {
     if (!center) {
       return fallback(query, 'parcel_due_diligence', 'center coordinates are required');
@@ -679,6 +759,19 @@ export function plan(request: RunRequest): AgentPlan {
         rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
       });
     }
+    const nextStepBase = steps.length + 1;
+    steps.push({
+      stepId: String(nextStepBase),
+      toolName: 'development_pipeline',
+      input: { center, radiusMeters: Math.min(500, radiusMeters) },
+      rationale: 'Include nearby submitted BDM/LUM pipeline cases (DATA-031).',
+    });
+    steps.push({
+      stepId: String(nextStepBase + 1),
+      toolName: 'grid_capacity',
+      input: { center },
+      rationale: 'Include CoCT electrical substation MVA capacity zone (DATA-032).',
+    });
   } else if (intent === 'bylaw_rag_inquiry') {
     const { erfNo, suburb } = extractErfAndSuburb(query, request);
     const { zoningCodes, sectionRef } = extractBylawHints(query);
