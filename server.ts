@@ -7565,32 +7565,36 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A, Profile B, or Provincial Farm.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, prclKey, farmMetadata } = req.body || {};
+      const rawBody = req.body || {};
+      const { profile, buyerEmail, returnUrl, cancelUrl, sg26, prclKey, farmMetadata } = rawBody;
       const validProfiles = new Set(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY', 'PROVINCIAL_FARM']);
-      if (!profile || !validProfiles.has(String(profile))) {
+      if (profile && !validProfiles.has(String(profile))) {
         return res.status(400).json({
           error: 'Invalid dossier profile',
           code: 'INVALID_DOSSIER_PROFILE',
         });
       }
 
-      const normalizedProfile = String(profile) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
+      const normalizedProfile = String(profile || '') as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
       const resolvedPrclKey = String(prclKey || sg26 || farmMetadata?.prclKey || '').trim();
-      const resolvedErfNumber =
+      const erfNumber =
         normalizedProfile === 'PROVINCIAL_FARM'
-          ? String(farmMetadata?.portionNo || erfNumber || resolvedPrclKey).trim()
-          : String(erfNumber || '').trim();
-      const resolvedSuburb =
+          ? String(farmMetadata?.portionNo || rawBody.erfNumber || resolvedPrclKey).trim()
+          : String(rawBody.erfNumber || '').trim();
+      const suburb =
         normalizedProfile === 'PROVINCIAL_FARM'
-          ? String(farmMetadata?.municipality || farmMetadata?.district || suburb || 'Western Cape').trim()
-          : String(suburb || '').trim();
+          ? String(farmMetadata?.municipality || farmMetadata?.district || rawBody.suburb || 'Western Cape').trim()
+          : String(rawBody.suburb || '').trim();
 
-      if (!resolvedErfNumber || !resolvedSuburb || !buyerEmail || !returnUrl || !cancelUrl) {
+      if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+
+      const resolvedErfNumber = erfNumber;
+      const resolvedSuburb = suburb;
 
       if (normalizedProfile === 'PROVINCIAL_FARM' && !resolvedPrclKey) {
         return res.status(400).json({

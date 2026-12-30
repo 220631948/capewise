@@ -1168,7 +1168,7 @@ export const ImportPage = ({
   const errorOrAmbiguousCount = (jobResult?.ambiguousCount ?? 0) + (jobResult?.failedCount ?? 0);
 
   return (
-    <div className="flex-1 overflow-auto bg-surface-50 z-canvas p-6 md:p-8 h-full">
+    <div className="flex-1 overflow-auto bg-canvas z-canvas p-6 md:p-8 h-full">
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -1209,25 +1209,25 @@ export const ImportPage = ({
               <h2 className="text-sm font-semibold text-surface-900">Accepted File Formats &amp; Guardrails</h2>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
+              <div className="p-3 rounded border border-surface-200 bg-canvas">
                 <div className="font-semibold text-surface-800 mb-1">1. Street Address (CSV)</div>
                 <p className="text-surface-600">
                   Columns like <code className="font-mono text-primary-700">street_address</code> + optional <code className="font-mono text-primary-700">suburb</code>. Geocoded and matched to CoCT cadastre polygons.
                 </p>
               </div>
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
+              <div className="p-3 rounded border border-surface-200 bg-canvas">
                 <div className="font-semibold text-surface-800 mb-1">2. Erf + Suburb (CSV)</div>
                 <p className="text-surface-600">
                   Pair <code className="font-mono text-primary-700">erf_number</code> with <code className="font-mono text-primary-700">suburb</code> for direct CoCT Property &amp; Zoning lookup.
                 </p>
               </div>
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
+              <div className="p-3 rounded border border-surface-200 bg-canvas">
                 <div className="font-semibold text-surface-800 mb-1">3. WGS84 Coordinates</div>
                 <p className="text-surface-600">
                   Columns <code className="font-mono text-primary-700">latitude</code> &amp; <code className="font-mono text-primary-700">longitude</code> (EPSG:4326). Null Island <code className="font-mono">[0,0]</code> is rejected.
                 </p>
               </div>
-              <div className="p-3 rounded border border-surface-200 bg-surface-50">
+              <div className="p-3 rounded border border-surface-200 bg-canvas">
                 <div className="font-semibold text-surface-800 mb-1">4. GeoJSON, KML, KMZ &amp; Shapefile</div>
                 <p className="text-surface-600">
                   Upload <code className="font-mono text-primary-700">.geojson</code>, <code className="font-mono text-primary-700">.kml</code>, <code className="font-mono text-primary-700">.kmz</code>, or zipped <code className="font-mono text-primary-700">.shp</code> (<code className="font-mono text-primary-700">.zip</code>). Features enrich via CoCT even without an erf column; Hartebeesthoek94 Lo19 reprojects automatically.
@@ -1261,7 +1261,7 @@ export const ImportPage = ({
                   'rounded-lg border-2 border-dashed p-4 transition-colors',
                   isDragActive
                     ? 'border-primary-500 bg-primary-50/60'
-                    : 'border-surface-300 bg-surface-50/70',
+                    : 'border-surface-300 bg-canvas/70',
                 )}
               >
                 <input
@@ -1357,7 +1357,7 @@ export const ImportPage = ({
                           id={`gis-col-map-${fieldMeta.key}`}
                           value={columnMapping[fieldMeta.key] ?? ''}
                           onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
-                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           <option value="">(Auto / Spatial lookup)</option>
                           {gisPreview.headers.map((h) => (
@@ -1376,7 +1376,7 @@ export const ImportPage = ({
                     <h3 id="import-gis-preview-heading" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
                       Feature Preview (first {gisPreview.previewRows.length} of {gisPreview.validFeatureCount.toLocaleString()} valid features)
                     </h3>
-                    <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
+                    <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-canvas text-xs">
                       <Table disableWrapper aria-labelledby="import-gis-preview-heading" className="w-full text-left text-xs">
                         <thead>
                           <tr className="border-b border-surface-300 bg-surface-100">
@@ -1443,7 +1443,7 @@ export const ImportPage = ({
                           id={`col-map-${fieldMeta.key}`}
                           value={columnMapping[fieldMeta.key] ?? ''}
                           onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
-                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           <option value="">(Unmapped)</option>
                           {headers.map((h) => (
@@ -1482,7 +1482,7 @@ export const ImportPage = ({
                       Mapped Preview (first {Math.min(10, rows.length)} of {rows.length} rows)
                     </h3>
                   </div>
-                  <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-surface-50 text-xs">
+                  <div className="overflow-x-auto max-h-56 border border-surface-200 rounded bg-canvas text-xs">
                     <Table disableWrapper aria-labelledby="import-mapped-preview-heading" className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-surface-300 bg-surface-100">
@@ -1618,7 +1618,7 @@ export const ImportPage = ({
               No saved CSV imports yet. Upload a CSV above to create your first persisted import record.
             </p>
           ) : (
-            <div className="divide-y divide-surface-200 border border-surface-200 rounded bg-surface-50 overflow-hidden">
+            <div className="divide-y divide-surface-200 border border-surface-200 rounded bg-canvas overflow-hidden">
               {historyJobs.map((item) => {
                 const isSelected = jobId === item.jobId;
                 const isLoadingThis = loadingJobId === item.jobId;
@@ -1759,19 +1759,19 @@ export const ImportPage = ({
 
             {/* Summary Metric Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
+              <div className="bg-canvas p-4 rounded border border-surface-200">
                 <div className="text-surface-500 text-xs uppercase font-semibold">Total Rows</div>
                 <div className="text-2xl font-mono font-semibold text-surface-900">{jobResult.rowCount}</div>
               </div>
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
+              <div className="bg-canvas p-4 rounded border border-surface-200">
                 <div className="text-surface-500 text-xs uppercase font-semibold">Matched</div>
                 <div className="text-2xl font-mono font-semibold text-state-success">{jobResult.matchedCount}</div>
               </div>
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
+              <div className="bg-canvas p-4 rounded border border-surface-200">
                 <div className="text-surface-500 text-xs uppercase font-semibold">Ambiguous</div>
                 <div className="text-2xl font-mono font-semibold text-state-warning">{jobResult.ambiguousCount}</div>
               </div>
-              <div className="bg-surface-50 p-4 rounded border border-surface-200">
+              <div className="bg-canvas p-4 rounded border border-surface-200">
                 <div className="text-surface-500 text-xs uppercase font-semibold">Failed</div>
                 <div className="text-2xl font-mono font-semibold text-state-error">{jobResult.failedCount}</div>
               </div>
@@ -1899,7 +1899,7 @@ export const ImportPage = ({
                           id="import-target-project"
                           value={selectedProjectId}
                           onChange={(e) => setSelectedProjectId(e.target.value)}
-                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           {projects.map((project) => (
                             <option key={project.id} value={project.id}>
@@ -1923,7 +1923,7 @@ export const ImportPage = ({
                             value={newProjectTitle}
                             onChange={(e) => setNewProjectTitle(e.target.value)}
                             placeholder="e.g. Green Point Acquisition List"
-                            className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                            className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                           />
                         </div>
                       )}
@@ -1978,7 +1978,7 @@ export const ImportPage = ({
                           value={watchlistName}
                           onChange={(e) => setWatchlistName(e.target.value)}
                           placeholder="e.g. Green Point GR4 Watchlist"
-                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1994,7 +1994,7 @@ export const ImportPage = ({
                           value={watchlistSuburb}
                           onChange={(e) => setWatchlistSuburb(e.target.value)}
                           placeholder="e.g. GREEN POINT"
-                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
@@ -2010,7 +2010,7 @@ export const ImportPage = ({
                           value={watchlistZoning}
                           onChange={(e) => setWatchlistZoning(e.target.value)}
                           placeholder="e.g. GR4"
-                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-canvas px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                     </div>
@@ -2056,7 +2056,7 @@ export const ImportPage = ({
                   </div>
                 )}
 
-                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-surface-50">
+                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-canvas">
                   <Table disableWrapper caption="Import parcel resolution results" className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
                       <tr>

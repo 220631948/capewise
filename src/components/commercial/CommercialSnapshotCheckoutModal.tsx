@@ -232,6 +232,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const farmMetadataRef = React.useRef(farmMetadata);
+  farmMetadataRef.current = farmMetadata;
+  const acknowledgedRef = React.useRef(acknowledged);
+  acknowledgedRef.current = acknowledged;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -265,17 +269,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
+      const currentFarmMetadata = farmMetadataRef.current;
       const targetSuburb =
         selectedProfile === 'PROVINCIAL_FARM'
-          ? farmMetadata?.municipality || farmMetadata?.district || suburbOverride || selectedSuburb
+          ? currentFarmMetadata?.municipality || currentFarmMetadata?.district || suburbOverride || selectedSuburb
           : suburbOverride || lookupResult?.suburb || selectedSuburb;
       const resolvedErf =
         selectedProfile === 'PROVINCIAL_FARM'
-          ? farmMetadata?.portionNo || erfNumber.trim() || farmMetadata?.prclKey || ''
+          ? currentFarmMetadata?.portionNo || erfNumber.trim() || currentFarmMetadata?.prclKey || ''
           : lookupResult?.erfNumber || erfNumber.trim();
       const resolvedSg26 =
         selectedProfile === 'PROVINCIAL_FARM'
-          ? farmMetadata?.prclKey?.trim() || lookupResult?.sg26Code
+          ? currentFarmMetadata?.prclKey?.trim() || lookupResult?.sg26Code
           : lookupResult?.sg26Code;
       setState('session');
       setIsLoading(true);
@@ -296,23 +301,23 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             erfNumber: resolvedErf,
             suburb: targetSuburb,
             sg26: resolvedSg26,
-            ...(selectedProfile === 'PROVINCIAL_FARM' && farmMetadata
+            ...(selectedProfile === 'PROVINCIAL_FARM' && currentFarmMetadata
               ? {
-                  prclKey: farmMetadata.prclKey,
+                  prclKey: currentFarmMetadata.prclKey,
                   farmMetadata: {
-                    prclKey: farmMetadata.prclKey,
-                    farmName: farmMetadata.farmName,
-                    portionNo: farmMetadata.portionNo,
-                    district: farmMetadata.district,
-                    municipality: farmMetadata.municipality,
-                    ...(farmMetadata.rdName ? { rdName: farmMetadata.rdName } : {}),
-                    ...(farmMetadata.areaM2 != null ? { areaM2: farmMetadata.areaM2 } : {}),
-                    ...(farmMetadata.csgLink ? { csgLink: farmMetadata.csgLink } : {}),
+                    prclKey: currentFarmMetadata.prclKey,
+                    farmName: currentFarmMetadata.farmName,
+                    portionNo: currentFarmMetadata.portionNo,
+                    district: currentFarmMetadata.district,
+                    municipality: currentFarmMetadata.municipality,
+                    ...(currentFarmMetadata.rdName ? { rdName: currentFarmMetadata.rdName } : {}),
+                    ...(currentFarmMetadata.areaM2 != null ? { areaM2: currentFarmMetadata.areaM2 } : {}),
+                    ...(currentFarmMetadata.csgLink ? { csgLink: currentFarmMetadata.csgLink } : {}),
                   },
                 }
               : {}),
             buyerEmail: buyerEmail.trim(),
-            disclaimerAcknowledged: acknowledged,
+            disclaimerAcknowledged: acknowledgedRef.current,
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
           }),
@@ -357,7 +362,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb, buyerEmail, farmMetadata, acknowledged]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
   );
 
   // Step 1: Lookup erf to disambiguate before checkout (skipped for resolved PROVINCIAL_FARM parcels)
