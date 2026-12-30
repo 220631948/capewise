@@ -1611,6 +1611,14 @@ export const MapPage = () => {
     featureKey: 'sectional-units',
   });
 
+  const [selectedSectionalUnitId, setSelectedSectionalUnitId] = useState<string | null>(null);
+  const handleClearSelectedSectionalUnit = useCallback(() => {
+    setSelectedSectionalUnitId(null);
+  }, []);
+
+  useEffect(() => {
+    setSelectedSectionalUnitId(null);
+  }, [selectedErf?.id]);
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
   // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
   // unlocks the roster. Standard users without entitlement see the drawer
@@ -6638,7 +6646,8 @@ export const MapPage = () => {
               visible={sectionalRosterPro}
               units={sectionalUnits}
               parentErfId={String(selectedErf.id)}
-              onUnitSelect={() => {
+              onUnitSelect={(unit) => {
+                setSelectedSectionalUnitId(unit?.id ? String(unit.id) : null);
                 setDrawerOpen(true);
                 setRightDrawerTab('scheme-units' as unknown as RightDetailDrawerTab);
               }}
@@ -8279,6 +8288,8 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
+                selectedSectionalUnitId={selectedSectionalUnitId}
+                onClearSelectedSectionalUnit={handleClearSelectedSectionalUnit}
                 isActive={activeMajorOverlay === 'right-drawer'}
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
