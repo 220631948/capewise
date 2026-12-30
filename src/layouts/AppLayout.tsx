@@ -38,6 +38,9 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Passed responsive sidebarOffset ('expanded' | 'collapsed' | 'none')
+ *     to CompareTray so guests and signed-in users see a centered tray regardless
+ *     of sidebar visibility or collapse state.
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
@@ -642,7 +645,15 @@ export const AppLayout = () => {
           </div>
           
           {/* Spatial compare drawer list slider */}
-          <CompareTray />
+          <CompareTray
+            sidebarOffset={
+              showDesktopSidebar
+                ? sidebarCollapsed
+                  ? 'collapsed'
+                  : 'expanded'
+                : 'none'
+            }
+          />
         </main>
       </div>
 

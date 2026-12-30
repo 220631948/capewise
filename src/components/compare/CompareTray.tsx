@@ -44,6 +44,9 @@
  *     addToCompare/removeFromCompare/clearCompare context mutations; navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added sidebarOffset ('expanded' | 'collapsed' | 'none') prop
+ *     for responsive horizontal positioning when the desktop sidebar is hidden
+ *     or collapsed, plus region landmark and data-testid attributes.
  *   - 2026-12-28: Replaced static numbered open-slot placeholder with an
  *     interactive 44x44px quick-add button and compact CompareTargetSearch
  *     popover anchored above the tray.
@@ -94,12 +97,23 @@ const PropertyComparisonModal = lazy(() =>
   import('./PropertyComparisonModal').then((m) => ({ default: m.PropertyComparisonModal }))
 );
 
+export type CompareTraySidebarOffset = 'expanded' | 'collapsed' | 'none';
+
 export interface CompareTrayProps {
+  /** Desktop sidebar state so the floating tray centers cleanly over main content. */
+  sidebarOffset?: CompareTraySidebarOffset;
   /** Optional search provider overrides for deterministic unit tests. */
   _searchTestOverrides?: CompareTargetSearchTestOverrides;
 }
 
+const SIDEBAR_OFFSET_CLASSES: Record<CompareTraySidebarOffset, string> = {
+  expanded: 'left-4 right-4 md:left-[260px] md:right-6',
+  collapsed: 'left-4 right-4 md:left-[64px] md:right-6',
+  none: 'left-4 right-4 md:left-6 md:right-6',
+};
+
 export const CompareTray: React.FC<CompareTrayProps> = ({
+  sidebarOffset = 'expanded',
   _searchTestOverrides,
 } = {}) => {
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
@@ -192,9 +206,14 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
 
   return (
     <>
-      <div className="fixed bottom-6 left-4 md:left-[280px] right-6 z-50 pointer-events-none flex justify-center px-4 sm:px-0">
+      <div
+        className={`fixed bottom-6 ${SIDEBAR_OFFSET_CLASSES[sidebarOffset]} z-50 pointer-events-none flex justify-center px-2 sm:px-0`}
+      >
         <div
           ref={trayRef}
+          role="region"
+          aria-label="Comparison tray"
+          data-testid="compare-tray"
           className="relative bg-inverse text-fg-inverse border border-border-default shadow-2xl rounded-2xl p-2 md:p-3 flex flex-col md:flex-row items-center gap-4 md:gap-6 pointer-events-auto max-w-full w-full md:w-auto motion-enter-up"
         >
           {isQuickAddOpen && hasOpenSlot && (

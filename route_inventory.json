@@ -240,6 +240,13 @@
             "lazy": true
           },
           {
+            "path": "/app/compare",
+            "element": "ComparePage",
+            "protection": "public-first",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
             "path": "/app/services/billing",
             "element": "BillingExplorerPage",
             "protection": "public",
@@ -321,13 +328,6 @@
       {
         "path": "/app/tasks",
         "element": "TasksPage",
-        "protection": "RequireAuth",
-        "disposition": "nav",
-        "lazy": true
-      },
-      {
-        "path": "/app/compare",
-        "element": "ComparePage",
         "protection": "RequireAuth",
         "disposition": "nav",
         "lazy": true

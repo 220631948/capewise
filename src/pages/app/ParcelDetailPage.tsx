@@ -40,6 +40,10 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Lazy-loaded and mounted CommercialSnapshotCheckoutModal so
+ *     guests can launch R199 (TIER_1_FACTUAL) and R450 (TIER_2_FEASIBILITY)
+ *     checkout directly from the guest preview banner, and signed-in users
+ *     can open dossier checkout from the parcel header with email pre-filled.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -105,6 +109,7 @@ import { coctFY2025 } from '@/services/SpatialComputationService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
@@ -175,6 +180,11 @@ const LinkToProjectDialog = lazy(() =>
 const ParcelPrintReportController = lazy(() =>
   import('@/components/report/ParcelPrintReportController').then((m) => ({
     default: m.ParcelPrintReportController,
+  }))
+);
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
   }))
 );
 
@@ -254,6 +264,9 @@ const ParcelDetailPageContent = () => {
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
+  const [dossierCheckoutOpen, setDossierCheckoutOpen] = useState(false);
+  const [dossierCheckoutProfile, setDossierCheckoutProfile] =
+    useState<DossierProfile>('TIER_1_FACTUAL');
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
@@ -292,10 +305,16 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print state when navigating to a different parcel
+    // Reset any pending print or checkout modal state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
+    setDossierCheckoutOpen(false);
   }, [parcelId]);
+
+  const openDossierCheckout = (profile: DossierProfile) => {
+    setDossierCheckoutProfile(profile);
+    setDossierCheckoutOpen(true);
+  };
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby (authenticated only)
   const parcelCenterLat = parcelData?.center?.lat;
@@ -668,6 +687,18 @@ const ParcelDetailPageContent = () => {
                   </DropdownMenu>
                 </div>
               )}
+              {isAuthenticated && !isLoading && parcelData && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isParcelActionDisabled}
+                  onClick={() => openDossierCheckout('TIER_1_FACTUAL')}
+                >
+                  <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Order Official Dossier
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -775,34 +806,34 @@ const ParcelDetailPageContent = () => {
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
-                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, link projects, run live proximity and AI insights, or order a verified dossier.
+                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Order a verified dossier directly or sign in to save bookmarks, link projects, and run live proximity and AI insights.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   Sign in
                 </Link>
-                <Link
-                  to="/sign-in"
-                  state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                <button
+                  type="button"
+                  onClick={() => openDossierCheckout('TIER_1_FACTUAL')}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
-                </Link>
-                <Link
-                  to="/sign-in"
-                  state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openDossierCheckout('TIER_2_FEASIBILITY')}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
-                </Link>
+                </button>
               </div>
             </div>
           )}
@@ -1489,6 +1520,22 @@ const ParcelDetailPageContent = () => {
             }
             initialMode={linkDialogMode}
             navigateOnCreate={linkDialogNavigateOnCreate}
+          />
+        </Suspense>
+      )}
+
+      {dossierCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={dossierCheckoutOpen}
+            onClose={() => setDossierCheckoutOpen(false)}
+            erfNumber={String(
+              parcelData?.erfNumber ||
+                (parcelId ? parcelId.replace(/^(?:cct|wcgp)-/i, '') : '')
+            )}
+            suburb={String(parcelData?.suburb || parcelData?.allotmentArea || '')}
+            user={user ? { email: user.email } : null}
+            initialProfile={dossierCheckoutProfile}
           />
         </Suspense>
       )}

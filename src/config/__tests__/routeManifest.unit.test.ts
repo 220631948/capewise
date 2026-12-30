@@ -320,6 +320,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.deepStrictEqual(
       guestSearch.map((r) => r.fullPath).sort(),
       [
+        '/app/compare',
         '/app/heritage',
         '/app/map',
         '/app/map3d',
@@ -328,8 +329,9 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/valuations',
         '/app/suburbs',
       ],
-      'Guest Cmd+K search must expose public-first spatial and suburb preview routes',
+      'Guest Cmd+K search must expose public-first spatial, compare, and suburb preview routes',
     );
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['compare']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas/:areaId']?.guard, 'public');

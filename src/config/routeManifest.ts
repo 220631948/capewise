@@ -486,7 +486,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     icon: GitCompareArrows,
     iconName: 'GitCompareArrows',
     navGroup: 'pipelines',
-    guard: 'auth',
+    guard: 'public',
     showInSidebar: true,
     searchable: true,
     keywords: ['compare', 'comparison', 'parcels', 'side by side', 'matrix'],

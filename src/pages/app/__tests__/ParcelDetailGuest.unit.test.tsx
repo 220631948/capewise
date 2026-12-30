@@ -41,11 +41,17 @@ async function withDom(
     'document',
     'localStorage',
     'Event',
+    'EventTarget',
+    'CustomEvent',
+    'NodeFilter',
+    'MutationObserver',
     'MouseEvent',
     'KeyboardEvent',
     'Node',
     'Element',
     'HTMLElement',
+    'HTMLInputElement',
+    'HTMLFormElement',
     'SVGElement',
     'Document',
     'getComputedStyle',
@@ -150,7 +156,7 @@ describe('ParcelDetailPage guest preview', () => {
     const expectedMonthlyRatesText = `R ${Math.round(expectedRates.monthlyPropertyRatesZar).toLocaleString('en-ZA')}/mo`;
 
     try {
-      await withDom('http://localhost/app/parcel/cct-104958', async ({ container, render }) => {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
         const { ParcelDetailPage } = await import('../ParcelDetailPage');
         let signInLocationState: unknown = null;
 
@@ -215,6 +221,74 @@ describe('ParcelDetailPage guest preview', () => {
           'must render R450 dossier CTA',
         );
 
+        // R199 and R450 CTAs must be buttons (not /sign-in links) and open CommercialSnapshotCheckoutModal
+        const r199Btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('R199 Snapshot Dossier'),
+        );
+        const r450Btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('R450 Feasibility Dossier'),
+        );
+        assert.ok(r199Btn, 'R199 Snapshot Dossier must be rendered as a button');
+        assert.ok(r450Btn, 'R450 Feasibility Dossier must be rendered as a button');
+
+        await act(async () => {
+          r199Btn!.click();
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 80));
+        });
+        const r199Dialog = dom.window.document.querySelector('[role="dialog"]');
+        assert.ok(r199Dialog, 'clicking R199 Snapshot Dossier must open checkout dialog');
+        assert.ok(
+          r199Dialog!.textContent?.includes('104958'),
+          'checkout dialog must pre-fill parcel ERF number',
+        );
+        assert.ok(
+          r199Dialog!.textContent?.includes('CLAREMONT'),
+          'checkout dialog must pre-fill parcel suburb',
+        );
+
+        // Close dialog and verify R450 Feasibility Dossier opens checkout modal as well
+        const closeR199Btn = (
+          Array.from(r199Dialog!.querySelectorAll('button')) as HTMLButtonElement[]
+        ).find(
+          (b) =>
+            Boolean(b.getAttribute('aria-label')?.toLowerCase().includes('close')) ||
+            Boolean(b.textContent?.includes('Cancel')),
+        );
+        assert.ok(closeR199Btn, 'checkout dialog must have a close button');
+        await act(async () => {
+          closeR199Btn!.click();
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        await act(async () => {
+          r450Btn!.click();
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 80));
+        });
+        const r450Dialog = dom.window.document.querySelector('[role="dialog"]');
+        assert.ok(r450Dialog, 'clicking R450 Feasibility Dossier must open checkout dialog');
+        assert.ok(
+          r450Dialog!.textContent?.includes('R450'),
+          'R450 checkout dialog must reflect Tier 2 R450 feasibility option',
+        );
+        const closeR450Btn = (
+          Array.from(r450Dialog!.querySelectorAll('button')) as HTMLButtonElement[]
+        ).find(
+          (b) =>
+            Boolean(b.getAttribute('aria-label')?.toLowerCase().includes('close')) ||
+            Boolean(b.textContent?.includes('Cancel')),
+        );
+        if (closeR450Btn) {
+          await act(async () => {
+            closeR450Btn.click();
+          });
+        }
+
         // Must NOT call authenticated endpoints on guest load
         assert.strictEqual(
           requestedUrls.length,
@@ -248,6 +322,102 @@ describe('ParcelDetailPage guest preview', () => {
           (signInLocationState as { from?: { pathname?: string } } | null)?.from?.pathname,
           '/app/parcel/cct-104958',
           'sign-in link must preserve state.from return URL',
+        );
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('lets signed-in users launch CommercialSnapshotCheckoutModal from the parcel header with account email pre-filled', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ places: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    const mockParcel = {
+      id: 'cct-104958',
+      erfNumber: '104958',
+      allotmentArea: 'CLAREMONT',
+      address: '24 Main Road, Claremont',
+      zoning: 'Single Residential 1',
+      zoningCategory: 'Residential',
+      center: { lat: -33.9806, lng: 18.4653 },
+      properties: {
+        SHAPE_Area: 620,
+        OFFICIAL_VALUE: 4_500_000,
+      },
+      provenance: {
+        verificationStatus: 'verified-source-record' as const,
+        sourceName: 'City of Cape Town Open Data Portal',
+      },
+    };
+
+    const SIGNED_IN_AUTH_VALUE = {
+      ...GUEST_AUTH_VALUE,
+      user: { uid: 'u-123', email: 'analyst@capewise.co.za', displayName: 'Analyst' } as never,
+      role: 'standard_user',
+    };
+
+    try {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
+        const { ParcelDetailPage } = await import('../ParcelDetailPage');
+
+        await render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: SIGNED_IN_AUTH_VALUE },
+            React.createElement(
+              ConnectionHealthProvider,
+              null,
+              React.createElement(
+                CompareProvider,
+                { autoHydrate: false },
+                React.createElement(
+                  MemoryRouter,
+                  { initialEntries: ['/app/parcel/cct-104958'] },
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/app/parcel/:parcelId',
+                      element: React.createElement(ParcelDetailPage, {
+                        fetchParcelById: async () => mockParcel as never,
+                      }),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 60));
+        });
+
+        const orderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Order Official Dossier'),
+        );
+        assert.ok(orderBtn, 'signed-in parcel header must render Order Official Dossier button');
+
+        await act(async () => {
+          orderBtn!.click();
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 80));
+        });
+
+        const dialog = dom.window.document.querySelector('[role="dialog"]');
+        assert.ok(dialog, 'clicking Order Official Dossier must open checkout dialog');
+        const emailInput = dialog!.querySelector('input[type="email"]') as HTMLInputElement | null;
+        assert.ok(emailInput, 'checkout dialog must render buyer email input');
+        assert.strictEqual(
+          emailInput!.value,
+          'analyst@capewise.co.za',
+          'checkout dialog must pre-fill signed-in user email',
         );
       });
     } finally {
