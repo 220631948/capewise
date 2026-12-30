@@ -36,6 +36,11 @@
  *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Routed Nominatim forward and reverse fallback through the
+ *     shared Nominatim gateway (src/services/geocoding/nominatimGateway.ts)
+ *     for process-wide 1 req/s rate limiting, HTTP 429 Retry-After backoff,
+ *     compliant User-Agent/Referer headers, shared caching, and optional
+ *     Firestore persistent cache backing.
  *   - 2026-12-29: Fixed Nominatim single-object reverse normalization, unified
  *     OpenCage/Nominatim confidence to [0, 1], persisted reverse cache writes,
  *     made Nominatim User-Agent contact configurable via environment, and
@@ -63,9 +68,19 @@ import {
 } from '../../utils/coordinateGuards';
 import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
 import {
+  clearNominatimGatewayCacheForTesting,
+  createFirestoreNominatimCache,
+  getNominatimUserAgent,
+  reverseNominatim,
+  searchNominatim,
+  type FirestoreLike,
+} from '../../services/geocoding/nominatimGateway';
+import {
   captureServerException,
   captureServerMessage,
 } from '../sentry';
+
+export { getNominatimUserAgent };
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -99,24 +114,7 @@ export function clearGeocodeCacheForTesting(): void {
   for (const cache of activeGeocodeCaches) {
     cache.clear();
   }
-}
-
-const DEFAULT_NOMINATIM_CONTACT = 'https://capewise-fd-dev.web.app';
-
-/**
- * Builds a compliant OSM Nominatim User-Agent header using configurable
- * server environment variables instead of a placeholder contact address.
- */
-export function getNominatimUserAgent(): string {
-  const customUserAgent = process.env.NOMINATIM_USER_AGENT?.trim();
-  if (customUserAgent) {
-    return customUserAgent;
-  }
-  const contact =
-    process.env.NOMINATIM_CONTACT_EMAIL?.trim() ||
-    process.env.NOMINATIM_CONTACT?.trim() ||
-    DEFAULT_NOMINATIM_CONTACT;
-  return `CapeWise/1.0 (${contact})`;
+  clearNominatimGatewayCacheForTesting();
 }
 
 const clampConfidence = (value: unknown): number | undefined => {
@@ -221,6 +219,9 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
   activeGeocodeCaches.add(geocodeCache);
   const inFlightForward = new Map<string, Promise<ForwardLookupResult>>();
   const inFlightReverse = new Map<string, Promise<GeocodeResult | null>>();
+  const nominatimPersistentCache = createFirestoreNominatimCache(
+    () => deps.getDb() as unknown as FirestoreLike | null,
+  );
   let openCageCooldownUntil = 0;
 
   const isOpenCageInCooldown = (): boolean => now() < openCageCooldownUntil;
@@ -314,19 +315,17 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
           }
         }
 
-        // Fallback: OpenStreetMap Nominatim
+        // Fallback: OpenStreetMap Nominatim (via shared 1 req/s gateway)
         if (results.length === 0) {
           try {
-            const url = new URL('https://nominatim.openstreetmap.org/search');
-            url.searchParams.set('q', q);
-            url.searchParams.set('format', 'json');
-            url.searchParams.set('limit', String(MAX_RESULTS));
-            url.searchParams.set('accept-language', 'en');
-            const data = await upstreamFetchJson(url.toString(), {
-              'Accept': 'application/json',
-              'User-Agent': getNominatimUserAgent(),
+            const gatewayResult = await searchNominatim({
+              query: q,
+              limit: MAX_RESULTS,
+              acceptLanguage: 'en',
+              timeoutMs: UPSTREAM_TIMEOUT_MS,
+              persistentCache: nominatimPersistentCache,
             });
-            results = normalizeNominatim(data);
+            results = normalizeNominatim(gatewayResult.records);
             source = 'nominatim';
           } catch (err: unknown) {
             console.warn('[GEOCODE_FORWARD] Nominatim failed:', getErrorMessage(err));
@@ -413,19 +412,17 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
           }
         }
 
-        // Fallback: Nominatim reverse
+        // Fallback: Nominatim reverse (via shared 1 req/s gateway)
         if (!result) {
           try {
-            const url = new URL('https://nominatim.openstreetmap.org/reverse');
-            url.searchParams.set('lat', String(lat));
-            url.searchParams.set('lon', String(lng));
-            url.searchParams.set('format', 'json');
-            url.searchParams.set('accept-language', 'en');
-            const data = await upstreamFetchJson(url.toString(), {
-              'Accept': 'application/json',
-              'User-Agent': getNominatimUserAgent(),
+            const gatewayResult = await reverseNominatim({
+              lat,
+              lng,
+              acceptLanguage: 'en',
+              timeoutMs: UPSTREAM_TIMEOUT_MS,
+              persistentCache: nominatimPersistentCache,
             });
-            const results = normalizeNominatim(data);
+            const results = normalizeNominatim(gatewayResult.records);
             if (results.length > 0) {
               result = { ...results[0], source: 'nominatim' };
             }

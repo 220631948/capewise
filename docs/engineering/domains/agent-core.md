@@ -117,7 +117,7 @@ in `server.ts` (`server.ts:987-1008`). That allowlist — not `tool.egress` — 
 boundary for browser-gateway traffic. A host fetched through this route must be present in both
 places.
 
-Current exact-host allowlist (20 hosts):
+Current exact-host allowlist (18 hosts):
 
 ```
 gis.westerncape.gov.za
@@ -125,7 +125,6 @@ citymaps.capetown.gov.za
 services6.arcgis.com
 esapqa.capetown.gov.za
 opendata.arcgis.com
-nominatim.openstreetmap.org
 overpass-api.de
 overpass.kumi.systems
 api.opencagedata.com
@@ -139,7 +138,6 @@ firms.modaps.eosdis.nasa.gov
 tiles.openfreemap.org
 demotiles.maplibre.org
 basemaps.cartocdn.com
-s3.amazonaws.com
 ```
 
 The proxy also enforces HTTPS-only URLs, rejects URLs carrying embedded credentials, resolves
@@ -164,6 +162,7 @@ Direct-egress inventory (verified 2026-12-26):
 | `places.googleapis.com` | `/api/places/*`, `/api/maps/places` and `/api/maps/autocomplete` routes; `neighborhood_profile` tool declaration | Server-side `fetch`. The agent tool calls `/api/places/nearbySearch` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/neighborhoodProfile.ts`). |
 | `sentinel-cogs.s3.us-west-2.amazonaws.com` | `GET /api/raster/stac/sample`, `/api/context/earth-observation`, `stac_sentinel_ndvi` tool | Server-only HTTP Range reads via `geotiff` `fromCustomClient` gated by `validateNdviAssetUrl()` (`src/services/earthObservation/sentinelCogSampler.ts`). |
 | `ai4edataeuwest.blob.core.windows.net` | `GET /api/raster/stac/sample`, `/api/context/earth-observation`, `stac_sentinel_ndvi` tool | Server-only HTTP Range reads via `geotiff` `fromCustomClient` gated by `validateNdviAssetUrl()` (`src/services/earthObservation/sentinelCogSampler.ts`). |
+| `nominatim.openstreetmap.org` | `POST /api/geocode/forward`, `POST /api/geocode/reverse`, `osm_geocoder` tool | Server-only centralized Nominatim gateway (`src/services/geocoding/nominatimGateway.ts`) enforcing 1 req/s serialization, HTTP 429 `Retry-After` backoff, compliant `User-Agent`/`Referer`, and shared TTL caching. Deliberately excluded from `/api/proxy`. |
 
 A new direct-egress host must be declared in the owning tool's `tool.egress` (when an agent tool
 represents it) **and** recorded in this inventory. It must not be added to `/api/proxy` unless

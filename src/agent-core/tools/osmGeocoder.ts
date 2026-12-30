@@ -39,6 +39,11 @@
  *     summary, and a Tier-1 EvidenceItem (source 'osm').
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Routed forward and reverse lookups through the centralized
+ *     Nominatim gateway (src/services/geocoding/nominatimGateway.ts) with
+ *     injected deps.fetch, shared 1 req/s pacing, compliant User-Agent +
+ *     Referer headers, shared TTL caching + in-flight coalescing, and
+ *     NOMINATIM_BASE_URL support.
  *   - 2026-09-06: Initial Nominatim geocoder for Phase 2.2
  *     osint-capability-map.
  *   - Nominatim is OSM ODbL data; the tool always identifies itself with
@@ -65,7 +70,13 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
-import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
+import { MAX_RESPONSE_BYTES } from './boundedFetch';
+import {
+  getNominatimEgressHosts,
+  reverseNominatim,
+  searchNominatim,
+  type NominatimPlaceRecord,
+} from '../../services/geocoding/nominatimGateway';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -74,20 +85,6 @@ export interface OsmGeocoderInput {
   limit?: number;
 }
 
-interface NominatimResult {
-  place_id: number;
-  osm_type: string;
-  osm_id: number;
-  lat: string;
-  lon: string;
-  display_name: string;
-  category: string;
-  type: string;
-  importance?: number;
-  error?: string;
-}
-
-const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
 const TIMEOUT_MS = 15000;
@@ -112,15 +109,15 @@ function assertValidLngLat(input: LngLatInput): void {
   });
 }
 
-function compactResult(r: NominatimResult) {
+function compactResult(r: NominatimPlaceRecord) {
   return {
     display_name: r.display_name,
     lat: Number(r.lat),
     lon: Number(r.lon),
-    osm_type: r.osm_type,
-    osm_id: r.osm_id,
-    category: r.category,
-    type: r.type,
+    osm_type: r.osm_type ?? '',
+    osm_id: r.osm_id ?? 0,
+    category: r.category ?? '',
+    type: r.type ?? '',
     ...(typeof r.importance === 'number' ? { importance: r.importance } : {}),
   };
 }
@@ -151,7 +148,6 @@ export function createOsmGeocoderTool(
 
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
-    let endpoint: string;
     let mode: 'forward' | 'reverse';
     if (hasQuery) {
       if (query.length > MAX_GEOCODER_QUERY_LENGTH) {
@@ -159,11 +155,9 @@ export function createOsmGeocoderTool(
           `osm_geocoder query exceeds maximum length of ${MAX_GEOCODER_QUERY_LENGTH} characters`
         );
       }
-      endpoint = `${NOMINATIM_BASE}/search?format=jsonv2&limit=${limit}&q=${encodeURIComponent(query)}`;
       mode = 'forward';
     } else {
       assertValidLngLat({ lat: input.lat as number, lon: input.lon as number });
-      endpoint = `${NOMINATIM_BASE}/reverse?format=jsonv2&lat=${input.lat}&lon=${input.lon}`;
       mode = 'reverse';
     }
 
@@ -173,30 +167,29 @@ export function createOsmGeocoderTool(
       throw abortErr;
     }
 
-    const res = await deps.fetch(endpoint, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-        Referer: 'https://capewise-fd-dev.web.app',
-      },
-      signal: buildCombinedSignal(TIMEOUT_MS, ctx.signal),
-    });
-    if (!res.ok) {
-      throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
-    }
-    const raw = await readBoundedJson<
-      NominatimResult | NominatimResult[] | { error: string }
-    >(res, {
-      label: 'Nominatim response',
-    });
+    const gatewayResult =
+      mode === 'forward'
+        ? await searchNominatim({
+            query,
+            limit,
+            fetchImpl: deps.fetch,
+            signal: ctx.signal,
+            timeoutMs: TIMEOUT_MS,
+            maxResponseBytes: MAX_RESPONSE_BYTES,
+          })
+        : await reverseNominatim({
+            lat: input.lat as number,
+            lng: input.lon as number,
+            fetchImpl: deps.fetch,
+            signal: ctx.signal,
+            timeoutMs: TIMEOUT_MS,
+            maxResponseBytes: MAX_RESPONSE_BYTES,
+          });
 
     const results =
       mode === 'forward'
-        ? (raw as NominatimResult[]).slice(0, limit)
-        : ((raw as NominatimResult).error
-            ? []
-            : [raw as NominatimResult]);
+        ? gatewayResult.records.slice(0, limit)
+        : gatewayResult.records;
 
     if (results.length === 0) {
       throw new Error(
@@ -212,7 +205,7 @@ export function createOsmGeocoderTool(
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:osm_geocoder`,
       source: 'osm',
-      sourceUrl: `${NOMINATIM_BASE}/`,
+      sourceUrl: `${gatewayResult.baseUrl}/`,
       toolName: 'osm_geocoder',
       capturedAt: new Date().toISOString(),
       geometryType: 'point',
@@ -257,7 +250,7 @@ export function createOsmGeocoderTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['nominatim.openstreetmap.org'],
+    egress: getNominatimEgressHosts(),
     handler,
   };
 }

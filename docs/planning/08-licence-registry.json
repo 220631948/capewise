@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "lastUpdated": "2026-12-30",
-  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..033 across solar, CoCT ODP, WCG, and EO layers",
+  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..034 across solar, CoCT ODP, WCG, EO, and OSM Nominatim layers",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -274,6 +274,19 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-12-27 (PR #1090, renumbered DATA-033 on 2026-12-30 to avoid DATA-031 collision with BDM/LUM pipeline). Backs the GV2025 suburb valuation bands on /app/services/valuations and public GET /api/suburbs."
+    },
+    "DATA-034": {
+      "id": "DATA-034",
+      "provider": "OpenStreetMap Foundation",
+      "dataset": "OpenStreetMap Nominatim Geocoding API (nominatim.openstreetmap.org)",
+      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0). Commercial use is permitted with mandatory attribution and compliance with the OSM Foundation Nominatim Usage Policy (SRC-053).",
+      "redistribution": "Permitted under ODbL 1.0 with mandatory attribution ('\u00a9 OpenStreetMap contributors'); public Nominatim host is restricted to interactive fallback lookups (max 1 req/s, caching required, no bulk geocoding, valid identifying User-Agent and Referer headers).",
+      "status": "open",
+      "licence": "open",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL)",
+      "notes": "Added 2026-12-30. Governed by SRC-053 (OSM Foundation Nominatim Usage Policy): all server callers route through the centralized Nominatim gateway (src/services/geocoding/nominatimGateway.ts) with process-wide 1 req/s serialization, HTTP 429 Retry-After backoff, bounded TTL caching with in-flight coalescing, compliant User-Agent/Referer headers, bulk CSV public fallback disabled, and nominatim.openstreetmap.org removed from /api/proxy. Self-hosted Nominatim instances are supported via NOMINATIM_BASE_URL."
     }
   },
   "gateRules": {

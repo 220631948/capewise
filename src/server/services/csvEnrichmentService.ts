@@ -36,6 +36,11 @@
  *   Output: ordered EnrichedRowResult[] with geometry, zoning, status, provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Disabled public nominatim.openstreetmap.org fallback during
+ *     bulk CSV imports (allowed only when a private NOMINATIM_BASE_URL is
+ *     configured), removed fake ops@capewise.example contact header and
+ *     module-local PacingRateLimiter, and routed private Nominatim lookups
+ *     through the shared Nominatim gateway.
  *   - 2026-12-24: Added chunked HTTP POST batch parcel (PRTY_NMBR IN) and
  *     multipoint zoning lookups, bounded TTL + in-flight coalescing caches,
  *     1 req/s OSM Nominatim rate limiter, and raised default ArcGIS concurrency.
@@ -62,6 +67,12 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards.ts';
 import { getOpenCageKey } from './openCageConfig.ts';
+import {
+  clearNominatimGatewayCacheForTesting,
+  configureNominatimRateLimitForTesting as configureGatewayRateLimitForTesting,
+  hasPrivateNominatimBaseUrl,
+  searchNominatim,
+} from '../../services/geocoding/nominatimGateway.ts';
 
 export type CsvRowValue = string | number | boolean | null;
 export type CsvRowRecord = Record<string, CsvRowValue>;
@@ -201,40 +212,6 @@ class BoundedTtlCoalescingCache<T> {
   }
 }
 
-/**
- * Serialized rate limiter ensuring at most 1 request per `minIntervalMs`
- * (used to isolate OSM Nominatim fallback calls to <= 1 req/sec).
- */
-class PacingRateLimiter {
-  private nextAllowedAt = 0;
-  private tail: Promise<void> = Promise.resolve();
-
-  constructor(private minIntervalMs: number) {}
-
-  setMinIntervalMs(ms: number): void {
-    this.minIntervalMs = Math.max(0, ms);
-  }
-
-  reset(): void {
-    this.nextAllowedAt = 0;
-    this.tail = Promise.resolve();
-  }
-
-  async schedule<T>(fn: () => Promise<T>): Promise<T> {
-    const turn = this.tail.then(async () => {
-      const now = Date.now();
-      const waitMs = Math.max(0, this.nextAllowedAt - now);
-      if (waitMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-      }
-      this.nextAllowedAt = Date.now() + this.minIntervalMs;
-    });
-    this.tail = turn.catch(() => undefined);
-    await turn;
-    return fn();
-  }
-}
-
 export function normalizeAddressCacheKey(query: string): string {
   return query.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -252,21 +229,18 @@ const parcelPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAUL
 const parcelErfCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
 const zoningPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature | null>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
 
-const nominatimRateLimiter = new PacingRateLimiter(NOMINATIM_MIN_INTERVAL_MS);
-
-/** Test helper: clears all bounded enrichment caches and resets Nominatim pacing state. */
+/** Test helper: clears all bounded enrichment caches and resets Nominatim gateway state. */
 export function clearEnrichmentCachesForTesting(): void {
   geocodeCache.clear();
   parcelPointCache.clear();
   parcelErfCache.clear();
   zoningPointCache.clear();
-  nominatimRateLimiter.reset();
+  clearNominatimGatewayCacheForTesting();
 }
 
-/** Test helper: overrides the Nominatim pacing interval (default 1000ms). */
+/** Test helper: overrides the shared Nominatim gateway pacing interval (default 1000ms). */
 export function configureNominatimRateLimitForTesting(minIntervalMs: number): void {
-  nominatimRateLimiter.setMinIntervalMs(minIntervalMs);
-  nominatimRateLimiter.reset();
+  configureGatewayRateLimitForTesting(minIntervalMs);
 }
 
 export const isNullIsland = ([lng, lat]: [number, number]): boolean =>
@@ -448,22 +422,18 @@ async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<
       }
     }
 
-    if (!candidate) {
+    // Bulk CSV imports must never hammer the public OSM Nominatim host.
+    // Only fall back to Nominatim when a non-public self-hosted NOMINATIM_BASE_URL is configured.
+    if (!candidate && hasPrivateNominatimBaseUrl()) {
       try {
-        const url = new URL('https://nominatim.openstreetmap.org/search');
-        url.searchParams.set('q', query);
-        url.searchParams.set('format', 'json');
-        url.searchParams.set('limit', '1');
-        url.searchParams.set('countrycodes', 'za');
-        url.searchParams.set('accept-language', 'en');
-        const data = (await nominatimRateLimiter.schedule(() =>
-          fetchJsonWithTimeout(
-            url.toString(),
-            { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)' },
-            timeoutMs,
-          ),
-        )) as Array<{ lat?: string; lon?: string; display_name?: string }>;
-        const first = Array.isArray(data) ? data[0] : undefined;
+        const gatewayResult = await searchNominatim({
+          query,
+          limit: 1,
+          countryCodes: 'za',
+          acceptLanguage: 'en',
+          timeoutMs,
+        });
+        const first = gatewayResult.records[0];
         const lat = Number(first?.lat);
         const lng = Number(first?.lon);
         if (isValidLngLat([lng, lat])) {
@@ -907,6 +877,7 @@ async function enrichSingleRow(
   mapping: ImportColumnMapping | undefined,
   resolvedDeps: {
     geocodeAddress: (query: string) => Promise<GeocodeCandidate | null>;
+    usingDefaultGeocoder: boolean;
     queryParcelsByPoint: (lng: number, lat: number) => Promise<GeoJSON.Feature[]>;
     queryParcelsByErfSuburb: (erfNumber: string, suburb: string) => Promise<GeoJSON.Feature[]>;
     queryZoningByPoint: (lng: number, lat: number) => Promise<GeoJSON.Feature | null>;
@@ -1200,11 +1171,16 @@ async function enrichSingleRow(
 
     const geocoded = await resolvedDeps.geocodeAddress(query);
     if (!geocoded || !isValidLngLat([geocoded.lng, geocoded.lat])) {
+      const bulkGeocoderUnconfigured =
+        resolvedDeps.usingDefaultGeocoder && !getOpenCageKey() && !hasPrivateNominatimBaseUrl();
+      const reason = bulkGeocoderUnconfigured
+        ? `Could not geocode address "${streetAddress}": configure OPENCAGE_API_KEY or a private NOMINATIM_BASE_URL for bulk CSV address enrichment (public Nominatim fallback is disabled for bulk imports)`
+        : `Could not geocode address "${streetAddress}"`;
       return buildFailedResult(
         rowNum,
         row,
         'streetAddress',
-        `Could not geocode address "${streetAddress}"`,
+        reason,
         retrievedAt,
         'failed',
         { address: streetAddress, suburb: suburb || null, erfNumber: erfNumber || null },
@@ -1344,6 +1320,7 @@ export async function enrichCsvBatch(
 
   const resolvedDeps = {
     geocodeAddress: deps?.geocodeAddress ?? ((q: string) => defaultGeocodeAddress(q, timeoutMs)),
+    usingDefaultGeocoder: !deps?.geocodeAddress,
     queryParcelsByPoint: deps?.queryParcelsByPoint ?? ((lng: number, lat: number) => defaultQueryParcelsByPoint(lng, lat, timeoutMs)),
     queryParcelsByErfSuburb: deps?.queryParcelsByErfSuburb ?? ((erf: string, sub: string) => defaultQueryParcelsByErfSuburb(erf, sub, timeoutMs)),
     queryZoningByPoint: deps?.queryZoningByPoint ?? ((lng: number, lat: number) => zoningBatcher!.query(lng, lat)),
