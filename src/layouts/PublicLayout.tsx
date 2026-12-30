@@ -69,6 +69,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
+import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -78,6 +79,7 @@ export const PublicLayout: React.FC = () => {
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
   const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -105,10 +107,11 @@ export const PublicLayout: React.FC = () => {
       : undefined;
 
   return (
-    <div
-      style={hudInsetStyle}
-      className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
-    >
+    <PortalContainerProvider value={portalContainer}>
+      <div
+        style={hudInsetStyle}
+        className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
+      >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
@@ -135,6 +138,8 @@ export const PublicLayout: React.FC = () => {
             <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <Link to="/building-plans" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Building Plans</Link>
             <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
+            <Link to="/second-dwelling" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Second Dwelling</Link>
+            <Link to="/str-screener" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">STR Screener</Link>
             <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
@@ -216,6 +221,20 @@ export const PublicLayout: React.FC = () => {
                 Rates Calculator
               </Link>
               <Link
+                to="/second-dwelling"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Second Dwelling
+              </Link>
+              <Link
+                to="/str-screener"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                STR Screener
+              </Link>
+              <Link
                 to="/sources"
                 onClick={() => setMobileNavOpen(false)}
                 className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -288,6 +307,8 @@ export const PublicLayout: React.FC = () => {
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
             <Link to="/building-plans" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Building Plans</Link>
             <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
+            <Link to="/second-dwelling" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Second Dwelling</Link>
+            <Link to="/str-screener" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">STR Screener</Link>
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
             <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
@@ -297,6 +318,8 @@ export const PublicLayout: React.FC = () => {
           </div>
         </div>
       </footer>
-    </div>
+      <div ref={setPortalContainer} data-portal-host="public-editorial" />
+      </div>
+    </PortalContainerProvider>
   );
 };
