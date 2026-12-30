@@ -33,6 +33,7 @@
  *   - 2026-12-29: Added unit test for Draft Executive Summary button, editable
  *     summary rendering, and Gemini AI / Deterministic Fallback toast feedback.
  *   - 2026-12-25: Created unit tests for DealDossierDrawer stage mutation guards and single-owner toasts.
+ *   - 2026-12-29: Dynamically import DealDossierDrawer after setupDom() installs JSDOM globals so @radix-ui/utils canUseDOM evaluates true and SheetPortal mounts.
  *
  * AI AGENT NOTES:
  *   - Run with `npx tsx --test src/components/deals/__tests__/DealDossierDrawer.unit.test.tsx`.
@@ -45,7 +46,6 @@ import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
@@ -139,6 +139,7 @@ function findStageButtons(doc: Document) {
 
 test('DealDossierDrawer + DealsPage stage handler emits exactly one success toast and blocks duplicate clicks while in flight', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -241,6 +242,7 @@ test('DealDossierDrawer + DealsPage stage handler emits exactly one success toas
 
 test('DealDossierDrawer + DealsPage stage handler emits only destructive Update Failed toast when updateDealStage rejects', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -337,6 +339,7 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
 
 test('DealDossierDrawer Draft Executive Summary populates editable textarea with fallback and Gemini AI toasts', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
