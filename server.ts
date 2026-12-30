@@ -468,6 +468,7 @@ import { TwoBranchComparisonService } from './src/services/solar/twoBranchCompar
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
 import {
+  createSolarDossierEntitlementMiddleware,
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
@@ -680,6 +681,7 @@ import { createFirestoreWatchlistMonitorStore } from './src/server/services/watc
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -5633,8 +5635,9 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
+  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
-  app.use(createAccessibilityRouter(undefined, requireAuth()));
+  app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
@@ -6012,7 +6015,9 @@ async function startServer() {
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const { tenantId } = await resolvePlanningTenant(req);
       const withTimeout = await Promise.race([
-        ParcelPotentialService.evaluateParcelPotential(parcel as any, tenantId),
+        ParcelPotentialService.evaluateParcelPotential(parcel as any, tenantId, {
+          scorecardService: accessibilityScorecardService
+        }),
         new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("Potential evaluation timed out"), { status: 504, code: "TIMEOUT" })), 15000))
       ]);
       res.json({ success: true, timestamp: new Date().toISOString(), data: withTimeout });
@@ -6288,8 +6293,10 @@ async function startServer() {
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const lng = parcel.center?.lng || 18.4720;
       const lat = parcel.center?.lat || -34.0580;
-      const profile = await FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id);
-      res.json({ success: true, profile });
+      const parcelSg26 = String((parcel as any).sg26 || parcel.id);
+      const scorecard = await accessibilityScorecardService.computeScorecard(parcelSg26, [lng, lat]);
+      const profile = FifteenMinuteCityService.profileFromScorecard(scorecard, [lng, lat], parcel.id);
+      res.json({ success: true, status: scorecard.status, profile, scorecard });
     } catch (err) {
       planningError(res, err);
     }
@@ -7086,15 +7093,19 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Handlers live in src/services/solar/solarReportHandlers.ts so their
   // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
+  const solarDossierEntitlementMiddleware = createSolarDossierEntitlementMiddleware({
+    getDb,
+  });
   const handleSolarDossierRequest = createSolarDossierHandler({
     getSealStoreDb: getDb,
+    getSite: (tenantId, siteId) => solarSiteService.getSite(tenantId, siteId),
     errorHandler: planningError,
   });
   const handleTariffStalenessRequest = createTariffStalenessHandler({
     errorHandler: planningError,
   });
 
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), solarDossierEntitlementMiddleware, handleSolarDossierRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
