@@ -37,6 +37,8 @@
  *   - 2026-12-29: Added toggleable Short-Term Rental (STR) Commercial Reclassification
  *     Delta panel using canonical computeStrRatesReclassificationDelta() with side-by-side
  *     Residential vs Commercial cards, SAPOA/budget notices, and parcel zoning handoff.
+ *   - 2026-12-28: Added CoctAddressAutocompleteInput to the editorial live lookup card so
+ *     guests can search by Cape Town street address and immediately trigger handleErfLookup.
  *   - 2026-12-28: Preserved active/resolved erf in /app/map handoff link and added
  *     editorial dossier checkout CTA backed by DOSSIER_TIERS pricing.
  *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
@@ -87,6 +89,7 @@ import {
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildMapParcelPath,
@@ -948,11 +951,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
         {/* Live Erf Lookup (Editorial Mode) */}
         {isEditorial && (
-          <div className="mt-5 rounded-lg border border-surface-700/70 bg-surface-800/50 p-4 space-y-3">
+          <div className="mt-5 rounded-lg border border-border-default bg-elevated p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary-400">
-                  Start with a Cape Town Erf (Optional)
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary-600 dark:text-primary-400">
+                  Start with a Cape Town Street Address or Erf (Optional)
                 </p>
                 <p className={`text-xs ${subtleTextClass}`}>
                   Look up live City of Cape Town parcel zoning and suburb context to infer rating
@@ -960,6 +963,18 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </p>
               </div>
             </div>
+
+            <CoctAddressAutocompleteInput
+              id="rates-street-address-input"
+              label="Search by Cape Town street address"
+              variant="editorial"
+              suburbHint={suburbInput}
+              onSelectMatch={(match) => {
+                setErfInput(match.erfNumber);
+                setSuburbInput(match.suburb);
+                void handleErfLookup(match.erfNumber, match.suburb);
+              }}
+            />
 
             <form
               onSubmit={(e: React.SyntheticEvent) => {
@@ -1051,11 +1066,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             )}
 
             {resolvedParcel && (
-              <div className="rounded-lg border border-primary-500/30 bg-surface-900/70 p-3.5 space-y-2.5 text-xs">
+              <div className="rounded-lg border border-primary-500/30 bg-muted/70 p-3.5 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
-                    <p className="font-semibold text-surface-50 flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                    <p className="font-semibold text-fg-primary flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                       <span>
                         Erf {resolvedParcel.erfNumber}
                         {resolvedParcel.suburb ? ` · ${resolvedParcel.suburb}` : ''}
@@ -1067,13 +1082,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     {resolvedParcel.zoning && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
-                        <Building2 className="h-3 w-3 text-primary-400" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 rounded-md border border-border-default bg-elevated px-2 py-0.5 text-fg-primary">
+                        <Building2 className="h-3 w-3 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                         {resolvedParcel.zoning}
                       </span>
                     )}
                     {resolvedParcel.extentM2 != null && (
-                      <span className="inline-flex items-center rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
+                      <span className="inline-flex items-center rounded-md border border-border-default bg-elevated px-2 py-0.5 text-fg-primary">
                         {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
                       </span>
                     )}
@@ -1081,17 +1096,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </div>
 
                 {suburbMedian && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-700/60 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
                     <span className={subtleTextClass}>
                       GV2025 suburb benchmark for {suburbMedian.suburb}:{' '}
-                      <strong className="font-mono text-surface-100">
+                      <strong className="font-mono text-fg-primary">
                         {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}
                       </strong>
                     </span>
                     <button
                       type="button"
                       onClick={handleApplySuburbMedian}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Use {suburbMedian.suburb} median ({formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)})
                     </button>
@@ -1104,8 +1119,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </p>
                 )}
 
-                <p className="flex items-start gap-1.5 text-[11px] text-surface-300 border-t border-surface-700/60 pt-2">
-                  <Info className="h-3.5 w-3.5 shrink-0 text-primary-400 mt-0.5" aria-hidden="true" />
+                <p className="flex items-start gap-1.5 text-[11px] text-fg-secondary border-t border-border-subtle pt-2">
+                  <Info className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" aria-hidden="true" />
                   <span>
                     Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
                     zoning, and suburb context without individual parcel GV2025 valuation roll
