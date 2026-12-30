@@ -484,7 +484,21 @@ SPLUMA Section 7 alignment:
 
 Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include explicit disclaimers that CapeWise is a decision-support engine, not a statutory authority or SACPLAN planner.`;
 
-      const aiResult = await geminiService.generateText(prompt);
+      const aiResult = await geminiService.generateText(prompt, undefined, undefined, {
+        ragContext: {
+          enabled: true,
+          erfNumber: state.erfNumber,
+          suburb: state.suburb,
+          currentZoning: state.currentZoning,
+          proposedZoning: state.proposedZoning,
+          zoningCodes: [state.currentZoning, state.proposedZoning],
+          sectionRef: 'Section 99',
+          query: `MPBL Section 42 Section 99 rezoning ${state.currentZoning} to ${state.proposedZoning} departure height ${state.proposedHeightMeters}m coverage ${state.proposedCoveragePercent}% setback ${state.commonBoundarySetbackMeters}m SPLUMA`,
+          includeBylaws: true,
+          includeWorkspaceNotes: true,
+          limit: 6,
+        },
+      });
       if (aiResult && aiResult.trim().length > 50) {
         setState((prev) => ({ ...prev, aiDraftedMotivation: aiResult }));
         toast({

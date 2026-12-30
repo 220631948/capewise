@@ -35,6 +35,10 @@
  *     Team directory UI; impersonation; member removal
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned /app/roles link with canManageTeamMembers (matching
+ *     TenantRolesPage and firestore.rules), gated client member edit/removal
+ *     controls behind canManageRoles (super_admin only) to match firestore.rules
+ *     /users/{uid} rules, and added an inline read-only notice for tenant_admin.
  *   - Removal feedback via ConfirmDialog + useToast (no native confirm()/alert()).
  *   - 2026-09-04 UI/UX: users table gains caption/scope/tabular-nums; invalid
  *     text-2xs thead fixed to 11px.
@@ -60,6 +64,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
+import { ViewAsJustificationDialog } from '@/components/admin/ViewAsJustificationDialog';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
 import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { formatRoleLabel } from '@/utils/displayCopy';
@@ -78,6 +83,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -87,15 +93,26 @@ import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } fr
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
-export const TenantUsersPage: React.FC = () => {
+export interface TenantUsersPageProps {
+  loadTenant?: (tenantId: string) => Promise<Tenant | null>;
+  loadUsers?: (tenantId?: string | null) => Promise<any[]>;
+  removeMember?: (tenantId: string, userId: string) => Promise<void>;
+}
+
+export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
+  loadTenant = getTenant,
+  loadUsers = getTenantUsers,
+  removeMember = removeMemberFromTenant,
+}) => {
   useRouteMeta({ title: 'Team Directory — CapeWise GIS' });
   const navigate = useNavigate();
-  const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
-  const { impersonateUser } = useImpersonation();
+  const { profile, isSuperAdmin } = useProfile();
+  const { impersonateUser, isImpersonating } = useImpersonation();
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
   const [loading, setLoading] = useState(true);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
+  const [pendingViewAsTarget, setPendingViewAsTarget] = useState<{ uid: string; label: string } | null>(null);
   const { toast } = useToast();
   const userIds = useActionLabelIds('tenant-user');
   const [userToRemove, setUserToRemove] = useState<any | null>(null);
@@ -105,17 +122,25 @@ export const TenantUsersPage: React.FC = () => {
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('all');
 
   const canManage = canManageTeamMembers(profile?.role);
+  const canEditMembers = canManageRoles(profile?.role);
 
-  const handleImpersonateClick = async (targetUid: string) => {
-    if (!profile) return;
+  const handleImpersonateClick = (targetUid: string, targetLabel: string) => {
+    if (!profile || isImpersonating) return;
+    setPendingViewAsTarget({ uid: targetUid, label: targetLabel });
+  };
+
+  const confirmImpersonateClick = async (justification: string) => {
+    if (!profile || !pendingViewAsTarget) return;
+    const { uid: targetUid } = pendingViewAsTarget;
     setImpersonatingUid(targetUid);
     try {
-      await impersonateUser(targetUid);
-      navigate('/app/map'); 
-    } catch (err: any) {
+      await impersonateUser(targetUid, justification);
+      setPendingViewAsTarget(null);
+      navigate('/app/map');
+    } catch (err: unknown) {
       toast({
-        title: "Impersonation Failed",
-        description: err.message,
+        title: "View-As Failed",
+        description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
     } finally {
@@ -128,21 +153,22 @@ export const TenantUsersPage: React.FC = () => {
   };
 
   const handleRemoveUserConfirm = async () => {
-    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role)) return;
+    const targetTenantId = userToRemove?.tenantId || profile?.tenantId;
+    if (!targetTenantId || !userToRemove || !canEditMembers) return;
 
     try {
-      await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
-      const u = await getTenantUsers(profile.tenantId);
+      await removeMember(targetTenantId, userToRemove.uid);
+      const u = await loadUsers(canEditMembers ? null : profile?.tenantId);
       setUsers(u);
       toast({
         title: "User Removed",
         description: `Successfully removed ${userToRemove.fullName || 'user'} from the organization.`,
         variant: "success",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Removal Failed",
-        description: err.message,
+        description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
     } finally {
@@ -152,14 +178,14 @@ export const TenantUsersPage: React.FC = () => {
 
   useEffect(() => {
     async function loadData() {
-      if (profile?.role === 'super_admin' || profile?.role === 'superadmin') {
-         const u = await getTenantUsers(null);
+      if (canManageRoles(profile?.role)) {
+         const u = await loadUsers(null);
          setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
          setUsers(u);
       } else if (profile?.tenantId) {
         const [t, u] = await Promise.all([
-          getTenant(profile.tenantId),
-          getTenantUsers(profile.tenantId)
+          loadTenant(profile.tenantId),
+          loadUsers(profile.tenantId)
         ]);
         setTenant(t);
         setUsers(u);
@@ -167,7 +193,7 @@ export const TenantUsersPage: React.FC = () => {
       setLoading(false);
     }
     loadData();
-  }, [profile]);
+  }, [profile, loadTenant, loadUsers]);
 
   // Handle Search and Filter transformations
   const filteredUsers = users.filter(user => {
@@ -297,10 +323,10 @@ export const TenantUsersPage: React.FC = () => {
             </ToggleGroup>
           </div>
           
-          <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
-            <Compass className="w-6 h-6 text-primary-300" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
-            <p className="text-[11px] text-primary-100 leading-relaxed">
+          <div className="bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 text-fg-primary p-5 rounded-2xl shadow-sm space-y-3">
+            <Compass className="w-6 h-6 text-primary-600 dark:text-primary-400" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">Regulatory Security</h3>
+            <p className="text-[11px] text-fg-secondary leading-relaxed">
               Every member assigned to this spatial boundary must undergo validation check-ups. Use direct credentials impersonation only with active audit protocols.
             </p>
           </div>
@@ -325,6 +351,13 @@ export const TenantUsersPage: React.FC = () => {
             />
           </div>
 
+          {/* Read-only member mutation notice for tenant admins */}
+          {canManage && !canEditMembers && (
+            <InlineAlert variant="info" title="Member Role Changes Restricted" className="text-xs">
+              Member role reassignment and account removal are restricted to Super Admins. You can still invite new members, define custom roles, and inspect workspace access.
+            </InlineAlert>
+          )}
+
           {/* Members Table */}
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 bg-surface-50 border-b border-surface-200 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
@@ -333,8 +366,9 @@ export const TenantUsersPage: React.FC = () => {
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
-              {(canManageRoles(profile?.role)) && (
+              {canManage && (
                 <button 
+                  type="button"
                   onClick={() => navigate('/app/roles')}
                   className="min-h-6 text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
                 >
@@ -410,33 +444,37 @@ export const TenantUsersPage: React.FC = () => {
                             }>
                               {u.uid !== profile?.uid && (
                                 <button 
-                                  onClick={() => handleImpersonateClick(u.uid)}
-                                  disabled={impersonatingUid === u.uid}
+                                  onClick={() => handleImpersonateClick(u.uid, userLabel)}
+                                  disabled={impersonatingUid === u.uid || isImpersonating}
                                   aria-labelledby={loginAsAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
-                                  title="Gain safe administrative viewport bypass"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
+                                  title="Start read-only View-As session"
                                 >
                                   <Key className="h-3 w-3" aria-hidden="true" />
-                                  <span id={loginAsAction.labelId}>Login As</span>
+                                  <span id={loginAsAction.labelId}>View As</span>
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
-                              {u.uid !== profile?.uid && (
+                              {canEditMembers && u.uid !== profile?.uid && (
                                 <button 
+                                  type="button"
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
+                                  disabled={isImpersonating}
                                   aria-labelledby={editAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
-                              {u.uid !== profile?.uid && (
+                              {canEditMembers && u.uid !== profile?.uid && (
                                 <button 
+                                  type="button"
                                   onClick={() => handleRemoveUser(u)}
+                                  disabled={isImpersonating}
                                   aria-labelledby={deleteAction.labelledBy}
-                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span id={deleteAction.labelId}>Delete</span>
@@ -471,6 +509,15 @@ export const TenantUsersPage: React.FC = () => {
         description={`Are you sure you want to remove ${userToRemove?.fullName || userToRemove?.email || 'this user'} from the organization?`}
         confirmText="Remove"
         variant="destructive"
+      />
+      <ViewAsJustificationDialog
+        open={Boolean(pendingViewAsTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPendingViewAsTarget(null);
+        }}
+        targetLabel={pendingViewAsTarget?.label || pendingViewAsTarget?.uid || 'Target User'}
+        isSubmitting={Boolean(impersonatingUid)}
+        onConfirm={confirmImpersonateClick}
       />
     </div>
   );

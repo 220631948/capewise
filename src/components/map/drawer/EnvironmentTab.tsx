@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button, ToggleButton } from '@/components/ui';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
@@ -55,6 +55,11 @@ import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
 import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
+import type { NormalizedStacScene } from '@/types/earthObservation';
+import {
+  computeFeatureBboxLngLat,
+  isProvincialFarmProperties,
+} from '@/services/provincialFarmService';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -125,12 +130,21 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
   const wildfireLng = wildfireCoords?.[0];
   const wildfireLat = wildfireCoords?.[1];
+  const isProvincialFarm = useMemo(() => isProvincialFarmProperties(feature), [feature]);
+  const [wildfireRetryTick, setWildfireRetryTick] = useState(0);
+  const [ndviRetryTick, setNdviRetryTick] = useState(0);
+
+  const ndviBbox = useMemo(
+    () => computeFeatureBboxLngLat(feature?.geometry as any, wildfireCoords),
+    [feature?.geometry, wildfireCoords]
+  );
+  const ndviBboxParam = ndviBbox ? ndviBbox.map((n) => n.toFixed(6)).join(',') : null;
 
   const { data: wildfireAssessment, isLoading: isWildfireLoading } =
     useParcelAsyncFetch<EnvironmentalRiskResult>({
       parcelKey: String(feature?.id ?? sg26Code ?? ''),
       enabled: Boolean(wildfireCoords && sg26Code),
-      deps: [sg26Code, wildfireLng, wildfireLat],
+      deps: [sg26Code, wildfireLng, wildfireLat, wildfireRetryTick],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
         const res = await fetch('/api/environmental/risk', {
@@ -145,6 +159,48 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       },
     });
 
+  interface NdviStacFetchState {
+    scenes: NormalizedStacScene[];
+    retrievedAt: string;
+    unavailableReason?: string | null;
+  }
+
+  const { data: ndviState, isLoading: isNdviLoading } =
+    useParcelAsyncFetch<NdviStacFetchState>({
+      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      enabled: Boolean(ndviBboxParam),
+      deps: [ndviBboxParam, ndviRetryTick],
+      fetcher: async (signal) => {
+        if (!ndviBboxParam) return null;
+        const endDate = new Date();
+        const startDate = new Date(endDate.getTime() - 180 * 24 * 60 * 60 * 1000);
+        const dateParam = `${startDate.toISOString().slice(0, 10)}/${endDate.toISOString().slice(0, 10)}`;
+        const url = `/api/raster/stac/ndvi?bbox=${encodeURIComponent(ndviBboxParam)}&date=${encodeURIComponent(dateParam)}&maxCloudCover=30`;
+        const res = await fetch(url, { signal });
+        const retrievedAt = new Date().toISOString();
+        if (!res.ok) {
+          return {
+            scenes: [],
+            retrievedAt,
+            unavailableReason: `Sentinel-2 STAC service returned HTTP ${res.status}.`,
+          };
+        }
+        const payload = (await res.json()) as { scenes?: NormalizedStacScene[] } | null;
+        const scenes = Array.isArray(payload?.scenes) ? payload.scenes : [];
+        return {
+          scenes,
+          retrievedAt,
+          unavailableReason:
+            scenes.length === 0
+              ? 'No cloud-cleared Sentinel-2 L2A scenes matched this parcel in the last 180 days.'
+              : null,
+        };
+      },
+    });
+
+  const latestNdviScene = ndviState?.scenes?.[0] ?? null;
+  const previousNdviScene = ndviState?.scenes?.[1] ?? null;
+
   return (
     <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
@@ -156,14 +212,32 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         parcelSg26={sg26Code}
       />
 
-      {/* PBI-052: Wildfire Exposure & Fynbos WUI Screener */}
+      {/* Wildfire Exposure & Veld / WUI Screener */}
       <WildfireRiskCard
         assessment={wildfireAssessment}
         isLoading={isWildfireLoading}
+        isProvincialFarm={isProvincialFarm}
+        onRetry={() => setWildfireRetryTick((n) => n + 1)}
       />
 
-      {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard />
+      {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
+      <NdviVegetationCard
+        sceneDate={latestNdviScene?.acquisitionDate ?? null}
+        cloudCoverPct={latestNdviScene?.cloudCoverPercent ?? null}
+        sceneId={latestNdviScene?.id ?? null}
+        sceneCount={ndviState?.scenes?.length ?? null}
+        previousSceneDate={previousNdviScene?.acquisitionDate ?? null}
+        previousCloudCoverPct={previousNdviScene?.cloudCoverPercent ?? null}
+        retrievedAt={latestNdviScene?.provenance?.retrievedAt ?? ndviState?.retrievedAt ?? null}
+        isProvincialFarm={isProvincialFarm}
+        unavailableReason={
+          !ndviBboxParam
+            ? 'Valid EPSG:4326 parcel coordinates are required to query Sentinel-2 STAC scenes.'
+            : (ndviState?.unavailableReason ?? null)
+        }
+        onRetry={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
+        isLoading={isNdviLoading}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

@@ -36,17 +36,28 @@
  * CHANGE NOTES:
  *   - Market figures are static seed data, not live municipal records
  *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
- *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
+ *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel CTA added
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
+ *   - 2026-12-28: Attached Firebase ID bearer token to POST /api/analytics/bigquery, enforced canonical lowercase role checks via normalizeRole, replaced dropped gis:highlight dispatch with React Router buildCameraHandoff navigation to /app/map, replaced raw wcgp-1029 anchor with React Router Link to /app/map, added real BigQuery CSV export via downloadBlob, and removed simulated Python CLI console.
+ *   - 2026-12-29: Added SEED DATA — DEMO labeling and /app/suburbs + /app/areas links to the Embedded AI Analyst card, added AbortController cancellation on region switches, and replaced Settings API key error copy with accurate sign-in, quota, and proxy messages.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Link, useInRouterContext, useNavigate, type NavigateFunction } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { loadFirebaseAuth } from '@/lib/firebaseLazy';
+import { normalizeRole } from '@/lib/roles';
+import {
+  buildCameraHandoff,
+  extractValidLngLat,
+  type MapNavigationState,
+} from '@/lib/mapNavigationState';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   BarChart,
@@ -86,7 +97,6 @@ import {
   ArrowDownRight,
   Loader2,
   Play,
-  Terminal,
   Code2,
   Database,
   Lock
@@ -97,9 +107,321 @@ import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContain
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
-import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
+import { computeValidatedSuburbBbox, type SuburbBboxValidation } from '@/utils/suburbLookup';
+import { auth } from '@/lib/firebase';
+import type { SuburbListItem } from '@/types/suburb';
 import { formatZar } from '@/utils/formatters';
+
+function buildRectPolygon(
+  minLng: number,
+  minLat: number,
+  maxLng: number,
+  maxLat: number,
+): GeoJSON.Polygon {
+  return {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [minLng, minLat],
+        [maxLng, minLat],
+        [maxLng, maxLat],
+        [minLng, maxLat],
+        [minLng, minLat],
+      ],
+    ],
+  };
+}
+
+const REGION_SUBURB_KEYWORDS: Record<string, string[]> = {
+  'Atlantic Seaboard': [
+    'clifton',
+    'camps bay',
+    'bantry bay',
+    'green point',
+    'sea point',
+    'fresnaye',
+    'mouille point',
+    'three anchor bay',
+  ],
+  'City Bowl': [
+    'gardens',
+    'oranjezicht',
+    'tamboerskloof',
+    'vredehoek',
+    'higgovale',
+    'cape town',
+    'bo-kaap',
+    'woodstock',
+    'de waterkant',
+  ],
+  'Southern Suburbs': [
+    'constantia',
+    'claremont',
+    'rondebosch',
+    'newlands',
+    'bishopscourt',
+    'wynberg',
+    'kenilworth',
+    'observatory',
+  ],
+  'Northern Suburbs': [
+    'durbanville',
+    'bellville',
+    'plattekloof',
+    'brackenfell',
+    'goodwood',
+    'welgemoed',
+    'parow',
+    'kraaifontein',
+  ],
+  'Cape Flats & Surrounds': [
+    'mitchells plain',
+    'athlone',
+    'grassy park',
+    'ottery',
+    'lansdowne',
+    'hanover park',
+    'gugulethu',
+    'khayelitsha',
+  ],
+  'Helderberg Basin': [
+    'somerset west',
+    'strand',
+    'gordons bay',
+    "gordon's bay",
+    'macassar',
+  ],
+  'Winelands Portion': [
+    'stellenbosch',
+    'paarl',
+    'franschhoek',
+    'wellington',
+  ],
+};
+
+const REGION_FALLBACK_POLYGONS: Record<string, GeoJSON.Polygon> = {
+  'Atlantic Seaboard': buildRectPolygon(18.35, -33.97, 18.42, -33.90),
+  'City Bowl': buildRectPolygon(18.40, -33.95, 18.45, -33.91),
+  'Southern Suburbs': buildRectPolygon(18.41, -34.05, 18.50, -33.94),
+  'Northern Suburbs': buildRectPolygon(18.55, -33.92, 18.72, -33.80),
+  'Cape Flats & Surrounds': buildRectPolygon(18.50, -34.08, 18.67, -33.95),
+  'Helderberg Basin': buildRectPolygon(18.78, -34.18, 18.92, -34.04),
+  'Winelands Portion': buildRectPolygon(18.80, -34.00, 19.15, -33.70),
+};
+
+export interface AnalyticsSpatialContext {
+  label: string;
+  matchedSuburbs: SuburbListItem[];
+  primarySuburb: SuburbListItem | null;
+  bboxValidation: SuburbBboxValidation;
+  bboxSource: 'suburb-geometry' | 'region-geometry' | 'unavailable';
+}
+
+export interface AnalyticsAreaSummaryMeta {
+  bbox: [number, number, number, number];
+  bigquery: string | null;
+  terrainElevation: string | null;
+  generatedAt: string;
+  suburbCount: number;
+}
+
+/**
+ * Status-aware error mapping for live market briefs backed by
+ * POST /api/analytics/area-summary (modeled on mapAreaSummaryHttpError).
+ * Never prompts for a client-side Gemini API key in Settings.
+ */
+export function mapAnalyticsBriefHttpError(
+  status: number,
+  payload: Record<string, unknown> | null,
+): string {
+  const serverMessage = typeof payload?.error === 'string' ? payload.error.trim() : '';
+
+  if (status === 400) {
+    return (
+      serverMessage ||
+      'The spatial bounding box for this selection is invalid or too large for area summary analysis.'
+    );
+  }
+  if (status === 401) {
+    return 'Sign in to your workspace account to generate a live AI market brief.';
+  }
+  if (status === 403) {
+    return (
+      serverMessage ||
+      'An active workspace membership is required to generate a live AI market brief.'
+    );
+  }
+  if (status === 429) {
+    return (
+      serverMessage ||
+      'Daily AI market brief quota has been reached for your workspace. Try again tomorrow or contact your workspace administrator.'
+    );
+  }
+  if (status === 502 || status === 503) {
+    return (
+      serverMessage ||
+      'The spatial analytics service is temporarily unavailable. Please try again shortly.'
+    );
+  }
+  return serverMessage || `Unable to generate live market brief right now (HTTP ${status}).`;
+}
+
+/**
+ * Maps a selected region or live suburb to matching GET /api/suburbs valuation
+ * rows and a validated EPSG:4326 bounding box using computeValidatedSuburbBbox.
+ */
+export function resolveAnalyticsSpatialContext(
+  selectedRegion: string,
+  selectedSuburbName: string | null,
+  liveSuburbs: SuburbListItem[],
+): AnalyticsSpatialContext {
+  const normalizedSuburb = selectedSuburbName?.trim().toLowerCase() ?? '';
+  if (normalizedSuburb) {
+    const exactSuburb =
+      liveSuburbs.find((item) => item.suburb.trim().toLowerCase() === normalizedSuburb) ?? null;
+    if (exactSuburb) {
+      const fromSuburb = computeValidatedSuburbBbox(exactSuburb.geometry);
+      if (fromSuburb.ok) {
+        return {
+          label: exactSuburb.suburb,
+          matchedSuburbs: [exactSuburb],
+          primarySuburb: exactSuburb,
+          bboxValidation: fromSuburb,
+          bboxSource: 'suburb-geometry',
+        };
+      }
+      const fallbackPolygon = REGION_FALLBACK_POLYGONS[selectedRegion];
+      const fromRegion = computeValidatedSuburbBbox(fallbackPolygon);
+      return {
+        label: exactSuburb.suburb,
+        matchedSuburbs: [exactSuburb],
+        primarySuburb: exactSuburb,
+        bboxValidation: fromRegion,
+        bboxSource: fromRegion.ok ? 'region-geometry' : 'unavailable',
+      };
+    }
+  }
+
+  const keywords = REGION_SUBURB_KEYWORDS[selectedRegion] ?? [];
+  const matchedSuburbs = liveSuburbs.filter((item) => {
+    const name = item.suburb.trim().toLowerCase();
+    return keywords.some((kw) => name === kw || name.includes(kw));
+  });
+
+  const suburbsWithGeometry = matchedSuburbs.filter((item) => Boolean(item.geometry));
+  if (suburbsWithGeometry.length > 0) {
+    const combinedGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon =
+      suburbsWithGeometry.length === 1
+        ? (suburbsWithGeometry[0].geometry as GeoJSON.Polygon)
+        : {
+            type: 'MultiPolygon',
+            coordinates: suburbsWithGeometry.map((s) => (s.geometry as GeoJSON.Polygon).coordinates),
+          };
+    const combinedValidation = computeValidatedSuburbBbox(combinedGeometry);
+    if (combinedValidation.ok) {
+      return {
+        label: selectedRegion,
+        matchedSuburbs,
+        primarySuburb: suburbsWithGeometry[0],
+        bboxValidation: combinedValidation,
+        bboxSource: 'suburb-geometry',
+      };
+    }
+    const singleValidation = computeValidatedSuburbBbox(suburbsWithGeometry[0].geometry);
+    if (singleValidation.ok) {
+      return {
+        label: selectedRegion,
+        matchedSuburbs,
+        primarySuburb: suburbsWithGeometry[0],
+        bboxValidation: singleValidation,
+        bboxSource: 'suburb-geometry',
+      };
+    }
+  }
+
+  const fallbackPolygon = REGION_FALLBACK_POLYGONS[selectedRegion];
+  const fallbackValidation = computeValidatedSuburbBbox(fallbackPolygon);
+  return {
+    label: selectedRegion,
+    matchedSuburbs,
+    primarySuburb: matchedSuburbs[0] ?? null,
+    bboxValidation: fallbackValidation,
+    bboxSource: fallbackValidation.ok ? 'region-geometry' : 'unavailable',
+  };
+}
+
+export function formatGroundedMarketBrief(params: {
+  label: string;
+  matchedSuburbs: SuburbListItem[];
+  summaryText: string;
+  bbox: [number, number, number, number];
+  bigquerySummary: string | null;
+  terrainElevation: string | null;
+  suburbSource: string | null;
+}): string {
+  const {
+    label,
+    matchedSuburbs,
+    summaryText,
+    bbox,
+    bigquerySummary,
+    terrainElevation,
+    suburbSource,
+  } = params;
+
+  const lines: string[] = [
+    `Live Market & Spatial Brief — ${label}`,
+    '',
+    '1. Live Spatial Synthesis',
+    summaryText,
+  ];
+
+  if (bigquerySummary) {
+    lines.push('', '2. OpenStreetMap Spatial Context', bigquerySummary);
+  }
+
+  if (matchedSuburbs.length > 0) {
+    lines.push('', '3. Live Suburb Valuation Roll Metrics');
+    for (const row of matchedSuburbs.slice(0, 6)) {
+      const median =
+        row.medianValueZar != null && Number.isFinite(row.medianValueZar)
+          ? formatZar(row.medianValueZar)
+          : 'N/A';
+      const perSqm =
+        row.zarPerSqm != null && Number.isFinite(row.zarPerSqm)
+          ? `${formatZar(row.zarPerSqm)}/m²`
+          : 'N/A';
+      const change =
+        row.valueChangePct != null && Number.isFinite(row.valueChangePct)
+          ? `${row.valueChangePct >= 0 ? '+' : ''}${row.valueChangePct.toFixed(1)}%`
+          : 'N/A';
+      lines.push(
+        `- ${row.suburb}: Median ${median} | ${perSqm} | ${row.propertyCount.toLocaleString('en-ZA')} properties | Change ${change} (${row.provenanceBadge})`,
+      );
+    }
+    if (suburbSource) {
+      lines.push(`Valuation source: ${suburbSource}`);
+    }
+  } else {
+    lines.push(
+      '',
+      '3. Live Suburb Valuation Roll Metrics',
+      'No matching live suburb valuation rows were returned for this region filter; synthesis reflects the verified spatial bounding box.',
+    );
+  }
+
+  lines.push(
+    '',
+    `Analysis Bounds (EPSG:4326): [${bbox.map((n) => Number(n).toFixed(4)).join(', ')}]`,
+  );
+  if (terrainElevation) {
+    lines.push(`Terrain elevation: ${terrainElevation}`);
+  }
+
+  return lines.join('\n');
+}
 
 // Custom Type Definitions for Market Analytics
 export const renderZoningPieShape = (props: PieSectorShapeProps) => (
@@ -449,16 +771,170 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
   }
 };
 
-export const AnalyticsPage: React.FC = () => {
+export interface BigQueryResultRow {
+  osm_id?: string | number | null;
+  name?: string | null;
+  amenity?: string | null;
+  building?: string | null;
+  highway?: string | null;
+  shop?: string | null;
+  area_sqm?: number | null;
+  feature_type?: string | null;
+  geom?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  [key: string]: unknown;
+}
+
+export interface AnalyticsPageProps {
+  /** Optional ID token resolver override for unit tests. */
+  getIdToken?: () => Promise<string | null>;
+}
+
+/**
+ * Evaluates whether a user role is permitted to execute allowlisted BigQuery
+ * spatial templates using the canonical lowercase role taxonomy.
+ */
+export function canRunBigQueryAnalytics(role: unknown): boolean {
+  const canonical = normalizeRole(role);
+  return canonical === 'super_admin' || canonical === 'tenant_admin';
+}
+
+/**
+ * Builds a typed camera handoff state for `/app/map` from a BigQuery row using
+ * EPSG:4326 `[lng, lat]` coordinates, rejecting invalid values and Null Island.
+ */
+export function buildBigQueryRowMapHandoff(
+  row: Pick<BigQueryResultRow, 'lat' | 'lng'>,
+  zoom: number = 16,
+): MapNavigationState | null {
+  const center = extractValidLngLat([row.lng, row.lat]);
+  if (!center) return null;
+  return buildCameraHandoff({ center, zoom });
+}
+
+const PREFERRED_BQ_CSV_COLUMNS = [
+  'osm_id',
+  'name',
+  'feature_type',
+  'amenity',
+  'building',
+  'highway',
+  'shop',
+  'area_sqm',
+  'lat',
+  'lng',
+  'geom',
+] as const;
+
+function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+/**
+ * Serializes BigQuery query result rows into a CSV document with deterministic
+ * column ordering and proper escaping.
+ */
+export function serializeBigQueryRowsToCsv(rows: readonly BigQueryResultRow[]): string {
+  if (!rows.length) return '';
+
+  const presentKeys = new Set<string>();
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      presentKeys.add(key);
+    }
+  }
+
+  const columns: string[] = [];
+  for (const col of PREFERRED_BQ_CSV_COLUMNS) {
+    if (presentKeys.has(col)) {
+      columns.push(col);
+      presentKeys.delete(col);
+    }
+  }
+  for (const extraKey of presentKeys) {
+    columns.push(extraKey);
+  }
+
+  const headerLine = columns.map(escapeCsvCell).join(',');
+  const dataLines = rows.map((row) => columns.map((col) => escapeCsvCell(row[col])).join(','));
+  return [headerLine, ...dataLines].join('\n');
+}
+
+/**
+ * Resolves the signed-in user's ID token into an Authorization Bearer header
+ * object, or returns null when no valid session token is available.
+ */
+export async function buildBigQueryAuthHeaders(
+  resolveToken: () => Promise<string | null>,
+): Promise<Record<string, string> | null> {
+  try {
+    const token = await resolveToken();
+    const trimmed = typeof token === 'string' ? token.trim() : '';
+    if (!trimmed) return null;
+    return { Authorization: `Bearer ${trimmed}` };
+  } catch {
+    return null;
+  }
+}
+
+interface SafeRouterLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
+  to: string;
+}
+
+const SafeRouterLink: React.FC<SafeRouterLinkProps> = ({ to, children, ...rest }) => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return (
+      <Link to={to} {...rest}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  );
+};
+
+interface AnalyticsPageContentProps extends AnalyticsPageProps {
+  navigate: NavigateFunction | null;
+}
+
+const AnalyticsPageContent: React.FC<AnalyticsPageContentProps> = ({ getIdToken, navigate }) => {
   useRouteMeta({ title: 'Property Market Analytics — CapeWise GIS' });
   const { toast } = useToast();
   const { profile } = useProfile();
+  const authContext = useOptionalAuth();
+  const canRunBigQuery = canRunBigQueryAnalytics(profile?.role ?? authContext?.claims?.role);
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');
+  const [selectedSuburbName, setSelectedSuburbName] = useState<string>('');
   const [aiReport, setAiReport] = useState<string>('');
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiErrorStatus, setAiErrorStatus] = useState<number | null>(null);
+  const [aiSummaryMeta, setAiSummaryMeta] = useState<AnalyticsAreaSummaryMeta | null>(null);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [isFetching, setIsFetching] = useState<boolean>(false);
-  const [reportGeneratedFor, setReportGeneratedFor] = useState<string>('');
+  const briefAbortRef = useRef<AbortController | null>(null);
+  const briefRequestSeqRef = useRef<number>(0);
+
+  const {
+    suburbs: liveSuburbs,
+    isLoading: isLoadingSuburbs,
+    error: suburbsError,
+    source: suburbSource,
+    refetch: refetchSuburbs,
+  } = useSuburbDirectory({
+    pageSize: 100,
+    initialSortBy: 'medianValueZar',
+    initialSortDir: 'desc',
+  });
 
   // ----------------------------------------------------
   // BigQuery Spatial SQL States & Templates
@@ -466,7 +942,7 @@ export const AnalyticsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'market' | 'bigquery' | 'python'>('market');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('cape_town_pois');
   const [bqLimit, setBqLimit] = useState<number>(50);
-  const [bqRows, setBqRows] = useState<any[]>([]);
+  const [bqRows, setBqRows] = useState<BigQueryResultRow[]>([]);
   const [isBqRunning, setIsBqRunning] = useState<boolean>(false);
   const [bqError, setBqError] = useState<string | null>(null);
   const [bqFeedback, setBqFeedback] = useState<{ simulated: boolean; credentialsMissing: boolean; message: string } | null>(null);
@@ -478,9 +954,6 @@ export const AnalyticsPage: React.FC = () => {
   const [bufferRadius, setBufferRadius] = useState<number>(500);
   const [zoningCode, setZoningCode] = useState<string>('SR1');
   const [priceLimit, setPriceLimit] = useState<number>(5000000);
-  const [isTerminalRunning, setIsTerminalRunning] = useState<boolean>(false);
-  const [terminalLogs, setTerminalLogs] = useState<string[]>([]);
-  const [pythonSubTab, setPythonSubTab] = useState<'code' | 'terminal'>('code');
 
   const getGeneratedPythonCode = (template: string, radius: number, zoning: string, price: number): string => {
     if (template === 'buffer') {
@@ -795,161 +1268,81 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     downloadBlob(blob, `parcel_spatial_analysis_${tmpl}.py`);
   };
 
-  const runTerminalSimulation = (tmpl: string) => {
-    setIsTerminalRunning(true);
-    setPythonSubTab('terminal');
-    setTerminalLogs([]);
-    
-    const addLineWithDelay = (line: string, delay: number) => {
-      return new Promise<void>((resolve) => {
-        setTimeout(() => {
-          setTerminalLogs(prev => [...prev, line]);
-          resolve();
-        }, delay);
-      });
-    };
-
-    const execute = async () => {
-      if (tmpl === 'buffer') {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py --radius ${bufferRadius} --zoning "${zoningCode}" --price ${priceLimit}`, 100);
-        await addLineWithDelay(`[INFO] Starting Cape Town Parcel Spatial Proximity Hub...`, 300);
-        await addLineWithDelay(`[INFO] Importing local vector spatial overlays (geopandas Version 0.14.2)...`, 250);
-        await addLineWithDelay(`[INFO] Loading coordinates registry catalog (deeds_parcels.geojson)...`, 300);
-        await addLineWithDelay(`[SUCCESS] Loaded 2,481 parcel polygons from Deeds Registry in 0.18s.`, 300);
-        await addLineWithDelay(`[INFO] Projecting points to spatial coordinate reference system EPSG:32734 (WGS 84 / UTM 34S)...`, 400);
-        await addLineWithDelay(`[INFO] Constructing local point geometries around transit corridors...`, 200);
-        await addLineWithDelay(`[STATUS] Computing shapely spatial intersection join metrics with radius parameter = ${bufferRadius}m...`, 500);
-        await addLineWithDelay(`[SUCCESS] Resolved 487 property boundaries inside buffer envelope.`, 300);
-        await addLineWithDelay(`[INFO] Filtering dataset for zone requirement: "${zoningCode}" and valuation cap: ZAR ${priceLimit.toLocaleString()}...`, 350);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`             LOCAL SPATIAL BUFFER REPORT (ZERO API COST)`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Total Parcels in Area:       2,481`, 50);
-        await addLineWithDelay(`Parcels within Proximity:    487`, 100);
-        await addLineWithDelay(`Matching Zoning & Price Limit:  14`, 100);
-        await addLineWithDelay(`\\nTarget Properties List:`, 50);
-        await addLineWithDelay(`  parcel_id     zoning    price_estimated   distance_transit_m`, 50);
-        await addLineWithDelay(`  ERF-104       ${zoningCode}        R 3,250,000       120.4m`, 50);
-        await addLineWithDelay(`  ERF-1209      ${zoningCode}        R 4,110,000       340.1m`, 50);
-        await addLineWithDelay(`  ERF-324       ${zoningCode}        R 2,900,000       450.0m`, 50);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Local analysis complete. Output written to proximity_buffer_report.csv`, 300);
-        await addLineWithDelay(`[INFO] Total Execution Time: 0.84 seconds (Gemini API tokens saved: 100%, Cost: R0.00)`, 150);
-      } else if (tmpl === 'zoning') {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py --zoning "${zoningCode}"`, 100);
-        await addLineWithDelay(`[INFO] Executing offline land-zoning validation model for code: "${zoningCode}"...`, 300);
-        await addLineWithDelay(`[INFO] Decoding hazard layers dataset (environmental_risks.geojson)...`, 350);
-        await addLineWithDelay(`[WARNING] No local files detected. Seeded high-integrity simulated coordinate shapes.`, 300);
-        await addLineWithDelay(`[STATUS] Performing intersection overlays with 100-Year Flood Plains catalog...`, 500);
-        await addLineWithDelay(`[STATUS] Performing intersection overlays with Dune Ecological Reserves lines...`, 400);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`           OFFLINE ZONING RISK INTERSECTION ANALYSIS`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Main Target Zoning Group:   ${zoningCode}`, 50);
-        await addLineWithDelay(`Total Environmental Hazard Layers: 2`, 100);
-        await addLineWithDelay(`Parcels with Ecological Overlap:   3`, 100);
-        await addLineWithDelay(`\\nCritical Hazard Overlaps Detected:`, 50);
-        await addLineWithDelay(` - Option ERF_202: Overlaps with '100-Year Flood Zone' [Area: 320.5 sqm]`, 50);
-        await addLineWithDelay(` - Option ERF_204: Overlaps with 'Dune Eco-Reserve' [Area: 1,410.2 sqm]`, 50);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Local geometry audit output generated successfully (zoning_hazards_audit.csv).`, 300);
-        await addLineWithDelay(`[INFO] Analysis processed entirely offline. No cloud queries. Cost: R0.00`, 150);
-      } else if (tmpl === 'regression') {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py --target-price ${priceLimit}`, 100);
-        await addLineWithDelay(`[INFO] Initializing Offline Regression pricing estimator (Zoning: ${zoningCode})...`, 300);
-        await addLineWithDelay(`[INFO] Importing pandas and sklearn.linear_model...`, 250);
-        await addLineWithDelay(`[INFO] Loading Deeds physical registration index (deeds_sales_history.csv)...`, 400);
-        await addLineWithDelay(`[SUCCESS] Parsed 250 deeds sales records with coordinates.`, 300);
-        await addLineWithDelay(`[STATUS] Training scikit-learn LinearRegression model pipeline...`, 500);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`              LOCAL REGRESSION VALUATION SOLVER RESULTS`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Overall Regression R^2 Score: 0.892 (Excellent Correlation)`, 50);
-        await addLineWithDelay(`Base intercept price:        ZAR 1,224,500.00`, 100);
-        await addLineWithDelay(`Feature pricing coefficients (Impact):`, 100);
-        await addLineWithDelay(` - Plot Area impact (per SD):     ZAR +445,000.00`, 50);
-        await addLineWithDelay(` - Dist to CBD impact (per SD):   ZAR -78,000.00`, 50);
-        await addLineWithDelay(` - Zoning matches impact (per SD): ZAR +550,000.00`, 50);
-        await addLineWithDelay(`\\nEstimated Pricing For Standard 600 sqm Plot at 4.5km distance from city bowl:`, 100);
-        await addLineWithDelay(`  --> Estimated Fair Value: ZAR 4,320,500.00`, 100);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Valuation model weights saved. Written fair estimator predictions CSV file.`, 300);
-      } else {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py`, 100);
-        await addLineWithDelay(`[INFO] Loading raw coordinate polygons from inline JSON vector stream...`, 300);
-        await addLineWithDelay(`[INFO] Parsing bounding geometry coordinates (shapely)...`, 400);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`             OFFLINE POLYGON FRONTAGE & SIZE METRIC CHECKER`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Parcel Identifier:         ERF-705`, 100);
-        await addLineWithDelay(`Zoning Classification:    SR1`, 50);
-        await addLineWithDelay(`Calculated Polygon Bounds: (18.412, -33.918) up to (18.414, -33.915)`, 50);
-        await addLineWithDelay(`Approx Coordinate Aspect Ratio: 1.25`, 50);
-        await addLineWithDelay(`Indicated Plot Size Check: 845 sqm`, 50);
-        await addLineWithDelay(`----------------------------------------`, 50);
-        await addLineWithDelay(`Parcel Identifier:         ERF-1420`, 100);
-        await addLineWithDelay(`Zoning Classification:    GR`, 50);
-        await addLineWithDelay(`Calculated Polygon Bounds: (18.420, -33.925) up to (18.425, -33.921)`, 50);
-        await addLineWithDelay(`Approx Coordinate Aspect Ratio: 1.12`, 50);
-        await addLineWithDelay(`Indicated Plot Size Check: 1250 sqm`, 50);
-        await addLineWithDelay(`----------------------------------------`, 50);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Frontage and aspect parameters evaluated. Ready for civil sub-div planning!`, 300);
-      }
-      setIsTerminalRunning(false);
-    };
-
-    execute();
-  };
-
   const ST_SQL_TEMPLATES = [
     {
       id: 'cape_town_pois',
       title: "Cape Town POI Count (Schools & Hospitals)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'amenity' LIMIT 1) AS amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'amenity' AND t.value IN ('school', 'hospital')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'cbd_building_footprints',
       title: "High-density Building Footprints (CBD)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE building IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'building' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
     },
     {
       id: 'main_roads_transit',
       title: "Main Roads & Transit Networks",
       defaultLimit: 100,
-      sql: `SELECT\n  osm_id,\n  name,\n  highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE highway IN ('motorway', 'primary', 'secondary')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'highway' LIMIT 1) AS highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'highway' AND t.value IN ('motorway', 'primary', 'secondary')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'commercial_retail_zones',
       title: "Commercial Retail Zone Points",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE shop IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'shop' LIMIT 1) AS shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'shop' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     }
   ];
 
   const activeSqlTemplate =
     ST_SQL_TEMPLATES.find((tmpl) => tmpl.id === selectedTemplateId) || ST_SQL_TEMPLATES[0];
 
+  const resolveSessionIdToken = useCallback(async (): Promise<string | null> => {
+    if (getIdToken) {
+      return getIdToken();
+    }
+    if (authContext?.user && typeof authContext.user.getIdToken === 'function') {
+      return authContext.user.getIdToken();
+    }
+    try {
+      const { getAuth } = await loadFirebaseAuth();
+      return (await getAuth().currentUser?.getIdToken()) ?? null;
+    } catch {
+      return null;
+    }
+  }, [authContext?.user, getIdToken]);
+
   const handleRunBqQuery = async (templateIdOverride?: string, limitOverride?: number) => {
+    if (!canRunBigQuery) {
+      return;
+    }
     const targetTemplateId = templateIdOverride || selectedTemplateId;
     const clampedLimit = Math.min(100, Math.max(1, Math.trunc(limitOverride ?? bqLimit)));
     setIsBqRunning(true);
     setBqError(null);
     setBqFeedback(null);
     try {
+      const authHeaders = await buildBigQueryAuthHeaders(resolveSessionIdToken);
+      if (!authHeaders) {
+        setBqError('Your session is missing or has expired. Please sign in again to run BigQuery spatial queries.');
+        return;
+      }
+
       const response = await fetch('/api/analytics/bigquery', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
         body: JSON.stringify({
           templateId: targetTemplateId,
           params: { limit: clampedLimit }
         })
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (response.ok) {
-        setBqRows(data.rows || []);
+        setBqRows(Array.isArray(data.rows) ? (data.rows as BigQueryResultRow[]) : []);
         if (data.simulated) {
           setBqFeedback({
             simulated: true,
@@ -957,72 +1350,196 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             message: data.message || "Executing simulated query against high-integrity OpenStreetMap visual baseline."
           });
         }
+      } else if (response.status === 401) {
+        setBqError(
+          data.error ||
+            'Your session has expired or could not be verified. Please sign in again and retry the query.'
+        );
+      } else if (response.status === 403) {
+        setBqError(
+          data.error ||
+            'BigQuery spatial queries require Workspace Administrator or Platform Administrator access.'
+        );
       } else {
         setBqError(data.error || "Failed to execute BigQuery template.");
       }
-    } catch (e: any) {
-      setBqError(e.message || "An unexpected network error occurred.");
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : 'An unexpected network error occurred.';
+      setBqError(message || "An unexpected network error occurred.");
     } finally {
       setIsBqRunning(false);
+    }
+  };
+
+  const handleExportBqCsv = () => {
+    if (bqRows.length === 0) return;
+    const csvContent = serializeBigQueryRowsToCsv(bqRows);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    downloadBlob(blob, `bigquery_${selectedTemplateId}_results.csv`);
+  };
+
+  const handleLocateBqRowOnMap = (row: BigQueryResultRow) => {
+    const handoffState = buildBigQueryRowMapHandoff(row);
+    if (!handoffState) {
+      toast({
+        title: 'Invalid Coordinates',
+        description: 'This result does not include valid map coordinates.',
+        variant: 'warning',
+      });
+      return;
+    }
+
+    if (navigate) {
+      navigate('/app/map', { state: handoffState });
     }
   };
   // ----------------------------------------------------
 
   const currentData = REGIONAL_MARKET_DATA[selectedRegion] || REGIONAL_MARKET_DATA['Atlantic Seaboard'];
 
-  // Simulate remote database fetch on region select
-  useEffect(() => {
-    setIsFetching(true);
-    const timer = setTimeout(() => {
-      setIsFetching(false);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [selectedRegion]);
+  const spatialContext = useMemo(
+    () =>
+      resolveAnalyticsSpatialContext(
+        selectedRegion,
+        selectedSuburbName || null,
+        liveSuburbs,
+      ),
+    [selectedRegion, selectedSuburbName, liveSuburbs],
+  );
 
-  // Handle AI Report Generation based on Segment stats and Gemini Service
-  const handleGenerateAiReport = async () => {
+  const selectionKey = `${selectedRegion}::${selectedSuburbName || 'region'}`;
+
+  // Abort any in-flight live brief request and clear stale brief state on selection change or unmount
+  useEffect(() => {
+    briefAbortRef.current?.abort();
+    briefAbortRef.current = null;
+    briefRequestSeqRef.current += 1;
+    setIsGenerating(false);
+    setAiReport('');
+    setAiError(null);
+    setAiErrorStatus(null);
+    setAiSummaryMeta(null);
+
+    return () => {
+      briefAbortRef.current?.abort();
+      briefAbortRef.current = null;
+      briefRequestSeqRef.current += 1;
+    };
+  }, [selectionKey]);
+
+  // Explicit on-demand live brief generation backed by GET /api/suburbs + POST /api/analytics/area-summary
+  const handleGenerateAiReport = useCallback(async () => {
+    const bboxValidation = spatialContext.bboxValidation;
+    if ('reason' in bboxValidation) {
+      setAiError(bboxValidation.reason);
+      setAiErrorStatus(400);
+      return;
+    }
+
+    briefAbortRef.current?.abort();
+    const controller = new AbortController();
+    briefAbortRef.current = controller;
+    const requestId = ++briefRequestSeqRef.current;
+
     setIsGenerating(true);
     setAiReport('');
+    setAiError(null);
+    setAiErrorStatus(null);
+    setAiSummaryMeta(null);
+
     try {
-      const regionDataString = JSON.stringify({
-        region: selectedRegion,
-        metrics: currentData.metrics,
-        propertyTypes: currentData.propertyTypeDistribution.map(p => ({ type: p.name, share: `${p.value}%` })),
-        subAreas: currentData.averagePriceBySubArea,
-        priceTranches: currentData.priceRangeBreakdown,
-        zoning: currentData.zoningDistribution.map(z => ({ name: z.name, share: `${z.percentage}%` })),
-        trend: currentData.valuationTrendOverTime
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
+      const response = await fetch('/api/analytics/area-summary', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ bbox: bboxValidation.bbox }),
+        signal: controller.signal,
       });
 
-      const prompt = `
-        You are a senior spatial urban economist and real estate data analyst specializing in Cape Town, South South Africa.
-        Analyze this property intelligence market data for the "${selectedRegion}" sub-market:
-        
-        ${regionDataString}
-        
-        Write an executive urban intelligence brief. Your brief must include:
-        1. **Market Characterization**: A narrative breakdown of the profile, spatial attributes, and primary real estate drivers.
-        2. **Valuation Trajectory**: Interpret the valuation trend line index from 2020 to 2025.
-        3. **Zoning & Density Assessment**: Analyze the zoning distribution constraints and municipal redevelopment options.
-        4. **Strategic Investment Outlook**: Practical planning outlook recommendations.
-        
-        Use clean Markdown with bold headers and tables. Keep the tone professional and practical.
-      `;
-
-      const result = await geminiService.generateText(prompt);
-      if (result) {
-        setAiReport(result);
-        setReportGeneratedFor(selectedRegion);
-      } else {
-        setAiReport("Failed to load live AI insights. Please check your Gemini API key in Settings.");
+      if (controller.signal.aborted || briefRequestSeqRef.current !== requestId) {
+        return;
       }
-    } catch (e: any) {
-      console.error("AI Report generation error:", e);
-      setAiReport("Error connecting to Gemini API proxy: " + e.message);
+
+      const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!response.ok) {
+        setAiError(mapAnalyticsBriefHttpError(response.status, payload));
+        setAiErrorStatus(response.status);
+        return;
+      }
+
+      const summaryText =
+        typeof payload?.summary === 'string' && payload.summary.trim().length > 0
+          ? payload.summary.trim()
+          : 'No spatial summary text was returned.';
+      const rawData =
+        payload?.data && typeof payload.data === 'object'
+          ? (payload.data as Record<string, unknown>)
+          : {};
+      const returnedBbox: [number, number, number, number] =
+        Array.isArray(rawData.bbox) && rawData.bbox.length === 4
+          ? [
+              Number(rawData.bbox[0]),
+              Number(rawData.bbox[1]),
+              Number(rawData.bbox[2]),
+              Number(rawData.bbox[3]),
+            ]
+          : bboxValidation.bbox;
+      const bigquerySummary =
+        typeof rawData.bigquery === 'string' && rawData.bigquery.trim().length > 0
+          ? rawData.bigquery.trim()
+          : null;
+      const terrainStats =
+        rawData.terrainStats && typeof rawData.terrainStats === 'object'
+          ? (rawData.terrainStats as { avgElevation?: string })
+          : undefined;
+      const terrainElevation =
+        typeof terrainStats?.avgElevation === 'string' && terrainStats.avgElevation.trim().length > 0
+          ? terrainStats.avgElevation.trim()
+          : null;
+
+      const groundedBrief = formatGroundedMarketBrief({
+        label: spatialContext.label,
+        matchedSuburbs: spatialContext.matchedSuburbs,
+        summaryText,
+        bbox: returnedBbox,
+        bigquerySummary,
+        terrainElevation,
+        suburbSource,
+      });
+
+      setAiReport(groundedBrief);
+      setAiSummaryMeta({
+        bbox: returnedBbox,
+        bigquery: bigquerySummary,
+        terrainElevation,
+        generatedAt: new Date().toISOString(),
+        suburbCount: spatialContext.matchedSuburbs.length,
+      });
+    } catch (err: unknown) {
+      if (
+        controller.signal.aborted ||
+        briefRequestSeqRef.current !== requestId ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      setAiError(
+        'Unable to reach the spatial analytics service. Check your connection and try again.',
+      );
+      setAiErrorStatus(null);
     } finally {
-      setIsGenerating(false);
+      if (!controller.signal.aborted && briefRequestSeqRef.current === requestId) {
+        setIsGenerating(false);
+      }
     }
-  };
+  }, [spatialContext, suburbSource]);
 
   // Trigger actual CSV report download with interactive button states
   const handleExportCSV = () => {
@@ -1062,46 +1579,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     }, 600);
   };
 
-  useEffect(() => {
-    if (reportGeneratedFor && reportGeneratedFor !== selectedRegion) {
-      setAiReport('');
-    }
-  }, [selectedRegion, reportGeneratedFor]);
-
-  // Reusable Skeletons for simulated fetches
-  const KpiSkeleton = () => (
-    <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse min-h-[128px] flex flex-col justify-between">
-      <div className="flex items-center justify-between">
-        <div className="h-4 bg-surface-200 rounded w-1/3" />
-        <div className="w-8 h-8 bg-surface-100 rounded-lg" />
-      </div>
-      <div className="space-y-2 mt-4">
-        <div className="h-7 bg-surface-200 rounded w-1/2" />
-        <div className="h-3 bg-surface-100 rounded w-2/3" />
-      </div>
-    </div>
-  );
-
-  const ChartSkeleton = ({ title }: { title: string }) => (
-    <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse flex flex-col justify-between min-h-[352px]">
-      <div>
-        <div className="h-5 bg-surface-200 rounded w-2/3" />
-        <div className="h-3 bg-surface-100 rounded w-1/2 mt-2" />
-      </div>
-      <div className="h-48 bg-surface-50 rounded-lg mt-6 flex items-end justify-between p-4 gap-2">
-        <div className="bg-surface-200/60 w-1/12 h-1/4 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-1/2 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-3/4 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-2/3 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-[90%] rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-1/3 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-1/2 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-2/3 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-5/6 rounded-t-md" />
-      </div>
-    </div>
-  );
-
   return (
     <div id="analytics-page" className="flex-1 overflow-y-auto bg-surface-50 p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6 pb-12">
@@ -1118,7 +1595,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             {/* TRACK R7 copy-only: seed figures are static DEMO illustrations, not live municipal records. Live parcel comps live on parcel dossiers. */}
             <div className="mt-3 flex flex-col gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning sm:flex-row sm:items-center sm:justify-between">
               <span><strong>DEMO — static seed illustrations.</strong> Regional figures below are curated static seeds for layout and chart preview, not live Deeds or GV2025 records.</span>
-              <a href="/app/parcel/wcgp-1029" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-surface-900 px-4 py-2 text-xs font-bold text-white hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">View live parcel comps</a>
+              <SafeRouterLink
+                to="/app/map"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-primary-fill px-4 py-2 text-xs font-bold text-fg-on-primary hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                View live parcel map
+              </SafeRouterLink>
             </div>
           </div>
           
@@ -1131,7 +1613,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 id="analytics-region-select"
                 name="region"
                 value={selectedRegion}
-                onChange={(e) => setSelectedRegion(e.target.value)}
+                onChange={(e) => {
+                  setSelectedRegion(e.target.value);
+                  setSelectedSuburbName('');
+                }}
                 aria-label="Select Cape Town Metro Region"
                 className="text-sm font-semibold text-surface-800 bg-transparent focus:outline-none cursor-pointer border-0"
               >
@@ -1161,8 +1646,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           onValueChange={(value) => {
             const next = value as 'market' | 'bigquery' | 'python';
             setActiveTab(next);
-            if (next === 'bigquery' && bqRows.length === 0) {
-              handleRunBqQuery();
+            if (next === 'bigquery' && bqRows.length === 0 && canRunBigQuery && !isBqRunning) {
+              void handleRunBqQuery();
             }
           }}
           className="space-y-6"
@@ -1218,27 +1703,17 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="flex items-center gap-3">
             <div className="bg-white/10 px-4 py-2.5 rounded-lg border border-white/10">
               <span className="block text-[10px] text-primary-200 uppercase tracking-wider font-mono">Listings Index</span>
-              <span className="text-lg font-bold font-mono">{isFetching ? '...' : `${currentData.metrics.activeListings} Active`}</span>
+              <span className="text-lg font-bold font-mono">{`${currentData.metrics.activeListings} Active`}</span>
             </div>
             <div className="bg-white/10 px-4 py-2.5 rounded-lg border border-white/10">
               <span className="block text-[10px] text-primary-200 uppercase tracking-wider font-mono">Volume (12M)</span>
-              <span className="text-lg font-bold font-mono">{isFetching ? '...' : currentData.metrics.totalTransactionVolume}</span>
+              <span className="text-lg font-bold font-mono">{currentData.metrics.totalTransactionVolume}</span>
             </div>
           </div>
         </div>
 
         {/* Key Real Estate KPIs Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          
-          {isFetching ? (
-            <>
-              <KpiSkeleton />
-              <KpiSkeleton />
-              <KpiSkeleton />
-              <KpiSkeleton />
-            </>
-          ) : (
-            <>
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-500 font-semibold uppercase tracking-wider">Average Valuation</span>
@@ -1298,8 +1773,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   </p>
                 </div>
               </div>
-            </>
-          )}
 
         </div>
 
@@ -1307,9 +1780,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
           {/* Chart 1: Average Valuation Progression Trend (2020 - 2025) */}
-          {isFetching ? (
-            <ChartSkeleton title="Average Valuation Progression Trend" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1364,12 +1834,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </ResponsiveContainer>
               </AccessibleChartContainer>
             </div>
-          )}
 
           {/* Chart 2: Structural Zoning Classification Breakdown */}
-          {isFetching ? (
-            <ChartSkeleton title="Zoning Classification Share" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1427,12 +1893,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
             </div>
-          )}
 
           {/* Chart 3: Property Intelligence Type Distribution */}
-          {isFetching ? (
-            <ChartSkeleton title="Investment Segment Share" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1487,12 +1949,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </ResponsiveContainer>
               </AccessibleChartContainer>
             </div>
-          )}
 
           {/* Chart 4: Sub-Area Pricing Benchmark comparison */}
-          {isFetching ? (
-            <ChartSkeleton title="Sub-Market Valuation Benchmark" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1540,7 +1998,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </ResponsiveContainer>
               </AccessibleChartContainer>
             </div>
-          )}
 
         </div>
 
@@ -1555,16 +2012,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
-            {isFetching ? (
-              Array.from({ length: 5 }).map((_, idx) => (
-                <div key={idx} className="bg-surface-50 border border-surface-100 rounded-lg p-3.5 h-28 animate-pulse flex flex-col justify-between">
-                  <div className="h-3 bg-surface-200/50 rounded w-1/3" />
-                  <div className="h-5 bg-surface-200/50 rounded w-2/3 mt-2" />
-                  <div className="h-4 bg-surface-200 rounded w-1/2 mt-3" />
-                </div>
-              ))
-            ) : (
-              currentData.priceRangeBreakdown.map((tranche, i) => (
+            {currentData.priceRangeBreakdown.map((tranche, i) => (
                 <div key={tranche.range} className="bg-surface-50 border border-surface-100 rounded-lg p-3.5 flex flex-col justify-between hover:bg-surface-100/50 transition">
                   <span className="text-[10px] text-surface-600 font-mono tracking-wider font-semibold uppercase">Band {i+1}</span>
                   <span className="text-sm font-bold text-surface-800 font-mono mt-1">{tranche.range}</span>
@@ -1577,12 +2025,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <div className="bg-primary-600 h-full rounded-full" style={{ width: `${Math.min(100, Math.max(8, tranche.count / 300 * 100))}%` }} />
                   </div>
                 </div>
-              ))
-            )}
+              ))}
           </div>
         </div>
 
-        {/* AI-Assisted Market Outlook Section (Embedded Gemini AI Specialist) */}
+        {/* AI-Assisted Market Outlook Section (Live Suburb + Spatial Area Summary) */}
         <div className="bg-surface-50 border border-primary-100 rounded-xl shadow-md p-6 relative overflow-hidden ring-1 ring-primary-50/50">
           
           {/* Decorative background grid */}
@@ -1590,53 +2037,172 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-status">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100 animate-pulse">
+              <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100">
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-lg font-bold text-surface-900 tracking-tight font-display">Embedded AI Analyst</h3>
-                  <span className="bg-primary-100 text-primary-700 text-[10px] uppercase font-mono px-2 py-0.5 rounded-sm font-bold tracking-wider">Gemini Pro Agent</span>
+                  <span className="bg-state-success-bg text-state-success border border-state-success-border text-[10px] uppercase font-mono px-2 py-0.5 rounded-sm font-bold tracking-wider">Live Spatial Brief</span>
                 </div>
-                <p className="text-xs text-surface-500 mt-0.5">Request a customized high-context urban planner & value prediction outlook brief for {selectedRegion}.</p>
+                <p className="text-xs text-surface-500 mt-0.5">
+                  On-demand spatial and valuation brief for {spatialContext.label} grounded in live suburb roll metrics and verified area bounds.
+                </p>
               </div>
             </div>
 
-            <Button 
-              id="ai-generate-insights-btn"
-              onClick={handleGenerateAiReport}
-              loading={isGenerating}
-              className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs tracking-wide px-4 py-3 shrink-0 flex items-center gap-2 rounded-lg shadow-md transition-all brightness-105 active:scale-95"
-            >
-              Generate AI Market Report ({selectedRegion})
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              {liveSuburbs.length > 0 && (
+                <div className="flex items-center gap-1.5 bg-surface-100 border border-surface-200 rounded-lg px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-focus-ring">
+                  <label htmlFor="analytics-live-suburb-select" className="sr-only">
+                    Focus Live Suburb
+                  </label>
+                  <select
+                    id="analytics-live-suburb-select"
+                    name="liveSuburb"
+                    aria-label="Focus Live Suburb"
+                    value={selectedSuburbName}
+                    onChange={(e) => setSelectedSuburbName(e.target.value)}
+                    className="text-xs font-medium text-surface-800 bg-transparent focus:outline-none cursor-pointer border-0"
+                  >
+                    <option value="">Region overview ({selectedRegion})</option>
+                    {liveSuburbs.map((item) => (
+                      <option key={item.suburb} value={item.suburb}>
+                        {item.suburb}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <Button 
+                id="ai-generate-insights-btn"
+                onClick={handleGenerateAiReport}
+                loading={isGenerating}
+                disabled={!spatialContext.bboxValidation.ok || isGenerating}
+                className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs tracking-wide px-4 py-3 shrink-0 flex items-center gap-2 rounded-lg shadow-md transition-all brightness-105 active:scale-95"
+              >
+                Generate AI Market Report ({spatialContext.label})
+              </Button>
+            </div>
+          </div>
+
+          {/* Live Suburb Valuation Context Bar */}
+          <div className="mb-4 relative z-status space-y-2">
+            {isLoadingSuburbs ? (
+              <div className="flex items-center gap-2 text-xs text-surface-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-500" />
+                <span>Loading live suburb valuation roll...</span>
+              </div>
+            ) : suburbsError ? (
+              <InlineAlert variant="warning" title="Live suburb roll unavailable">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{suburbsError}</span>
+                  <Button variant="outline" size="sm" onClick={refetchSuburbs} className="h-7 text-xs">
+                    Retry
+                  </Button>
+                </div>
+              </InlineAlert>
+            ) : spatialContext.matchedSuburbs.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-surface-700">
+                  Live roll ({spatialContext.matchedSuburbs.length}{' '}
+                  {spatialContext.matchedSuburbs.length === 1 ? 'suburb' : 'suburbs'}):
+                </span>
+                {spatialContext.matchedSuburbs.slice(0, 4).map((row) => (
+                  <span
+                    key={row.suburb}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-surface-200 bg-surface-100 px-2.5 py-1 text-surface-800 font-mono text-[11px]"
+                  >
+                    <span className="font-semibold font-sans">{row.suburb}</span>
+                    {row.medianValueZar != null && (
+                      <span>{formatZar(row.medianValueZar)}</span>
+                    )}
+                    {row.zarPerSqm != null && (
+                      <span className="text-surface-500">{formatZar(row.zarPerSqm)}/m²</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {'reason' in spatialContext.bboxValidation && (
+              <InlineAlert variant="warning" title="Spatial bounds unavailable">
+                <p>{spatialContext.bboxValidation.reason}</p>
+              </InlineAlert>
+            )}
+
+            {aiError && (
+              <InlineAlert
+                variant={aiErrorStatus === 429 ? 'warning' : 'error'}
+                title={
+                  aiErrorStatus === 429
+                    ? 'Workspace AI quota reached'
+                    : aiErrorStatus === 401 || aiErrorStatus === 403
+                      ? 'Workspace access required'
+                      : 'Unable to generate live market brief'
+                }
+              >
+                <p>{aiError}</p>
+              </InlineAlert>
+            )}
           </div>
 
           {/* Report Display Box */}
-          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-surface-800">
+          <div className="bg-elevated text-fg-primary rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-border-default">
             {isGenerating ? (
-              <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
-                <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
-                <p className="text-xs tracking-widest uppercase animate-pulse">Consulting Gemini Property Analytics Brain...</p>
+              <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-600 dark:text-primary-400">
+                <Loader2 className="h-8 w-8 animate-spin text-primary-600 dark:text-primary-400" />
+                <p className="text-xs tracking-widest uppercase animate-pulse">Generating live spatial market brief...</p>
               </div>
             ) : aiReport ? (
-              <div className="prose prose-invert max-w-none text-surface-200">
-                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-surface-900/40 rounded-lg max-h-[480px] overflow-y-auto">
+              <div className="prose dark:prose-invert max-w-none text-fg-primary space-y-3">
+                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-muted/50 rounded-lg max-h-[480px] overflow-y-auto">
                   {aiReport}
                 </div>
+                {aiSummaryMeta && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2 text-[11px] font-mono text-fg-muted">
+                    <span>
+                      Bounds: [{aiSummaryMeta.bbox.map((n) => n.toFixed(4)).join(', ')}]
+                    </span>
+                    <span>
+                      Generated {aiSummaryMeta.generatedAt.slice(0, 19).replace('T', ' ')} UTC
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-500">
-                <Info className="h-5 w-5 text-primary-500 opacity-60" />
-                <p className="font-sans text-center max-w-sm">No report loaded. Click <strong>"Generate AI Market Report"</strong> to trigger real-time Cape Town property insights using the server-side Gemini API.</p>
+              <div className="flex flex-col items-center justify-center h-32 gap-2 text-fg-muted">
+                <Info className="h-5 w-5 text-primary-600 dark:text-primary-400 opacity-75" />
+                <p className="font-sans text-center max-w-md">
+                  No live brief loaded. Click <strong>&quot;Generate AI Market Report&quot;</strong> to request an on-demand spatial synthesis for {spatialContext.label}. Briefs run only when requested so page loads never consume workspace quota automatically.
+                </p>
               </div>
             )}
           </div>
           
-          {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-status font-sans">
-            <Info className="h-3.5 w-3.5 text-primary-400 shrink-0" />
-            <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
+          {/* Note disclosure & live data links */}
+          <div className="mt-4 flex flex-col gap-2 text-[10px] text-fg-secondary relative z-status font-sans sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
+              <span>
+                Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="/app/suburbs"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Suburbs
+              </a>
+              <a
+                href="/app/areas"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Areas
+              </a>
+            </div>
           </div>
         </div>
           </TabsContent>
@@ -1663,7 +2229,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       onClick={() => {
                         setSelectedTemplateId(tmpl.id);
                         setBqLimit(tmpl.defaultLimit);
-                        handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
+                        if (canRunBigQuery) {
+                          void handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
+                        }
                       }}
                       className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-surface-50 font-sans ${
                         selectedTemplateId === tmpl.id
@@ -1679,13 +2247,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
+              <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-xl p-5 shadow-sm border border-primary-200 dark:border-primary-800 space-y-3">
+                <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Integration Guide</span>
                 </div>
-                <h3 className="text-xs font-bold text-primary-100 font-sans font-sans">Zero-Configuration Sandboxing</h3>
-                <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
+                <h3 className="text-xs font-bold text-fg-primary font-sans">Zero-Configuration Sandboxing</h3>
+                <p className="text-[11px] text-fg-secondary leading-relaxed font-sans">
                   To connect your real enterprise Google Cloud BigQuery datasets, configure the {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in your environment variables. 
                 </p>
                 <p className="text-[11px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border font-sans mt-2">
@@ -1696,13 +2264,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Query Console */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-primary-500 animate-pulse" />
-                    <span className="text-[11px] font-bold text-primary-400 font-mono tracking-widest uppercase">BigQuery GIS SQL Console</span>
+                    <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400 font-mono tracking-widest uppercase">BigQuery GIS SQL Console</span>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                  <span className="text-[10px] font-mono border border-border-default text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-muted">
                     PROTOTYPE SANDBOX
                   </span>
                 </div>
@@ -1713,16 +2281,16 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     aria-label="Allowlisted BigQuery SQL template preview (read-only)"
                     value={activeSqlTemplate.sql}
                     readOnly
-                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    className="w-full min-h-[160px] p-4 bg-muted text-fg-primary font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-muted bg-elevated/90 px-2 py-0.5 rounded border border-border-default">
                     READ-ONLY TEMPLATE
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 text-xs text-surface-300 font-sans">
-                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-300">
+                <div className="flex items-center justify-between gap-4 text-xs text-fg-secondary font-sans">
+                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-700 dark:text-primary-300">
                     @limit (1–100 rows)
                   </label>
                   <input
@@ -1740,9 +2308,21 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }
                     }}
                     aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-24 px-2.5 py-1.5 bg-canvas text-fg-primary font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
                 </div>
+
+                {!canRunBigQuery && (
+                  <InlineAlert
+                    id="bq-role-access-notice"
+                    variant="warning"
+                    className="leading-relaxed gap-2 font-sans"
+                  >
+                    <span>
+                      BigQuery spatial queries require Workspace Administrator or Platform Administrator access. You can preview the SQL templates below, explore market charts, or download offline Python scripts in Local Parcel Studio.
+                    </span>
+                  </InlineAlert>
+                )}
 
                 {bqError && (
                   <InlineAlert variant="error" className="leading-relaxed gap-2 font-sans">
@@ -1764,13 +2344,15 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <Button
                     id="run-bq-query-btn"
                     loading={isBqRunning}
-                    onClick={() => handleRunBqQuery()}
-                    disabled={profile?.role === 'STANDARD_USER'}
+                    onClick={() => {
+                      void handleRunBqQuery();
+                    }}
+                    disabled={!canRunBigQuery}
                     className="bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold py-2.5 px-6 rounded-lg shadow-md duration-200 active:scale-95 flex items-center gap-1.5 font-sans"
-                    title={profile?.role === 'STANDARD_USER' ? 'Requires Tenant Admin or Data Engineer role' : 'Run BigQuery spatial SQL job'}
+                    title={!canRunBigQuery ? 'Requires Workspace Administrator or Platform Administrator access' : 'Run BigQuery spatial SQL job'}
                   >
                     {!isBqRunning && <Play className="w-3.5 h-3.5 fill-white" />} Run Query Job
-                    {profile?.role === 'STANDARD_USER' && (
+                    {!canRunBigQuery && (
                       <Lock className="w-3 h-3 ml-1.5 opacity-80" aria-hidden />
                     )}
                   </Button>
@@ -1779,22 +2361,38 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
               {/* Query Results Section */}
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-surface-100 pb-3 font-sans">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-3 font-sans">
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-bold text-surface-900 font-sans">Query Results ({bqRows.length} rows returned)</h2>
                     <p className="text-[11px] text-surface-400 font-sans">Direct tabular visualization of query schema assets.</p>
                   </div>
-                  {bqRows.length > 0 && (
-                    <span className="text-[10px] font-mono bg-surface-100 text-surface-600 border border-surface-200 py-0.5 px-2.5 rounded font-bold">
-                      SUCCESS
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {bqRows.length > 0 && (
+                      <span className="text-[10px] font-mono bg-surface-100 text-surface-600 border border-surface-200 py-0.5 px-2.5 rounded font-bold">
+                        SUCCESS
+                      </span>
+                    )}
+                    <Button
+                      id="export-bq-results-csv-btn"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportBqCsv}
+                      disabled={bqRows.length === 0}
+                      className="flex items-center gap-1.5 text-xs bg-surface-50 text-surface-700 hover:bg-surface-100 border border-surface-200 rounded-lg shadow-sm transition h-9 px-3 shrink-0"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export Results (CSV)
+                    </Button>
+                  </div>
                 </div>
 
                 {bqRows.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center text-surface-400 gap-2 font-sans">
                     <Database className="w-9 h-9 text-surface-200 mb-2" />
-                    <p className="text-xs">No active results. Configure a query console prompt and execute the job.</p>
+                    <p className="text-xs">
+                      {canRunBigQuery
+                        ? 'No active results. Select an allowlisted template and click Run Query Job.'
+                        : 'BigQuery query execution is restricted to Workspace Administrator and Platform Administrator accounts.'}
+                    </p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto border border-surface-100 rounded-lg">
@@ -1810,42 +2408,36 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-surface-100 text-surface-700">
-                        {bqRows.map((row, idx) => (
-                          <tr key={`osm-row-${row.osm_id || idx}`} className="hover:bg-surface-50/50 transition">
-                            <td className="p-3 font-mono font-bold text-[11px] text-surface-500">{row.osm_id}</td>
-                            <td className="p-3 font-bold text-surface-900">{row.name}</td>
-                            <td className="p-3 capitalize">
-                              <span className="p-1 px-1.5 bg-primary-50 border border-primary-100 text-primary-600 rounded text-[10px] font-semibold">
-                                {row.amenity || row.building || row.highway || row.feature_type || 'Point Option'}
-                              </span>
-                            </td>
-                            <td className="p-3 font-mono text-[10px] text-surface-400 max-w-[200px] truncate">
-                              {row.geom || `POINT(${row.lng} ${row.lat})`}
-                            </td>
-                            <td className="p-3 text-right">
-                              {row.lat && row.lng ? (
-                                <button
-                                  onClick={() => {
-                                    const event = new CustomEvent('gis:highlight', {
-                                      detail: { lat: row.lat, lng: row.lng, label: row.name }
-                                    });
-                                    window.dispatchEvent(event);
-                                    toast({
-                                      title: "Locating on Map",
-                                      description: `Flying viewport to ${row.name} [${row.lat}, ${row.lng}]. Open Map tab to view.`,
-                                      variant: "info"
-                                    });
-                                  }}
-                                  className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
-                                >
-                                  Locate on Map
-                                </button>
-                              ) : (
-                                <span className="text-[10px] italic text-surface-400 font-sans">No geo values</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                        {bqRows.map((row, idx) => {
+                          const hasValidCoords = extractValidLngLat([row.lng, row.lat]) !== null;
+                          return (
+                            <tr key={`osm-row-${row.osm_id || idx}`} className="hover:bg-surface-50/50 transition">
+                              <td className="p-3 font-mono font-bold text-[11px] text-surface-500">{row.osm_id}</td>
+                              <td className="p-3 font-bold text-surface-900">{row.name}</td>
+                              <td className="p-3 capitalize">
+                                <span className="p-1 px-1.5 bg-primary-50 border border-primary-100 text-primary-600 rounded text-[10px] font-semibold">
+                                  {row.amenity || row.building || row.highway || row.feature_type || 'Point Option'}
+                                </span>
+                              </td>
+                              <td className="p-3 font-mono text-[10px] text-surface-400 max-w-[200px] truncate">
+                                {row.geom || (hasValidCoords ? `POINT(${row.lng} ${row.lat})` : '—')}
+                              </td>
+                              <td className="p-3 text-right">
+                                {hasValidCoords ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleLocateBqRowOnMap(row)}
+                                    className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  >
+                                    Locate on Map
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] italic text-surface-400 font-sans">No geo values</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1961,37 +2553,31 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <h3 className="text-[11px] font-bold text-surface-500 uppercase tracking-wider font-mono text-left">Operations Pipeline</h3>
                   <div className="grid grid-cols-2 gap-2 text-center">
                     <button
+                      type="button"
                       onClick={() => handleDownloadPyScript(pythonTemplate)}
                       className="border border-primary-200 hover:border-primary-400 text-primary-700 hover:text-primary-900 bg-primary-50/50 hover:bg-primary-50 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                     >
                       <Download className="w-3.5 h-3.5" /> Download .py
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleDownloadNotebook(pythonTemplate)}
                       className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success-bg hover:bg-state-success/20 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                     >
                       <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
                     </button>
                   </div>
-
-                  <Button
-                    onClick={() => runTerminalSimulation(pythonTemplate)}
-                    loading={isTerminalRunning}
-                    className="w-full bg-surface-900 hover:bg-surface-900 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
-                  >
-                    {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Trigger Sandbox Dry-Run
-                  </Button>
                 </div>
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-linear-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
+              <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-xl p-5 shadow-sm border border-primary-200 dark:border-primary-800 space-y-3">
+                <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300">
                   <Activity className="h-4 w-4" />
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Local Architecture Notice</span>
                 </div>
-                <h3 className="text-xs font-bold text-primary-100 font-sans text-left">Empower Offline Spatial GIS</h3>
-                <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
+                <h3 className="text-xs font-bold text-fg-primary font-sans text-left">Empower Offline Spatial GIS</h3>
+                <p className="text-[11px] text-fg-secondary leading-relaxed font-sans text-left">
                   Raw topological analytics are best computed using open-source packages in Jupyter Notebooks. Doing so secures intellectual mapping assets, protects confidential parcel layouts, and saves major Google Maps Platform or Gemini API key quota charges.
                 </p>
                 <div className="text-[10px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border mt-1 font-sans text-left">
@@ -2000,85 +2586,29 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
             </div>
 
-            {/* Right Panel - Live Code Console & Unix Terminal */}
+            {/* Right Panel - Live Generated Python Script Preview */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
-                <div className="flex items-center justify-between border-b border-surface-900 pb-3">
-                  <ToggleGroup label="Python console view" className="flex gap-2">
-                    <ToggleButton
-                      pressed={pythonSubTab === 'code'}
-                      onClick={() => setPythonSubTab('code')}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                        pythonSubTab === 'code'
-                          ? "bg-primary-600 text-white"
-                          : "text-surface-400 hover:text-surface-200 hover:bg-surface-900"
-                      }`}
-                    >
+              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+                  <div className="flex items-center gap-2">
+                    <Code2 className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    <span className="text-xs font-bold text-fg-primary font-sans">
                       Generated Python Script
-                    </ToggleButton>
-                    <ToggleButton
-                      pressed={pythonSubTab === 'terminal'}
-                      onClick={() => setPythonSubTab('terminal')}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
-                        pythonSubTab === 'terminal'
-                          ? "bg-primary-600 text-white"
-                          : "text-surface-400 hover:text-surface-200 hover:bg-surface-900"
-                      }`}
-                    >
-                      <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
-                    </ToggleButton>
-                  </ToggleGroup>
-                  <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono border border-border-default text-state-success px-2 py-0.5 rounded uppercase font-bold bg-muted">
                     Offline Compliant (Pip)
                   </span>
                 </div>
 
-                {pythonSubTab === 'code' ? (
-                  <div className="relative">
-                    <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
-                      python3
-                    </div>
-                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
-                      <code>{getGeneratedPythonCode(pythonTemplate, bufferRadius, zoningCode, priceLimit)}</code>
-                    </pre>
+                <div className="relative">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-muted bg-elevated/90 px-2.5 py-1 rounded border border-border-default">
+                    python3
                   </div>
-                ) : (
-                  <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">
-                    <div className="flex items-center gap-1.5 border-b border-surface-800 pb-2 mb-3 text-surface-500">
-                      <Terminal className="h-4 w-4" />
-                      <span className="text-[10px]">LOCAL ENGINE SIMULATOR - UNIX SHELL</span>
-                    </div>
-                    {terminalLogs.length === 0 ? (
-                      <div className="text-surface-500 italic py-16 text-center">
-                        <span className="block mb-2 text-lg">💡 Unix Terminal is Idle.</span>
-                        Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the execution of this python script in real-time.
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        {terminalLogs.map((log, idx) => {
-                          let color = "text-surface-300";
-                          if (log.startsWith("[SUCCESS]")) color = "text-state-success font-bold";
-                          if (log.startsWith("[INFO]")) color = "text-primary-400";
-                          if (log.startsWith("[STATUS]")) color = "text-state-warning animate-pulse";
-                          if (log.startsWith("[WARNING]")) color = "text-state-warning";
-                          if (log.startsWith("$")) color = "text-state-success font-semibold";
-                          if (log.startsWith("=")) color = "text-primary-300";
-                          return (
-                            <div key={`log-line-${idx}`} className={color}>
-                              {log}
-                            </div>
-                          );
-                        })}
-                        {isTerminalRunning && (
-                          <div className="flex items-center gap-2 text-primary-400 mt-2 font-bold animate-pulse text-[11px]">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>executing python compiler hooks...</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                  <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-muted text-fg-primary font-mono text-[11px] rounded-lg border border-border-default leading-relaxed text-left whitespace-pre">
+                    <code>{getGeneratedPythonCode(pythonTemplate, bufferRadius, zoningCode, priceLimit)}</code>
+                  </pre>
+                </div>
               </div>
             </div>
           </div>
@@ -2087,4 +2617,17 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       </div>
     </div>
   );
+};
+
+const AnalyticsPageWithRouter: React.FC<AnalyticsPageProps> = (props) => {
+  const navigate = useNavigate();
+  return <AnalyticsPageContent {...props} navigate={navigate} />;
+};
+
+export const AnalyticsPage: React.FC<AnalyticsPageProps> = (props) => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <AnalyticsPageWithRouter {...props} />;
+  }
+  return <AnalyticsPageContent {...props} navigate={null} />;
 };
