@@ -55,6 +55,9 @@
  *     mapped flat sensorsId readings via loc.sensors, switched station distance
  *     to haversineKilometers, and gated measured badge promotion on at least one
  *     finite pollutant value.
+ *   - 2026-12-29: Guarded earth-observation GET/POST against null, undefined,
+ *     and UNAVAILABLE / data:null GovernedResponse payloads (returns HTTP 503
+ *     with status: 'unavailable' and omits x-capewise-provenance).
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -68,7 +71,7 @@
 import { z } from 'zod';
 import { haversineKilometers } from '../../utils/haversine.ts';
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 
 export const CONTEXT_UPSTREAM_TIMEOUTS_MS = {
   openMeteo: 8_000,
@@ -660,6 +663,59 @@ export function createSeismicHandler(): RequestHandler {
   };
 }
 
+const STAC_PROVENANCE_PROVIDER = 'copernicus-sentinel-stac';
+const DEFAULT_EO_UNAVAILABLE_MESSAGE = 'Sentinel-2 Earth Observation data is currently unavailable.';
+
+function resolveUnavailableObservation(
+  observation: unknown,
+): { status: 'unavailable'; provider: typeof STAC_PROVENANCE_PROVIDER; message: string; retrievedAt: string } | null {
+  if (observation === null || observation === undefined) {
+    return {
+      status: 'unavailable',
+      provider: STAC_PROVENANCE_PROVIDER,
+      message: DEFAULT_EO_UNAVAILABLE_MESSAGE,
+      retrievedAt: new Date().toISOString(),
+    };
+  }
+
+  if (typeof observation === 'object') {
+    const record = observation as Record<string, unknown>;
+    if (record.state === 'UNAVAILABLE' || record.data === null) {
+      const message =
+        typeof record.error === 'string' && record.error.trim().length > 0
+          ? record.error
+          : DEFAULT_EO_UNAVAILABLE_MESSAGE;
+      let retrievedAt: string;
+      if (typeof record.retrievedAt === 'number' && Number.isFinite(record.retrievedAt) && record.retrievedAt > 0) {
+        retrievedAt = new Date(record.retrievedAt).toISOString();
+      } else if (typeof record.retrievedAt === 'string' && record.retrievedAt.trim().length > 0) {
+        retrievedAt = record.retrievedAt;
+      } else {
+        retrievedAt = new Date().toISOString();
+      }
+      return {
+        status: 'unavailable',
+        provider: STAC_PROVENANCE_PROVIDER,
+        message,
+        retrievedAt,
+      };
+    }
+  }
+
+  return null;
+}
+
+function sendEarthObservationResponse(res: Response, observation: unknown) {
+  const unavailable = resolveUnavailableObservation(observation);
+  if (unavailable) {
+    return res.status(503).json(unavailable);
+  }
+
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('x-capewise-provenance', STAC_PROVENANCE_PROVIDER);
+  return res.json(observation);
+}
+
 /** GET /api/context/earth-observation?lat=&lon= — Sentinel-2 STAC scene context. */
 export function createEarthObservationGetHandler(deps: ContextRouteDependencies): RequestHandler {
   return async (req, res) => {
@@ -681,9 +737,7 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
 
       const observation = await deps.stacProvider.getParcelObservation(lon, lat);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
+      return sendEarthObservationResponse(res, observation);
     } catch (err: unknown) {
       console.error('[EO-CONTEXT] Observation error:', err);
       const errMsg = err instanceof Error ? err.message : '';
@@ -729,9 +783,7 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
 
       const observation = await deps.stacProvider.getParcelObservation(numLon, numLat);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
+      return sendEarthObservationResponse(res, observation);
     } catch (err: unknown) {
       console.error('[EO-CONTEXT] POST error:', err);
       const errMsg = err instanceof Error ? err.message : '';
