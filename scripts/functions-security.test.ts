@@ -264,6 +264,84 @@ test('gisAgent enforces bounded request body size and string limits', async () =
   }
 });
 
+test('gisAgent writes structured map-action fields and sanitized errors via shared service', async () => {
+  // Structured completion
+  {
+    const { res, state } = createMockResponse();
+    const { deps, records } = createMockGisDeps({
+      generateContent: async (req) => {
+        assert.equal(req.model, 'gemini-3-flash-preview');
+        assert.ok(req.contents.includes('<untrusted_user_data>'));
+        assert.ok(req.config.systemInstruction.length > 0);
+        assert.ok(req.config.abortSignal instanceof AbortSignal);
+        return {
+          text: JSON.stringify({
+            insights: 'Buffer analysis around Sea Point',
+            actionType: 'buffer',
+            locationName: 'Sea Point',
+            lat: -33.917,
+            lng: 18.388,
+            radiusInMeters: 600,
+            suggestedLayers: ['zoning', 'parcels'],
+          }),
+        };
+      },
+    });
+
+    await handleGisAgentRequest(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { query: 'Buffer 600m around Sea Point', phase: 1 },
+      },
+      res,
+      deps
+    );
+
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(state.statusCode, 200);
+
+    const completeUpdate = records.find((r) => r.op === 'update' && r.data.status === 'complete');
+    assert.ok(completeUpdate, 'expected complete update');
+    assert.equal(completeUpdate.data.result, 'Buffer analysis around Sea Point');
+    assert.equal(completeUpdate.data.actionType, 'buffer');
+    assert.equal(completeUpdate.data.locationName, 'Sea Point');
+    assert.deepEqual(completeUpdate.data.coordinates, { lat: -33.917, lng: 18.388 });
+    assert.equal(completeUpdate.data.radiusInMeters, 600);
+    assert.deepEqual(completeUpdate.data.suggestedLayers, ['zoning', 'parcels']);
+    assert.equal(completeUpdate.data.completedAt, 'SERVER_TS');
+  }
+
+  // Error sanitization (never leaks raw err.message)
+  {
+    const { res, state } = createMockResponse();
+    const { deps, records } = createMockGisDeps({
+      generateContent: async () => {
+        throw new Error('Internal secret leak: GEMINI_API_KEY=bad-secret');
+      },
+    });
+
+    await handleGisAgentRequest(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { query: 'Analyze Erf 999' },
+      },
+      res,
+      deps
+    );
+
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(state.statusCode, 200);
+
+    const errUpdate = records.find((r) => r.op === 'update' && r.data.status === 'error');
+    assert.ok(errUpdate, 'expected sanitized error update');
+    assert.equal(errUpdate.data.completedAt, 'SERVER_TS');
+    assert.equal(String(errUpdate.data.error).includes('bad-secret'), false);
+    assert.equal(String(errUpdate.data.error).includes('GEMINI_API_KEY'), false);
+  }
+});
+
 test('watchlistAlerts verifies ownerUid tenant membership, caches lookups, and fails closed cross-tenant', async () => {
   const userLookupCounts = new Map<string, number>();
   const committedBatches: Array<Array<Record<string, unknown>>> = [];

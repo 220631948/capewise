@@ -52,9 +52,11 @@
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
  *   - 2026-12-28: Enforced explicit per-call timeouts around ai.models.generateContent,
- *     replaced invalid hardcoded gemini-3.5-flash with gemini-2.5-flash, mapped
+ *     replaced invalid hardcoded legacy flash model with gemini-2.5-flash, mapped
  *     non-429/non-503 upstream errors to HTTP 502/504 with sanitized messages,
  *     and added Sentry reporting on upstream failures.
+ *   - 2026-12-29: Imported shared GEMINI_FLASH_PREVIEW_MODEL constant from
+ *     src/agent-core/gis/gisAgentService.ts.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -83,6 +85,7 @@ import {
   captureServerException,
   captureServerMessage,
 } from '../sentry.ts';
+import { GEMINI_FLASH_PREVIEW_MODEL } from '../../agent-core/gis/gisAgentService.ts';
 import {
   retrieveBylawsAndNotes,
   type LexicalRagQuery,
@@ -323,7 +326,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const result = await generateContentWithTimeout(
           ai,
           {
-            model: "gemini-3-flash-preview",
+            model: GEMINI_FLASH_PREVIEW_MODEL,
             contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
@@ -802,7 +805,7 @@ Return JSON only.`;
           const summary = await generateContentWithTimeout(
             ai,
             {
-              model: "gemini-3-flash-preview",
+              model: GEMINI_FLASH_PREVIEW_MODEL,
               contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
               config: { responseMimeType: "application/json", temperature: 0.2 },
             },
@@ -880,7 +883,7 @@ Return JSON only.`;
               inputHash: evidenceHash,
               evidenceHash: finalHash,
               evidencePack,
-              summary: { ...validated, evidenceHash: finalHash, model: 'gemini-3-flash-preview', generatedAt: generatedAtIso },
+              summary: { ...validated, evidenceHash: finalHash, model: GEMINI_FLASH_PREVIEW_MODEL, generatedAt: generatedAtIso },
               createdAt: generatedAtIso,
               expiresAt,
               classFreshness,
@@ -892,7 +895,7 @@ Return JSON only.`;
         return res.json({
           ...validated,
           evidenceHash: finalHash,
-          model: 'gemini-3-flash-preview',
+          model: GEMINI_FLASH_PREVIEW_MODEL,
           generatedAt: generatedAtIso,
         });
       }

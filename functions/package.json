@@ -4,7 +4,7 @@
     "node": "24"
   },
   "scripts": {
-    "build": "tsc"
+    "build": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\" && tsc && node -e \"require('node:fs').writeFileSync('lib/index.js','module.exports = require(\\'./functions/src/index.js\\');\\n')\""
   },
   "main": "lib/index.js",
   "dependencies": {
