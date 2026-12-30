@@ -75,7 +75,8 @@ import {
   PenTool,
   Filter,
   Table2,
-  Share2
+  Share2,
+  Route
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -98,6 +99,10 @@ export interface SpatialActionPillProps {
   isBufferActive?: boolean;
   /** Toggle parametric buffer panel */
   onToggleBuffer?: () => void;
+  /** Whether linear corridor wayleave screener is open */
+  isCorridorActive?: boolean;
+  /** Toggle linear corridor wayleave screener */
+  onToggleCorridor?: () => void;
   /** Whether distance/area measurement mode is active */
   isMeasuring?: boolean;
   /** Toggle measurement mode */
@@ -124,6 +129,8 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onDrawModeChange,
   isBufferActive = false,
   onToggleBuffer,
+  isCorridorActive = false,
+  onToggleCorridor,
   isMeasuring = false,
   onToggleMeasure,
   onOpenQueryBuilder,
@@ -537,6 +544,26 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
         >
           <Layers className="w-4 h-4 shrink-0" />
           <span className="hidden sm:inline">Buffer</span>
+        </button>
+      )}
+
+      {/* 3b. Linear Corridor Wayleave Screener */}
+      {onToggleCorridor && (
+        <button
+          type="button"
+          onClick={onToggleCorridor}
+          aria-pressed={isCorridorActive}
+          title={isCorridorActive ? 'Close corridor wayleave screener' : 'Open linear corridor wayleave screener'}
+          className={cn(
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            isCorridorActive
+              ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+              : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
+          )}
+        >
+          <Route className="w-4 h-4 shrink-0" />
+          <span className="hidden sm:inline">Corridor</span>
         </button>
       )}
 
