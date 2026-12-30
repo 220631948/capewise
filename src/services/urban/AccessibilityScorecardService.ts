@@ -150,7 +150,7 @@ export class AccessibilityScorecardService {
         ? amenities
         : await this.amenityCatalog.queryByContour(contours.minutes15);
     const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
-    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    const total = Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0);
 
     return {
       parcelSg26,
@@ -192,11 +192,21 @@ export function countAmenitiesWithinContour(
   for (const amenity of amenities) {
     if (!isAmenityPoint(amenity)) continue;
     if (booleanPointInPolygon(point(amenity.geometry.geometry.coordinates), contour)) {
-      counts[amenity.category] += 1;
+      counts[amenity.category] = (counts[amenity.category] ?? 0) + 1;
     }
   }
   return counts;
 }
+
+const VALID_AMENITY_CATEGORIES: ReadonlySet<string> = new Set([
+  'schools',
+  'healthcare',
+  'groceryRetail',
+  'publicParks',
+  'mycitiBusStops',
+  'railStations',
+  'universityCampuses'
+]);
 
 function emptyAmenityCounts(): AccessibilityAmenityCounts {
   return {
@@ -213,7 +223,7 @@ function isAmenityPoint(amenity: AccessibilityAmenity): boolean {
   return Boolean(
     amenity &&
       typeof amenity.id === 'string' &&
-      Object.prototype.hasOwnProperty.call(emptyAmenityCounts(), amenity.category) &&
+      VALID_AMENITY_CATEGORIES.has(amenity.category) &&
       amenity.geometry?.type === 'Feature' &&
       amenity.geometry.geometry?.type === 'Point'
   );

@@ -66,6 +66,21 @@ export type HospitalityParkingUseCategory =
   | 'GUEST_HOUSE'
   | 'HOTEL';
 
+export type PbsaParkingUseCategory =
+  | 'BOARDING_HOUSE'
+  | 'INSTITUTION';
+
+export interface PbsaParkingSchedule {
+  useCategory: PbsaParkingUseCategory;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  bedsOrHabitableRooms: number;
+  ratioPerUnit: number;
+  unitBasis: 'habitable room' | 'bed';
+  totalBaysRequired: number;
+  policyReference: string;
+  rationale: string;
+}
+
 export interface HospitalityParkingSchedule {
   useCategory: HospitalityParkingUseCategory;
   parkingZone: 'Standard' | 'PT1' | 'PT2';
@@ -540,6 +555,59 @@ export class DevelopmentRightsService {
       totalBaysRequired,
       policyReference: `CoCT DMS Item 137 (${parkingZone} Area)`,
       rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerGuestRoom} bay(s) per guest room (${guestRoomBays} guest bay${guestRoomBays === 1 ? '' : 's'})${operatorDwellingBays > 0 ? ` plus ${operatorDwellingBays} resident operator bay${operatorDwellingBays === 1 ? '' : 's'}` : ''}.`,
+    };
+  }
+
+  /**
+   * Computes City of Cape Town DMS Item 137 off-street parking bay requirements
+   * for Purpose-Built Student Accommodation (PBSA) under Boarding house and
+   * Institution use classifications across Standard, PT1, and PT2 zones.
+   */
+  public static calculatePbsaParking(options: {
+    useCategory: PbsaParkingUseCategory;
+    bedsOrHabitableRooms: number;
+    parkingZone: 'Standard' | 'PT1' | 'PT2';
+  }): PbsaParkingSchedule {
+    const safeCount = Number.isFinite(options.bedsOrHabitableRooms)
+      ? Math.max(0, Math.floor(options.bedsOrHabitableRooms))
+      : 0;
+    const { useCategory, parkingZone } = options;
+    const unitBasis: 'habitable room' | 'bed' =
+      useCategory === 'BOARDING_HOUSE' ? 'habitable room' : 'bed';
+
+    if (parkingZone === 'PT2') {
+      return {
+        useCategory,
+        parkingZone,
+        bedsOrHabitableRooms: safeCount,
+        ratioPerUnit: 0,
+        unitBasis,
+        totalBaysRequired: 0,
+        policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
+        rationale:
+          'PT2 Public Transport Zone carries zero minimum off-street parking bays under CoCT DMS Item 137.',
+      };
+    }
+
+    const ratioTable: Record<PbsaParkingUseCategory, { Standard: number; PT1: number }> = {
+      BOARDING_HOUSE: { Standard: 1.25, PT1: 0.75 },
+      INSTITUTION: { Standard: 0.5, PT1: 0.25 },
+    };
+
+    const ratioPerUnit = ratioTable[useCategory][parkingZone];
+    const totalBaysRequired = Math.ceil(safeCount * ratioPerUnit);
+    const categoryLabel =
+      useCategory === 'BOARDING_HOUSE' ? 'Boarding house' : 'Institution (student residence)';
+
+    return {
+      useCategory,
+      parkingZone,
+      bedsOrHabitableRooms: safeCount,
+      ratioPerUnit,
+      unitBasis,
+      totalBaysRequired,
+      policyReference: `CoCT DMS Item 137 (${parkingZone} Area)`,
+      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerUnit} bay(s) per ${unitBasis} across ${safeCount} ${unitBasis}${safeCount === 1 ? '' : 's'} (${totalBaysRequired} bay${totalBaysRequired === 1 ? '' : 's'} required).`,
     };
   }
 }
