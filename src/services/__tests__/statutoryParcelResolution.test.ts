@@ -154,6 +154,47 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(clientResult.datasetId, apiBody.assessment.datasetId);
     assert.strictEqual(clientResult.dataSource, apiBody.assessment.dataSource);
 
+    // Verify unauthenticated guest also calls GET /api/planning/heritage/:parcelId WITHOUT Authorization header
+    const guestRequests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const liveApiBody = {
+      ...apiBody,
+      data: { ...apiBody.data, dataSource: 'cct-odp-split3-live' },
+      assessment: { ...apiBody.assessment, dataSource: 'cct-odp-split3-live' },
+    };
+    const guestResult = await fetchLiveHeritageScreening(
+      'cct-live-bo-kaap',
+      bokaapCoords,
+      { yearBuilt: 1954 },
+      {
+        getToken: async () => null,
+        apiBaseUrl: 'http://localhost:3000',
+        fetchImpl: async (input, init) => {
+          guestRequests.push({
+            url: String(input),
+            headers: (init?.headers ?? {}) as Record<string, string>,
+          });
+          return new Response(JSON.stringify(liveApiBody), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        },
+      }
+    );
+
+    assert.strictEqual(guestRequests.length, 1, 'Guest should issue exactly one request to Express API');
+    assert.ok(
+      guestRequests[0].url.startsWith('http://localhost:3000/api/planning/heritage/cct-live-bo-kaap?'),
+      `Guest should call Express heritage endpoint, got: ${guestRequests[0].url}`
+    );
+    assert.ok(guestRequests[0].url.includes('yearBuilt=1954'), 'Guest request should forward yearBuilt');
+    assert.strictEqual(
+      'Authorization' in guestRequests[0].headers,
+      false,
+      'Guest request must not send an Authorization header'
+    );
+    assert.strictEqual(guestResult.dataSource, 'cct-odp-split3-live');
+    assert.strictEqual(guestResult.verdict, 'INSIDE_MAPPED_HPOZ');
+
     // Direct HeritageService check for outside-mapped parcel never claims "heritage-clear"
     const durbanville = await HeritageService.checkHeritageStatusLive(
       [18.65, -33.83],

@@ -6026,12 +6026,13 @@ async function startServer() {
   });
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
-  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
-    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  // Public read-only screening over public cadastre coordinates and CoCT ODP_SPLIT_3 HPOZ overlays
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE, allowPublic: true });
   });
 
-  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
-    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  app.get('/api/planning/heritage', planningLimiter, async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE, allowPublic: true });
   });
 
   // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)

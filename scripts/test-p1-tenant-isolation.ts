@@ -107,8 +107,10 @@ for (const coll of collections) {
 
 const tenantRoutes = [
   { method: 'get', path: '/api/parcels/detail/:identifier' },
-  { method: 'get', path: '/api/planning/heritage/:parcelId' },
-  { method: 'get', path: '/api/planning/heritage' },
+  // Public read-only heritage screening (/api/planning/heritage*) reads only public cadastre
+  // and CoCT ODP_SPLIT_3 HPOZ overlays with zero tenant data access; statutory-dossiers remain tenant-scoped.
+  { method: 'get', path: '/api/projects/:projectId/statutory-dossiers' },
+  { method: 'post', path: '/api/projects/:projectId/statutory-dossiers' },
   { method: 'post', path: '/api/spatial/parcels/:sg26/environmental-hazard' },
   { method: 'get', path: '/api/spatial/parcels/:sg26/environmental-hazard' },
   { method: 'get', path: '/api/planning/accessibility/:id' },

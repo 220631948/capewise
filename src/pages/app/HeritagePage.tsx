@@ -137,8 +137,15 @@ export const HeritagePage: React.FC = () => {
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [savedDossierRequiresSignIn, setSavedDossierRequiresSignIn] = useState<boolean>(false);
+  const [pdfExportRequiresSignIn, setPdfExportRequiresSignIn] = useState<boolean>(false);
   const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const [result, setResult] = useState<HeritageScreeningResult | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      setPdfExportRequiresSignIn(false);
+    }
+  }, [user]);
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -327,6 +334,10 @@ export const HeritagePage: React.FC = () => {
 
   const handleExportPdf = async () => {
     if (!result) return;
+    if (isGuest) {
+      setPdfExportRequiresSignIn(true);
+      return;
+    }
     setExportingPdf(true);
     try {
       const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
@@ -412,7 +423,8 @@ export const HeritagePage: React.FC = () => {
       (result.assessment.verdict === 'INSIDE_MAPPED_HPOZ' ||
         result.assessment.verdict === 'WITHIN_50M_BUFFER' ||
         result.assessment.section34.section34Triggered ||
-        result.assessment.section34.source === 'unverified')
+        result.assessment.section34.source === 'unverified' ||
+        result.section38Trigger)
   );
   const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
   const renovationRiskSignals: string[] = [];
@@ -513,7 +525,11 @@ export const HeritagePage: React.FC = () => {
             onClick={handleExportPdf}
             className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
           >
-            <Download className="w-4 h-4" aria-hidden="true" />
+            {isGuest ? (
+              <Lock className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Download className="w-4 h-4" aria-hidden="true" />
+            )}
             <span>{exportingPdf ? 'Exporting...' : 'Export PDF'}</span>
           </Button>
         </div>
@@ -564,6 +580,40 @@ export const HeritagePage: React.FC = () => {
           </Button>
         </div>
       </form>
+
+      {/* Guest Sign-in / Sealed Dossier Prompt for Branded PDF Export */}
+      {isGuest && pdfExportRequiresSignIn && result && (
+        <div
+          role="status"
+          className="p-4 rounded-xl border border-primary-500/30 bg-primary-500/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5 text-xs text-fg-primary">
+            <span className="font-bold block">Sign in to export the branded PDF summary</span>
+            <p className="text-fg-secondary">
+              Full branded PDF exports require a signed-in workspace account, or you can order a one-time cryptographically sealed PermitWise dossier for Erf {result.erfNumber} ({result.suburb}) without signing in.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => redirectToSignInForHeritage(false)}
+              className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+            >
+              <Lock className="w-4 h-4" aria-hidden="true" />
+              <span>Sign in to Export PDF</span>
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setCheckoutOpen(true)}
+              className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+            >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span>Order Sealed Dossier (R{tier2Spec.priceZar})</span>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Guest Sign-in Prompt for Saved Project Dossiers */}
       {savedDossierRequiresSignIn && (
@@ -777,62 +827,94 @@ export const HeritagePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Eddy-Style Renovation Deal-Killer Conversion Card */}
-          {hasRenovationRiskWarning && (
-            <section
-              aria-labelledby="heritage-dossier-cta-heading"
-              className="p-5 rounded-2xl border border-primary-500/30 bg-elevated shadow-xs space-y-4"
-            >
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-state-warning/15 px-2.5 py-1 text-xs font-semibold text-state-warning">
-                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Renovation &amp; Permit Deal-Killer Check</span>
-                  </div>
-                  <h3
-                    id="heritage-dossier-cta-heading"
-                    className="text-base font-bold text-fg-primary"
-                  >
-                    Flagged Heritage Risk on Erf {result.erfNumber} ({result.suburb}) — Verify Full Permit Blockers Before Renovating
-                  </h3>
-                  <p className="text-xs text-fg-secondary">
-                    {tier2Spec.title} combines HPOZ overlays, DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
-                  </p>
-                  <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
-                    {renovationRiskSignals.map((signal, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
-                        <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{signal}</span>
+          {/* PermitWise Tier 2 Sealed Dossier Conversion Card (Always rendered for completed screenings) */}
+          <section
+            aria-labelledby="heritage-dossier-cta-heading"
+            className="p-5 rounded-2xl border border-primary-500/30 bg-elevated shadow-xs space-y-4"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-2 flex-1">
+                {hasRenovationRiskWarning ? (
+                  <>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-state-warning/15 px-2.5 py-1 text-xs font-semibold text-state-warning">
+                      <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Renovation &amp; Permit Deal-Killer Check</span>
+                    </div>
+                    <h3
+                      id="heritage-dossier-cta-heading"
+                      className="text-base font-bold text-fg-primary"
+                    >
+                      Flagged Heritage Risk on Erf {result.erfNumber} ({result.suburb}) — Verify Full Permit Blockers Before Renovating
+                    </h3>
+                    <p className="text-xs text-fg-secondary">
+                      {tier2Spec.title} combines HPOZ overlays, DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
+                      {renovationRiskSignals.map((signal, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{signal}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-primary-500/15 px-2.5 py-1 text-xs font-semibold text-primary-700 dark:text-primary-300">
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Pre-Renovation Statutory Due Diligence</span>
+                    </div>
+                    <h3
+                      id="heritage-dossier-cta-heading"
+                      className="text-base font-bold text-fg-primary"
+                    >
+                      Verify Full Permit &amp; Zoning Constraints for Erf {result.erfNumber} ({result.suburb})
+                    </h3>
+                    <p className="text-xs text-fg-secondary">
+                      Outside mapped HPOZ boundaries does not clear a parcel of zoning, environmental, or permit constraints. {tier2Spec.title} combines DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
+                      <li className="flex items-start gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>Verify DMS 2015 setbacks, coverage, floor factor, and secondary dwelling rights before submitting plans.</span>
                       </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="lg:w-72 shrink-0 p-4 rounded-xl border border-border-default bg-muted/50 space-y-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-semibold text-fg-secondary">
-                      {tier2Spec.shortLabel}
-                    </span>
-                    <span className="text-xl font-bold font-mono text-fg-primary">
-                      R{tier2Spec.priceZar}
-                    </span>
-                  </div>
-                  <p className="text-xs text-fg-secondary">
-                    One-time sealed PermitWise dossier for Erf {result.erfNumber}, {result.suburb}. No subscription required.
-                  </p>
-                  <Button
-                    type="button"
-                    onClick={() => setCheckoutOpen(true)}
-                    className="w-full min-h-[44px] text-xs font-semibold cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                    <span>Order Sealed Dossier (R{tier2Spec.priceZar})</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
+                      <li className="flex items-start gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>Screen floodlines, coastal setbacks, wildfire exposure, and statutory departure triggers in one dossier.</span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>Receive a cryptographically sealed verification record documenting live HPOZ and NHRA Section 34 screening status.</span>
+                      </li>
+                    </ul>
+                  </>
+                )}
               </div>
-            </section>
-          )}
+
+              <div className="lg:w-72 shrink-0 p-4 rounded-xl border border-border-default bg-muted/50 space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-fg-secondary">
+                    {tier2Spec.shortLabel}
+                  </span>
+                  <span className="text-xl font-bold font-mono text-fg-primary">
+                    R{tier2Spec.priceZar}
+                  </span>
+                </div>
+                <p className="text-xs text-fg-secondary">
+                  One-time sealed PermitWise dossier for Erf {result.erfNumber}, {result.suburb}. No subscription required.
+                </p>
+                <Button
+                  type="button"
+                  onClick={() => setCheckoutOpen(true)}
+                  className="w-full min-h-[44px] text-xs font-semibold cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>Order Sealed Dossier (R{tier2Spec.priceZar})</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          </section>
         </div>
       )}
 

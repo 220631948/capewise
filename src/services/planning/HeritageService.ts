@@ -181,6 +181,7 @@ export interface HeritageRouteDeps {
   verifyToken?: (token: string) => Promise<{ uid: string; [key: string]: any }>;
   fetchImpl?: typeof fetch;
   live?: boolean;
+  allowPublic?: boolean;
 }
 
 const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -209,57 +210,59 @@ export async function handleHeritageRequest(
   },
   deps?: HeritageRouteDeps
 ): Promise<void> {
-  // 1. Authentication Check (fail-closed)
-  const authHeader = String(req.headers?.authorization || req.headers?.Authorization || '');
-  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
-    ? authHeader.slice(7).trim()
-    : '';
+  // 1. Authentication Check (fail-closed by default unless explicitly opted into public mode)
+  if (deps?.allowPublic !== true) {
+    const authHeader = String(req.headers?.authorization || req.headers?.Authorization || '');
+    const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
 
-  const middlewareUid =
-    (typeof req.user?.uid === 'string' && req.user.uid.trim()) ||
-    (typeof req.user?.id === 'string' && req.user.id.trim()) ||
-    (typeof req.auth?.decodedToken?.uid === 'string' && req.auth.decodedToken.uid.trim()) ||
-    (typeof req.auth?.identity?.uid === 'string' && req.auth.identity.uid.trim()) ||
-    null;
+    const middlewareUid =
+      (typeof req.user?.uid === 'string' && req.user.uid.trim()) ||
+      (typeof req.user?.id === 'string' && req.user.id.trim()) ||
+      (typeof req.auth?.decodedToken?.uid === 'string' && req.auth.decodedToken.uid.trim()) ||
+      (typeof req.auth?.identity?.uid === 'string' && req.auth.identity.uid.trim()) ||
+      null;
 
-  let authenticated = Boolean(middlewareUid);
+    let authenticated = Boolean(middlewareUid);
 
-  if (!authenticated) {
-    if (deps?.verifyToken) {
-      if (!bearerToken) {
-        res.status(401).json({
-          success: false,
-          error: 'Authentication required: Bearer token missing',
-          code: 'UNAUTHENTICATED',
-        });
-        return;
-      }
-      try {
-        const verified = await deps.verifyToken(bearerToken);
-        if (!verified || !verified.uid || typeof verified.uid !== 'string' || !verified.uid.trim()) {
+    if (!authenticated) {
+      if (deps?.verifyToken) {
+        if (!bearerToken) {
           res.status(401).json({
             success: false,
-            error: 'Authentication failed: Invalid identity token',
+            error: 'Authentication required: Bearer token missing',
             code: 'UNAUTHENTICATED',
           });
           return;
         }
-        authenticated = true;
-      } catch {
+        try {
+          const verified = await deps.verifyToken(bearerToken);
+          if (!verified || !verified.uid || typeof verified.uid !== 'string' || !verified.uid.trim()) {
+            res.status(401).json({
+              success: false,
+              error: 'Authentication failed: Invalid identity token',
+              code: 'UNAUTHENTICATED',
+            });
+            return;
+          }
+          authenticated = true;
+        } catch {
+          res.status(401).json({
+            success: false,
+            error: 'Authentication failed: Invalid token',
+            code: 'UNAUTHENTICATED',
+          });
+          return;
+        }
+      } else {
         res.status(401).json({
           success: false,
-          error: 'Authentication failed: Invalid token',
+          error: 'Authentication required: Bearer token missing or unverified',
           code: 'UNAUTHENTICATED',
         });
         return;
       }
-    } else {
-      res.status(401).json({
-        success: false,
-        error: 'Authentication required: Bearer token missing or unverified',
-        code: 'UNAUTHENTICATED',
-      });
-      return;
     }
   }
 

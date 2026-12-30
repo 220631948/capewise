@@ -372,6 +372,36 @@ await handleHeritageRequest(
 assert(testRouteStatus === 404, 'Unknown parcelId returns HTTP 404');
 assert(testRoutePayload?.code === 'PARCEL_NOT_FOUND', 'Returns PARCEL_NOT_FOUND code');
 
+// Case 1.9.I: Explicit allowPublic: true allows unauthenticated screening and still enforces PLANNING_ID_RE
+await handleHeritageRequest(
+  {
+    params: { parcelId: 'erf-bokaap-1' },
+    query: { lng: '18.4135', lat: '-33.9210' },
+    headers: {},
+  },
+  mockRouteRes,
+  {
+    allowPublic: true,
+    live: false,
+    parcelsStore: testParcelsStore,
+  }
+);
+assert(testRouteStatus === 200, 'Public opt-in request without auth token returns HTTP 200');
+assert(testRoutePayload?.success === true, 'Public opt-in response indicates success: true');
+assert(testRoutePayload?.data?.verdict === 'INSIDE_MAPPED_HPOZ', 'Public opt-in request returns canonical verdict');
+
+await handleHeritageRequest(
+  {
+    params: { parcelId: 'INVALID!@#$' },
+    query: { lng: '18.4135', lat: '-33.9210' },
+    headers: {},
+  },
+  mockRouteRes,
+  { allowPublic: true, live: false }
+);
+assert(testRouteStatus === 400, 'Public opt-in request still rejects invalid parcelId format with HTTP 400');
+assert(testRoutePayload?.code === 'INVALID_ID', 'Public opt-in invalid parcelId returns INVALID_ID');
+
 // 1.10 PlanningScreeningService Consolidation & MapLayer Reachability
 console.log('--- Sub-suite 1.10: PlanningScreeningService Consolidation & MapLayer Reachability ---');
 // Case 1.10.A: PlanningScreeningService delegates to HeritageService for Bo-Kaap parcel

@@ -136,7 +136,6 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'get', path: '/api/admin/invites' },
     { method: 'delete', path: '/api/admin/invites/:code' },
     { method: 'post', path: '/api/invite/validate' },
-    { method: 'get', path: '/api/planning/heritage/:parcelId' },
     { method: 'get', path: '/api/planning/workspace' },
     { method: 'post', path: '/api/planning/community' },
     { method: 'post', path: '/api/planning/community/:id/upvote' },
@@ -208,6 +207,8 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     { method: 'get', path: '/api/context/air-quality' },
     { method: 'post', path: '/api/support/tickets' },
     { method: 'get', path: '/api/invite/preview' },
+    { method: 'get', path: '/api/planning/heritage/:parcelId' },
+    { method: 'get', path: '/api/planning/heritage' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -220,6 +221,34 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     assert.ok(
       !hasGuard,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
+    );
+  }
+});
+
+test('Public heritage screening routes must remain guest-reachable under planningLimiter while statutory dossiers stay authenticated', () => {
+  for (const routePath of ['/api/planning/heritage/:parcelId', '/api/planning/heritage']) {
+    const middlewareChain = extractRouteRegistration('get', routePath);
+    assert.ok(middlewareChain !== null, `Route GET ${routePath} must exist in server.ts`);
+    assert.ok(
+      middlewareChain.includes('planningLimiter'),
+      `GET ${routePath} must be guarded by planningLimiter. Got: ${middlewareChain.trim()}`
+    );
+    assert.ok(
+      !middlewareChain.includes('requireAuth(') && !middlewareChain.includes('adminRequireRole('),
+      `GET ${routePath} must remain guest-reachable. Got: ${middlewareChain.trim()}`
+    );
+  }
+
+  for (const ep of [
+    { method: 'get', path: '/api/projects/:projectId/statutory-dossiers' },
+    { method: 'get', path: '/api/projects/:projectId/statutory-dossiers/:dossierId' },
+    { method: 'post', path: '/api/projects/:projectId/statutory-dossiers' },
+  ]) {
+    const middlewareChain = extractRouteRegistration(ep.method, ep.path);
+    assert.ok(middlewareChain !== null, `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`);
+    assert.ok(
+      middlewareChain.includes('requireAuth('),
+      `${ep.method.toUpperCase()} ${ep.path} must require authentication. Got: ${middlewareChain.trim()}`
     );
   }
 });
