@@ -85,6 +85,8 @@ import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
+import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
+import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
@@ -317,6 +319,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
       {/* Statutory Development Precedent — official building-plan approval history */}
       <DevelopmentPrecedentSection feature={feature} />
+
+      {/* Live Submitted BDM & Land Use Pipeline (100m / 250m / 500m context) */}
+      <DevelopmentPipelineSection feature={feature} />
+
+      {/* Live Electrical Grid Transmission & Distribution Capacity */}
+      <GridCapacitySection feature={feature} />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
