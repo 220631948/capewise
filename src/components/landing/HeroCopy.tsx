@@ -12,7 +12,7 @@
  *   - Render a value-proposition subtitle that names only verified behaviour
  *   - Render a lightweight inline search form with debounced (>=300ms)
  *     suburb suggestions via GET /api/suburbs?search=... and route submissions
- *     to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
+ *     to /app/map?erf=..., /app/areas/:areaId, or /app/map?q=...
  *   - Render the primary CTA to the map and the secondary CTA to /sources
  *   - Gate intro animation on prefers-reduced-motion
  *   - Keep decorative text layers pointer-transparent so the hero canvas stays draggable
@@ -36,9 +36,12 @@
  *
  * DATA FLOW:
  *   Input:   user search query; debounced GET /api/suburbs?search=... results
- *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
+ *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or /app/map?q=...
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Routed street and unmatched free-text queries to /app/map?q=...
+ *     instead of /app/map?location=... so MapPage can run multi-tier resolution
+ *     without injecting free-text values into municipality map filters.
  *   - 2026-12-28: Added lightweight inline hero search form with 300ms debounced
  *     suburb autocomplete and classifyHeroSearchQuery routing helper without
  *     introducing heavy map, workspace, or Radix imports.
@@ -79,7 +82,7 @@ const HERO_SEARCH_DEBOUNCE_MS = 300;
  * Classifies a hero search query into its destination route:
  * - Exact/selected suburb match -> /app/areas/:areaId
  * - ERF number (e.g. "104958", "ERF 104958", "104958-1") -> /app/map?erf=...
- * - Street or general address query -> /app/map?location=...
+ * - Street or unmatched free-text query -> /app/map?q=...
  */
 export function classifyHeroSearchQuery(
   rawQuery: string,
@@ -96,7 +99,7 @@ export function classifyHeroSearchQuery(
   if (erfMatch) {
     return `/app/map?erf=${encodeURIComponent(erfMatch[1])}`;
   }
-  return `/app/map?location=${encodeURIComponent(trimmed)}`;
+  return `/app/map?q=${encodeURIComponent(trimmed)}`;
 }
 
 export const HeroCopy: React.FC = () => {

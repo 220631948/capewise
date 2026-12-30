@@ -47,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added `omni:open` CustomEvent listener so MapPage can open the
+ *     palette prefilled with a `?q=` query and an actionable guest sign-in or
+ *     plain-language no-match recovery notice.
  *   - 2026-12-28: Added coordinate-pin ParcelRecord display, GPS confidence source, and
  *     zero-safe numeric lng/lat checks for map:center-on-feature handoff.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
@@ -271,6 +274,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [externalNotice, setExternalNotice] = useState<string | null>(null);
+  const [externalRequiresAuth, setExternalRequiresAuth] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
   const [matchingSuburbs, setMatchingSuburbs] = useState<SuburbListItem[]>([]);
@@ -335,8 +340,30 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         setIsOpen(false);
       }
     };
+    const handleOmniOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ query?: string; notice?: string | null; requiresAuth?: boolean; mode?: FilterMode }>).detail;
+      if (typeof detail?.query === 'string') {
+        setQuery(detail.query);
+      }
+      setExternalNotice(detail?.notice ?? null);
+      setExternalRequiresAuth(Boolean(detail?.requiresAuth));
+      if (detail?.mode) {
+        setFilterMode(detail.mode);
+      }
+      setSelectedIndex(0);
+      setIsOpen(true);
+    };
+    const handleOmniClose = () => {
+      setIsOpen(false);
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('omni:open', handleOmniOpen);
+    window.addEventListener('omni:close', handleOmniClose);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('omni:open', handleOmniOpen);
+      window.removeEventListener('omni:close', handleOmniClose);
+    };
   }, [isOpen]);
 
   // Focus input when palette opens
@@ -347,6 +374,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }, 50);
     } else {
       setQuery('');
+      setExternalNotice(null);
+      setExternalRequiresAuth(false);
       setInstantCadastreResults([]);
       setMatchingSuburbs([]);
       setMatchingLayers([]);
@@ -1118,7 +1147,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 aria-activedescendant={activeOptionId}
                 value={query}
                 aria-label="Search address, erf, AI spatial query, or layers"
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (externalNotice) {
+                    setExternalNotice(null);
+                    setExternalRequiresAuth(false);
+                  }
+                }}
                 onKeyDown={(e) => {
                   const activeIdx = effectiveSelectedIndex >= 0 ? effectiveSelectedIndex : 0;
                   if (e.key === 'Enter') {
@@ -1324,6 +1359,29 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <span>Layer & Styler Filter</span>
               </button>
             </div>
+
+            {/* External Notice Banner (e.g. from /app/map?q=... guest auth or no-match recovery) */}
+            {externalNotice && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="px-4 py-2.5 bg-surface-100 border-b border-border-default flex items-center justify-between gap-3 text-xs text-fg-secondary"
+              >
+                <span>{externalNotice}</span>
+                {(externalRequiresAuth || !user) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false);
+                      navigate('/sign-in');
+                    }}
+                    className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-50 hover:bg-primary-500 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
+                    Sign in
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Results Body */}
             <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-border-default">
