@@ -11,6 +11,8 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
+ *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
@@ -24,6 +26,9 @@ export interface CanonicalSealPayload {
   coordinates: [number, number]; // [lng, lat]
   generatedAt: string;           // ISO 8601
   tenantId: string;
+  /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
+  strAppendixIncluded?: boolean;
+  strApplicableUseCategory?: string;
 }
 
 export interface ReportSealRecord {

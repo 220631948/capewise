@@ -38,6 +38,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to replace the 404 ARTIFACT_NOT_STORED stub with
  *     real sealed PDF generation, ReportSealStore persistence, and Azure Blob delivery.
+ *   - 2026-12-28: Memoized Azure ContainerClient per AzureArtifactBlobStore instance
+ *     (with retry reset on init failure and optional loadSdk hook) and removed
+ *     preflight exists() HEAD check in downloadPdf().
  *
  * AI AGENT NOTES:
  *   - Stored PDF bytes MUST match pdfBinarySha256 in ReportSealStore.
@@ -75,9 +78,54 @@ export interface ArtifactBlobStore {
   downloadPdf(sealId: string): Promise<Buffer | null>;
 }
 
+export interface AzureArtifactStorageBlobModuleLike {
+  BlobServiceClient: {
+    fromConnectionString: (connectionString: string) => {
+      getContainerClient: (container: string) => {
+        getBlockBlobClient: (blobPath: string) => {
+          uploadData: (
+            data: Buffer,
+            options?: {
+              blobHTTPHeaders?: {
+                blobContentType?: string;
+                blobCacheControl?: string;
+              };
+              metadata?: Record<string, string>;
+            }
+          ) => Promise<unknown>;
+          downloadToBuffer: () => Promise<Buffer>;
+        };
+      };
+    };
+  };
+}
+
+type AzureArtifactContainerClientLike = ReturnType<
+  ReturnType<
+    AzureArtifactStorageBlobModuleLike['BlobServiceClient']['fromConnectionString']
+  >['getContainerClient']
+>;
+
 export interface AzureBlobStoreConfig {
   connectionString: string;
   container: string;
+  loadSdk?: () => Promise<AzureArtifactStorageBlobModuleLike>;
+}
+
+function isAzureBlobNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const candidate = err as {
+    statusCode?: unknown;
+    code?: unknown;
+    details?: { errorCode?: unknown } | null;
+  };
+  return (
+    candidate.statusCode === 404 ||
+    candidate.code === 'BlobNotFound' ||
+    candidate.details?.errorCode === 'BlobNotFound'
+  );
 }
 
 export function buildCommercialBlobPath(sealId: string): string {
@@ -89,12 +137,25 @@ export function buildCommercialBlobPath(sealId: string): string {
 }
 
 export class AzureArtifactBlobStore implements ArtifactBlobStore {
+  private containerClientPromise: Promise<AzureArtifactContainerClientLike> | null = null;
+
   constructor(private config: AzureBlobStoreConfig) {}
 
-  private async getContainerClient() {
-    const sdk = await import('@azure/storage-blob');
-    const service = sdk.BlobServiceClient.fromConnectionString(this.config.connectionString);
-    return service.getContainerClient(this.config.container);
+  private getContainerClient(): Promise<AzureArtifactContainerClientLike> {
+    if (!this.containerClientPromise) {
+      const loadSdk = this.config.loadSdk ?? (() => import('@azure/storage-blob'));
+      this.containerClientPromise = Promise.resolve()
+        .then(() => loadSdk())
+        .then((sdk) => {
+          const service = sdk.BlobServiceClient.fromConnectionString(this.config.connectionString);
+          return service.getContainerClient(this.config.container);
+        })
+        .catch((err: unknown) => {
+          this.containerClientPromise = null;
+          throw err;
+        });
+    }
+    return this.containerClientPromise;
   }
 
   async uploadPdf(
@@ -130,12 +191,14 @@ export class AzureArtifactBlobStore implements ArtifactBlobStore {
     const containerClient = await this.getContainerClient();
     const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
 
-    const exists = await blockBlobClient.exists();
-    if (!exists) {
-      return null;
+    try {
+      return await blockBlobClient.downloadToBuffer();
+    } catch (err: unknown) {
+      if (isAzureBlobNotFoundError(err)) {
+        return null;
+      }
+      throw err;
     }
-
-    return blockBlobClient.downloadToBuffer();
   }
 }
 
