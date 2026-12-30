@@ -86,6 +86,12 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-29: replaced `gh pr list --limit 100` with paginated
+#     GraphQL PR enumeration covering 100% of open PRs targeting
+#     `master`, and added bare-Git superseded single-file conflict
+#     resolution via `.github/scripts/resolve-superseded-conflicts.sh`
+#     (fail-closed on missing App token, multi-file conflicts, or
+#     unmatched diff hunks).
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -118,6 +124,16 @@ on:
       pr_number:
         description: Optional PR number to process (leave empty to sweep all open PRs targeting master)
         required: false
+        type: string
+      dry_run:
+        description: Evaluate updates and superseded conflict eligibility without pushing changes
+        required: false
+        default: false
+        type: boolean
+      max_conflict_resolutions:
+        description: Maximum superseded conflicts to resolve in this run (default 25; 0 = unlimited in dry-run)
+        required: false
+        default: '25'
         type: string
 
 permissions:
@@ -192,8 +208,15 @@ jobs:
           HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' }}
         run: |
           set -euo pipefail
+
+          OPEN_PRS_FILE="${RUNNER_TEMP}/open-prs.json"
+          CONFLICTING_JSONL="${RUNNER_TEMP}/conflicting-prs.jsonl"
+          CONFLICTING_PRS_FILE="${RUNNER_TEMP}/conflicting-prs.json"
+          : > "$CONFLICTING_JSONL"
+          echo "[]" > "$CONFLICTING_PRS_FILE"
 
           disable_auto_merge() {
             local pr_num="$1"
@@ -219,7 +242,10 @@ jobs:
           {
             echo "## PR Branch Update & Auto-Merge Guard Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
-            if [[ "$HAS_APP_TOKEN" != "true" ]]; then
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "> ℹ️ **Dry-run mode:** Branch updates and conflict resolution pushes are disabled for this run."
+              echo ""
+            elif [[ "$HAS_APP_TOKEN" != "true" ]]; then
               echo "> ⚠️ **Branch updates skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` will not run with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. Read-only inspection and disarming ineligible auto-merge requests remain enabled. See \`docs/operations/github-automation-app.md\`."
               echo ""
             fi
@@ -232,23 +258,57 @@ jobs:
               echo "::error::Invalid pr_number input: must be a positive integer."
               exit 1
             fi
-            SINGLE_PR=$(gh pr view "$TARGET_PR_NUMBER" \
+            gh pr view "$TARGET_PR_NUMBER" \
               --repo "$REPO" \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
-            PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[.]')
+              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest \
+              | jq -c '[.]' > "$OPEN_PRS_FILE"
           else
-            PRS_JSON=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --base master \
-              --limit 100 \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+            OWNER="${REPO%%/*}"
+            NAME="${REPO#*/}"
+            gh api graphql --paginate \
+              -f owner="$OWNER" \
+              -f repo="$NAME" \
+              -f base="master" \
+              -f query='
+                query($owner: String!, $repo: String!, $base: String!, $endCursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequests(states: [OPEN], baseRefName: $base, first: 100, after: $endCursor) {
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                      nodes {
+                        number
+                        state
+                        isDraft
+                        isCrossRepository
+                        maintainerCanModify
+                        mergeable
+                        mergeStateStatus
+                        headRefName
+                        baseRefName
+                        headRefOid
+                        labels(first: 100) {
+                          nodes {
+                            name
+                          }
+                        }
+                        autoMergeRequest {
+                          enabledAt
+                        }
+                      }
+                    }
+                  }
+                }
+              ' | jq -s '[.[].data.repository.pullRequests.nodes[] | .labels = (.labels.nodes // [])]' > "$OPEN_PRS_FILE"
           fi
 
+          TOTAL_INSPECTED=$(jq 'length' "$OPEN_PRS_FILE")
           UPDATED_COUNT=0
           UP_TO_DATE_COUNT=0
           AUTOMERGE_DISARMED_COUNT=0
           AUTOMERGE_ARMED_ELIGIBLE_COUNT=0
+          CONFLICTING_QUEUED_COUNT=0
           MISSING_TOKEN_SKIP_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
@@ -309,7 +369,9 @@ jobs:
               fi
 
               if [[ -n "$DISARM_REASON" ]]; then
-                if disable_auto_merge "$PR_NUM" "$DISARM_REASON"; then
+                if [[ "$DRY_RUN" == "true" ]]; then
+                  AUTOMERGE_STATUS="Would disarm ($DISARM_REASON)"
+                elif disable_auto_merge "$PR_NUM" "$DISARM_REASON"; then
                   AUTOMERGE_STATUS="Disarmed ($DISARM_REASON)"
                   AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
                 else
@@ -337,9 +399,10 @@ jobs:
               UPDATE_STATUS="Skipped (fork PR)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             elif [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
-              echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping branch update."
-              UPDATE_STATUS="Skipped (merge conflict / dirty)"
-              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              echo "PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Queueing for bare-Git superseded conflict resolver."
+              printf '%s\n' "$pr" >> "$CONFLICTING_JSONL"
+              UPDATE_STATUS="Queued for superseded conflict resolver"
+              CONFLICTING_QUEUED_COUNT=$((CONFLICTING_QUEUED_COUNT + 1))
             else
               # Determine whether master has commits not yet in the PR branch.
               # compare/{HEAD_SHA}...master reports ahead_by = commits in master missing from PR head.
@@ -351,6 +414,10 @@ jobs:
               if [[ $COMPARE_EXIT -eq 0 && "$BEHIND_BY" == "0" ]]; then
                 echo "PR #$PR_NUM: already up-to-date with master."
                 UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
+              elif [[ "$DRY_RUN" == "true" ]]; then
+                echo "PR #$PR_NUM: would update branch with master (dry-run, behind_by=${BEHIND_BY:-unknown})."
+                UPDATE_STATUS="Would update (dry-run)"
+                SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               elif [[ "$HAS_APP_TOKEN" != "true" ]]; then
                 echo "::warning::PR #$PR_NUM: skipping gh pr update-branch because GitHub App installation token is unavailable (behind_by=${BEHIND_BY:-unknown})."
                 UPDATE_STATUS="Skipped (missing App token)"
@@ -379,19 +446,70 @@ jobs:
             fi
 
             echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | $UPDATE_STATUS | $AUTOMERGE_STATUS |" >> "$GITHUB_STEP_SUMMARY"
-          done < <(printf '%s\n' "$PRS_JSON" | jq -c '.[]')
+          done < <(jq -c '.[]' "$OPEN_PRS_FILE")
+
+          if [[ -s "$CONFLICTING_JSONL" ]]; then
+            jq -s '.' "$CONFLICTING_JSONL" > "$CONFLICTING_PRS_FILE"
+          fi
 
           {
             echo ""
             echo "### Summary"
+            echo "- Open PRs inspected: $TOTAL_INSPECTED"
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
+            echo "- Conflicting PRs queued for superseded resolver: $CONFLICTING_QUEUED_COUNT"
             echo "- Ineligible auto-merge disarmed: $AUTOMERGE_DISARMED_COUNT"
             echo "- Eligible auto-merge preserved: $AUTOMERGE_ARMED_ELIGIBLE_COUNT"
             echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
-            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
+            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / dry-run / missing App token): $SKIPPED_COUNT"
             echo "- Per-PR errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resolve verified superseded single-file conflicts
+        shell: bash
+        env:
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
+          FETCH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' }}
+          MAX_CONFLICT_RESOLUTIONS: ${{ github.event.inputs.max_conflict_resolutions || '25' }}
+        run: |
+          set -euo pipefail
+
+          CONFLICTING_PRS_FILE="${RUNNER_TEMP}/conflicting-prs.json"
+          if [[ ! -f "$CONFLICTING_PRS_FILE" ]]; then
+            echo "No conflicting PR candidates file found; skipping superseded conflict resolver."
+            exit 0
+          fi
+
+          if [[ ! -f .github/scripts/resolve-superseded-conflicts.sh ]]; then
+            echo "::warning::.github/scripts/resolve-superseded-conflicts.sh not found on default branch; failing closed."
+            exit 0
+          fi
+
+          RESOLVER_ARGS=(
+            --prs-file "$CONFLICTING_PRS_FILE"
+            --repo "$REPO"
+            --base-ref master
+          )
+
+          if [[ "$DRY_RUN" == "true" ]]; then
+            RESOLVER_ARGS+=(--dry-run)
+            if [[ "$MAX_CONFLICT_RESOLUTIONS" =~ ^[0-9]+$ && "$MAX_CONFLICT_RESOLUTIONS" != "25" ]]; then
+              RESOLVER_ARGS+=(--max-batch "$MAX_CONFLICT_RESOLUTIONS")
+            else
+              RESOLVER_ARGS+=(--max-batch 0)
+            fi
+          else
+            if [[ "$MAX_CONFLICT_RESOLUTIONS" =~ ^[1-9][0-9]*$ ]]; then
+              RESOLVER_ARGS+=(--max-batch "$MAX_CONFLICT_RESOLUTIONS")
+            else
+              RESOLVER_ARGS+=(--max-batch 25)
+            fi
+          fi
+
+          bash .github/scripts/resolve-superseded-conflicts.sh "${RESOLVER_ARGS[@]}"
 
   disarm-ineligible-automerge:
     name: Guard auto-merge eligibility on PR
