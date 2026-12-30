@@ -30,7 +30,10 @@
  *   Output: assertions on rendered buttons, toast notifications, and boolean return values
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added unit test for Draft Executive Summary button, editable
+ *     summary rendering, and Gemini AI / Deterministic Fallback toast feedback.
  *   - 2026-12-25: Created unit tests for DealDossierDrawer stage mutation guards and single-owner toasts.
+ *   - 2026-12-29: Dynamically import DealDossierDrawer after setupDom() installs JSDOM globals so @radix-ui/utils canUseDOM evaluates true and SheetPortal mounts.
  *
  * AI AGENT NOTES:
  *   - Run with `npx tsx --test src/components/deals/__tests__/DealDossierDrawer.unit.test.tsx`.
@@ -43,10 +46,10 @@ import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
+import { geminiService } from '@/services/geminiService';
 import type { DealRecord, DealStage } from '@/types/domain';
 
 function setupDom() {
@@ -136,6 +139,7 @@ function findStageButtons(doc: Document) {
 
 test('DealDossierDrawer + DealsPage stage handler emits exactly one success toast and blocks duplicate clicks while in flight', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -238,6 +242,7 @@ test('DealDossierDrawer + DealsPage stage handler emits exactly one success toas
 
 test('DealDossierDrawer + DealsPage stage handler emits only destructive Update Failed toast when updateDealStage rejects', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -332,12 +337,14 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
   }
 });
 
-test('DealDossierDrawer drafts editable AI underwriting narrative with deterministic fallback, provenance badge, and advisory disclaimer', async () => {
+test('DealDossierDrawer drafts editable AI underwriting narrative with deterministic fallback, Gemini AI path, provenance badge, and advisory disclaimer', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
   let dismissAll!: () => void;
+  const origGenerateText = geminiService.generateText;
 
   function Harness() {
     const { toasts, dismiss } = useToast();
@@ -371,6 +378,8 @@ test('DealDossierDrawer drafts editable AI underwriting narrative with determini
     const draftBtn = buttons.find((b) => /Draft IC Narrative/i.test(b.textContent ?? ''));
     assert.ok(draftBtn, 'Draft IC Narrative button must render in Underwriting tab');
 
+    // 1. Fallback when AI returns null
+    geminiService.generateText = async () => null;
     await act(async () => {
       draftBtn.click();
       await Promise.resolve();
@@ -391,7 +400,27 @@ test('DealDossierDrawer drafts editable AI underwriting narrative with determini
       latestToasts.some((t) => /Deterministic Fallback/i.test(String(t.title ?? ''))),
       'toast must distinguish Deterministic Fallback provenance',
     );
+
+    // 2. Gemini AI success path
+    await act(async () => {
+      dismissAll();
+    });
+    geminiService.generateText = async () =>
+      'Observatory Mixed-Use is an R 8.2M acquisition opportunity with unverified zoning rights pending certified DMS 2015 confirmation.';
+    await act(async () => {
+      draftBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.match(textarea.value, /Observatory Mixed-Use is an R 8\.2M acquisition opportunity/);
+    assert.ok(textarea.value.includes('ADVISORY DISCLAIMER'), 'Gemini narrative must include advisory disclaimer');
+    assert.ok(
+      latestToasts.some((t) => /Gemini AI/i.test(String(t.title ?? ''))),
+      'toast must distinguish Gemini AI provenance',
+    );
   } finally {
+    geminiService.generateText = origGenerateText;
     await act(async () => {
       root.unmount();
     });

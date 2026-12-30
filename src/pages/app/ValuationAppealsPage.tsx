@@ -49,6 +49,9 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added "Draft with AI" MPRA Section 49 motivation button backed
+ *     by ValuationAppealService.draftMpraObjectionMotivation with deterministic
+ *     fallback and toast feedback.
  *   - 2026-12-29: Added explicit historical-schedule notice explaining that appeal
  *     simulations still use FY2025 band math (R 300,000 exemption) for GV2025 objection
  *     packet compatibility while /rates models FY2026/27 post-SAPOA uniform factors.
@@ -1149,7 +1152,8 @@ export const ValuationAppealsPage: React.FC = () => {
                     rows={5}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
-                    className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    placeholder="Draft or enter MPRA Section 49 objection motivation..."
+                    className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                   <p className="text-[10px] text-surface-500 leading-relaxed">
                     {MPRA_ADVISORY_DISCLAIMER}

@@ -46,6 +46,8 @@
  *   Output: Uint8Array containing deterministic A4 vector PDF bytes
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Extended DealMemoPdfOptions with optional reviewed executiveSummary
+ *     and added paginated Executive Summary & Advisory Notice rendering in Section 1.
  *   - 2026-12-27: Created shared pdf-lib pipeline for DealMemoPDFReport to
  *     eliminate dark-mode badge leakage and mid-block pagination splits.
  *   - 2026-12-29: Added optional executiveSummary narrative block with
@@ -103,6 +105,9 @@ export interface DealMemoPdfOptions {
   executiveSummaryProvenance?: 'gemini' | 'fallback';
   isDemoFixture?: boolean;
 }
+
+const DEAL_MEMO_EXECUTIVE_SUMMARY_ADVISORY =
+  'ADVISORY NOTICE: Non-authoritative underwriting summary prepared for Investment Committee review. Independently verify all statutory valuations, DMS 2015 zoning rights, and due-diligence conditions against certified City of Cape Town records prior to commitment.';
 
 const DEAL_MEMO_ZAR_OPTIONS = { fallback: 'R 0' } as const;
 
@@ -426,16 +431,18 @@ export async function buildDealMemoPdfBytes(
 
   cursor.y = execBottomY - 14;
 
-  // Optional Advisory Underwriting Narrative (embedded when drafted/approved by analyst)
+  // Optional Reviewed Underwriting Executive Summary & Advisory Notice
   const trimmedExecutiveSummary = options.executiveSummary?.trim();
   if (trimmedExecutiveSummary) {
     const provenanceLabel =
       options.executiveSummaryProvenance === 'gemini'
         ? 'GEMINI AI DRAFT — ADVISORY'
-        : 'DETERMINISTIC FALLBACK — ADVISORY';
+        : options.executiveSummaryProvenance === 'fallback'
+        ? 'DETERMINISTIC FALLBACK — ADVISORY'
+        : null;
     const narrativeHeaderTitle = options.isDemoFixture
-      ? 'UNDERWRITING EXECUTIVE NARRATIVE (DEMO FIXTURE · ADVISORY)'
-      : 'UNDERWRITING EXECUTIVE NARRATIVE (ADVISORY)';
+      ? 'UNDERWRITING EXECUTIVE SUMMARY & KEY RISKS (DEMO FIXTURE · ADVISORY)'
+      : 'UNDERWRITING EXECUTIVE SUMMARY & KEY RISKS (REVIEWED DRAFT)';
 
     const rawParagraphs = trimmedExecutiveSummary
       .split(/\r?\n/)
@@ -451,7 +458,15 @@ export async function buildDealMemoPdfBytes(
       wrappedLines.pop();
     }
 
+    const advisoryLines = wrapPdfTextByWidth(
+      DEAL_MEMO_EXECUTIVE_SUMMARY_ADVISORY,
+      fontRegular,
+      6.7,
+      cursor.contentWidth - 20
+    );
+
     const lineHeight = 9.8;
+    const advisoryLineHeight = 9;
     const headerBarHeight = 20;
     const footerPadding = 10;
 
@@ -473,17 +488,19 @@ export async function buildDealMemoPdfBytes(
       y: cursor.y - 13,
       size: 7.2,
       font: fontBold,
-      color: palette.textDark,
+      color: palette.primaryDark,
     });
-    drawStatusPill(cursor.page, fontBold, palette, {
-      x: cursor.marginX + cursor.contentWidth - 148,
-      y: headerBottomY + 3,
-      label: provenanceLabel,
-      tone: options.executiveSummaryProvenance === 'gemini' ? 'info' : 'warning',
-      fontSize: 5.8,
-      height: 14,
-      maxWidth: 140,
-    });
+    if (provenanceLabel) {
+      drawStatusPill(cursor.page, fontBold, palette, {
+        x: cursor.marginX + cursor.contentWidth - 148,
+        y: headerBottomY + 3,
+        label: provenanceLabel,
+        tone: options.executiveSummaryProvenance === 'gemini' ? 'info' : 'warning',
+        fontSize: 5.8,
+        height: 14,
+        maxWidth: 140,
+      });
+    }
 
     cursor.y = headerBottomY - 8;
 
@@ -503,7 +520,29 @@ export async function buildDealMemoPdfBytes(
       cursor.y -= lineHeight;
     }
 
-    cursor.y -= 10;
+    cursor.y -= 4;
+    const advisoryBoxHeight = Math.max(24, 12 + advisoryLines.length * advisoryLineHeight);
+    ensurePageSpace(cursor, advisoryBoxHeight + 10);
+    const advisoryBottomY = cursor.y - advisoryBoxHeight;
+    cursor.page.drawRectangle({
+      x: cursor.marginX,
+      y: advisoryBottomY,
+      width: cursor.contentWidth,
+      height: advisoryBoxHeight,
+      color: palette.alertAmberBg,
+      borderColor: palette.alertAmberBorder,
+      borderWidth: 0.6,
+    });
+    advisoryLines.forEach((line, idx) => {
+      cursor.page.drawText(sanitizePdfText(line), {
+        x: cursor.marginX + 10,
+        y: cursor.y - 11 - idx * advisoryLineHeight,
+        size: 6.7,
+        font: fontRegular,
+        color: palette.alertAmberText,
+      });
+    });
+    cursor.y = advisoryBottomY - 14;
   }
 
   // =========================================================================

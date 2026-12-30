@@ -46,6 +46,9 @@
  *     Slide-over JSX, deal updates, stage moves, print dialog trigger
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added "Draft Executive Summary" AI drafting control in the
+ *     Underwriting tab with deterministic fallback, editable review block, and
+ *     reviewed summary forwarding into buildDealMemoPdfBytes.
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
