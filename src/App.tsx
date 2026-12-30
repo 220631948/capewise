@@ -155,6 +155,9 @@ const RatesCalculatorPage = lazy(() =>
 const PublicHeritageScreenerPage = lazy(() =>
   import('@/pages/PublicHeritageScreenerPage').then(m => ({ default: m.PublicHeritageScreenerPage }))
 );
+const SecondDwellingScreenerPage = lazy(() =>
+  import('@/pages/SecondDwellingScreenerPage').then(m => ({ default: m.SecondDwellingScreenerPage }))
+);
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
@@ -398,6 +401,7 @@ export default function App() {
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/heritage" element={<PublicHeritageScreenerPage />} />
+                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
