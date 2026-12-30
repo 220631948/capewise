@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
@@ -61,6 +61,10 @@ import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import type { NormalizedStacScene } from '@/types/earthObservation';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
+import {
+  computeFeatureBboxLngLat,
+  isProvincialFarmProperties,
+} from '@/services/provincialFarmService';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -74,8 +78,12 @@ interface ParcelNdviSummary {
   sceneDate: string | null;
   cloudCoverPct: number | null;
   sceneId: string | null;
+  sceneCount: number;
+  previousSceneDate: string | null;
+  previousCloudCoverPct: number | null;
+  retrievedAt: string;
   tileAssetUrl: string | null;
-  unavailableMessage: string | null;
+  unavailableReason: string | null;
 }
 
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
@@ -143,12 +151,21 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
   const wildfireLng = wildfireCoords?.[0];
   const wildfireLat = wildfireCoords?.[1];
+  const isProvincialFarm = useMemo(() => isProvincialFarmProperties(feature), [feature]);
+  const [wildfireRetryTick, setWildfireRetryTick] = useState(0);
+  const [ndviRetryTick, setNdviRetryTick] = useState(0);
+
+  const ndviBbox = useMemo(
+    () => computeFeatureBboxLngLat(feature?.geometry as any, wildfireCoords),
+    [feature?.geometry, wildfireCoords]
+  );
+  const ndviBboxParam = ndviBbox ? ndviBbox.map((n) => n.toFixed(6)).join(',') : null;
 
   const { data: wildfireAssessment, isLoading: isWildfireLoading } =
     useParcelAsyncFetch<EnvironmentalRiskResult>({
       parcelKey,
       enabled: Boolean(wildfireCoords && sg26Code),
-      deps: [sg26Code, wildfireLng, wildfireLat],
+      deps: [sg26Code, wildfireLng, wildfireLat, wildfireRetryTick],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
         const res = await fetch('/api/environmental/risk', {
@@ -170,76 +187,86 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
     error: ndviError,
   } = useParcelAsyncFetch<ParcelNdviSummary>({
     parcelKey,
-    enabled: Boolean(wildfireCoords),
-    deps: [wildfireLng, wildfireLat],
+    enabled: Boolean(ndviBboxParam),
+    deps: [ndviBboxParam, wildfireLng, wildfireLat, ndviRetryTick],
     fetcher: async (signal) => {
-      if (!wildfireCoords) return null;
-      const [lng, lat] = wildfireCoords;
-      const delta = 0.01;
-      const bbox = `${(lng - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lng + delta).toFixed(5)},${(lat + delta).toFixed(5)}`;
-      const today = new Date();
-      const ninetyDaysAgo = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000);
-      const dateRange = `${ninetyDaysAgo.toISOString().slice(0, 10)}/${today.toISOString().slice(0, 10)}`;
+      if (!ndviBboxParam) return null;
+      const endDate = new Date();
+      const startDate = new Date(endDate.getTime() - 180 * 24 * 60 * 60 * 1000);
+      const dateParam = `${startDate.toISOString().slice(0, 10)}/${endDate.toISOString().slice(0, 10)}`;
 
       const stacUrl = resolveApiUrl(
-        `/api/raster/stac/ndvi?bbox=${encodeURIComponent(bbox)}&date=${encodeURIComponent(dateRange)}&maxCloudCover=15`
+        `/api/raster/stac/ndvi?bbox=${encodeURIComponent(ndviBboxParam)}&date=${encodeURIComponent(dateParam)}&maxCloudCover=30`
       );
 
-      let latestScene: NormalizedStacScene | null = null;
+      let scenes: NormalizedStacScene[] = [];
+      let stacUnavailableReason: string | null = null;
+      let retrievedAt = new Date().toISOString();
       try {
         const stacRes = await fetch(stacUrl, { signal });
+        retrievedAt = new Date().toISOString();
         if (stacRes.ok) {
-          const payload = (await stacRes.json()) as { scenes?: NormalizedStacScene[] };
-          if (Array.isArray(payload?.scenes) && payload.scenes.length > 0) {
-            latestScene = payload.scenes[0];
+          const payload = (await stacRes.json()) as { scenes?: NormalizedStacScene[] } | null;
+          scenes = Array.isArray(payload?.scenes) ? payload.scenes : [];
+          if (scenes.length === 0) {
+            stacUnavailableReason =
+              'No cloud-cleared Sentinel-2 L2A scenes matched this parcel in the last 180 days.';
           }
+        } else {
+          stacUnavailableReason = `Sentinel-2 STAC service returned HTTP ${stacRes.status}.`;
         }
       } catch (err) {
         if (signal.aborted) throw err;
       }
 
-      // Fetch parcel-level NDVI metric from property-dossier when authenticated
+      const latestScene = scenes[0] ?? null;
+      const previousScene = scenes[1] ?? null;
+
+      // Fetch parcel-level NDVI metric from property-dossier when coordinates are present
       let parcelNdvi: number | null = null;
       let dossierSceneDate: string | null = null;
       let dossierCloudCover: number | null = null;
-      try {
-        const token = await auth.currentUser?.getIdToken().catch(() => null);
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        const dossierRes = await fetch(resolveApiUrl('/api/context/property-dossier'), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            erfNumber: feature?.erfNumber || feature?.id || 'UNKNOWN',
-            coordinates: [lng, lat],
-            address: feature?.address || '',
-            suburb: feature?.suburb || 'City of Cape Town',
-            zoningCode: feature?.zoning || 'R1',
-            marketValuationZar: feature?.lastValuation || 0,
-          }),
-          signal,
-        });
-        if (dossierRes.ok) {
-          const dossier = (await dossierRes.json()) as {
-            environmentalContext?: {
-              earthObservation?: {
-                ndvi?: number;
-                sceneDate?: string;
-                cloudCoverPercent?: number;
-              } | null;
+      if (wildfireCoords) {
+        const [lng, lat] = wildfireCoords;
+        try {
+          const token = await auth.currentUser?.getIdToken().catch(() => null);
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (token) headers['Authorization'] = `Bearer ${token}`;
+          const dossierRes = await fetch(resolveApiUrl('/api/context/property-dossier'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              erfNumber: feature?.erfNumber || feature?.id || 'UNKNOWN',
+              coordinates: [lng, lat],
+              address: feature?.address || '',
+              suburb: feature?.suburb || 'City of Cape Town',
+              zoningCode: feature?.zoning || 'R1',
+              marketValuationZar: feature?.lastValuation || 0,
+            }),
+            signal,
+          });
+          if (dossierRes.ok) {
+            const dossier = (await dossierRes.json()) as {
+              environmentalContext?: {
+                earthObservation?: {
+                  ndvi?: number;
+                  sceneDate?: string;
+                  cloudCoverPercent?: number;
+                } | null;
+              };
             };
-          };
-          const eo = dossier?.environmentalContext?.earthObservation;
-          if (eo && typeof eo.ndvi === 'number' && Number.isFinite(eo.ndvi)) {
-            parcelNdvi = eo.ndvi;
+            const eo = dossier?.environmentalContext?.earthObservation;
+            if (eo && typeof eo.ndvi === 'number' && Number.isFinite(eo.ndvi)) {
+              parcelNdvi = eo.ndvi;
+            }
+            if (eo?.sceneDate) dossierSceneDate = eo.sceneDate;
+            if (typeof eo?.cloudCoverPercent === 'number' && Number.isFinite(eo.cloudCoverPercent)) {
+              dossierCloudCover = eo.cloudCoverPercent;
+            }
           }
-          if (eo?.sceneDate) dossierSceneDate = eo.sceneDate;
-          if (typeof eo?.cloudCoverPercent === 'number' && Number.isFinite(eo.cloudCoverPercent)) {
-            dossierCloudCover = eo.cloudCoverPercent;
-          }
+        } catch (err) {
+          if (signal.aborted) throw err;
         }
-      } catch (err) {
-        if (signal.aborted) throw err;
       }
 
       const sceneDate = latestScene?.acquisitionDate ?? dossierSceneDate;
@@ -251,10 +278,15 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         sceneDate,
         cloudCoverPct,
         sceneId: latestScene?.id ?? null,
+        sceneCount: scenes.length,
+        previousSceneDate: previousScene?.acquisitionDate ?? null,
+        previousCloudCoverPct: previousScene?.cloudCoverPercent ?? null,
+        retrievedAt: latestScene?.provenance?.retrievedAt ?? retrievedAt,
         tileAssetUrl,
-        unavailableMessage:
+        unavailableReason:
           parcelNdvi === null
-            ? 'Live Sentinel-2 NDVI metrics are temporarily unavailable for this parcel.'
+            ? (stacUnavailableReason ??
+              'Live Sentinel-2 NDVI metrics are temporarily unavailable for this parcel.')
             : null,
       };
     },
@@ -295,10 +327,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         }
       />
 
-      {/* Wildfire Exposure & Fynbos WUI Screener */}
+      {/* Wildfire Exposure & Veld / WUI Screener */}
       <WildfireRiskCard
         assessment={wildfireAssessment}
         isLoading={isWildfireLoading}
+        isProvincialFarm={isProvincialFarm}
+        onRetry={() => setWildfireRetryTick((n) => n + 1)}
       />
 
       {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
@@ -307,11 +341,21 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         sceneDate={ndviSummary?.sceneDate ?? null}
         cloudCoverPct={ndviSummary?.cloudCoverPct ?? null}
         sceneId={ndviSummary?.sceneId ?? null}
-        isLoading={isNdviLoading}
+        sceneCount={ndviSummary?.sceneCount ?? null}
+        previousSceneDate={ndviSummary?.previousSceneDate ?? null}
+        previousCloudCoverPct={ndviSummary?.previousCloudCoverPct ?? null}
+        retrievedAt={ndviSummary?.retrievedAt ?? null}
+        isProvincialFarm={isProvincialFarm}
         isUnavailable={!isNdviLoading && (Boolean(ndviError) || ndviSummary?.ndviScore == null)}
-        unavailableMessage={ndviSummary?.unavailableMessage ?? ndviError?.message ?? null}
+        unavailableReason={
+          !ndviBboxParam
+            ? 'Valid EPSG:4326 parcel coordinates are required to query Sentinel-2 STAC scenes.'
+            : (ndviSummary?.unavailableReason ?? ndviError?.message ?? null)
+        }
+        onRetry={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
         isLayerActive={isNdviLayerActive}
         onToggleLayer={handleToggleNdviLayer}
+        isLoading={isNdviLoading}
       />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
