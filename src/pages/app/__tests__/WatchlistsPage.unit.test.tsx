@@ -79,7 +79,18 @@ interface DomHarness {
     options?: {
       suburbFetcher?: () => Promise<string[]>;
       onMapNavigate?: (url: string) => void;
-      monitorRunner?: (watchlistId: string) => Promise<{ checkedWatchlists: number; createdMatchLogs: number }>;
+      monitorRunner?: (watchlistId: string) => Promise<{
+        checkedWatchlists: number;
+        createdMatchLogs: number;
+        results?: Array<{
+          watchlistId: string;
+          skipped: boolean;
+          skipReason?: string;
+          baselineInitialized?: boolean;
+          createdMatchLogs: number;
+          upstreamErrors?: string[];
+        }>;
+      }>;
     }
   ) => Promise<void>;
   unmount: () => Promise<void>;
@@ -798,7 +809,7 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     });
   });
 
-  it('saves a watchlist with a valid EPSG:4326 bbox, rejects Null-Island bbox, and triggers manual Check Now', async () => {
+  it('saves a watchlist with a valid EPSG:4326 bbox in the unified spatial section, rejects Null-Island bbox, and triggers manual Check Now', async () => {
     const createdCalls: Array<{ name: string; filters: Record<string, unknown>; alertsEnabled: boolean }> = [];
     const checkedWatchlistIds: string[] = [];
 
@@ -821,7 +832,11 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       await h.mountPage(hook, 80, {
         monitorRunner: async (watchlistId) => {
           checkedWatchlistIds.push(watchlistId);
-          return { checkedWatchlists: 1, createdMatchLogs: 2 };
+          return {
+            checkedWatchlists: 1,
+            createdMatchLogs: 2,
+            results: [{ watchlistId, skipped: false, createdMatchLogs: 2, upstreamErrors: [] }],
+          };
         },
       });
 
@@ -831,6 +846,9 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       await h.click(newBtn);
 
       await h.setInputValue(h.doc.querySelector('#watchlist-name'), 'Atlantic Seaboard AOI');
+
+      // Select bbox mode from the single unified AOI geometry selector
+      await h.setInputValue(h.doc.querySelector('#watchlist-aoi-mode'), 'bbox');
 
       // Enter Null-Island bbox -> should show validation alert and NOT call createWatchlist
       await h.setInputValue(h.doc.querySelector('#watchlist-min-lng'), '-0.00001');
@@ -846,22 +864,147 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       const alertEl = h.doc.querySelector('[role="alert"]');
       assert.ok(alertEl?.textContent?.includes('Null-Island'), 'Expected Null-Island validation error');
 
-      // Enter valid Cape Town bbox -> saves with bbox tuple and externalRegisters
+      // Enter valid Cape Town bbox and select canonical registers -> saves canonical spatialAoi & monitoredRegisters
       await h.setInputValue(h.doc.querySelector('#watchlist-min-lng'), '18.36');
       await h.setInputValue(h.doc.querySelector('#watchlist-min-lat'), '-33.97');
       await h.setInputValue(h.doc.querySelector('#watchlist-max-lng'), '18.40');
       await h.setInputValue(h.doc.querySelector('#watchlist-max-lat'), '-33.93');
+      await h.click(h.doc.querySelector('#watchlist-register-building_plans'));
+      await h.click(h.doc.querySelector('#watchlist-register-coct_property_zoning'));
       await h.click(saveBtn);
 
       assert.equal(createdCalls.length, 1, 'Valid bbox watchlist should be saved');
-      assert.deepEqual(createdCalls[0].filters.bbox, [18.36, -33.97, 18.4, -33.93]);
-      assert.deepEqual(createdCalls[0].filters.externalRegisters, ['building_plans', 'zoning']);
+      assert.deepEqual(createdCalls[0].filters.spatialAoi, {
+        type: 'bbox',
+        bbox: [18.36, -33.97, 18.4, -33.93],
+      });
+      assert.deepEqual(createdCalls[0].filters.monitoredRegisters, [
+        'building_plans',
+        'coct_property_zoning',
+      ]);
 
       // Trigger manual Check Now on first watchlist
       const checkBtn = h.doc.querySelector('button[aria-label="Check Camps Bay Luxury now"]');
       assert.ok(checkBtn, 'Expected Check Now button on watchlist card');
       await h.click(checkBtn);
       assert.deepEqual(checkedWatchlistIds, ['wl-1']);
+    });
+  });
+
+  it('upgrades legacy filters.bbox & externalRegisters on edit and surfaces explicit skip, baseline, and upstream error toasts on Check Now', async () => {
+    const updates: Array<{ id: string; data: Partial<Watchlist> }> = [];
+    const legacyWatchlist: Watchlist = {
+      id: 'wl-legacy-bbox',
+      ownerUid: 'user-1',
+      name: 'Legacy Bbox Watchlist',
+      alertsEnabled: true,
+      filters: {
+        bbox: [18.36, -33.97, 18.40, -33.93],
+        externalRegisters: ['building_plans', 'zoning'],
+      },
+    };
+
+    const hook = makeWatchlistsHook({
+      watchlists: [legacyWatchlist],
+      updateWatchlist: async (id, data) => {
+        updates.push({ id, data });
+      },
+    });
+
+    let nextRunResponse: {
+      checkedWatchlists: number;
+      createdMatchLogs: number;
+      results: Array<{
+        watchlistId: string;
+        skipped: boolean;
+        skipReason?: string;
+        baselineInitialized?: boolean;
+        createdMatchLogs: number;
+        upstreamErrors?: string[];
+      }>;
+    } = {
+      checkedWatchlists: 0,
+      createdMatchLogs: 0,
+      results: [{ watchlistId: 'wl-legacy-bbox', skipped: true, skipReason: 'no_spatial_area', createdMatchLogs: 0 }],
+    };
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        monitorRunner: async () => nextRunResponse,
+      });
+
+      // Edit legacy bbox watchlist -> opens in bbox mode with canonical registers prechecked
+      await h.click(h.doc.querySelector('button[aria-label="Edit watchlist Legacy Bbox Watchlist"]'));
+      const aoiSelect = h.doc.querySelector('#watchlist-aoi-mode') as HTMLSelectElement;
+      assert.equal(aoiSelect.value, 'bbox');
+      assert.equal((h.doc.querySelector('#watchlist-min-lng') as HTMLInputElement).value, '18.36');
+      assert.equal((h.doc.querySelector('#watchlist-register-building_plans') as HTMLInputElement).checked, true);
+      assert.equal((h.doc.querySelector('#watchlist-register-coct_property_zoning') as HTMLInputElement).checked, true);
+
+      // Save upgrades to canonical spatialAoi & monitoredRegisters without legacy filters.bbox
+      await h.click(h.findButtonByText('Update Watchlist'));
+      assert.equal(updates.length, 1);
+      assert.deepEqual(updates[0].data.spatialAoi, {
+        type: 'bbox',
+        bbox: [18.36, -33.97, 18.4, -33.93],
+      });
+      assert.deepEqual(updates[0].data.monitoredRegisters, ['building_plans', 'coct_property_zoning']);
+      assert.equal(updates[0].data.filters?.bbox, undefined);
+
+      // Check Now -> skipped toast
+      const checkBtn = h.doc.querySelector('button[aria-label="Check Legacy Bbox Watchlist now"]');
+      await h.click(checkBtn);
+      assert.ok(
+        h.doc.body.textContent?.includes('Watchlist check skipped'),
+        'Expected explicit skipped toast title',
+      );
+      assert.ok(
+        h.doc.body.textContent?.includes('Add a bounding box, radius, or polygon area'),
+        'Expected explicit skip reason guidance',
+      );
+
+      // Check Now -> upstream error toast
+      nextRunResponse = {
+        checkedWatchlists: 1,
+        createdMatchLogs: 0,
+        results: [
+          {
+            watchlistId: 'wl-legacy-bbox',
+            skipped: false,
+            createdMatchLogs: 0,
+            upstreamErrors: ['building_plans: CoCT upstream HTTP 504'],
+          },
+        ],
+      };
+      await h.click(checkBtn);
+      assert.ok(
+        h.doc.body.textContent?.includes('upstream errors'),
+        'Expected upstream error toast title',
+      );
+      assert.ok(
+        h.doc.body.textContent?.includes('504'),
+        'Expected upstream error details in toast',
+      );
+
+      // Check Now -> baseline initialized toast
+      nextRunResponse = {
+        checkedWatchlists: 1,
+        createdMatchLogs: 0,
+        results: [
+          {
+            watchlistId: 'wl-legacy-bbox',
+            skipped: false,
+            baselineInitialized: true,
+            createdMatchLogs: 0,
+            upstreamErrors: [],
+          },
+        ],
+      };
+      await h.click(checkBtn);
+      assert.ok(
+        h.doc.body.textContent?.includes('Monitoring baseline initialized'),
+        'Expected baseline initialization toast',
+      );
     });
   });
 });

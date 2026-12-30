@@ -35,6 +35,10 @@
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified SpatialAoi to support bounding boxes (`type: 'bbox'`),
+ *     radius, and polygon geometries; added canonical register normalization
+ *     helpers mapping legacy `zoning` -> `coct_property_zoning` and legacy
+ *     `filters.bbox` -> `{ type: 'bbox', bbox }` on read.
  *   - 2026-12-29: Extended WatchlistFilters with optional EPSG:4326 `bbox` tuple
  *     and `externalRegisters` (`building_plans`, `zoning`), and extended MatchLog
  *     with `sourceRegister`, `changeSummary`, `retrievedAt`, and `changeHash`.
@@ -66,6 +70,8 @@ import {
   isNullIsland,
   isValidLatitude,
   isValidLongitude,
+  validateWgs84Bbox,
+  type Wgs84Bbox,
 } from '../utils/coordinateGuards';
 
 export type MonitoredRegister =
@@ -74,7 +80,20 @@ export type MonitoredRegister =
   | 'coct_property_zoning'
   | 'erf_valuations';
 
+export const CANONICAL_MONITORED_REGISTERS: readonly MonitoredRegister[] = [
+  'building_plans',
+  'hpoz_gazette',
+  'coct_property_zoning',
+  'erf_valuations',
+] as const;
+
 export type MonitoringCadence = 'daily' | 'weekly' | 'paused';
+
+export interface BboxSpatialAoi {
+  type: 'bbox';
+  /** EPSG:4326 [minLng, minLat, maxLng, maxLat] */
+  bbox: Wgs84Bbox;
+}
 
 export interface PolygonSpatialAoi {
   type: 'polygon';
@@ -90,7 +109,7 @@ export interface RadiusSpatialAoi {
   radiusMeters: number;
 }
 
-export type SpatialAoi = PolygonSpatialAoi | RadiusSpatialAoi;
+export type SpatialAoi = BboxSpatialAoi | PolygonSpatialAoi | RadiusSpatialAoi;
 
 export const MONITORED_REGISTER_LABELS: Record<MonitoredRegister, string> = {
   building_plans: 'Building Plan Approvals',
@@ -98,6 +117,61 @@ export const MONITORED_REGISTER_LABELS: Record<MonitoredRegister, string> = {
   coct_property_zoning: 'Property & Zoning',
   erf_valuations: 'ERF Valuations',
 };
+
+const CANONICAL_REGISTER_SET = new Set<string>(CANONICAL_MONITORED_REGISTERS);
+
+export function normalizeMonitoredRegister(raw: unknown): MonitoredRegister | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed === 'zoning') return 'coct_property_zoning';
+  if (CANONICAL_REGISTER_SET.has(trimmed)) {
+    return trimmed as MonitoredRegister;
+  }
+  return null;
+}
+
+export function normalizeMonitoredRegisters(raw: unknown): MonitoredRegister[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<MonitoredRegister>();
+  for (const item of raw) {
+    const normalized = normalizeMonitoredRegister(item);
+    if (normalized) seen.add(normalized);
+  }
+  return Array.from(seen);
+}
+
+export function formatMonitoredRegisterLabel(sourceRegister?: string): string | null {
+  if (!sourceRegister) return null;
+  const normalized = normalizeMonitoredRegister(sourceRegister);
+  if (normalized) {
+    return MONITORED_REGISTER_LABELS[normalized];
+  }
+  return sourceRegister;
+}
+
+export function normalizeWatchlistSpatialAoi(wl: Pick<Watchlist, 'spatialAoi' | 'filters'>): SpatialAoi | undefined {
+  const direct = wl.spatialAoi ?? wl.filters?.spatialAoi;
+  if (direct) return direct;
+  if (wl.filters?.bbox && Array.isArray(wl.filters.bbox) && wl.filters.bbox.length === 4) {
+    return { type: 'bbox', bbox: wl.filters.bbox };
+  }
+  return undefined;
+}
+
+export function normalizeWatchlistMonitoredRegisters(
+  wl: Pick<Watchlist, 'monitoredRegisters' | 'filters'>
+): MonitoredRegister[] {
+  if (wl.monitoredRegisters && wl.monitoredRegisters.length > 0) {
+    return normalizeMonitoredRegisters(wl.monitoredRegisters);
+  }
+  if (wl.filters?.monitoredRegisters && wl.filters.monitoredRegisters.length > 0) {
+    return normalizeMonitoredRegisters(wl.filters.monitoredRegisters);
+  }
+  if (wl.filters?.externalRegisters && wl.filters.externalRegisters.length > 0) {
+    return normalizeMonitoredRegisters(wl.filters.externalRegisters);
+  }
+  return [];
+}
 
 export const MONITORING_CADENCE_LABELS: Record<MonitoringCadence, string> = {
   daily: 'Daily',
@@ -112,6 +186,14 @@ export function validateSpatialAoiInput(aoi: SpatialAoi | undefined): {
   error?: string;
 } {
   if (!aoi) {
+    return { valid: true };
+  }
+
+  if (aoi.type === 'bbox') {
+    const check = validateWgs84Bbox(aoi.bbox, NULL_ISLAND_EPSILON_1E4);
+    if (!check.valid) {
+      return { valid: false, error: check.reason };
+    }
     return { valid: true };
   }
 
@@ -161,7 +243,7 @@ export function validateSpatialAoiInput(aoi: SpatialAoi | undefined): {
     return { valid: true };
   }
 
-  return { valid: false, error: 'Area of interest must be a polygon or radius.' };
+  return { valid: false, error: 'Area of interest must be a bounding box, polygon, or radius.' };
 }
 
 export type WatchlistExternalRegister = 'building_plans' | 'zoning';

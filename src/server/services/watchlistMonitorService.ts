@@ -2,27 +2,30 @@
  * ============================================================
  * FILE: src/server/services/watchlistMonitorService.ts
  * PURPOSE:
- *   Server-side spatial watchlist monitoring service that polls live City of
- *   Cape Town Building Plan Approvals and Property/Zoning FeatureServers
- *   within a watchlist's validated EPSG:4326 bounding box, computes
- *   deterministic SHA-256 change hashes persisted in
- *   `watchlist_monitor_state/{watchlistId}`, and writes deduplicated unread
- *   `match_logs` entries via Firebase Admin SDK with source provenance.
+ *   Server-side spatial watchlist monitoring service backing Express routes
+ *   (`POST /api/watchlists/monitor/run` and `POST /api/watchlists/monitor/batch`).
+ *   Delegates all AOI validation, register normalization, CoCT/ERF polling,
+ *   deterministic 64-character SHA-256 `changeHash` diffing, and snapshot
+ *   persistence (`watchlist_monitor_snapshots`) to the shared monitoring core
+ *   (`functions/src/spatialMonitoringCore.ts`).
  *
  * RESPONSIBILITIES:
- *   - Validate EPSG:4326 bounding boxes via coordinateGuards (rejecting
- *     degenerate, out-of-range, and Null-Island extents).
- *   - Enforce ownerUid scoping and verify `/users/{ownerUid}.tenantId` before
- *     attaching tenantId or matching tenant-scoped erfs.
- *   - Query CoCT Building Plan Approvals via developmentPrecedentService and
- *     CoCT Property/Zoning via arcGisQuery using esriGeometryEnvelope
- *     (inSR=4326, outSR=4326) with an 8-second upstream timeout.
- *   - Persist per-watchlist change hashes in `watchlist_monitor_state/{watchlistId}`
- *     so repeated runs with unchanged upstream records create zero duplicates.
- *   - Support single-user on-demand runs and bounded cursor-paginated batch runs.
+ *   - Enforce ownerUid scoping (HTTP 403 cross-user, HTTP 404 missing) and
+ *     verify `/users/{ownerUid}.tenantId` fail-closed before reading tenant
+ *     `erfs` or attaching `tenantId` to `match_logs`.
+ *   - Support bounding-box, radius, and polygon SpatialAoi geometries plus
+ *     legacy `filters.bbox` and `filters.externalRegisters` (`zoning` ->
+ *     `coct_property_zoning`) normalization.
+ *   - Share canonical `watchlist_monitor_snapshots/{watchlistId}__{register}`
+ *     baselines and 64-character SHA-256 hashes with `scheduledSpatialMonitoringAgent`
+ *     so manual and scheduled runs produce zero duplicate `match_logs`.
+ *   - Provide cursor-paginated Firestore reads for batch watchlists, tenant
+ *     `erfs`, and existing `match_logs` hashes.
  *
  * ARCHITECTURE ROLE:
- *   Domain orchestration layer invoked by `src/server/routes/watchlistMonitorRoutes.ts`.
+ *   Thin Express orchestration and Firestore store adapter over
+ *   `functions/src/spatialMonitoringCore.ts`, invoked by
+ *   `src/server/routes/watchlistMonitorRoutes.ts`.
  *
  * KEY ELEMENTS:
  *   - runUserWatchlistMonitor()
@@ -31,41 +34,51 @@
  *   - WatchlistMonitorValidationError / WatchlistMonitorForbiddenError / WatchlistMonitorNotFoundError
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
  *   - firebase-admin/firestore (Firestore type)
- *   - ../../utils/coordinateGuards (validateWgs84Bbox, Wgs84Bbox)
- *   - ../../services/planning/developmentPrecedentService (queryBuildingPlanApprovalsInBbox)
- *   - ../../agent-core/tools/arcGisQuery (COCT_FEATURE_ENDPOINTS, queryFeatureServer)
+ *   - ../../../functions/src/spatialMonitoringCore.ts
+ *   - ../../../functions/src/spatialMonitoringGeometry.ts
  *
  * DATA FLOW:
  *   Input:  authenticated ownerUid (or batch cursor/limit), watchlist docs,
- *           optional bbox/externalRegisters overrides, upstream CoCT responses
- *   Output: persisted `watchlist_monitor_state/{watchlistId}`, deduplicated
+ *           optional spatialAoi/bbox/monitoredRegisters overrides, upstream CoCT responses
+ *   Output: persisted `watchlist_monitor_snapshots/{snapshotId}`, deduplicated
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified onto `functions/src/spatialMonitoringCore.ts` and
+ *     `watchlist_monitor_snapshots` so Express and Cloud Functions share one
+ *     engine, 64-char SHA-256 hashes, all 4 canonical registers, and bbox/radius/polygon AOIs.
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
  *   - Never trust client-supplied ownerUid or tenantId; always resolve owner
  *     tenant membership from `/users/{ownerUid}`.
- *   - Keep upstream timeouts bounded at 8,000 ms so Express workers never stall.
+ *   - Keep upstream timeouts bounded at 8,000–12,000 ms so Express workers never stall.
  * ============================================================
  */
 
-import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { validateWgs84Bbox, type Wgs84Bbox } from '../../utils/coordinateGuards.ts';
 import {
-  queryBuildingPlanApprovalsInBbox,
-  type BuildingPlanBboxRecord,
-} from '../../services/planning/developmentPrecedentService.ts';
+  COCT_MONITORING_ENDPOINTS,
+  DEFAULT_ERFS_PAGE_SIZE,
+  DEFAULT_EXISTING_HASHES_PAGE_SIZE,
+  FIRESTORE_BATCH_WRITE_LIMIT,
+  MAX_RESULT_RECORD_COUNT,
+  clampTimeoutMs,
+  evaluateWatchlistMonitoring,
+  type MonitorSnapshotDoc,
+  type PaginatedDocsResult,
+  type SpatialErfDoc,
+  type SpatialMonitoringDbAdapter,
+} from '../../../functions/src/spatialMonitoringCore.ts';
 import {
-  COCT_FEATURE_ENDPOINTS,
-  queryFeatureServer,
-} from '../../agent-core/tools/arcGisQuery.ts';
+  validateSpatialAoi,
+  type MonitoredRegister,
+  type MonitoringCadence,
+  type SpatialAoi,
+} from '../../../functions/src/spatialMonitoringGeometry.ts';
 
-export type WatchlistRegisterName = 'building_plans' | 'zoning';
+export type WatchlistRegisterName = MonitoredRegister;
 
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
@@ -98,6 +111,9 @@ export class WatchlistMonitorNotFoundError extends Error {
 export interface StoredWatchlistFilters {
   bbox?: unknown;
   externalRegisters?: unknown;
+  spatialAoi?: SpatialAoi;
+  monitoredRegisters?: MonitoredRegister[];
+  monitoringCadence?: MonitoringCadence;
   allotmentArea?: string;
   allotmentAreas?: string[];
   zoning?: string;
@@ -110,15 +126,13 @@ export interface StoredWatchlist {
   ownerUid: string;
   name: string;
   alertsEnabled: boolean;
+  spatialAoi?: SpatialAoi;
+  monitoredRegisters?: MonitoredRegister[];
+  monitoringCadence?: MonitoringCadence;
   filters: StoredWatchlistFilters;
 }
 
-export interface WatchlistMonitorStateDoc {
-  watchlistId: string;
-  ownerUid: string;
-  lastCheckedAt: string;
-  recordHashes: Record<string, string>;
-}
+export type WatchlistMonitorSnapshotDoc = MonitorSnapshotDoc;
 
 export interface MonitorMatchLogEntry {
   watchlistId: string;
@@ -128,7 +142,7 @@ export interface MonitorMatchLogEntry {
   allotmentArea: string;
   matchedAt: string;
   read: false;
-  sourceRegister: WatchlistRegisterName;
+  sourceRegister: MonitoredRegister;
   changeSummary: string;
   retrievedAt: string;
   changeHash: string;
@@ -142,8 +156,14 @@ export interface WatchlistMonitorStore {
     cursor?: string,
   ) => Promise<{ watchlists: StoredWatchlist[]; nextCursor: string | null }>;
   getUserTenantId: (ownerUid: string) => Promise<string | null>;
-  getMonitorState: (watchlistId: string) => Promise<WatchlistMonitorStateDoc | null>;
-  saveMonitorState: (state: WatchlistMonitorStateDoc) => Promise<void>;
+  getSnapshot: (snapshotId: string) => Promise<MonitorSnapshotDoc | null>;
+  saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) => Promise<void>;
+  listErfsForTenantPage?: (
+    tenantId: string | null,
+    limit: number,
+    cursor?: string,
+  ) => Promise<PaginatedDocsResult<SpatialErfDoc>>;
+  getExistingChangeHashes?: (watchlistId: string) => Promise<Set<string>>;
   commitMatchLogs: (entries: MonitorMatchLogEntry[]) => Promise<void>;
 }
 
@@ -152,6 +172,9 @@ export interface WatchlistMonitorDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  maxResultRecordCount?: number;
+  erfPageSize?: number;
+  endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
 }
 
 export interface WatchlistCheckResult {
@@ -159,7 +182,8 @@ export interface WatchlistCheckResult {
   ownerUid: string;
   skipped: boolean;
   skipReason?: string;
-  registersChecked: WatchlistRegisterName[];
+  baselineInitialized: boolean;
+  registersChecked: MonitoredRegister[];
   createdMatchLogs: number;
   upstreamErrors: string[];
 }
@@ -167,7 +191,9 @@ export interface WatchlistCheckResult {
 export interface UserMonitorRunRequest {
   ownerUid: string;
   watchlistId?: string;
+  spatialAoi?: unknown;
   bbox?: unknown;
+  monitoredRegisters?: unknown;
   externalRegisters?: unknown;
 }
 
@@ -190,379 +216,40 @@ export interface BatchMonitorRunSummary {
   errors: Array<{ watchlistId: string; error: string }>;
 }
 
-function sha256Hex(payload: unknown): string {
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-}
-
-function parseExternalRegisters(raw: unknown): WatchlistRegisterName[] {
-  if (!Array.isArray(raw)) {
-    return ['building_plans', 'zoning'];
-  }
-  const valid = new Set<WatchlistRegisterName>();
-  for (const item of raw) {
-    if (item === 'building_plans' || item === 'zoning') {
-      valid.add(item);
-    }
-  }
-  return valid.size > 0 ? Array.from(valid) : ['building_plans', 'zoning'];
-}
-
-function normalizeText(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function matchesAllotmentFilter(filters: StoredWatchlistFilters, suburb: string): boolean {
-  const targets: string[] = [];
-  if (typeof filters.allotmentArea === 'string' && filters.allotmentArea.trim()) {
-    targets.push(filters.allotmentArea.trim().toLowerCase());
-  }
-  if (Array.isArray(filters.allotmentAreas)) {
-    for (const area of filters.allotmentAreas) {
-      if (typeof area === 'string' && area.trim()) {
-        targets.push(area.trim().toLowerCase());
-      }
-    }
-  }
-  if (targets.length === 0) return true;
-  const candidate = suburb.trim().toLowerCase();
-  if (!candidate || candidate === 'unknown') return true;
-  return targets.some((t) => candidate === t || candidate.includes(t) || t.includes(candidate));
-}
-
-function matchesZoningFilter(filters: StoredWatchlistFilters, zoningValue: string): boolean {
-  const targets: string[] = [];
-  if (typeof filters.zoning === 'string' && filters.zoning.trim()) {
-    targets.push(filters.zoning.trim().toLowerCase());
-  }
-  if (Array.isArray(filters.zonings)) {
-    for (const z of filters.zonings) {
-      if (typeof z === 'string' && z.trim()) {
-        targets.push(z.trim().toLowerCase());
-      }
-    }
-  }
-  if (targets.length === 0) return true;
-  const candidate = zoningValue.trim().toLowerCase();
-  if (!candidate) return false;
-  return targets.some((t) => candidate.includes(t));
-}
-
-function buildBuildingPlanSummary(record: BuildingPlanBboxRecord, isUpdate: boolean): string {
-  const action = isUpdate ? 'Updated building plan' : 'New building plan';
-  const stageLabel = record.approvalDate
-    ? `approved ${record.approvalDate}`
-    : record.submissionDate
-      ? `submitted ${record.submissionDate}`
-      : record.stage;
-  const work = record.workDescription || record.caseType || 'Building work';
-  return `${action} (${record.caseId}): ${work} — ${stageLabel}`;
-}
-
-interface DetectedRegisterChange {
-  key: string;
-  hash: string;
-  erfNumber: string;
-  allotmentArea: string;
-  sourceRegister: WatchlistRegisterName;
-  changeSummary: string;
-  retrievedAt: string;
-}
-
-async function detectBuildingPlanChanges(
-  bbox: Wgs84Bbox,
-  filters: StoredWatchlistFilters,
-  previousHashes: Record<string, string>,
-  deps: { fetchImpl?: typeof fetch; now: () => Date; timeoutMs: number },
-): Promise<{
-  changes: DetectedRegisterChange[];
-  nextHashes: Record<string, string>;
-  upstreamError?: string;
-}> {
-  const result = await queryBuildingPlanApprovalsInBbox(bbox, {
-    fetchImpl: deps.fetchImpl,
-    now: deps.now,
-    timeoutMs: deps.timeoutMs,
-  });
-
-  if (result.unavailableReason) {
-    return {
-      changes: [],
-      nextHashes: {},
-      upstreamError: `building_plans:${result.unavailableReason}`,
-    };
-  }
-
-  const changes: DetectedRegisterChange[] = [];
-  const nextHashes: Record<string, string> = {};
-
-  for (const record of result.records) {
-    if (!matchesAllotmentFilter(filters, record.suburb)) {
-      continue;
-    }
-    const key = `building_plans:${record.caseId}`;
-    const hash = sha256Hex({
-      caseId: record.caseId,
-      erfNumber: record.erfNumber,
-      suburb: record.suburb,
-      stage: record.stage,
-      submissionDate: record.submissionDate,
-      approvalDate: record.approvalDate,
-      commencementDate: record.commencementDate,
-      completionDate: record.completionDate,
-      workDescription: record.workDescription,
-      areaNewWorkSqm: record.areaNewWorkSqm,
-    });
-    nextHashes[key] = hash;
-
-    const prevHash = previousHashes[key];
-    if (prevHash !== hash) {
-      changes.push({
-        key,
-        hash,
-        erfNumber: record.erfNumber,
-        allotmentArea: record.suburb || 'Unknown',
-        sourceRegister: 'building_plans',
-        changeSummary: buildBuildingPlanSummary(record, Boolean(prevHash)),
-        retrievedAt: result.retrievedAt,
-      });
-    }
-  }
-
-  return { changes, nextHashes };
-}
-
-async function detectZoningChanges(
-  bbox: Wgs84Bbox,
-  filters: StoredWatchlistFilters,
-  previousHashes: Record<string, string>,
-  deps: { fetchImpl: typeof fetch; now: () => Date; timeoutMs: number },
-): Promise<{
-  changes: DetectedRegisterChange[];
-  nextHashes: Record<string, string>;
-  upstreamError?: string;
-}> {
-  const retrievedAt = deps.now().toISOString();
-  try {
-    const [zoningFc, parcelsFc] = await Promise.all([
-      queryFeatureServer(
-        COCT_FEATURE_ENDPOINTS.zoning,
-        { bbox, maxFeatures: 100, timeoutMs: deps.timeoutMs },
-        deps.fetchImpl,
-      ),
-      queryFeatureServer(
-        COCT_FEATURE_ENDPOINTS.parcels,
-        {
-          bbox,
-          outFields: ['SL_LAND_PRCL_KEY', 'PRTY_NMBR', 'OFC_SBRB_NAME', 'ZONING'],
-          maxFeatures: 100,
-          timeoutMs: deps.timeoutMs,
-        },
-        deps.fetchImpl,
-      ).catch(() => ({ type: 'FeatureCollection' as const, features: [] })),
-    ]);
-
-    const parcelByKey = new Map<string, { erfNumber: string; suburb: string }>();
-    for (const pf of parcelsFc.features ?? []) {
-      const props = (pf.properties ?? {}) as Record<string, unknown>;
-      const joinKey = normalizeText(props.SL_LAND_PRCL_KEY ?? props.sl_land_prcl_key);
-      const erfNumber = normalizeText(props.PRTY_NMBR ?? props.ERF_NUMBER ?? props.erfNumber);
-      const suburb = normalizeText(props.OFC_SBRB_NAME ?? props.SUBURB ?? props.allotmentArea);
-      if (joinKey && erfNumber) {
-        parcelByKey.set(joinKey, { erfNumber, suburb: suburb || 'Unknown' });
-      }
-    }
-
-    const changes: DetectedRegisterChange[] = [];
-    const nextHashes: Record<string, string> = {};
-
-    for (const feature of zoningFc.features ?? []) {
-      const props = (feature.properties ?? {}) as Record<string, unknown>;
-      const joinKey = normalizeText(props.SL_LAND_PRCL_KEY ?? props.sl_land_prcl_key);
-      const objectId = props.OBJECTID ?? props.objectid ?? feature.id;
-      const zoneCode =
-        normalizeText(props.ZONING_CODE) ||
-        normalizeText(props.CODE) ||
-        normalizeText(props.ZONING) ||
-        normalizeText(props.INT_ZONE_CODE) ||
-        normalizeText(props.LU_IZNG_CD_KEY);
-      const zoneDesc =
-        normalizeText(props.INT_ZONE_DESC) ||
-        normalizeText(props.ZONE_DESC) ||
-        zoneCode ||
-        'Zoning record';
-
-      if (!zoneCode && !zoneDesc) continue;
-      if (!matchesZoningFilter(filters, `${zoneCode} ${zoneDesc}`)) {
-        continue;
-      }
-
-      const linkedParcel = joinKey ? parcelByKey.get(joinKey) : undefined;
-      const erfNumber =
-        normalizeText(props.PRTY_NMBR ?? props.ERF_NUMBER ?? props.erfNumber) ||
-        linkedParcel?.erfNumber ||
-        joinKey ||
-        (objectId != null ? String(objectId) : '');
-      if (!erfNumber) continue;
-
-      const suburb =
-        normalizeText(props.OFC_SBRB_NAME ?? props.SUBURB ?? props.allotmentArea) ||
-        linkedParcel?.suburb ||
-        'Unknown';
-
-      if (!matchesAllotmentFilter(filters, suburb)) {
-        continue;
-      }
-
-      const recordId = joinKey || erfNumber || String(objectId ?? 'unknown');
-      const key = `zoning:${recordId}`;
-      const hash = sha256Hex({
-        recordId,
-        erfNumber,
-        zoneCode,
-        zoneDesc,
-        suburb,
-      });
-      nextHashes[key] = hash;
-
-      const prevHash = previousHashes[key];
-      if (prevHash !== hash) {
-        const label = zoneCode && zoneDesc !== zoneCode ? `${zoneCode} (${zoneDesc})` : zoneDesc;
-        changes.push({
-          key,
-          hash,
-          erfNumber,
-          allotmentArea: suburb,
-          sourceRegister: 'zoning',
-          changeSummary: prevHash
-            ? `Zoning updated to ${label}`
-            : `Zoning change detected: ${label}`,
-          retrievedAt,
-        });
-      }
-    }
-
-    return { changes, nextHashes };
-  } catch (error) {
-    const reason =
-      error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
-        ? 'timeout'
-        : 'upstream_error';
-    return {
-      changes: [],
-      nextHashes: {},
-      upstreamError: `zoning:${reason}`,
-    };
-  }
-}
-
-async function evaluateWatchlist(
-  watchlist: StoredWatchlist,
-  bboxOverride: unknown,
-  registersOverride: unknown,
-  deps: WatchlistMonitorDeps,
-): Promise<WatchlistCheckResult> {
-  const now = deps.now ?? (() => new Date());
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const timeoutMs = deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS;
-
-  const rawBbox = bboxOverride !== undefined ? bboxOverride : watchlist.filters?.bbox;
-  if (rawBbox === undefined || rawBbox === null) {
-    return {
-      watchlistId: watchlist.id,
-      ownerUid: watchlist.ownerUid,
-      skipped: true,
-      skipReason: 'no_bbox',
-      registersChecked: [],
-      createdMatchLogs: 0,
-      upstreamErrors: [],
-    };
-  }
-
-  const bboxValidation = validateWgs84Bbox(rawBbox);
-  if (!bboxValidation.valid) {
-    throw new WatchlistMonitorValidationError(bboxValidation.reason);
-  }
-  const bbox = bboxValidation.bbox;
-
-  const registers = parseExternalRegisters(
-    registersOverride !== undefined ? registersOverride : watchlist.filters?.externalRegisters,
-  );
-
-  // Verify owner tenant membership via /users/{ownerUid} before writing match_logs
-  const verifiedOwnerTenantId = await deps.store.getUserTenantId(watchlist.ownerUid);
-
-  const prevState = await deps.store.getMonitorState(watchlist.id);
-  const previousHashes: Record<string, string> = { ...(prevState?.recordHashes ?? {}) };
-  const mergedHashes: Record<string, string> = { ...previousHashes };
-  const allChanges: DetectedRegisterChange[] = [];
-  const upstreamErrors: string[] = [];
-
-  if (registers.includes('building_plans')) {
-    const bpRes = await detectBuildingPlanChanges(bbox, watchlist.filters ?? {}, previousHashes, {
-      fetchImpl,
-      now,
-      timeoutMs,
-    });
-    if (bpRes.upstreamError) {
-      upstreamErrors.push(bpRes.upstreamError);
-    } else {
-      Object.assign(mergedHashes, bpRes.nextHashes);
-      allChanges.push(...bpRes.changes);
-    }
-  }
-
-  if (registers.includes('zoning')) {
-    const zRes = await detectZoningChanges(bbox, watchlist.filters ?? {}, previousHashes, {
-      fetchImpl,
-      now,
-      timeoutMs,
-    });
-    if (zRes.upstreamError) {
-      upstreamErrors.push(zRes.upstreamError);
-    } else {
-      Object.assign(mergedHashes, zRes.nextHashes);
-      allChanges.push(...zRes.changes);
-    }
-  }
-
-  const matchedAt = now().toISOString();
-  const entries: MonitorMatchLogEntry[] = allChanges.map((change) => {
-    const entry: MonitorMatchLogEntry = {
-      watchlistId: watchlist.id,
-      ownerUid: watchlist.ownerUid,
-      erfNumber: change.erfNumber,
-      allotmentArea: change.allotmentArea,
-      matchedAt,
-      read: false,
-      sourceRegister: change.sourceRegister,
-      changeSummary: change.changeSummary,
-      retrievedAt: change.retrievedAt,
-      changeHash: change.hash,
-    };
-    if (verifiedOwnerTenantId) {
-      entry.tenantId = verifiedOwnerTenantId;
-    }
-    return entry;
-  });
-
-  if (entries.length > 0) {
-    await deps.store.commitMatchLogs(entries);
-  }
-
-  await deps.store.saveMonitorState({
-    watchlistId: watchlist.id,
-    ownerUid: watchlist.ownerUid,
-    lastCheckedAt: matchedAt,
-    recordHashes: mergedHashes,
-  });
-
+function storeToCoreAdapter(store: WatchlistMonitorStore): SpatialMonitoringDbAdapter {
   return {
-    watchlistId: watchlist.id,
-    ownerUid: watchlist.ownerUid,
-    skipped: false,
-    registersChecked: registers,
-    createdMatchLogs: entries.length,
-    upstreamErrors,
+    getUserDoc: async (uid: string) => {
+      const tenantId = await store.getUserTenantId(uid);
+      return {
+        exists: true,
+        data: () => (tenantId ? { tenantId } : {}),
+      };
+    },
+    getSnapshot: (snapshotId: string) => store.getSnapshot(snapshotId),
+    saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) =>
+      store.saveSnapshot(snapshotId, snapshot),
+    listErfsForTenantPage: store.listErfsForTenantPage
+      ? (tenantId: string | null, limit: number, cursor?: string) =>
+          store.listErfsForTenantPage!(tenantId, limit, cursor)
+      : async () => ({ docs: [], nextCursor: null }),
+    getExistingChangeHashes: store.getExistingChangeHashes
+      ? (watchlistId: string) => store.getExistingChangeHashes!(watchlistId)
+      : async () => new Set<string>(),
+    commitMatchLogs: async (entries: Array<Record<string, unknown>>) => {
+      await store.commitMatchLogs(entries as unknown as MonitorMatchLogEntry[]);
+    },
+  };
+}
+
+function storedWatchlistToRecord(wl: StoredWatchlist): Record<string, unknown> {
+  return {
+    ownerUid: wl.ownerUid,
+    name: wl.name,
+    alertsEnabled: wl.alertsEnabled,
+    ...(wl.spatialAoi !== undefined ? { spatialAoi: wl.spatialAoi } : {}),
+    ...(wl.monitoredRegisters !== undefined ? { monitoredRegisters: wl.monitoredRegisters } : {}),
+    ...(wl.monitoringCadence !== undefined ? { monitoringCadence: wl.monitoringCadence } : {}),
+    filters: wl.filters ?? {},
   };
 }
 
@@ -575,11 +262,18 @@ export async function runUserWatchlistMonitor(
     throw new WatchlistMonitorForbiddenError('Authenticated owner UID is required.');
   }
 
-  // Validate explicit bbox override up front before reading watchlists
-  if (request.bbox !== undefined && request.bbox !== null) {
-    const validation = validateWgs84Bbox(request.bbox);
+  // Validate explicit spatialAoi or bbox override up front before reading watchlists
+  if (request.spatialAoi !== undefined && request.spatialAoi !== null) {
+    const validation = validateSpatialAoi(request.spatialAoi);
     if (!validation.valid) {
-      throw new WatchlistMonitorValidationError(validation.reason);
+      throw new WatchlistMonitorValidationError(
+        validation.error || 'Invalid spatial area of interest.',
+      );
+    }
+  } else if (request.bbox !== undefined && request.bbox !== null) {
+    const validation = validateSpatialAoi({ type: 'bbox', bbox: request.bbox });
+    if (!validation.valid) {
+      throw new WatchlistMonitorValidationError(validation.error || 'Invalid bounding box.');
     }
   }
 
@@ -597,6 +291,17 @@ export async function runUserWatchlistMonitor(
     targetWatchlists = await deps.store.getWatchlistsByOwner(ownerUid);
   }
 
+  const adapter = storeToCoreAdapter(deps.store);
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
+  const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
+  const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
+  const endpoints = {
+    ...COCT_MONITORING_ENDPOINTS,
+    ...(deps.endpoints ?? {}),
+  };
+
   const results: WatchlistCheckResult[] = [];
   let createdMatchLogs = 0;
 
@@ -604,9 +309,41 @@ export async function runUserWatchlistMonitor(
     if (wl.ownerUid !== ownerUid) {
       continue;
     }
-    const result = await evaluateWatchlist(wl, request.bbox, request.externalRegisters, deps);
-    results.push(result);
-    createdMatchLogs += result.createdMatchLogs;
+
+    const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
+      mode: 'manual',
+      adapter,
+      fetchImpl,
+      nowDate,
+      timeoutMs,
+      maxRecordCount,
+      erfPageSize,
+      endpoints,
+      overrides: {
+        spatialAoi: request.spatialAoi,
+        bbox: request.bbox,
+        monitoredRegisters: request.monitoredRegisters,
+        externalRegisters: request.externalRegisters,
+      },
+    });
+
+    if (evalResult.invalidAoi && request.watchlistId) {
+      throw new WatchlistMonitorValidationError(
+        evalResult.invalidAoiError || 'Invalid spatial area of interest.',
+      );
+    }
+
+    results.push({
+      watchlistId: evalResult.watchlistId,
+      ownerUid: evalResult.ownerUid,
+      skipped: evalResult.skipped,
+      ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
+      baselineInitialized: evalResult.baselineInitialized,
+      registersChecked: evalResult.registersChecked,
+      createdMatchLogs: evalResult.createdMatchLogs,
+      upstreamErrors: evalResult.upstreamErrors,
+    });
+    createdMatchLogs += evalResult.createdMatchLogs;
   }
 
   return {
@@ -620,9 +357,10 @@ export async function runBatchWatchlistMonitor(
   request: BatchMonitorRunRequest,
   deps: WatchlistMonitorDeps,
 ): Promise<BatchMonitorRunSummary> {
-  const rawLimit = typeof request.limit === 'number' && Number.isFinite(request.limit)
-    ? Math.floor(request.limit)
-    : WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT;
+  const rawLimit =
+    typeof request.limit === 'number' && Number.isFinite(request.limit)
+      ? Math.floor(request.limit)
+      : WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT;
   const limit = Math.min(Math.max(1, rawLimit), WATCHLIST_MONITOR_MAX_BATCH_LIMIT);
 
   const { watchlists, nextCursor } = await deps.store.listAlertEnabledWatchlistsBatch(
@@ -630,15 +368,45 @@ export async function runBatchWatchlistMonitor(
     request.cursor,
   );
 
+  const adapter = storeToCoreAdapter(deps.store);
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
+  const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
+  const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
+  const endpoints = {
+    ...COCT_MONITORING_ENDPOINTS,
+    ...(deps.endpoints ?? {}),
+  };
+
   const results: WatchlistCheckResult[] = [];
   const errors: Array<{ watchlistId: string; error: string }> = [];
   let createdMatchLogs = 0;
 
   for (const wl of watchlists) {
     try {
-      const result = await evaluateWatchlist(wl, undefined, undefined, deps);
-      results.push(result);
-      createdMatchLogs += result.createdMatchLogs;
+      const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
+        mode: 'batch',
+        adapter,
+        fetchImpl,
+        nowDate,
+        timeoutMs,
+        maxRecordCount,
+        erfPageSize,
+        endpoints,
+      });
+
+      results.push({
+        watchlistId: evalResult.watchlistId,
+        ownerUid: evalResult.ownerUid,
+        skipped: evalResult.skipped,
+        ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
+        baselineInitialized: evalResult.baselineInitialized,
+        registersChecked: evalResult.registersChecked,
+        createdMatchLogs: evalResult.createdMatchLogs,
+        upstreamErrors: evalResult.upstreamErrors,
+      });
+      createdMatchLogs += evalResult.createdMatchLogs;
     } catch (err) {
       errors.push({
         watchlistId: wl.id,
@@ -663,6 +431,17 @@ function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined
     ownerUid: typeof raw.ownerUid === 'string' ? raw.ownerUid.trim() : '',
     name: typeof raw.name === 'string' ? raw.name : 'Watchlist',
     alertsEnabled: Boolean(raw.alertsEnabled),
+    ...(raw.spatialAoi && typeof raw.spatialAoi === 'object'
+      ? { spatialAoi: raw.spatialAoi as SpatialAoi }
+      : {}),
+    ...(Array.isArray(raw.monitoredRegisters)
+      ? { monitoredRegisters: raw.monitoredRegisters as MonitoredRegister[] }
+      : {}),
+    ...(raw.monitoringCadence === 'daily' ||
+    raw.monitoringCadence === 'weekly' ||
+    raw.monitoringCadence === 'paused'
+      ? { monitoringCadence: raw.monitoringCadence }
+      : {}),
     filters: (raw.filters && typeof raw.filters === 'object'
       ? raw.filters
       : {}) as StoredWatchlistFilters,
@@ -683,6 +462,7 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       const snap = await db
         .collection('watchlists')
         .where('ownerUid', '==', ownerUid)
+        .limit(100)
         .get();
       return snap.docs.map((d) =>
         toStoredWatchlist(d.id, d.data() as Record<string, unknown> | undefined),
@@ -731,29 +511,82 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       return tenantId;
     },
 
-    getMonitorState: async (watchlistId: string) => {
-      const snap = await db.collection('watchlist_monitor_state').doc(watchlistId).get();
+    getSnapshot: async (snapshotId: string) => {
+      const snap = await db.collection('watchlist_monitor_snapshots').doc(snapshotId).get();
       if (!snap.exists) return null;
-      const data = snap.data() as Record<string, unknown> | undefined;
+      return snap.data() as MonitorSnapshotDoc;
+    },
+
+    saveSnapshot: async (snapshotId: string, snapshot: MonitorSnapshotDoc) => {
+      await db.collection('watchlist_monitor_snapshots').doc(snapshotId).set(snapshot);
+    },
+
+    listErfsForTenantPage: async (tenantId: string | null, limit: number, cursor?: string) => {
+      const pageSize = Math.max(1, Math.floor(limit));
+      const tenantFilter = tenantId ?? '';
+      let queryRef = db
+        .collection('erfs')
+        .where('tenantId', '==', tenantFilter)
+        .orderBy('__name__')
+        .limit(pageSize + 1);
+
+      if (cursor && cursor.trim()) {
+        const cursorSnap = await db.collection('erfs').doc(cursor.trim()).get();
+        if (cursorSnap.exists) {
+          queryRef = queryRef.startAfter(cursorSnap);
+        }
+      }
+
+      const snap = await queryRef.get();
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      const nextCursor = hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1].id : null;
+
       return {
-        watchlistId,
-        ownerUid: typeof data?.ownerUid === 'string' ? data.ownerUid : '',
-        lastCheckedAt: typeof data?.lastCheckedAt === 'string' ? data.lastCheckedAt : '',
-        recordHashes:
-          data?.recordHashes && typeof data.recordHashes === 'object'
-            ? (data.recordHashes as Record<string, string>)
-            : {},
+        docs: pageDocs as SpatialErfDoc[],
+        nextCursor,
       };
     },
 
-    saveMonitorState: async (state: WatchlistMonitorStateDoc) => {
-      await db.collection('watchlist_monitor_state').doc(state.watchlistId).set(state, { merge: true });
+    getExistingChangeHashes: async (watchlistId: string) => {
+      const hashes = new Set<string>();
+      const pageSize = DEFAULT_EXISTING_HASHES_PAGE_SIZE;
+      let lastDoc: unknown = null;
+
+      while (true) {
+        let queryRef = db
+          .collection('match_logs')
+          .where('watchlistId', '==', watchlistId)
+          .orderBy('__name__')
+          .limit(pageSize + 1);
+
+        if (lastDoc) {
+          queryRef = queryRef.startAfter(lastDoc);
+        }
+
+        const snap = await queryRef.get();
+        const hasMore = snap.docs.length > pageSize;
+        const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+
+        for (const doc of pageDocs) {
+          const hash = doc.data()?.changeHash;
+          if (typeof hash === 'string' && hash.length > 0) {
+            hashes.add(hash);
+          }
+        }
+
+        if (!hasMore || pageDocs.length === 0) {
+          break;
+        }
+        lastDoc = pageDocs[pageDocs.length - 1];
+      }
+
+      return hashes;
     },
 
     commitMatchLogs: async (entries: MonitorMatchLogEntry[]) => {
-      const CHUNK_SIZE = 500;
-      for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
-        const chunk = entries.slice(i, i + CHUNK_SIZE);
+      for (let i = 0; i < entries.length; i += FIRESTORE_BATCH_WRITE_LIMIT) {
+        const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
         const batch = db.batch();
         for (const entry of chunk) {
           const ref = db.collection('match_logs').doc();

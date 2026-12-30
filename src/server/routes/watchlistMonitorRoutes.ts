@@ -38,6 +38,13 @@
  *           nextCursor (for batch pagination)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired `/run` and `/batch` to the unified spatial monitoring
+ *     engine (supporting bbox, radius, and polygon `spatialAoi`, plus canonical
+ *     `monitoredRegisters` alongside legacy `bbox` / `externalRegisters`).
+ *     Note: `scheduledSpatialMonitoringAgent` in `functions/src/spatialMonitoringAgent.ts`
+ *     is the primary 6-hour Cloud Scheduler trigger; `/batch` remains available
+ *     for optional external Cloud Scheduler/cron invocation when
+ *     `WATCHLIST_MONITOR_SECRET` is configured.
  *   - 2026-12-29: Initial release for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -129,7 +136,9 @@ export async function handleWatchlistMonitorRun(
       {
         ownerUid: uid,
         watchlistId,
+        spatialAoi: body.spatialAoi,
         bbox: body.bbox,
+        monitoredRegisters: body.monitoredRegisters,
         externalRegisters: body.externalRegisters,
       },
       {

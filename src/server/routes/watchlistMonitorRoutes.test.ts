@@ -46,9 +46,14 @@ import { createWatchlistMonitorRouter } from './watchlistMonitorRoutes.ts';
 import type {
   MonitorMatchLogEntry,
   StoredWatchlist,
-  WatchlistMonitorStateDoc,
+  WatchlistMonitorSnapshotDoc,
   WatchlistMonitorStore,
 } from '../services/watchlistMonitorService.ts';
+import {
+  buildSnapshotId,
+  runScheduledSpatialMonitoring,
+  type SpatialMonitoringDbAdapter,
+} from '../../../functions/src/spatialMonitoringAgent.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 function createInMemoryStore(seed: {
@@ -58,7 +63,7 @@ function createInMemoryStore(seed: {
   const watchlists = new Map<string, StoredWatchlist>(
     seed.watchlists.map((w) => [w.id, w]),
   );
-  const monitorStates = new Map<string, WatchlistMonitorStateDoc>();
+  const snapshots = new Map<string, WatchlistMonitorSnapshotDoc>();
   const matchLogs: MonitorMatchLogEntry[] = [];
 
   const store: WatchlistMonitorStore = {
@@ -82,19 +87,28 @@ function createInMemoryStore(seed: {
       };
     },
     getUserTenantId: async (ownerUid) => seed.userTenants[ownerUid] ?? null,
-    getMonitorState: async (watchlistId) => monitorStates.get(watchlistId) ?? null,
-    saveMonitorState: async (state) => {
-      monitorStates.set(state.watchlistId, {
-        ...state,
-        recordHashes: { ...state.recordHashes },
+    getSnapshot: async (snapshotId) => snapshots.get(snapshotId) ?? null,
+    saveSnapshot: async (snapshotId, snapshot) => {
+      snapshots.set(snapshotId, {
+        ...snapshot,
+        records: { ...snapshot.records },
       });
+    },
+    getExistingChangeHashes: async (watchlistId) => {
+      const hashes = new Set<string>();
+      for (const log of matchLogs) {
+        if (log.watchlistId === watchlistId && typeof log.changeHash === 'string') {
+          hashes.add(log.changeHash);
+        }
+      }
+      return hashes;
     },
     commitMatchLogs: async (entries) => {
       matchLogs.push(...entries);
     },
   };
 
-  return { store, monitorStates, matchLogs };
+  return { store, snapshots, matchLogs };
 }
 
 function createFakeAuthMiddleware(): RequestHandler {
@@ -291,9 +305,9 @@ describe('Watchlist monitoring Express routes', () => {
     });
   });
 
-  it('detects building plan & zoning changes using esriGeometryEnvelope (4326), writes unread match_logs with provenance, and produces zero duplicates on rerun', async () => {
+  it('detects building plan & zoning changes using esriGeometryEnvelope (4326), writes unread match_logs with canonical registers & 64-char SHA-256 hashes, and produces zero duplicates on rerun', async () => {
     const capturedUrls: string[] = [];
-    const { store, matchLogs, monitorStates } = createInMemoryStore({
+    const { store, matchLogs, snapshots } = createInMemoryStore({
       watchlists: [
         {
           id: 'wl-cb',
@@ -317,7 +331,7 @@ describe('Watchlist monitoring Express routes', () => {
     });
 
     await withTestServer(router, async (baseUrl) => {
-      // First run -> detects 1 building plan + 1 zoning change
+      // First run -> detects 1 building plan + 1 coct_property_zoning change
       const firstRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
         method: 'POST',
         headers: {
@@ -344,22 +358,31 @@ describe('Watchlist monitoring Express routes', () => {
       }
 
       const bpLog = matchLogs.find((m) => m.sourceRegister === 'building_plans');
-      const zLog = matchLogs.find((m) => m.sourceRegister === 'zoning');
+      const zLog = matchLogs.find((m) => m.sourceRegister === 'coct_property_zoning');
       assert.ok(bpLog, 'Expected building_plans match_log');
       assert.equal(bpLog.read, false);
       assert.equal(bpLog.ownerUid, 'alice');
       assert.equal(bpLog.tenantId, 'tenant-a');
       assert.equal(bpLog.erfNumber, '1234');
       assert.equal(bpLog.retrievedAt, '2026-12-29T10:00:00.000Z');
+      assert.match(bpLog.changeHash, /^[a-f0-9]{64}$/, 'Expected 64-character SHA-256 changeHash');
       assert.match(bpLog.changeSummary, /BP-2026-001/);
 
-      assert.ok(zLog, 'Expected zoning match_log');
+      assert.ok(zLog, 'Expected canonical coct_property_zoning match_log mapped from legacy zoning');
       assert.equal(zLog.read, false);
       assert.equal(zLog.erfNumber, '5678');
       assert.equal(zLog.allotmentArea, 'CAMPS BAY');
+      assert.match(zLog.changeHash, /^[a-f0-9]{64}$/, 'Expected 64-character SHA-256 changeHash');
       assert.match(zLog.changeSummary, /GR4/);
 
-      assert.ok(monitorStates.has('wl-cb'), 'Monitor state hashes should be persisted');
+      assert.ok(
+        snapshots.has(buildSnapshotId('wl-cb', 'building_plans')),
+        'Canonical building_plans snapshot should be persisted',
+      );
+      assert.ok(
+        snapshots.has(buildSnapshotId('wl-cb', 'coct_property_zoning')),
+        'Canonical coct_property_zoning snapshot should be persisted',
+      );
 
       // Second run with identical upstream responses -> 0 new match_logs
       const secondRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
@@ -375,6 +398,128 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(secondBody.createdMatchLogs, 0);
       assert.equal(matchLogs.length, 2, 'Zero duplicate match_logs should be created');
     });
+  });
+
+  it('runs radius and polygon watchlists via Check Now and produces zero duplicates when scheduledSpatialMonitoringAgent runs afterward', async () => {
+    const watchlists: StoredWatchlist[] = [
+      {
+        id: 'wl-radius',
+        ownerUid: 'alice',
+        name: 'Camps Bay Radius',
+        alertsEnabled: true,
+        spatialAoi: { type: 'radius', center: [18.378, -33.952], radiusMeters: 800 },
+        monitoredRegisters: ['building_plans'],
+        monitoringCadence: 'daily',
+        filters: {},
+      },
+      {
+        id: 'wl-polygon',
+        ownerUid: 'alice',
+        name: 'Camps Bay Polygon',
+        alertsEnabled: true,
+        spatialAoi: {
+          type: 'polygon',
+          rings: [
+            [
+              [18.37, -33.945],
+              [18.39, -33.945],
+              [18.39, -33.96],
+              [18.37, -33.96],
+              [18.37, -33.945],
+            ],
+          ],
+        },
+        monitoredRegisters: ['building_plans'],
+        monitoringCadence: 'daily',
+        filters: {},
+      },
+      {
+        id: 'wl-no-area',
+        ownerUid: 'alice',
+        name: 'Attribute Only',
+        alertsEnabled: true,
+        filters: { allotmentArea: 'CAMPS BAY' },
+      },
+    ];
+
+    const { store, snapshots, matchLogs } = createInMemoryStore({
+      watchlists,
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const stubFetch = createStubCoctFetch([]);
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl: stubFetch,
+      now: () => new Date('2026-12-29T08:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      // Manual check on radius watchlist
+      const radiusRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-radius' }),
+      });
+      assert.equal(radiusRes.status, 200);
+      const radiusBody = (await radiusRes.json()) as { checkedWatchlists: number; createdMatchLogs: number };
+      assert.equal(radiusBody.checkedWatchlists, 1);
+      assert.equal(radiusBody.createdMatchLogs, 1);
+
+      // Manual check on polygon watchlist
+      const polyRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-polygon' }),
+      });
+      assert.equal(polyRes.status, 200);
+      const polyBody = (await polyRes.json()) as { checkedWatchlists: number; createdMatchLogs: number };
+      assert.equal(polyBody.checkedWatchlists, 1);
+      assert.equal(polyBody.createdMatchLogs, 1);
+
+      // Manual check on attribute-only watchlist reports explicit skipReason
+      const noAreaRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-no-area' }),
+      });
+      assert.equal(noAreaRes.status, 200);
+      const noAreaBody = (await noAreaRes.json()) as {
+        checkedWatchlists: number;
+        results: Array<{ skipped: boolean; skipReason?: string }>;
+      };
+      assert.equal(noAreaBody.checkedWatchlists, 0);
+      assert.equal(noAreaBody.results[0]?.skipped, true);
+      assert.equal(noAreaBody.results[0]?.skipReason, 'no_spatial_area');
+    });
+
+    assert.equal(matchLogs.length, 2);
+
+    // Scheduled run next day sharing the exact same snapshot & match_logs store -> 0 duplicates
+    const sharedScheduledAdapter: SpatialMonitoringDbAdapter = {
+      listWatchlistsPage: async () => ({
+        docs: watchlists.map((w) => ({ id: w.id, data: () => ({ ...w }) })),
+        nextCursor: null,
+      }),
+      getUserDoc: async () => ({ exists: true, data: () => ({ tenantId: 'tenant-a' }) }),
+      getSnapshot: (id) => store.getSnapshot(id),
+      saveSnapshot: (id, snap) => store.saveSnapshot(id, snap),
+      listErfsForTenantPage: async () => ({ docs: [], nextCursor: null }),
+      getExistingChangeHashes: (id) => store.getExistingChangeHashes!(id),
+      commitMatchLogs: (entries) => store.commitMatchLogs(entries as unknown as MonitorMatchLogEntry[]),
+    };
+
+    const schedSummary = await runScheduledSpatialMonitoring({
+      dbAdapter: sharedScheduledAdapter,
+      fetchImpl: stubFetch,
+      now: () => new Date('2026-12-30T09:00:00.000Z'),
+    });
+
+    assert.equal(schedSummary.evaluatedWatchlists, 2);
+    assert.equal(schedSummary.alertsWritten, 0, 'Scheduled run after manual Check Now must emit zero duplicates');
+    assert.equal(matchLogs.length, 2);
+    assert.equal(snapshots.size, 2);
   });
 
   it('fails closed with 503 when scheduler secret is unset, 401 on wrong secret, and paginates bounded batches', async () => {

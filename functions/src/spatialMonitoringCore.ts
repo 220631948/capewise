@@ -1,0 +1,1257 @@
+/**
+ * ============================================================
+ * FILE: functions/src/spatialMonitoringCore.ts
+ * PURPOSE:
+ *   Canonical, shared spatial watchlist monitoring engine invoked by both
+ *   the Express on-demand/batch monitoring service (`watchlistMonitorService.ts`)
+ *   and the scheduled Cloud Function (`spatialMonitoringAgent.ts`).
+ *
+ * RESPONSIBILITIES:
+ *   - Normalize canonical (`spatialAoi`, `monitoredRegisters`, `monitoringCadence`)
+ *     and legacy (`filters.bbox`, `filters.externalRegisters`) watchlist configs
+ *   - Enforce outbound HTTPS host allowlist (`services6.arcgis.com`,
+ *     `esapqa.capetown.gov.za`), EPSG:4326 coordinate guards, bounded timeouts,
+ *     and `resultRecordCount <= 200`
+ *   - Poll CoCT Building Plan Approvals, HPOZ Gazettes, CoCT Property & Zoning,
+ *     and cursor-paginated tenant-scoped Firestore `erfs` valuations
+ *   - Compute deterministic 64-character SHA-256 `changeHash` diffs against
+ *     unified `watchlist_monitor_snapshots/{watchlistId}__{register}` baselines
+ *   - Preserve prior snapshot baselines on upstream failures so transient CoCT
+ *     outages emit zero false alerts
+ *   - Enforce fail-closed `/users/{ownerUid}.tenantId` tenant verification
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared pure-TypeScript core (Node `node:crypto` + `./spatialMonitoringGeometry`)
+ *   with zero Firebase SDK runtime imports, compatible with both root Node ESM
+ *   builds (`tsx` / `esbuild`) and `functions/tsconfig.json` CommonJS builds.
+ *
+ * KEY ELEMENTS:
+ *   - evaluateWatchlistMonitoring, extractWatchlistMonitoringConfig
+ *   - computeDeterministicHash, computeRegisterDiff, buildSnapshotId, isWatchlistDue
+ *   - pollBuildingPlans, pollHpozRegister, pollCoctPropertyAndZoning, pollErfValuations
+ *   - SpatialMonitoringDbAdapter, MonitorSnapshotDoc, WatchlistEvaluationResult
+ *
+ * DEPENDENCIES:
+ *   - node:crypto (createHash)
+ *   - ./spatialMonitoringGeometry
+ *
+ * DATA FLOW:
+ *   Input:  Watchlist docs, DB adapter, fetch implementation, optional overrides
+ *   Output: Persisted `watchlist_monitor_snapshots` docs, deduplicated `match_logs`,
+ *           and structured WatchlistEvaluationResult summaries
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Created unified spatial monitoring core consolidating Express
+ *     and Cloud Function monitoring engines onto 64-char SHA-256 hashes,
+ *     `watchlist_monitor_snapshots`, and cursor-paginated Firestore reads.
+ *
+ * AI AGENT NOTES:
+ *   - Keep this module free of `firebase-admin` / `firebase-functions` runtime
+ *     imports and free of `.ts` import extensions so CommonJS `tsc` succeeds.
+ *   - Never include VALUATION/MARKET_VALUATION in CoCT Property outFields.
+ * ============================================================
+ */
+
+import { createHash } from 'node:crypto';
+import {
+  aoiToEsriQueryGeometry,
+  extractValidLngLat,
+  geometryIntersectsAoi,
+  normalizeMonitoredRegisters,
+  pointIntersectsAoi,
+  validateSpatialAoi,
+  type MonitoredRegister,
+  type MonitoringCadence,
+  type SpatialAoi,
+} from './spatialMonitoringGeometry';
+
+export const ALLOWED_MONITORING_HOSTS = new Set<string>([
+  'services6.arcgis.com',
+  'esapqa.capetown.gov.za',
+]);
+
+export const COCT_MONITORING_ENDPOINTS = {
+  buildingPlans:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query',
+  hpoz:
+    'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
+  property:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query',
+  zoning:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0/query',
+} as const;
+
+export const CCT_PARCEL_OUT_FIELDS = [
+  'SL_LAND_PRCL_KEY',
+  'SG26_CODE',
+  'PRTY_NMBR',
+  'ZONING',
+  'STR_NAME',
+  'ADR_NO',
+  'ADR_NO_SFX',
+  'OFC_SBRB_NAME',
+  'WARD_NAME',
+  'LU_LGL_STS_DSCR',
+] as const;
+
+export const MAX_RESULT_RECORD_COUNT = 200;
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
+export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
+export const MAX_UPSTREAM_TIMEOUT_MS = 12_000;
+export const MAX_CONCURRENT_WATCHLISTS = 5;
+export const DEFAULT_WATCHLISTS_PAGE_SIZE = 50;
+export const DEFAULT_ERFS_PAGE_SIZE = 200;
+export const DEFAULT_EXISTING_HASHES_PAGE_SIZE = 500;
+export const FIRESTORE_BATCH_WRITE_LIMIT = 500;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+
+const LEGACY_BBOX_DEFAULT_REGISTERS: readonly MonitoredRegister[] = [
+  'building_plans',
+  'coct_property_zoning',
+];
+
+export interface NormalizedRegisterRecord {
+  recordKey: string;
+  erfNumber: string;
+  allotmentArea: string;
+  fields: Record<string, string | number | null>;
+}
+
+export interface RegisterDiffItem {
+  recordKey: string;
+  erfNumber: string;
+  allotmentArea: string;
+  sourceRegister: MonitoredRegister;
+  changeSummary: string;
+  changeHash: string;
+  retrievedAt: string;
+}
+
+export interface MonitorSnapshotDoc {
+  watchlistId: string;
+  ownerUid: string;
+  tenantId?: string;
+  register: MonitoredRegister;
+  records: Record<string, NormalizedRegisterRecord>;
+  lastRunAt: string;
+  lastSuccessAt?: string;
+  lastError?: string | null;
+  status: 'ok' | 'error';
+}
+
+export interface SpatialWatchlistDoc {
+  id: string;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface SpatialUserDoc {
+  exists: boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface SpatialErfDoc {
+  id: string;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface PaginatedDocsResult<T> {
+  docs: T[];
+  nextCursor: string | null;
+}
+
+export interface SpatialMonitoringDbAdapter {
+  /** Cursor-paginated watchlists scan (never queries .where('tenantId')). */
+  listWatchlistsPage?: (
+    limit: number,
+    cursor?: string
+  ) => Promise<PaginatedDocsResult<SpatialWatchlistDoc>>;
+  /** Legacy fallback for test mocks; production adapter uses listWatchlistsPage. */
+  getWatchlists?: () => Promise<SpatialWatchlistDoc[]>;
+  getUserDoc: (uid: string) => Promise<SpatialUserDoc>;
+  getSnapshot: (snapshotId: string) => Promise<MonitorSnapshotDoc | null>;
+  saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) => Promise<void>;
+  /** Cursor-paginated tenant-scoped erfs scan. */
+  listErfsForTenantPage?: (
+    tenantId: string | null,
+    limit: number,
+    cursor?: string
+  ) => Promise<PaginatedDocsResult<SpatialErfDoc>>;
+  /** Legacy fallback for test mocks; production adapter uses listErfsForTenantPage. */
+  getErfsForTenant?: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
+  getExistingChangeHashes: (watchlistId: string) => Promise<Set<string>>;
+  commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
+}
+
+export interface WatchlistMonitoringConfig {
+  ownerUid: string;
+  alertsEnabled: boolean;
+  cadence: MonitoringCadence | undefined;
+  rawAoi: unknown;
+  registers: MonitoredRegister[];
+  filters: Record<string, unknown>;
+}
+
+export interface WatchlistEvaluationOverrides {
+  spatialAoi?: unknown;
+  bbox?: unknown;
+  monitoredRegisters?: unknown;
+  externalRegisters?: unknown;
+}
+
+export interface WatchlistEvaluationOptions {
+  mode: 'manual' | 'scheduled' | 'batch';
+  adapter: SpatialMonitoringDbAdapter;
+  fetchImpl: typeof fetch;
+  nowDate: Date;
+  timeoutMs: number;
+  maxRecordCount: number;
+  erfPageSize?: number;
+  endpoints: typeof COCT_MONITORING_ENDPOINTS;
+  overrides?: WatchlistEvaluationOverrides;
+}
+
+export interface WatchlistEvaluationResult {
+  watchlistId: string;
+  ownerUid: string;
+  skipped: boolean;
+  skipReason?: string;
+  invalidAoi?: boolean;
+  invalidAoiError?: string;
+  baselineInitialized: boolean;
+  registersChecked: MonitoredRegister[];
+  createdMatchLogs: number;
+  upstreamErrors: string[];
+}
+
+export function assertAllowedOutboundHost(urlString: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    throw new Error(`Invalid monitoring endpoint URL: ${urlString}`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Monitoring endpoint must use HTTPS: ${urlString}`);
+  }
+  if (!ALLOWED_MONITORING_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Blocked outbound monitoring host: ${parsed.hostname}`);
+  }
+  return parsed;
+}
+
+export function clampTimeoutMs(timeoutMs?: number): number {
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs)) {
+    return DEFAULT_UPSTREAM_TIMEOUT_MS;
+  }
+  return Math.max(MIN_UPSTREAM_TIMEOUT_MS, Math.min(MAX_UPSTREAM_TIMEOUT_MS, timeoutMs));
+}
+
+export function clampRecordCount(limit?: number): number {
+  if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
+    return MAX_RESULT_RECORD_COUNT;
+  }
+  return Math.min(Math.floor(limit), MAX_RESULT_RECORD_COUNT);
+}
+
+export function buildSnapshotId(watchlistId: string, register: MonitoredRegister): string {
+  const safeWatchlistId = watchlistId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${safeWatchlistId}__${register}`;
+}
+
+export function isWatchlistDue(
+  cadence: MonitoringCadence | undefined,
+  lastSuccessAt: string | undefined,
+  now: Date
+): boolean {
+  if (!cadence || cadence === 'paused') {
+    return false;
+  }
+  if (!lastSuccessAt) {
+    return true;
+  }
+  const lastMs = Date.parse(lastSuccessAt);
+  if (Number.isNaN(lastMs)) {
+    return true;
+  }
+  const elapsedMs = now.getTime() - lastMs;
+  if (cadence === 'daily') {
+    return elapsedMs >= DAY_MS;
+  }
+  if (cadence === 'weekly') {
+    return elapsedMs >= WEEK_MS;
+  }
+  return false;
+}
+
+function asNonEmptyString(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return null;
+}
+
+function asFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function formatIsoOrValue(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 100_000_000_000) {
+    return new Date(value).toISOString().slice(0, 10);
+  }
+  return asNonEmptyString(value);
+}
+
+/**
+ * Computes a deterministic 64-character lowercase hex SHA-256 hash.
+ * Shared identically by Express on-demand checks and scheduled Cloud Functions.
+ */
+export function computeDeterministicHash(parts: unknown): string {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+
+function formatFieldValue(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') {
+    return 'none';
+  }
+  return String(value);
+}
+
+function matchesAllotmentFilter(filters: Record<string, unknown>, suburb: string): boolean {
+  const targets: string[] = [];
+  if (typeof filters.allotmentArea === 'string' && filters.allotmentArea.trim()) {
+    targets.push(filters.allotmentArea.trim().toLowerCase());
+  }
+  if (Array.isArray(filters.allotmentAreas)) {
+    for (const area of filters.allotmentAreas) {
+      if (typeof area === 'string' && area.trim()) {
+        targets.push(area.trim().toLowerCase());
+      }
+    }
+  }
+  if (targets.length === 0) return true;
+  const candidate = suburb.trim().toLowerCase();
+  if (!candidate || candidate === 'unknown' || candidate === 'cape town') return true;
+  return targets.some((t) => candidate === t || candidate.includes(t) || t.includes(candidate));
+}
+
+function matchesZoningFilter(filters: Record<string, unknown>, zoningValue: string): boolean {
+  const targets: string[] = [];
+  if (typeof filters.zoning === 'string' && filters.zoning.trim()) {
+    targets.push(filters.zoning.trim().toLowerCase());
+  }
+  if (Array.isArray(filters.zonings)) {
+    for (const z of filters.zonings) {
+      if (typeof z === 'string' && z.trim()) {
+        targets.push(z.trim().toLowerCase());
+      }
+    }
+  }
+  if (targets.length === 0) return true;
+  const candidate = zoningValue.trim().toLowerCase();
+  if (!candidate) return false;
+  return targets.some((t) => candidate.includes(t));
+}
+
+export function computeRegisterDiff(
+  watchlistId: string,
+  register: MonitoredRegister,
+  previousRecords: Record<string, NormalizedRegisterRecord>,
+  currentRecords: Record<string, NormalizedRegisterRecord>,
+  retrievedAt: string
+): RegisterDiffItem[] {
+  const diffs: RegisterDiffItem[] = [];
+  const sortedKeys = Object.keys(currentRecords).sort();
+
+  for (const key of sortedKeys) {
+    const curr = currentRecords[key];
+    const prev = previousRecords[key];
+
+    if (!prev) {
+      const sortedFieldKeys = Object.keys(curr.fields).sort();
+      const summaryParts = sortedFieldKeys
+        .map((field) => {
+          const val = curr.fields[field];
+          return val !== null && val !== '' ? `${field}: ${val}` : null;
+        })
+        .filter((part): part is string => part !== null)
+        .slice(0, 4);
+
+      const changeSummary =
+        summaryParts.length > 0
+          ? `New record detected (${summaryParts.join(', ')})`
+          : `New ${register} record detected for ERF ${curr.erfNumber}`;
+
+      const canonicalPayload = sortedFieldKeys.map((field) => [field, curr.fields[field]]);
+      const changeHash = computeDeterministicHash({
+        watchlistId,
+        register,
+        recordKey: key,
+        kind: 'added',
+        fields: canonicalPayload,
+      });
+
+      diffs.push({
+        recordKey: key,
+        erfNumber: curr.erfNumber,
+        allotmentArea: curr.allotmentArea,
+        sourceRegister: register,
+        changeSummary,
+        changeHash,
+        retrievedAt,
+      });
+      continue;
+    }
+
+    const allFieldKeys = Array.from(
+      new Set([...Object.keys(prev.fields), ...Object.keys(curr.fields)])
+    ).sort();
+    const changedPairs: Array<[string, string | number | null, string | number | null]> = [];
+
+    for (const field of allFieldKeys) {
+      const oldVal = prev.fields[field] ?? null;
+      const newVal = curr.fields[field] ?? null;
+      if (!Object.is(oldVal, newVal)) {
+        changedPairs.push([field, oldVal, newVal]);
+      }
+    }
+
+    if (changedPairs.length === 0) {
+      continue;
+    }
+
+    const changeSummary = changedPairs
+      .map(
+        ([field, oldVal, newVal]) =>
+          `${field}: ${formatFieldValue(oldVal)} -> ${formatFieldValue(newVal)}`
+      )
+      .join('; ');
+
+    const changeHash = computeDeterministicHash({
+      watchlistId,
+      register,
+      recordKey: key,
+      kind: 'updated',
+      changes: changedPairs,
+    });
+
+    diffs.push({
+      recordKey: key,
+      erfNumber: curr.erfNumber,
+      allotmentArea: curr.allotmentArea,
+      sourceRegister: register,
+      changeSummary,
+      changeHash,
+      retrievedAt,
+    });
+  }
+
+  return diffs;
+}
+
+async function fetchCoctJson(
+  endpointUrl: string,
+  params: URLSearchParams,
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<Record<string, unknown>> {
+  assertAllowedOutboundHost(endpointUrl);
+  const res = await fetchImpl(`${endpointUrl}?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/geo+json, application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new Error(`CoCT upstream HTTP ${res.status} for ${endpointUrl}`);
+  }
+  const payload = (await res.json()) as Record<string, unknown>;
+  if (payload && typeof payload === 'object' && 'error' in payload && payload.error) {
+    const errObj = payload.error as { message?: string };
+    throw new Error(`CoCT upstream error: ${errObj.message || 'Unknown ArcGIS error'}`);
+  }
+  return payload;
+}
+
+function extractFeatureAttrs(feature: Record<string, unknown>): Record<string, unknown> {
+  if (feature.properties && typeof feature.properties === 'object') {
+    return feature.properties as Record<string, unknown>;
+  }
+  if (feature.attributes && typeof feature.attributes === 'object') {
+    return feature.attributes as Record<string, unknown>;
+  }
+  return {};
+}
+
+export async function pollBuildingPlans(
+  aoi: SpatialAoi,
+  deps: {
+    fetchImpl: typeof fetch;
+    timeoutMs: number;
+    maxRecordCount: number;
+    endpoint: string;
+    filters?: Record<string, unknown>;
+  }
+): Promise<Record<string, NormalizedRegisterRecord>> {
+  const esriQuery = aoiToEsriQueryGeometry(aoi);
+  const params = new URLSearchParams({
+    where: '1=1',
+    outFields: [
+      'Case_ID',
+      'ERF_Number',
+      'Suburb',
+      'Case_Type',
+      'Type_of_Work_Description',
+      'Submission_Date',
+      'Approval_Date',
+      'Commencement_Date',
+      'Completion_Date',
+      'Building_Work_Value',
+    ].join(','),
+    geometryType: esriQuery.geometryType,
+    spatialRel: 'esriSpatialRelIntersects',
+    geometry: esriQuery.geometry,
+    inSR: '4326',
+    outSR: '4326',
+    returnGeometry: 'true',
+    resultRecordCount: String(clampRecordCount(deps.maxRecordCount)),
+    f: 'json',
+  });
+
+  const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
+  const features = Array.isArray(payload.features) ? payload.features : [];
+  const records: Record<string, NormalizedRegisterRecord> = {};
+  const filters = deps.filters ?? {};
+
+  for (const rawFeature of features) {
+    if (!rawFeature || typeof rawFeature !== 'object') continue;
+    const feature = rawFeature as Record<string, unknown>;
+    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
+      continue;
+    }
+    const attrs = extractFeatureAttrs(feature);
+    const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
+    const erfNumber = asNonEmptyString(attrs.ERF_Number) ?? 'Unknown';
+    const suburb = asNonEmptyString(attrs.Suburb) ?? 'Cape Town';
+    if (!matchesAllotmentFilter(filters, suburb)) {
+      continue;
+    }
+    const recordKey = caseId ? `bp:${caseId}` : `bp:${erfNumber}:${suburb}`;
+
+    records[recordKey] = {
+      recordKey,
+      erfNumber,
+      allotmentArea: suburb,
+      fields: {
+        caseId,
+        caseType: asNonEmptyString(attrs.Case_Type),
+        workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
+        submissionDate: formatIsoOrValue(attrs.Submission_Date),
+        approvalDate: formatIsoOrValue(attrs.Approval_Date),
+        commencementDate: formatIsoOrValue(attrs.Commencement_Date),
+        completionDate: formatIsoOrValue(attrs.Completion_Date),
+        buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
+      },
+    };
+  }
+
+  return records;
+}
+
+export async function pollHpozRegister(
+  aoi: SpatialAoi,
+  deps: {
+    fetchImpl: typeof fetch;
+    timeoutMs: number;
+    maxRecordCount: number;
+    endpoint: string;
+  }
+): Promise<Record<string, NormalizedRegisterRecord>> {
+  const esriQuery = aoiToEsriQueryGeometry(aoi);
+  const params = new URLSearchParams({
+    where: '1=1',
+    outFields:
+      'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS',
+    geometryType: esriQuery.geometryType,
+    spatialRel: 'esriSpatialRelIntersects',
+    geometry: esriQuery.geometry,
+    inSR: '4326',
+    outSR: '4326',
+    returnGeometry: 'true',
+    geometryPrecision: '6',
+    resultRecordCount: String(clampRecordCount(deps.maxRecordCount)),
+    f: 'geojson',
+  });
+
+  const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
+  const features = Array.isArray(payload.features) ? payload.features : [];
+  const records: Record<string, NormalizedRegisterRecord> = {};
+
+  for (const rawFeature of features) {
+    if (!rawFeature || typeof rawFeature !== 'object') continue;
+    const feature = rawFeature as Record<string, unknown>;
+    if (!feature.geometry || !geometryIntersectsAoi(feature.geometry, aoi)) {
+      continue;
+    }
+    const attrs = extractFeatureAttrs(feature);
+    const objectId = asNonEmptyString(attrs.OBJECTID ?? feature.id);
+    const areaName = asNonEmptyString(attrs.CNSR_AREA) ?? 'Cape Town HPOZ';
+    const recordKey = objectId ? `hpoz:${objectId}` : `hpoz:${areaName}`;
+
+    records[recordKey] = {
+      recordKey,
+      erfNumber: asNonEmptyString(attrs.ERF_Number ?? attrs.PRTY_NMBR) ?? areaName,
+      allotmentArea: areaName,
+      fields: {
+        conservationArea: areaName,
+        gazetteNumber: asNonEmptyString(attrs.GZT_NMBR),
+        gazetteDate: formatIsoOrValue(attrs.GZT_DATE),
+        status: asNonEmptyString(attrs.STTS),
+        hpo: asNonEmptyString(attrs.HPO),
+        grade: asNonEmptyString(attrs.GRD),
+        specialProvisions: asNonEmptyString(attrs.SPCL_PRVS),
+      },
+    };
+  }
+
+  return records;
+}
+
+export async function pollCoctPropertyAndZoning(
+  aoi: SpatialAoi,
+  deps: {
+    fetchImpl: typeof fetch;
+    timeoutMs: number;
+    maxRecordCount: number;
+    propertyEndpoint: string;
+    zoningEndpoint: string;
+    filters?: Record<string, unknown>;
+  }
+): Promise<Record<string, NormalizedRegisterRecord>> {
+  const esriQuery = aoiToEsriQueryGeometry(aoi);
+  const recordLimit = String(clampRecordCount(deps.maxRecordCount));
+  const filters = deps.filters ?? {};
+
+  const propertyParams = new URLSearchParams({
+    where: '1=1',
+    outFields: CCT_PARCEL_OUT_FIELDS.join(','),
+    geometryType: esriQuery.geometryType,
+    spatialRel: 'esriSpatialRelIntersects',
+    geometry: esriQuery.geometry,
+    inSR: '4326',
+    outSR: '4326',
+    returnGeometry: 'true',
+    resultRecordCount: recordLimit,
+    f: 'geojson',
+  });
+
+  const zoningParams = new URLSearchParams({
+    where: '1=1',
+    outFields: '*',
+    geometryType: esriQuery.geometryType,
+    spatialRel: 'esriSpatialRelIntersects',
+    geometry: esriQuery.geometry,
+    inSR: '4326',
+    outSR: '4326',
+    returnGeometry: 'true',
+    resultRecordCount: recordLimit,
+    f: 'geojson',
+  });
+
+  const [propertyPayload, zoningPayload] = await Promise.all([
+    fetchCoctJson(deps.propertyEndpoint, propertyParams, deps.fetchImpl, deps.timeoutMs),
+    fetchCoctJson(deps.zoningEndpoint, zoningParams, deps.fetchImpl, deps.timeoutMs),
+  ]);
+
+  const records: Record<string, NormalizedRegisterRecord> = {};
+  const parcelKeyToRecordKey = new Map<string, string>();
+
+  const propertyFeatures = Array.isArray(propertyPayload.features) ? propertyPayload.features : [];
+  for (const rawFeature of propertyFeatures) {
+    if (!rawFeature || typeof rawFeature !== 'object') continue;
+    const feature = rawFeature as Record<string, unknown>;
+    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
+      continue;
+    }
+    const attrs = extractFeatureAttrs(feature);
+    const parcelKey = asNonEmptyString(attrs.SL_LAND_PRCL_KEY ?? attrs.SG26_CODE);
+    const erfNumber = asNonEmptyString(attrs.PRTY_NMBR) ?? parcelKey ?? 'Unknown';
+    const suburb = asNonEmptyString(attrs.OFC_SBRB_NAME) ?? 'Cape Town';
+    const zoningCode = asNonEmptyString(attrs.ZONING);
+
+    if (!matchesAllotmentFilter(filters, suburb)) continue;
+    if (!matchesZoningFilter(filters, zoningCode ?? '')) continue;
+
+    const recordKey = parcelKey ? `parcel:${parcelKey}` : `parcel:${erfNumber}:${suburb}`;
+    if (parcelKey) {
+      parcelKeyToRecordKey.set(parcelKey, recordKey);
+    }
+
+    records[recordKey] = {
+      recordKey,
+      erfNumber,
+      allotmentArea: suburb,
+      fields: {
+        zoning: zoningCode,
+        legalStatus: asNonEmptyString(attrs.LU_LGL_STS_DSCR),
+        wardName: asNonEmptyString(attrs.WARD_NAME),
+        streetName: asNonEmptyString(attrs.STR_NAME),
+      },
+    };
+  }
+
+  const zoningFeatures = Array.isArray(zoningPayload.features) ? zoningPayload.features : [];
+  for (const rawFeature of zoningFeatures) {
+    if (!rawFeature || typeof rawFeature !== 'object') continue;
+    const feature = rawFeature as Record<string, unknown>;
+    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
+      continue;
+    }
+    const attrs = extractFeatureAttrs(feature);
+    const joinKey = asNonEmptyString(attrs.SL_LAND_PRCL_KEY ?? attrs.sl_land_prcl_key);
+    const zoneId = asNonEmptyString(
+      attrs.OBJECTID ?? attrs.SL_LAND_PRCL_KEY ?? attrs.SG26_CODE ?? feature.id
+    );
+    const zoningCode = asNonEmptyString(
+      attrs.ZONING ??
+        attrs.ZONING_CODE ??
+        attrs.CODE ??
+        attrs.ZONE_CODE ??
+        attrs.INT_ZONE_CODE ??
+        attrs.ZON_CODE ??
+        attrs.LU_IZNG_CD_KEY
+    );
+    const zoningDescription = asNonEmptyString(
+      attrs.INT_ZONE_DESC ?? attrs.ZONE_DESC ?? attrs.DESCRIPTION ?? attrs.ZON_DESC
+    );
+
+    if (!matchesZoningFilter(filters, `${zoningCode ?? ''} ${zoningDescription ?? ''}`)) {
+      continue;
+    }
+
+    // If this zoning feature joins an already-indexed parcel, enrich that parcel record
+    // instead of creating a duplicate alert for the same ERF.
+    const existingRecordKey = joinKey ? parcelKeyToRecordKey.get(joinKey) : undefined;
+    if (existingRecordKey && records[existingRecordKey]) {
+      if (zoningCode && !records[existingRecordKey].fields.zoning) {
+        records[existingRecordKey].fields.zoning = zoningCode;
+      }
+      if (zoningDescription) {
+        records[existingRecordKey].fields.zoningDescription = zoningDescription;
+      }
+      continue;
+    }
+
+    const erfNumber = asNonEmptyString(attrs.PRTY_NMBR ?? attrs.ERF_NO) ?? zoneId ?? 'Unknown';
+    const suburb = asNonEmptyString(attrs.OFC_SBRB_NAME ?? attrs.SUBURB) ?? 'Cape Town';
+    if (!matchesAllotmentFilter(filters, suburb)) continue;
+
+    const recordKey = zoneId ? `zoning:${zoneId}` : `zoning:${erfNumber}:${suburb}`;
+
+    records[recordKey] = {
+      recordKey,
+      erfNumber,
+      allotmentArea: suburb,
+      fields: {
+        zoning: zoningCode,
+        zoningDescription,
+      },
+    };
+  }
+
+  return records;
+}
+
+function erfIntersectsAoi(erfData: Record<string, unknown>, aoi: SpatialAoi): boolean {
+  if (erfData.geometry && geometryIntersectsAoi(erfData.geometry, aoi)) {
+    return true;
+  }
+  const candidatePoints: unknown[] = [
+    erfData.location,
+    erfData.centroid,
+    erfData.coordinates,
+    erfData.lng !== undefined && erfData.lat !== undefined
+      ? [erfData.lng, erfData.lat]
+      : undefined,
+    erfData.longitude !== undefined && erfData.latitude !== undefined
+      ? [erfData.longitude, erfData.latitude]
+      : undefined,
+  ];
+  for (const candidate of candidatePoints) {
+    const pt = extractValidLngLat(candidate);
+    if (pt && pointIntersectsAoi(pt, aoi)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function pollErfValuations(
+  aoi: SpatialAoi,
+  ownerUid: string,
+  adapter: SpatialMonitoringDbAdapter,
+  erfPageSize = DEFAULT_ERFS_PAGE_SIZE
+): Promise<{ records: Record<string, NormalizedRegisterRecord>; ownerTenantId: string | null }> {
+  const userSnap = await adapter.getUserDoc(ownerUid);
+  if (!userSnap || !userSnap.exists) {
+    // Fail closed when owner user document is missing
+    return { records: {}, ownerTenantId: null };
+  }
+
+  const rawTenant = userSnap.data()?.tenantId;
+  const ownerTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+
+  const records: Record<string, NormalizedRegisterRecord> = {};
+  const pageSize = Math.max(1, Math.floor(erfPageSize));
+
+  const processErfDocs = (erfDocs: SpatialErfDoc[]) => {
+    for (const doc of erfDocs) {
+      const data = doc.data();
+      if (!data) continue;
+
+      // Defense-in-depth tenant isolation check: fail closed on any cross-tenant erf
+      const erfTenantId =
+        typeof data.tenantId === 'string' && data.tenantId.trim() ? data.tenantId.trim() : '';
+      if (erfTenantId.length > 0 && erfTenantId !== ownerTenantId) {
+        continue;
+      }
+
+      if (!erfIntersectsAoi(data, aoi)) {
+        continue;
+      }
+
+      const askingPrice = asFiniteNumber(data.askingPrice);
+      const lastValuation = asFiniteNumber(data.lastValuation);
+      const landValue = asFiniteNumber(data.landValue);
+      if (askingPrice === null && lastValuation === null && landValue === null) {
+        continue;
+      }
+
+      const erfNumber = asNonEmptyString(data.erfNumber) ?? doc.id;
+      const allotmentArea = asNonEmptyString(data.allotmentArea) ?? 'Cape Town';
+      const recordKey = `erf:${doc.id}`;
+
+      records[recordKey] = {
+        recordKey,
+        erfNumber,
+        allotmentArea,
+        fields: {
+          askingPrice,
+          lastValuation,
+          landValue,
+        },
+      };
+    }
+  };
+
+  if (adapter.listErfsForTenantPage) {
+    let cursor: string | undefined;
+    const seenCursors = new Set<string>();
+    do {
+      const page = await adapter.listErfsForTenantPage(ownerTenantId, pageSize, cursor);
+      processErfDocs(page.docs);
+      if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
+        break;
+      }
+      seenCursors.add(page.nextCursor);
+      cursor = page.nextCursor;
+    } while (cursor);
+  } else if (adapter.getErfsForTenant) {
+    const erfDocs = await adapter.getErfsForTenant(ownerTenantId);
+    processErfDocs(erfDocs);
+  }
+
+  return { records, ownerTenantId };
+}
+
+/**
+ * Extracts and normalizes spatial monitoring config from a watchlist document,
+ * seamlessly supporting both canonical (`spatialAoi`, `monitoredRegisters`,
+ * `monitoringCadence`) and legacy (`filters.bbox`, `filters.externalRegisters`)
+ * schemas.
+ */
+export function extractWatchlistMonitoringConfig(
+  data: Record<string, unknown>,
+  overrides?: WatchlistEvaluationOverrides
+): WatchlistMonitoringConfig {
+  const filters = (data.filters && typeof data.filters === 'object'
+    ? data.filters
+    : {}) as Record<string, unknown>;
+
+  const ownerUid = typeof data.ownerUid === 'string' ? data.ownerUid.trim() : '';
+  const alertsEnabled = data.alertsEnabled !== false;
+
+  const rawCadence = data.monitoringCadence ?? filters.monitoringCadence;
+  let cadence: MonitoringCadence | undefined =
+    rawCadence === 'daily' || rawCadence === 'weekly' || rawCadence === 'paused'
+      ? rawCadence
+      : undefined;
+
+  let rawAoi: unknown;
+  let isLegacyBbox = false;
+
+  if (overrides?.spatialAoi !== undefined && overrides.spatialAoi !== null) {
+    rawAoi = overrides.spatialAoi;
+  } else if (overrides?.bbox !== undefined && overrides.bbox !== null) {
+    rawAoi = { type: 'bbox', bbox: overrides.bbox };
+    isLegacyBbox = true;
+  } else if (data.spatialAoi !== undefined && data.spatialAoi !== null) {
+    rawAoi = data.spatialAoi;
+  } else if (filters.spatialAoi !== undefined && filters.spatialAoi !== null) {
+    rawAoi = filters.spatialAoi;
+  } else if (filters.bbox !== undefined && filters.bbox !== null) {
+    rawAoi = { type: 'bbox', bbox: filters.bbox };
+    isLegacyBbox = true;
+  }
+
+  // Legacy watchlists with only `filters.bbox` and no explicit cadence default
+  // to daily scheduled monitoring when alerts are enabled.
+  if (cadence === undefined && isLegacyBbox && alertsEnabled) {
+    cadence = 'daily';
+  }
+
+  const rawRegistersOverride =
+    overrides?.monitoredRegisters !== undefined
+      ? overrides.monitoredRegisters
+      : overrides?.externalRegisters;
+
+  let registers: MonitoredRegister[];
+  if (rawRegistersOverride !== undefined) {
+    registers = normalizeMonitoredRegisters(
+      rawRegistersOverride,
+      isLegacyBbox ? LEGACY_BBOX_DEFAULT_REGISTERS : []
+    );
+  } else if (Array.isArray(data.monitoredRegisters) && data.monitoredRegisters.length > 0) {
+    registers = normalizeMonitoredRegisters(data.monitoredRegisters);
+  } else if (Array.isArray(filters.monitoredRegisters) && filters.monitoredRegisters.length > 0) {
+    registers = normalizeMonitoredRegisters(filters.monitoredRegisters);
+  } else if (Array.isArray(filters.externalRegisters) && filters.externalRegisters.length > 0) {
+    registers = normalizeMonitoredRegisters(filters.externalRegisters);
+  } else if (isLegacyBbox) {
+    registers = [...LEGACY_BBOX_DEFAULT_REGISTERS];
+  } else {
+    registers = [];
+  }
+
+  return { ownerUid, alertsEnabled, cadence, rawAoi, registers, filters };
+}
+
+export async function evaluateWatchlistMonitoring(
+  watchlistId: string,
+  data: Record<string, unknown> | undefined,
+  options: WatchlistEvaluationOptions
+): Promise<WatchlistEvaluationResult> {
+  if (!data) {
+    return {
+      watchlistId,
+      ownerUid: '',
+      skipped: true,
+      skipReason: 'missing_document',
+      baselineInitialized: false,
+      registersChecked: [],
+      createdMatchLogs: 0,
+      upstreamErrors: [],
+    };
+  }
+
+  const config = extractWatchlistMonitoringConfig(data, options.overrides);
+
+  if (!config.ownerUid) {
+    return {
+      watchlistId,
+      ownerUid: '',
+      skipped: true,
+      skipReason: 'missing_owner',
+      baselineInitialized: false,
+      registersChecked: [],
+      createdMatchLogs: 0,
+      upstreamErrors: [],
+    };
+  }
+
+  if (options.mode === 'scheduled') {
+    if (!config.alertsEnabled) {
+      return {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        skipped: true,
+        skipReason: 'alerts_disabled',
+        baselineInitialized: false,
+        registersChecked: [],
+        createdMatchLogs: 0,
+        upstreamErrors: [],
+      };
+    }
+    if (!config.cadence || config.cadence === 'paused') {
+      return {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        skipped: true,
+        skipReason: 'paused',
+        baselineInitialized: false,
+        registersChecked: [],
+        createdMatchLogs: 0,
+        upstreamErrors: [],
+      };
+    }
+  } else if (options.mode === 'batch') {
+    if (!config.alertsEnabled) {
+      return {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        skipped: true,
+        skipReason: 'alerts_disabled',
+        baselineInitialized: false,
+        registersChecked: [],
+        createdMatchLogs: 0,
+        upstreamErrors: [],
+      };
+    }
+    if (config.cadence === 'paused') {
+      return {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        skipped: true,
+        skipReason: 'paused',
+        baselineInitialized: false,
+        registersChecked: [],
+        createdMatchLogs: 0,
+        upstreamErrors: [],
+      };
+    }
+  }
+
+  if (!config.rawAoi) {
+    return {
+      watchlistId,
+      ownerUid: config.ownerUid,
+      skipped: true,
+      skipReason: 'no_spatial_area',
+      baselineInitialized: false,
+      registersChecked: [],
+      createdMatchLogs: 0,
+      upstreamErrors: [],
+    };
+  }
+
+  if (config.registers.length === 0) {
+    return {
+      watchlistId,
+      ownerUid: config.ownerUid,
+      skipped: true,
+      skipReason: 'no_registers',
+      baselineInitialized: false,
+      registersChecked: [],
+      createdMatchLogs: 0,
+      upstreamErrors: [],
+    };
+  }
+
+  const aoiValidation = validateSpatialAoi(config.rawAoi);
+  if (!aoiValidation.valid || !aoiValidation.normalized) {
+    return {
+      watchlistId,
+      ownerUid: config.ownerUid,
+      skipped: true,
+      skipReason: 'invalid_aoi',
+      invalidAoi: true,
+      invalidAoiError: aoiValidation.error || 'Invalid spatial area of interest.',
+      baselineInitialized: false,
+      registersChecked: [],
+      createdMatchLogs: 0,
+      upstreamErrors: [],
+    };
+  }
+
+  const aoi = aoiValidation.normalized;
+  const nowIso = options.nowDate.toISOString();
+  const existingHashes = await options.adapter.getExistingChangeHashes(watchlistId);
+  const seenHashes = new Set<string>(existingHashes);
+  const newMatchLogs: Array<Record<string, unknown>> = [];
+  const registersChecked: MonitoredRegister[] = [];
+  const upstreamErrors: string[] = [];
+  let baselineInitialized = false;
+
+  let cachedOwnerTenantId: string | null | undefined;
+  const resolveOwnerTenantId = async (): Promise<string | null> => {
+    if (cachedOwnerTenantId !== undefined) return cachedOwnerTenantId;
+    const userSnap = await options.adapter.getUserDoc(config.ownerUid);
+    if (!userSnap || !userSnap.exists) {
+      cachedOwnerTenantId = null;
+      return null;
+    }
+    const rawTenant = userSnap.data()?.tenantId;
+    cachedOwnerTenantId =
+      typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
+    return cachedOwnerTenantId;
+  };
+
+  for (const register of config.registers) {
+    const snapshotId = buildSnapshotId(watchlistId, register);
+    const prevSnapshot = await options.adapter.getSnapshot(snapshotId);
+
+    if (
+      options.mode === 'scheduled' &&
+      !isWatchlistDue(config.cadence, prevSnapshot?.lastSuccessAt, options.nowDate)
+    ) {
+      continue;
+    }
+
+    registersChecked.push(register);
+
+    try {
+      let currentRecords: Record<string, NormalizedRegisterRecord> = {};
+      let ownerTenantId: string | null = null;
+
+      if (register === 'building_plans') {
+        currentRecords = await pollBuildingPlans(aoi, {
+          fetchImpl: options.fetchImpl,
+          timeoutMs: options.timeoutMs,
+          maxRecordCount: options.maxRecordCount,
+          endpoint: options.endpoints.buildingPlans,
+          filters: config.filters,
+        });
+        ownerTenantId = await resolveOwnerTenantId();
+      } else if (register === 'hpoz_gazette') {
+        currentRecords = await pollHpozRegister(aoi, {
+          fetchImpl: options.fetchImpl,
+          timeoutMs: options.timeoutMs,
+          maxRecordCount: options.maxRecordCount,
+          endpoint: options.endpoints.hpoz,
+        });
+        ownerTenantId = await resolveOwnerTenantId();
+      } else if (register === 'coct_property_zoning') {
+        currentRecords = await pollCoctPropertyAndZoning(aoi, {
+          fetchImpl: options.fetchImpl,
+          timeoutMs: options.timeoutMs,
+          maxRecordCount: options.maxRecordCount,
+          propertyEndpoint: options.endpoints.property,
+          zoningEndpoint: options.endpoints.zoning,
+          filters: config.filters,
+        });
+        ownerTenantId = await resolveOwnerTenantId();
+      } else if (register === 'erf_valuations') {
+        const result = await pollErfValuations(
+          aoi,
+          config.ownerUid,
+          options.adapter,
+          options.erfPageSize
+        );
+        currentRecords = result.records;
+        ownerTenantId = result.ownerTenantId;
+        cachedOwnerTenantId = ownerTenantId;
+      }
+
+      if (!prevSnapshot) {
+        baselineInitialized = true;
+      }
+
+      const diffs = computeRegisterDiff(
+        watchlistId,
+        register,
+        prevSnapshot?.records ?? {},
+        currentRecords,
+        nowIso
+      );
+
+      for (const diff of diffs) {
+        if (seenHashes.has(diff.changeHash)) {
+          continue;
+        }
+        seenHashes.add(diff.changeHash);
+        const entry: Record<string, unknown> = {
+          watchlistId,
+          ownerUid: config.ownerUid,
+          erfNumber: diff.erfNumber,
+          allotmentArea: diff.allotmentArea,
+          matchedAt: nowIso,
+          read: false,
+          sourceRegister: diff.sourceRegister,
+          changeSummary: diff.changeSummary,
+          changeHash: diff.changeHash,
+          retrievedAt: diff.retrievedAt,
+        };
+        if (ownerTenantId) {
+          entry.tenantId = ownerTenantId;
+        }
+        newMatchLogs.push(entry);
+      }
+
+      const nextSnapshot: MonitorSnapshotDoc = {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
+        register,
+        records: currentRecords,
+        lastRunAt: nowIso,
+        lastSuccessAt: nowIso,
+        lastError: null,
+        status: 'ok',
+      };
+      await options.adapter.saveSnapshot(snapshotId, nextSnapshot);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Upstream register polling failed';
+      upstreamErrors.push(`${register}: ${message}`);
+      // Preserve prior baseline snapshot records and lastSuccessAt on failure and emit zero false alerts
+      const preservedSnapshot: MonitorSnapshotDoc = {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        ...(prevSnapshot?.tenantId ? { tenantId: prevSnapshot.tenantId } : {}),
+        register,
+        records: prevSnapshot?.records ?? {},
+        lastRunAt: nowIso,
+        ...(prevSnapshot?.lastSuccessAt ? { lastSuccessAt: prevSnapshot.lastSuccessAt } : {}),
+        lastError: message,
+        status: 'error',
+      };
+      await options.adapter.saveSnapshot(snapshotId, preservedSnapshot);
+    }
+  }
+
+  if (newMatchLogs.length > 0) {
+    await options.adapter.commitMatchLogs(newMatchLogs);
+  }
+
+  return {
+    watchlistId,
+    ownerUid: config.ownerUid,
+    skipped: false,
+    baselineInitialized,
+    registersChecked,
+    createdMatchLogs: newMatchLogs.length,
+    upstreamErrors,
+  };
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function runWorker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await worker(items[currentIndex]);
+    }
+  }
+
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}

@@ -554,29 +554,230 @@ test('paused watchlists skip external polling and upstream outages preserve prio
   assert.equal(saved?.lastSuccessAt, priorBaseline.lastSuccessAt);
 });
 
-test('Firestore adapter never queries .where(tenantId) on watchlists', async () => {
+test('Firestore adapter paginates watchlists & erfs with cursor limits and never queries .where(tenantId) on watchlists', async () => {
   let queriedWatchlistsWithWhere = false;
+  const watchlistLimits: number[] = [];
+  const erfLimits: number[] = [];
+
+  const mockWatchlists = [
+    { id: 'wl-1', exists: true, data: () => ({ ownerUid: 'u1' }) },
+    { id: 'wl-2', exists: true, data: () => ({ ownerUid: 'u1' }) },
+    { id: 'wl-3', exists: true, data: () => ({ ownerUid: 'u1' }) },
+  ];
+  const mockErfs = [
+    { id: 'erf-1', exists: true, data: () => ({ tenantId: 'tenant-a' }) },
+    { id: 'erf-2', exists: true, data: () => ({ tenantId: 'tenant-a' }) },
+    { id: 'erf-3', exists: true, data: () => ({ tenantId: 'tenant-a' }) },
+  ];
+
+  function makePaginatedCollection(
+    docs: Array<{ id: string; exists: boolean; data: () => Record<string, unknown> }>,
+    limitSink: number[],
+    disallowWhere: boolean
+  ) {
+    return {
+      doc(id: string) {
+        return {
+          async get() {
+            return docs.find((d) => d.id === id) ?? { id, exists: false, data: () => undefined };
+          },
+        };
+      },
+      where() {
+        if (disallowWhere) {
+          queriedWatchlistsWithWhere = true;
+          throw new Error('Must never query watchlists with where(tenantId)');
+        }
+        return this;
+      },
+      orderBy(field: string) {
+        assert.equal(field, '__name__');
+        let startAfterId: string | null = null;
+        let limitCount: number | null = null;
+        const queryObj = {
+          limit(n: number) {
+            limitCount = n;
+            limitSink.push(n);
+            return queryObj;
+          },
+          startAfter(cursorDoc: { id: string }) {
+            startAfterId = cursorDoc.id;
+            return queryObj;
+          },
+          async get() {
+            assert.ok(limitCount !== null && limitCount > 0, 'Must never issue unbounded .get()');
+            let startIdx = 0;
+            if (startAfterId) {
+              const idx = docs.findIndex((d) => d.id === startAfterId);
+              startIdx = idx >= 0 ? idx + 1 : 0;
+            }
+            return { docs: docs.slice(startIdx, startIdx + limitCount) };
+          },
+        };
+        return queryObj;
+      },
+      async get() {
+        throw new Error('Must never call unbounded collection.get()');
+      },
+    };
+  }
+
   const mockDb: any = {
     collection(name: string) {
       if (name === 'watchlists') {
-        return {
-          where() {
-            queriedWatchlistsWithWhere = true;
-            throw new Error('Must never query watchlists with where(tenantId)');
-          },
-          async get() {
-            return { docs: [] };
-          },
-        };
+        return makePaginatedCollection(mockWatchlists, watchlistLimits, true);
+      }
+      if (name === 'erfs') {
+        return makePaginatedCollection(mockErfs, erfLimits, false);
       }
       throw new Error(`Unexpected collection: ${name}`);
     },
   };
 
   const adapter = createSpatialMonitoringFirestoreAdapter(mockDb);
-  const docs = await adapter.getWatchlists();
-  assert.equal(docs.length, 0);
+
+  // Paginate watchlists with page size 2
+  const wlPage1 = await adapter.listWatchlistsPage!(2);
+  assert.deepEqual(wlPage1.docs.map((d) => d.id), ['wl-1', 'wl-2']);
+  assert.equal(wlPage1.nextCursor, 'wl-2');
+  const wlPage2 = await adapter.listWatchlistsPage!(2, wlPage1.nextCursor!);
+  assert.deepEqual(wlPage2.docs.map((d) => d.id), ['wl-3']);
+  assert.equal(wlPage2.nextCursor, null);
   assert.equal(queriedWatchlistsWithWhere, false);
+  assert.deepEqual(watchlistLimits, [3, 3]);
+
+  // Paginate erfs with page size 2
+  const erfPage1 = await adapter.listErfsForTenantPage!('tenant-a', 2);
+  assert.deepEqual(erfPage1.docs.map((d) => d.id), ['erf-1', 'erf-2']);
+  assert.equal(erfPage1.nextCursor, 'erf-2');
+  const erfPage2 = await adapter.listErfsForTenantPage!('tenant-a', 2, erfPage1.nextCursor!);
+  assert.deepEqual(erfPage2.docs.map((d) => d.id), ['erf-3']);
+  assert.equal(erfPage2.nextCursor, null);
+  assert.deepEqual(erfLimits, [3, 3]);
+});
+
+test('runScheduledSpatialMonitoring executes legacy filters.bbox watchlists with canonical 64-char SHA-256 hashes and paginates batches', async () => {
+  const snapshots = new Map<string, MonitorSnapshotDoc>();
+  const matchLogs: Array<Record<string, unknown>> = [];
+  const wlPagesRequested: Array<{ limit: number; cursor?: string }> = [];
+  const erfPagesRequested: Array<{ limit: number; cursor?: string }> = [];
+
+  const watchlists = [
+    {
+      id: 'wl-legacy-bbox',
+      data: {
+        ownerUid: 'user-1',
+        alertsEnabled: true,
+        filters: {
+          bbox: [18.36, -33.97, 18.40, -33.93],
+          externalRegisters: ['building_plans', 'zoning'],
+        },
+      },
+    },
+    {
+      id: 'wl-erf-paged',
+      data: {
+        ownerUid: 'user-1',
+        alertsEnabled: true,
+        monitoringCadence: 'daily',
+        monitoredRegisters: ['erf_valuations'],
+        spatialAoi: { type: 'bbox', bbox: [18.36, -33.97, 18.40, -33.93] },
+      },
+    },
+  ];
+  const erfs = [
+    {
+      id: 'erf-a',
+      data: { tenantId: 'tenant-a', erfNumber: '101', allotmentArea: 'CAMPS BAY', askingPrice: 4000000, location: [18.38, -33.95] },
+    },
+    {
+      id: 'erf-b',
+      data: { tenantId: 'tenant-a', erfNumber: '102', allotmentArea: 'CAMPS BAY', askingPrice: 5000000, location: [18.38, -33.95] },
+    },
+  ];
+
+  const adapter: SpatialMonitoringDbAdapter = {
+    listWatchlistsPage: async (limit, cursor) => {
+      wlPagesRequested.push({ limit, cursor });
+      const startIdx = cursor ? watchlists.findIndex((w) => w.id === cursor) + 1 : 0;
+      const page = watchlists.slice(startIdx, startIdx + limit);
+      const hasMore = startIdx + limit < watchlists.length;
+      return {
+        docs: page.map((w) => ({ id: w.id, data: () => w.data })),
+        nextCursor: hasMore && page.length > 0 ? page[page.length - 1].id : null,
+      };
+    },
+    getUserDoc: async () => ({ exists: true, data: () => ({ tenantId: 'tenant-a' }) }),
+    getSnapshot: async (id) => snapshots.get(id) ?? null,
+    saveSnapshot: async (id, snap) => {
+      snapshots.set(id, snap);
+    },
+    listErfsForTenantPage: async (_tenantId, limit, cursor) => {
+      erfPagesRequested.push({ limit, cursor });
+      const startIdx = cursor ? erfs.findIndex((e) => e.id === cursor) + 1 : 0;
+      const page = erfs.slice(startIdx, startIdx + limit);
+      const hasMore = startIdx + limit < erfs.length;
+      return {
+        docs: page.map((e) => ({ id: e.id, data: () => e.data })),
+        nextCursor: hasMore && page.length > 0 ? page[page.length - 1].id : null,
+      };
+    },
+    getExistingChangeHashes: async (wlId) =>
+      new Set(matchLogs.filter((l) => l.watchlistId === wlId).map((l) => String(l.changeHash))),
+    commitMatchLogs: async (entries) => {
+      matchLogs.push(...entries);
+    },
+  };
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { Case_ID: 'BP-LEGACY-1', ERF_Number: '444', Suburb: 'CAMPS BAY' },
+              geometry: { x: 18.38, y: -33.95 },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { SL_LAND_PRCL_KEY: 'P-444', PRTY_NMBR: '444', OFC_SBRB_NAME: 'CAMPS BAY', ZONING: 'SR1' },
+              geometry: { type: 'Point', coordinates: [18.38, -33.95] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    watchlistPageSize: 1,
+    erfPageSize: 1,
+    now: () => new Date('2026-12-30T06:00:00.000Z'),
+  });
+
+  assert.equal(summary.evaluatedWatchlists, 2);
+  assert.equal(summary.alertsWritten, 4); // 1 bp + 1 coct_property_zoning + 2 erfs
+  assert.equal(wlPagesRequested.length, 2, 'Watchlists must be fetched in 2 cursor pages of size 1');
+  assert.equal(erfPagesRequested.length, 2, 'ERFs must be fetched in 2 cursor pages of size 1');
+  assert.ok(matchLogs.some((l) => l.watchlistId === 'wl-legacy-bbox' && l.sourceRegister === 'coct_property_zoning'));
+  for (const log of matchLogs) {
+    assert.match(String(log.changeHash), /^[a-f0-9]{64}$/, 'All changeHash values must be 64-char SHA-256 hex');
+  }
 });
 
 test('geometryIntersectsAoi handles polygon and radius intersection accurately in EPSG:4326', () => {

@@ -329,10 +329,10 @@ describe('WatchlistAlertsPopover', () => {
 
       const bodyText = dom.window.document.body.textContent ?? '';
       assert.ok(bodyText.includes('ERF 1234'), 'Expected ERF 1234 parcel link');
-      assert.ok(bodyText.includes('Building Plans'), 'Expected Building Plans register label');
+      assert.ok(bodyText.includes('Building Plan Approvals'), 'Expected canonical Building Plan Approvals register label');
       assert.ok(bodyText.includes('BP-2026-001'), 'Expected building plan changeSummary');
       assert.ok(bodyText.includes('ERF 5678'), 'Expected ERF 5678 parcel link');
-      assert.ok(bodyText.includes('Zoning'), 'Expected Zoning register label');
+      assert.ok(bodyText.includes('Property & Zoning'), 'Expected legacy zoning log to map to canonical Property & Zoning label');
       assert.ok(bodyText.includes('GR4 (General Residential Subzone 4)'), 'Expected zoning changeSummary');
     } finally {
       await act(async () => {
