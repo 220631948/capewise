@@ -75,7 +75,7 @@ import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'luci
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
+  resolvePostAuthDestination,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
@@ -139,7 +139,7 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      navigate(resolvePostAuthDestination(location.state?.from, location.search), { replace: true });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -416,7 +416,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <InlineLink to="/sign-up" state={location.state} tone="editorial">Create an account</InlineLink>
+                New to CapeWise? <InlineLink to={`/sign-up${location.search}`} state={location.state} tone="editorial">Create an account</InlineLink>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">
