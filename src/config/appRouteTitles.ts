@@ -108,6 +108,9 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   { pattern: '/app/areas', title: 'Areas' },
   { pattern: '/app/areas/:areaId', title: 'Area Analysis' },
   { pattern: '/app/suburbs', title: 'Suburbs' },
+  { pattern: '/app/services/billing', title: 'Municipal Billing' },
+  { pattern: '/app/services/arrears', title: 'Municipal Arrears & Prepaid' },
+  { pattern: '/app/services/valuations', title: 'Valuation Services' },
   { pattern: '/app/compare', title: 'Compare' },
 
   // Specialist modules

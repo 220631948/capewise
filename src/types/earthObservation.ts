@@ -1,14 +1,36 @@
 /**
  * ============================================================
  * FILE: src/types/earthObservation.ts
- * PURPOSE:   Contracts for validated Earth Observation STAC queries and results.
- * RESPONSIBILITIES:   - Define NDVI query, scene, provenance, and tile response shapes.
- * ARCHITECTURE ROLE:  Shared boundary between the STAC service and Express route handlers.
- * KEY ELEMENTS:       - NdviQueryInput, NormalizedStacScene, EarthObservationProvenance
- * DEPENDENCIES:       - None.
- * DATA FLOW:  Input: HTTP query parameters and STAC scene metadata. Output: typed EO results.
- * CHANGE NOTES:  - Expressions are normalized to one canonical NDVI formula.
- * AI AGENT NOTES:  - Coordinates remain EPSG:4326 [longitude, latitude].
+ * PURPOSE:
+ *   Contracts for validated Earth Observation STAC queries, tile proxies,
+ *   and real Sentinel-2 COG spectral sampling results (NDVI, NDWI, NBR + SCL).
+ *
+ * RESPONSIBILITIES:
+ *   - Define NDVI query, scene, provenance, tile unavailable, and spectral
+ *     sampling shapes shared between services, routes, agent-core, and UI.
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared pure-TS boundary (zero runtime imports; safe for client & server).
+ *
+ * KEY ELEMENTS:
+ *   - NdviQueryInput, NormalizedStacScene, EarthObservationProvenance
+ *   - RasterBandCalibration, SpectralIndexStats, SclQualitySummary
+ *   - SpectralSampleQueryInput, SpectralSampleResult, SpectralSampleStatus
+ *
+ * DEPENDENCIES:
+ *   - None
+ *
+ * DATA FLOW:
+ *   Input: HTTP query parameters and STAC/COG metadata
+ *   Output: typed EO contracts
+ *
+ * CHANGE NOTES:
+ *   - Expressions are normalized to one canonical NDVI formula.
+ *   - 2026-12-26 (Beyond Limits Cycle 3): Added spectral sampling contracts
+ *     for real zero-cost Sentinel-2 L2A COG pixel reads (NDVI/NDWI/NBR + SCL).
+ *
+ * AI AGENT NOTES:
+ *   - Coordinates remain EPSG:4326 [longitude, latitude].
  * ============================================================
  */
 
@@ -32,6 +54,9 @@ export interface EarthObservationProvenance {
   assetUrls: {
     red?: string;
     nir?: string;
+    green?: string;
+    swir22?: string;
+    scl?: string;
   };
 }
 
@@ -56,4 +81,60 @@ export interface TileUnavailableResponse {
     evidenceTier: 1;
     provider: 'Element84 Earth Search';
   };
+}
+
+export interface RasterBandCalibration {
+  scale?: number;
+  offset?: number;
+  nodata?: number;
+}
+
+export interface SpectralIndexStats {
+  mean: number;
+  min: number;
+  max: number;
+  p25: number;
+  p75: number;
+  validPixels: number;
+}
+
+export interface SclQualitySummary {
+  totalPixels: number;
+  validPixels: number;
+  cloudMaskedPixels: number;
+  darkShadowPixels: number;
+}
+
+export type SpectralSampleStatus =
+  | 'measured'
+  | 'cloud_masked'
+  | 'no_clear_scene'
+  | 'upstream_unavailable';
+
+export interface SpectralSampleQueryInput {
+  bbox: Bbox;
+  maxCloudCover: number;
+  daysLookback: number;
+}
+
+export interface SpectralSampleResult {
+  status: SpectralSampleStatus;
+  indexComputed: boolean;
+  indexUnavailableReason?: string;
+  bbox: Bbox;
+  sceneId?: string;
+  acquisitionDate?: string;
+  cloudCoverPercent?: number;
+  projEpsg?: number;
+  radiometricOffsetApplied?: number;
+  ndvi: SpectralIndexStats | null;
+  ndwi: SpectralIndexStats | null;
+  nbr: SpectralIndexStats | null;
+  scl: SclQualitySummary | null;
+  measuredReflectance?: {
+    red: number;
+    nir: number;
+  } | null;
+  provenance: EarthObservationProvenance;
+  unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
 }
