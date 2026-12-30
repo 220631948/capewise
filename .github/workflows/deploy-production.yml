@@ -2,9 +2,9 @@
 # FILE: .github/workflows/deploy-production.yml
 # PURPOSE:
 #   Production release pipeline: validate, deploy Azure App Service
-#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
-#   the post-deploy smoke test. Triggers on trunk pushes and manual
-#   dispatch with target selection.
+#   (Express bundle), Firebase Hosting (SPA), and Firebase Cloud
+#   Functions, then run the post-deploy smoke test. Triggers via
+#   manual dispatch with target selection.
 #
 # RESPONSIBILITIES:
 #   - Gate releases on lint/typecheck/tests before any deploy
@@ -16,18 +16,19 @@
 #   must be provisioned or deploy jobs fail (by design, loudly).
 #
 # KEY ELEMENTS:
-#   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
+#   - jobs.validate_and_test/deploy_azure/deploy_firebase/deploy_functions/smoke_test
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - firebase-tools CLI (Cloud Functions deployment via FIREBASE_SERVICE_ACCOUNT)
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch (target: all | azure-only | firebase-only | functions-only, skip_tests)
 #   Output:
-#     Live Azure API + Firebase SPA, verified by smoke test
+#     Live Azure API, Firebase SPA, and Cloud Functions, verified by smoke test
 #
 # CHANGE NOTES:
 #   - Concurrency group has no cancel: queued deploys serialize
@@ -59,6 +60,7 @@ on:
           - all
           - azure-only
           - firebase-only
+          - functions-only
       skip_tests:
         description: 'Skip Unit/Integration Tests (Emergency Hotfix Only)'
         required: false
@@ -158,10 +160,49 @@ jobs:
           projectId: capewise-fd-dev
           channelId: live
 
+  deploy_functions:
+    name: Deploy Firebase Cloud Functions
+    needs: validate_and_test
+    if: ${{ inputs.target == 'all' || inputs.target == 'functions-only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Deploy Cloud Functions to Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT}" ]; then
+            echo "ERROR: FIREBASE_SERVICE_ACCOUNT secret is not configured." >&2
+            exit 1
+          fi
+          CREDS_FILE="$(mktemp "${RUNNER_TEMP}/firebase-sa.XXXXXX.json")"
+          trap 'rm -f "${CREDS_FILE}"' EXIT
+          chmod 600 "${CREDS_FILE}"
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "${CREDS_FILE}"
+          GOOGLE_APPLICATION_CREDENTIALS="${CREDS_FILE}" \
+            firebase deploy --only functions --project capewise-fd-dev --non-interactive
+
   smoke_test:
     name: Post-Deployment Smoke Verification Gate
-    needs: [deploy_azure, deploy_firebase]
-    if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
+    needs: [deploy_azure, deploy_firebase, deploy_functions]
+    if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success' || needs.deploy_functions.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

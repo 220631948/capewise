@@ -56,6 +56,7 @@
     "governance:gate": "node scripts/qa/verify-user-facing-governance-leaks.mjs",
     "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
     "deploy:hosting": "./scripts/deploy-firebase.sh",
+    "deploy:functions": "./scripts/deploy-functions.sh",
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",
     "smoke": "tsx scripts/smoke-test-deployment.ts",

@@ -223,6 +223,24 @@ async function runSmokeTests() {
     `got ${invalidRadiusRes.data?.code}`
   );
 
+  // Deprecated batch watchlist monitor route must not return HTTP 503
+  const deprecatedBatchUrl = `${AZURE_API_HOST}/api/watchlists/monitor/batch`;
+  const deprecatedBatchRes = await probeWithRetry(
+    deprecatedBatchUrl,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    },
+    2,
+    1000,
+  );
+  assert(
+    deprecatedBatchRes.status === 404,
+    `Deprecated POST /api/watchlists/monitor/batch is removed (HTTP 404, not 503)`,
+    `got HTTP ${deprecatedBatchRes.status}`
+  );
+
   // --- 5. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
   console.log('\n--- 5. Upstream Connector Contract Probes ---');
   const contractSummary = await runConnectorContractProbes();

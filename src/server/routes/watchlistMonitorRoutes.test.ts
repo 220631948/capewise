@@ -2,8 +2,7 @@
  * ============================================================
  * FILE: src/server/routes/watchlistMonitorRoutes.test.ts
  * PURPOSE:
- *   Integration tests for `POST /api/watchlists/monitor/run` and
- *   `POST /api/watchlists/monitor/batch`:
+ *   Integration tests for `POST /api/watchlists/monitor/run`:
  *   - Unauthenticated requests receive HTTP 401
  *   - Cross-user watchlist IDs are rejected with HTTP 403
  *   - Invalid, degenerate, and Null-Island bboxes return HTTP 400
@@ -11,12 +10,11 @@
  *     esriGeometryEnvelope (inSR=4326, outSR=4326), creating unread match_logs
  *     with sourceRegister, changeSummary, retrievedAt, and verified tenantId
  *   - Re-running with identical upstream responses creates 0 duplicate match_logs
- *   - Batch route fails closed with HTTP 503 when secret is unset, 401 on wrong
- *     secret, and processes bounded batches with cursor pagination
+ *   - Deprecated `POST /api/watchlists/monitor/batch` is not mounted (HTTP 404)
  *
  * RESPONSIBILITIES:
  *   - Verify HTTP status codes, authz boundaries, spatial validation,
- *     upstream query parameters, deduplication, and batch pagination
+ *     upstream query parameters, deduplication, and batch route removal
  *
  * ARCHITECTURE ROLE:
  *   Automated route & service contract test for watchlist spatial monitoring.
@@ -377,106 +375,25 @@ describe('Watchlist monitoring Express routes', () => {
     });
   });
 
-  it('fails closed with 503 when scheduler secret is unset, 401 on wrong secret, and paginates bounded batches', async () => {
+  it('does not expose deprecated POST /api/watchlists/monitor/batch (returns 404 instead of 503)', async () => {
     const { store } = createInMemoryStore({
-      watchlists: [
-        {
-          id: 'wl-1',
-          ownerUid: 'alice',
-          name: 'WL 1',
-          alertsEnabled: true,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
-        },
-        {
-          id: 'wl-2',
-          ownerUid: 'bob',
-          name: 'WL 2',
-          alertsEnabled: true,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
-        },
-        {
-          id: 'wl-3-disabled',
-          ownerUid: 'bob',
-          name: 'WL 3 Disabled',
-          alertsEnabled: false,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
-        },
-      ],
-      userTenants: { alice: 'tenant-a', bob: 'tenant-b' },
+      watchlists: [],
+      userTenants: {},
     });
 
-    // Unset secret -> HTTP 503
-    const unconfiguredRouter = createWatchlistMonitorRouter({
+    const router = createWatchlistMonitorRouter({
       getStore: () => store,
       requireAuthMiddleware: createFakeAuthMiddleware(),
-      getSchedulerSecret: () => undefined,
       fetchImpl: createStubCoctFetch([]),
     });
 
-    await withTestServer(unconfiguredRouter, async (baseUrl) => {
+    await withTestServer(router, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ limit: 1 }),
       });
-      assert.equal(res.status, 503);
-    });
-
-    // Configured secret -> 401 on wrong secret, 200 with pagination on valid secret
-    const configuredRouter = createWatchlistMonitorRouter({
-      getStore: () => store,
-      requireAuthMiddleware: createFakeAuthMiddleware(),
-      getSchedulerSecret: () => 'super-secret-cron-token',
-      fetchImpl: createStubCoctFetch([]),
-      now: () => new Date('2026-12-29T10:00:00.000Z'),
-    });
-
-    await withTestServer(configuredRouter, async (baseUrl) => {
-      const badRes = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-watchlist-monitor-secret': 'wrong-token',
-        },
-        body: JSON.stringify({ limit: 1 }),
-      });
-      assert.equal(badRes.status, 401);
-
-      const page1Res = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-watchlist-monitor-secret': 'super-secret-cron-token',
-        },
-        body: JSON.stringify({ limit: 1 }),
-      });
-      assert.equal(page1Res.status, 200);
-      const page1 = (await page1Res.json()) as {
-        processed: number;
-        createdMatchLogs: number;
-        nextCursor: string | null;
-      };
-      assert.equal(page1.processed, 1);
-      assert.equal(page1.createdMatchLogs, 1);
-      assert.equal(page1.nextCursor, 'wl-1');
-
-      const page2Res = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-watchlist-monitor-secret': 'super-secret-cron-token',
-        },
-        body: JSON.stringify({ limit: 1, cursor: page1.nextCursor }),
-      });
-      assert.equal(page2Res.status, 200);
-      const page2 = (await page2Res.json()) as {
-        processed: number;
-        createdMatchLogs: number;
-        nextCursor: string | null;
-      };
-      assert.equal(page2.processed, 1);
-      assert.equal(page2.createdMatchLogs, 1);
-      assert.equal(page2.nextCursor, null);
+      assert.equal(res.status, 404);
     });
   });
 });
