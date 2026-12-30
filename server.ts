@@ -468,6 +468,7 @@ import { TwoBranchComparisonService } from './src/services/solar/twoBranchCompar
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
 import {
+  createSolarDossierEntitlementMiddleware,
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
@@ -7095,15 +7096,19 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Handlers live in src/services/solar/solarReportHandlers.ts so their
   // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
+  const solarDossierEntitlementMiddleware = createSolarDossierEntitlementMiddleware({
+    getDb,
+  });
   const handleSolarDossierRequest = createSolarDossierHandler({
     getSealStoreDb: getDb,
+    getSite: (tenantId, siteId) => solarSiteService.getSite(tenantId, siteId),
     errorHandler: planningError,
   });
   const handleTariffStalenessRequest = createTariffStalenessHandler({
     errorHandler: planningError,
   });
 
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), solarDossierEntitlementMiddleware, handleSolarDossierRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
