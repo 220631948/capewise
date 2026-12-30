@@ -291,6 +291,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
  *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
  *     daily tenant quotas.
+ *   - 2026-12-29 (Earth Observation live STAC wiring): Wired stacSentinelProvider
+ *     into contextRouteDeps for GET and POST /api/context/earth-observation,
+ *     replacing the inline null stub while preserving public inline route registration.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -465,6 +468,7 @@ import { TwoBranchComparisonService } from './src/services/solar/twoBranchCompar
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
 import {
+  createSolarDossierEntitlementMiddleware,
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
@@ -486,8 +490,10 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -674,6 +680,7 @@ import { createFirestoreWatchlistMonitorStore } from './src/server/services/watc
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -687,6 +694,7 @@ import {
   createEarthObservationPostHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
+import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import {
   createListPropertyNotesHandler,
   createSavePropertyNoteHandler,
@@ -1703,7 +1711,7 @@ async function startServer() {
         }
         const hits = snap.docs
           .map(doc => {
-            const data = doc.data() as Record<string, any>;
+            const data = doc.data() as Record<string, unknown>;
             return {
               objectID: doc.id,
               id: doc.id,
@@ -1718,7 +1726,7 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            const itemTenant = (item as Record<string, any>).tenantId;
+            const itemTenant = (item as Record<string, unknown>).tenantId;
             if (tenantId) {
               // Tenant-scoped search: keep only docs stamped with the verified
               // tenant. Docs without tenantId predate tenancy — exclude to
@@ -1729,9 +1737,9 @@ async function startServer() {
               return false;
             }
             return (
-              String((item as Record<string, any>).name || '').toLowerCase().includes(q) ||
-              String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
-              ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
+              String((item as Record<string, unknown>).name || '').toLowerCase().includes(q) ||
+              String((item as Record<string, unknown>).erfNumber || '').toLowerCase().includes(q) ||
+              ((item as Record<string, unknown>).suburb && String((item as Record<string, unknown>).suburb).toLowerCase().includes(q))
             );
           })
           .slice(0, 25);
@@ -3987,9 +3995,7 @@ async function startServer() {
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
-    stacProvider: {
-      getParcelObservation: async () => null
-    },
+    stacProvider: stacSentinelProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -5030,11 +5036,33 @@ async function startServer() {
 
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
+      const isSuperAdmin =
+        identity?.role === 'super_admin' ||
+        decodedToken.role === 'super_admin' ||
+        decodedToken.isSuperAdmin === true;
 
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin,
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
 
       const run = await engine.run(
@@ -5067,6 +5095,23 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    bylawRagSearch: async (ragInput, ragCtx) => {
+      const ragResult = await retrieveBylawsAndNotes(
+        ragInput,
+        {
+          uid: ragCtx.userId,
+          tenantId: ragCtx.tenantId,
+          isSuperAdmin: false,
+        },
+        { firestoreDb: getDb() }
+      );
+      return {
+        clauses: ragResult.clauses,
+        workspaceRecords: ragResult.workspaceRecords,
+        backend: ragResult.backend,
+        latencyMs: ragResult.latencyMs,
+      };
+    },
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
@@ -5602,8 +5647,9 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
+  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
-  app.use(createAccessibilityRouter(undefined, requireAuth()));
+  app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
@@ -5981,7 +6027,9 @@ async function startServer() {
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const { tenantId } = await resolvePlanningTenant(req);
       const withTimeout = await Promise.race([
-        ParcelPotentialService.evaluateParcelPotential(parcel as any, tenantId),
+        ParcelPotentialService.evaluateParcelPotential(parcel as any, tenantId, {
+          scorecardService: accessibilityScorecardService
+        }),
         new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("Potential evaluation timed out"), { status: 504, code: "TIMEOUT" })), 15000))
       ]);
       res.json({ success: true, timestamp: new Date().toISOString(), data: withTimeout });
@@ -6257,8 +6305,10 @@ async function startServer() {
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const lng = parcel.center?.lng || 18.4720;
       const lat = parcel.center?.lat || -34.0580;
-      const profile = await FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id);
-      res.json({ success: true, profile });
+      const parcelSg26 = String((parcel as any).sg26 || parcel.id);
+      const scorecard = await accessibilityScorecardService.computeScorecard(parcelSg26, [lng, lat]);
+      const profile = FifteenMinuteCityService.profileFromScorecard(scorecard, [lng, lat], parcel.id);
+      res.json({ success: true, status: scorecard.status, profile, scorecard });
     } catch (err) {
       planningError(res, err);
     }
@@ -7055,15 +7105,19 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Handlers live in src/services/solar/solarReportHandlers.ts so their
   // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
+  const solarDossierEntitlementMiddleware = createSolarDossierEntitlementMiddleware({
+    getDb,
+  });
   const handleSolarDossierRequest = createSolarDossierHandler({
     getSealStoreDb: getDb,
+    getSite: (tenantId, siteId) => solarSiteService.getSite(tenantId, siteId),
     errorHandler: planningError,
   });
   const handleTariffStalenessRequest = createTariffStalenessHandler({
     errorHandler: planningError,
   });
 
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), solarDossierEntitlementMiddleware, handleSolarDossierRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 

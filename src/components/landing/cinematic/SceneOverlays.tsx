@@ -23,7 +23,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Switched Act IV Gardens demonstration rate to computeCoctRates (FY2026/27
- *     post-SAPOA uniform schedule) and updated Act I / Act IV copy accordingly.
+ *     post-SAPOA uniform schedule) via scroll-gated dynamic import of Turf-free
+ *     municipalRatesService (progress >= 0.45) with null-safe rendering.
  *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
  *   - 2026-12-21: Adjusted mobile top/bottom safe-zone padding and desktop bottom clearance for InteractionHUD and A11yManager.
  * ============================================================
@@ -44,7 +45,7 @@ import {
 } from 'lucide-react';
 import { HeroCopy } from '../HeroCopy';
 import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
-import { computeCoctRates } from '@/services/municipalRatesService';
+import type { ComputeCoctRatesResult } from '@/services/municipalRatesService';
 import type { CinematicCameraPose } from './cinematicTypes';
 
 export interface SceneOverlaysProps {
@@ -146,16 +147,29 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   const isAct4 = progress >= 0.6 && progress <= 0.8;
 
   // Advisory Gardens Erf 1029 rate calculation using the lightweight
-  // FY2026/27 post-SAPOA uniform schedule (zero @turf/* bundle overhead).
-  const gardensRate = React.useMemo(
-    () =>
-      computeCoctRates({
-        marketValueZar: 4850000,
-        category: 'residential',
-        includeFixedUtilities: false,
-      }),
-    []
-  );
+  // FY2026/27 post-SAPOA uniform schedule (zero Turf bundle overhead).
+  // Load municipalRatesService dynamically only when scroll progress approaches
+  // Act IV (progress >= 0.45) so initial / load fetches zero rate-engine or
+  // Turf chunks.
+  const shouldLoadGardensRate = progress >= 0.45;
+  const [gardensRate, setGardensRate] = React.useState<ComputeCoctRatesResult | null>(null);
+  React.useEffect(() => {
+    if (!shouldLoadGardensRate || gardensRate !== null) return;
+    let cancelled = false;
+    void import('@/services/municipalRatesService').then(({ computeCoctRates }) => {
+      if (cancelled) return;
+      setGardensRate(
+        computeCoctRates({
+          marketValueZar: 4850000,
+          category: 'residential',
+          includeFixedUtilities: false,
+        })
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldLoadGardensRate, gardensRate]);
 
   return (
     <div
@@ -426,7 +440,9 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               <div className="flex items-center justify-between pt-2.5">
                 <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
                 <span className="font-mono text-sm font-bold text-state-success">
-                  R {gardensRate.monthlyRatesZar.toFixed(2)}/mo
+                  {gardensRate
+                    ? `R ${gardensRate.monthlyRatesZar.toFixed(2)}/mo`
+                    : 'Calculating…'}
                 </span>
               </div>
             </div>
