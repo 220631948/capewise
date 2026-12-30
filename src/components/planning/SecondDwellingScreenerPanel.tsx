@@ -44,6 +44,8 @@
  *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired CoctAddressAutocompleteInput above SG26 fallback and updated
+ *     /app/map and /sign-in links with parcel handoff context and return state.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -54,7 +56,7 @@
  */
 
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   AlertTriangle,
   ArrowRight,
@@ -84,6 +86,7 @@ import {
   SAMPLE_SEA_POINT_PDF_HREF,
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
@@ -91,6 +94,7 @@ import {
   isSingleResidentialZone,
   type ScreenerParkingZone,
 } from '@/utils/secondDwellingScreenerUrl';
+import { buildMapPlanningHandoffPath } from '@/utils/publicParcelHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -194,6 +198,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
   onStateChange,
 }) => {
   const auth = useOptionalAuth();
+  const location = useLocation();
 
   const [zoningCode, setZoningCode] = useState<string>(initialZone ?? DEFAULT_ZONE);
   const [erfAreaInput, setErfAreaInput] = useState<string>(
@@ -277,141 +282,144 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     activeSuburb,
   ]);
 
-  const handleParcelLookup = useCallback(async (rawSg26?: string) => {
-    const candidate = (rawSg26 ?? sg26Input).trim().toUpperCase();
-    setLookupError(null);
-    setLookupMissingZoning(false);
-
-    if (!candidate) {
-      setLookupError('Enter a 21- or 26-character SG26 parcel code to hydrate zoning and extent.');
-      return;
-    }
-
-    if (!isValidSg26(candidate)) {
-      setLookupError(
-        'Invalid SG26 format. Cape Town SG26 codes are 21 or 26 alphanumeric characters (for example C01600070000102900000).'
-      );
-      return;
-    }
-
-    const requestId = ++lookupCounterRef.current;
-    setIsLookingUp(true);
-
-    try {
-      const url = resolveApiUrl(
-        `/api/permitwise/parcels/${encodeURIComponent(candidate)}/zoning-feasibility`
-      );
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-
-      if (lookupCounterRef.current !== requestId) return;
-
-      const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-
-      if (response.status === 400 && payload.code === 'MISSING_PARCEL_FACTS') {
-        setGuestPreview(null);
-        setActiveSg26(candidate);
-        setLookupMissingZoning(true);
-        setZoningCode('');
-        setLookupError(
-          typeof payload.error === 'string'
-            ? payload.error
-            : 'No verified DMS zoning code is indexed for this SG26 parcel. CapeWise does not fabricate a default zoning code.'
-        );
-        return;
-      }
-
-      if (!response.ok || payload.success === false) {
-        setGuestPreview(null);
-        setLookupError(
-          typeof payload.error === 'string'
-            ? payload.error
-            : 'Parcel lookup could not be completed right now. You can still screen manual erf dimensions below.'
-        );
-        return;
-      }
-
-      const baseZone = payload.baseZone as
-        | { code?: string; name?: string }
-        | undefined;
-      const resolvedZoneCode =
-        typeof baseZone?.code === 'string' && baseZone.code.trim()
-          ? baseZone.code.trim().toUpperCase()
-          : '';
-
-      if (!resolvedZoneCode) {
-        setGuestPreview(null);
-        setLookupMissingZoning(true);
-        setZoningCode('');
-        setLookupError(
-          'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.'
-        );
-        return;
-      }
-
-      const resolvedArea =
-        typeof payload.erfAreaSqm === 'number' &&
-        Number.isFinite(payload.erfAreaSqm) &&
-        payload.erfAreaSqm > 0
-          ? Math.round(payload.erfAreaSqm)
-          : undefined;
-
-      const resolvedErf =
-        payload.erfNumber !== undefined && payload.erfNumber !== null
-          ? String(payload.erfNumber)
-          : undefined;
-      const resolvedSuburb =
-        typeof payload.allotmentArea === 'string' && payload.allotmentArea.trim()
-          ? payload.allotmentArea.trim()
-          : undefined;
-
-      setGuestPreview({
-        sg26: candidate,
-        zoningCode: resolvedZoneCode,
-        zoningName:
-          typeof baseZone?.name === 'string' ? baseZone.name : resolvedZoneCode,
-        erfNumber: typeof payload.erfNumber === 'number' ? payload.erfNumber : undefined,
-        allotmentArea: resolvedSuburb,
-        erfAreaSqm: resolvedArea,
-        primaryUses: Array.isArray(payload.primaryUses)
-          ? (payload.primaryUses as DmsUseEntry[])
-          : [],
-        additionalUses: Array.isArray(payload.additionalUses)
-          ? (payload.additionalUses as DmsUseEntry[])
-          : [],
-        requiresAuthForFullMatrix: payload.requiresAuthForFullMatrix !== false,
-        signUpCtaMessage:
-          typeof payload.signUpCtaMessage === 'string'
-            ? payload.signUpCtaMessage
-            : undefined,
-        statutoryNotice:
-          typeof payload.statutoryNotice === 'string'
-            ? payload.statutoryNotice
-            : undefined,
-      });
-
-      setActiveSg26(candidate);
-      setActiveErf(resolvedErf);
-      setActiveSuburb(resolvedSuburb);
-      setZoningCode(resolvedZoneCode);
+  const handleParcelLookup = useCallback(
+    async (rawSg26?: string, fallback?: { erf?: string; suburb?: string }) => {
+      const candidate = (rawSg26 ?? sg26Input).trim().toUpperCase();
+      setLookupError(null);
       setLookupMissingZoning(false);
-      if (resolvedArea !== undefined) {
-        setErfAreaInput(String(resolvedArea));
+
+      if (!candidate) {
+        setLookupError('Enter a 21- or 26-character SG26 parcel code to hydrate zoning and extent.');
+        return;
       }
-    } catch {
-      if (lookupCounterRef.current !== requestId) return;
-      setGuestPreview(null);
-      setLookupError(
-        'Unable to reach the parcel zoning service. Check your connection or screen manual erf dimensions below.'
-      );
-    } finally {
-      if (lookupCounterRef.current === requestId) {
-        setIsLookingUp(false);
+
+      if (!isValidSg26(candidate)) {
+        setLookupError(
+          'Invalid SG26 format. Cape Town SG26 codes are 21 or 26 alphanumeric characters (for example C01600070000102900000).'
+        );
+        return;
       }
-    }
-  }, [sg26Input]);
+
+      const requestId = ++lookupCounterRef.current;
+      setIsLookingUp(true);
+
+      try {
+        const url = resolveApiUrl(
+          `/api/permitwise/parcels/${encodeURIComponent(candidate)}/zoning-feasibility`
+        );
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+
+        if (lookupCounterRef.current !== requestId) return;
+
+        const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+
+        if (response.status === 400 && payload.code === 'MISSING_PARCEL_FACTS') {
+          setGuestPreview(null);
+          setActiveSg26(candidate);
+          setLookupMissingZoning(true);
+          setZoningCode('');
+          setLookupError(
+            typeof payload.error === 'string'
+              ? payload.error
+              : 'No verified DMS zoning code is indexed for this SG26 parcel. CapeWise does not fabricate a default zoning code.'
+          );
+          return;
+        }
+
+        if (!response.ok || payload.success === false) {
+          setGuestPreview(null);
+          setLookupError(
+            typeof payload.error === 'string'
+              ? payload.error
+              : 'Parcel lookup could not be completed right now. You can still screen manual erf dimensions below.'
+          );
+          return;
+        }
+
+        const baseZone = payload.baseZone as
+          | { code?: string; name?: string }
+          | undefined;
+        const resolvedZoneCode =
+          typeof baseZone?.code === 'string' && baseZone.code.trim()
+            ? baseZone.code.trim().toUpperCase()
+            : '';
+
+        if (!resolvedZoneCode) {
+          setGuestPreview(null);
+          setLookupMissingZoning(true);
+          setZoningCode('');
+          setLookupError(
+            'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.'
+          );
+          return;
+        }
+
+        const resolvedArea =
+          typeof payload.erfAreaSqm === 'number' &&
+          Number.isFinite(payload.erfAreaSqm) &&
+          payload.erfAreaSqm > 0
+            ? Math.round(payload.erfAreaSqm)
+            : undefined;
+
+        const resolvedErf =
+          payload.erfNumber !== undefined && payload.erfNumber !== null
+            ? String(payload.erfNumber)
+            : fallback?.erf?.trim() || undefined;
+        const resolvedSuburb =
+          typeof payload.allotmentArea === 'string' && payload.allotmentArea.trim()
+            ? payload.allotmentArea.trim()
+            : fallback?.suburb?.trim() || undefined;
+
+        setGuestPreview({
+          sg26: candidate,
+          zoningCode: resolvedZoneCode,
+          zoningName:
+            typeof baseZone?.name === 'string' ? baseZone.name : resolvedZoneCode,
+          erfNumber: typeof payload.erfNumber === 'number' ? payload.erfNumber : undefined,
+          allotmentArea: resolvedSuburb,
+          erfAreaSqm: resolvedArea,
+          primaryUses: Array.isArray(payload.primaryUses)
+            ? (payload.primaryUses as DmsUseEntry[])
+            : [],
+          additionalUses: Array.isArray(payload.additionalUses)
+            ? (payload.additionalUses as DmsUseEntry[])
+            : [],
+          requiresAuthForFullMatrix: payload.requiresAuthForFullMatrix !== false,
+          signUpCtaMessage:
+            typeof payload.signUpCtaMessage === 'string'
+              ? payload.signUpCtaMessage
+              : undefined,
+          statutoryNotice:
+            typeof payload.statutoryNotice === 'string'
+              ? payload.statutoryNotice
+              : undefined,
+        });
+
+        setActiveSg26(candidate);
+        setActiveErf(resolvedErf);
+        setActiveSuburb(resolvedSuburb);
+        setZoningCode(resolvedZoneCode);
+        setLookupMissingZoning(false);
+        if (resolvedArea !== undefined) {
+          setErfAreaInput(String(resolvedArea));
+        }
+      } catch {
+        if (lookupCounterRef.current !== requestId) return;
+        setGuestPreview(null);
+        setLookupError(
+          'Unable to reach the parcel zoning service. Check your connection or screen manual erf dimensions below.'
+        );
+      } finally {
+        if (lookupCounterRef.current === requestId) {
+          setIsLookingUp(false);
+        }
+      }
+    },
+    [sg26Input]
+  );
 
   const handleManualZoneChange = (nextZone: string) => {
     setLookupMissingZoning(false);
@@ -461,6 +469,16 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     );
   }, [guestPreview]);
 
+  const mapHandoffHref = useMemo(
+    () =>
+      buildMapPlanningHandoffPath({
+        erf: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+        sg26: activeSg26 ?? null,
+      }),
+    [activeErf, activeSuburb, activeSg26]
+  );
+
   const availableZoneOptions = useMemo(() => {
     const base = [...MANUAL_ZONE_OPTIONS] as Array<{ value: string; label: string }>;
     if (zoningCode && !base.some((opt) => opt.value === zoningCode)) {
@@ -486,21 +504,39 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               className="text-base font-bold text-fg-primary flex items-center gap-2"
             >
               <Search className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
-              Optional Guest Parcel Prefill (SG26 Lookup)
+              Optional Guest Parcel Prefill (Street Address or SG26)
             </h2>
             <p className="text-xs text-fg-secondary leading-relaxed">
-              Have a Cape Town 21- or 26-character SG26 parcel code? Look it up without signing in
-              to hydrate its DMS 2015 zoning, erf extent, and bounded Second dwelling preview.
+              Search by Cape Town street address or enter a 21- or 26-character SG26 parcel code
+              without signing in to hydrate its DMS 2015 zoning, erf extent, and bounded Second
+              dwelling preview.
             </p>
           </div>
           <Link
-            to="/app/map"
+            to={mapHandoffHref}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Find parcel on Live Map
           </Link>
         </div>
+
+        <CoctAddressAutocompleteInput
+          id="screener-street-address-input"
+          label="Search by Cape Town street address"
+          helperText="Type at least 3 characters to find a property and hydrate its SG26 code, zoning, and erf extent."
+          variant="editorial"
+          suburbHint={activeSuburb}
+          onSelectMatch={(match) => {
+            const nextSg26 = match.sg26Code.trim().toUpperCase();
+            const nextErf = match.erfNumber.trim() || undefined;
+            const nextSuburb = match.suburb.trim() || undefined;
+            setSg26Input(nextSg26);
+            setActiveErf(nextErf);
+            setActiveSuburb(nextSuburb);
+            void handleParcelLookup(nextSg26, { erf: nextErf, suburb: nextSuburb });
+          }}
+        />
 
         <form
           onSubmit={(e) => {
@@ -618,6 +654,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 </span>
                 <Link
                   to="/sign-in"
+                  state={{ from: location }}
                   className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in for full matrix
@@ -783,7 +820,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
-              to="/app/map"
+              to={mapHandoffHref}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -791,6 +828,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </Link>
             <Link
               to="/sign-in"
+              state={{ from: location }}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />

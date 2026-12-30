@@ -769,4 +769,108 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       dom.window.close();
     }
   });
+
+  it('updates Open STR Screener link with live edited valuation, erf, and suburb instead of stale initialValuationZar', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+    const prevFetch = globalThis.fetch;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            found: true,
+            erfNumber: '1234',
+            suburb: 'SEA POINT',
+            zoning: 'SR1',
+            extentM2: 650,
+            address: '10 Main Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?val=3000000'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const findStrLink = () =>
+        Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+          (a.textContent || '').includes('Open STR Screener')
+        );
+
+      assert.strictEqual(findStrLink()?.getAttribute('href'), '/str-screener?val=3000000');
+
+      const valInput = container.querySelector('#rates-valuation-input') as HTMLInputElement;
+      const erfInput = container.querySelector('#rates-erf-input') as HTMLInputElement;
+      const suburbInput = container.querySelector('#rates-suburb-input') as HTMLInputElement;
+      const lookupBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Look up Erf')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(valInput && erfInput && suburbInput && lookupBtn);
+
+      await act(async () => {
+        setNativeValue(valInput, '4750000');
+        setNativeValue(erfInput, '1234');
+        setNativeValue(suburbInput, 'SEA POINT');
+      });
+      await act(async () => {
+        lookupBtn.click();
+      });
+
+      // Wait for RatesCalculatorPanel's 2000ms onStateChange debounce
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2150));
+      });
+
+      assert.strictEqual(
+        findStrLink()?.getAttribute('href'),
+        '/str-screener?val=4750000&erf=1234&suburb=SEA+POINT'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

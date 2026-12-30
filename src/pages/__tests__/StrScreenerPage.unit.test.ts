@@ -316,6 +316,151 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
     }
   });
 
+  it('hydrates Erf, suburb, zoning, /rates handoff links, and Tier 2 checkout from street-address autocomplete', async () => {
+    const { dom, restore } = setupJsdom('http://localhost/str-screener');
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const prevFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C01600070000123400000',
+                erfNumber: '1234',
+                suburb: 'SEA POINT',
+                address: '12 Beach Road, Sea Point',
+                zoning: 'GR2',
+                extentM2: 650,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1234',
+            suburb: 'SEA POINT',
+            zoning: 'GR2',
+            extentM2: 650,
+            address: '12 Beach Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(MemoryRouter, null, React.createElement(StrScreenerPage)));
+      });
+
+      const addressInput = container.querySelector(
+        '#str-street-address-input'
+      ) as HTMLInputElement | null;
+      assert.ok(addressInput, 'Street address autocomplete input must render on /str-screener');
+
+      await act(async () => {
+        setNativeValue(addressInput, '12 Beach');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 360));
+      });
+
+      const option = container.querySelector('[role="option"]') as HTMLLIElement | null;
+      assert.ok(option, 'Address autocomplete option must render');
+
+      await act(async () => {
+        option.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/commercial/lookup/address')),
+        'Must call /api/commercial/lookup/address'
+      );
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/commercial/lookup/erf?erfNumber=1234&suburb=SEA+POINT')),
+        'Must call /api/commercial/lookup/erf with selected erf and suburb'
+      );
+
+      const erfInput = container.querySelector('#str-erf-input') as HTMLInputElement;
+      const suburbInput = container.querySelector('#str-suburb-input') as HTMLInputElement;
+      const zoneSelect = container.querySelector('#str-zone-select') as HTMLSelectElement;
+      assert.strictEqual(erfInput.value, '1234');
+      assert.strictEqual(suburbInput.value, 'SEA POINT');
+      assert.strictEqual(zoneSelect.value, 'GR2');
+
+      // Update live valuation and verify both /rates links preserve live val, erf, and suburb
+      const valInput = container.querySelector('#str-valuation-input') as HTMLInputElement;
+      await act(async () => {
+        setNativeValue(valInput, '6500000');
+      });
+
+      const openFullRatesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Open Full Rates Calculator')
+      );
+      const footerRatesLink = Array.from<Element>(container.querySelectorAll('footer a')).find((a) =>
+        (a.textContent || '').includes('Rates Calculator')
+      );
+      assert.strictEqual(
+        openFullRatesLink?.getAttribute('href'),
+        '/rates?val=6500000&erf=1234&suburb=SEA+POINT'
+      );
+      assert.strictEqual(
+        footerRatesLink?.getAttribute('href'),
+        '/rates?val=6500000&erf=1234&suburb=SEA+POINT'
+      );
+
+      // Verify Tier 2 checkout modal receives resolved erf & suburb
+      const ctaBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+        (b.textContent || '').includes(DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel)
+      );
+      assert.ok(ctaBtn, 'Tier 2 CTA button must render');
+      await act(async () => {
+        ctaBtn.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      const modalText = dom.window.document.body.textContent || '';
+      assert.ok(
+        modalText.includes('1234') && modalText.includes('SEA POINT'),
+        'Tier 2 checkout modal must be prefilled with autocomplete-resolved parcel'
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
+    }
+  });
+
   it('enforces lazy checkout import, zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
     const pageSrc = readFileSync(join(REPO_ROOT, 'src/pages/StrScreenerPage.tsx'), 'utf8');
     assert.ok(

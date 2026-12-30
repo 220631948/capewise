@@ -44,6 +44,8 @@
  *           Tier 2 dossier checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired CoctAddressAutocompleteInput above manual Erf/suburb lookup
+ *     and updated /rates handoff links to preserve live val, erf, and suburb.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
  * AI AGENT NOTES:
@@ -83,6 +85,7 @@ import {
   screenStrCompliance,
 } from '@/services/permitwise/strComplianceScreener';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import { formatZar } from '@/utils/formatters';
 import {
   buildStrScreenerPath,
@@ -92,6 +95,7 @@ import {
   parseStrValuation,
   parseStrZone,
 } from '@/utils/strScreenerUrl';
+import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -400,32 +404,42 @@ export const StrScreenerPage: React.FC = () => {
   const hasCustomZoneInSelect =
     !STR_SUPPORTED_ZONES.some((z) => z.code === zoneCode) && zoneCode.trim().length > 0;
 
+  const ratesCalculatorHref = useMemo(
+    () =>
+      buildRatesHandoffPath({
+        val: ratesShock ? ratesShock.marketValueZar : null,
+        erf: activeErfNumber || null,
+        suburb: activeSuburb || null,
+      }),
+    [ratesShock, activeErfNumber, activeSuburb]
+  );
+
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-5xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-5xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">STR Compliance &amp; Rates Screener</span>
+        <span className="text-fg-secondary">STR Compliance &amp; Rates Screener</span>
       </nav>
 
       <div className="max-w-5xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Home className="w-4 h-4" aria-hidden="true" />
             Free Public Cape Town Host Tool · DMS 2015 &amp; FY2026/27 Rates
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Cape Town Short-Term Rental Compliance &amp; Rates Shock Screener
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-3xl">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-3xl">
             Check your indicative City of Cape Town DMS 2015 zoning pathway for Airbnb or holiday
             letting and estimate the FY2026/27 residential-to-commercial municipal rates shock in
             under 60 seconds — no sign-in required.
@@ -435,23 +449,35 @@ export const StrScreenerPage: React.FC = () => {
         {/* Optional Live Parcel Lookup */}
         <section
           aria-labelledby="str-erf-lookup-heading"
-          className="rounded-2xl border border-surface-800 bg-surface-900 p-5 sm:p-6 space-y-4"
+          className="rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <h2
                 id="str-erf-lookup-heading"
-                className="text-base font-bold text-surface-50 flex items-center gap-2"
+                className="text-base font-bold text-fg-primary flex items-center gap-2"
               >
                 <MapPin className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
-                Optional: Look Up Your Parcel&apos;s Base Zoning by Erf Number
+                Optional: Look Up Your Parcel&apos;s Base Zoning by Street Address or Erf
               </h2>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 Fetch your live City of Cape Town base zoning code automatically, or skip this step
                 and choose your zone manually below.
               </p>
             </div>
           </div>
+
+          <CoctAddressAutocompleteInput
+            id="str-street-address-input"
+            label="Search by Cape Town street address"
+            variant="editorial"
+            suburbHint={suburbInput}
+            onSelectMatch={(match) => {
+              setErfInput(match.erfNumber);
+              setSuburbInput(match.suburb);
+              void handleErfLookup(match.erfNumber, match.suburb);
+            }}
+          />
 
           <form
             onSubmit={(e) => {
@@ -463,7 +489,7 @@ export const StrScreenerPage: React.FC = () => {
             <div className="space-y-1.5">
               <label
                 htmlFor="str-erf-input"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
+                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
               >
                 Erf Number
               </label>
@@ -473,14 +499,14 @@ export const StrScreenerPage: React.FC = () => {
                 value={erfInput}
                 onChange={(e) => setErfInput(e.target.value)}
                 placeholder="e.g. 1234"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-sm text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="str-suburb-input"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
+                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
               >
                 Suburb (optional)
               </label>
@@ -490,14 +516,14 @@ export const StrScreenerPage: React.FC = () => {
                 value={suburbInput}
                 onChange={(e) => setSuburbInput(e.target.value)}
                 placeholder="e.g. Sea Point, Camps Bay"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-sm text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
             </div>
 
             <button
               type="submit"
               disabled={isLookingUpErf}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-700 disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
               {isLookingUpErf ? 'Looking up...' : 'Look Up Zoning'}
@@ -995,7 +1021,7 @@ export const StrScreenerPage: React.FC = () => {
             {/* Advisory Tier 2 Dossier CTA Card */}
             <section
               aria-labelledby="str-dossier-cta-heading"
-              className="rounded-2xl border border-primary-500/40 bg-surface-900 p-5 sm:p-6 space-y-4"
+              className="rounded-2xl border border-primary-500/40 bg-elevated p-5 sm:p-6 space-y-4"
             >
               <div className="space-y-1">
                 <p className="text-xs font-mono uppercase tracking-wider text-primary-400">
@@ -1003,15 +1029,15 @@ export const StrScreenerPage: React.FC = () => {
                 </p>
                 <h2
                   id="str-dossier-cta-heading"
-                  className="text-lg sm:text-xl font-extrabold text-surface-50 flex items-center gap-2"
+                  className="text-lg sm:text-xl font-extrabold text-fg-primary flex items-center gap-2"
                 >
                   <FileCheck2 className="w-5 h-5 text-primary-400 shrink-0" aria-hidden="true" />
                   {tier2Spec.title}
                 </h2>
               </div>
 
-              <p className="text-sm text-surface-200 leading-relaxed">{tier2Spec.summary}</p>
-              <p className="text-xs text-surface-300">
+              <p className="text-sm text-fg-secondary leading-relaxed">{tier2Spec.summary}</p>
+              <p className="text-xs text-fg-secondary">
                 Statutory basis: {tier2Spec.statutoryBasis}. Includes formal parcel extent, DMS
                 2015 bulk &amp; setback screening, Section 42 departure indicators, and a
                 cryptographically sealed PDF report for your town planner or conveyancer.
@@ -1021,18 +1047,14 @@ export const StrScreenerPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsCheckoutOpen(true)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-700 px-5 py-3 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-3 text-sm font-bold text-fg-on-primary shadow-lg shadow-primary-600/20 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Order {tier2Spec.shortLabel} Feasibility Dossier
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
                 <Link
-                  to={
-                    ratesShock
-                      ? `/rates?val=${Math.round(ratesShock.marketValueZar)}`
-                      : '/rates'
-                  }
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-surface-700 bg-surface-950 px-4 py-2.5 text-xs font-semibold text-surface-200 hover:border-primary-500 hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  to={ratesCalculatorHref}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Full Rates Calculator
                 </Link>
@@ -1041,14 +1063,14 @@ export const StrScreenerPage: React.FC = () => {
           </div>
         </div>
 
-        <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
+        <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>
             Screening results are indicative advisory estimates only and do not replace formal City
             of Cape Town zoning certificates, town planning advice, or municipal valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to="/rates"
+              to={ratesCalculatorHref}
               className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
             >
               Rates Calculator

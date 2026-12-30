@@ -30,6 +30,7 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Tracked active erf/suburb from panel state sync and forwarded them to /rates.
  *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
  *
  * AI AGENT NOTES:
@@ -38,7 +39,7 @@
  * ============================================================
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Home, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -53,6 +54,7 @@ import {
   parseScreenerParkingZone,
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
+import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
 
 export const SecondDwellingScreenerPage: React.FC = () => {
   useRouteMeta({
@@ -71,8 +73,13 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   const initialErf = searchParams.get('erf')?.trim() || undefined;
   const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
 
+  const [activeErf, setActiveErf] = useState<string | undefined>(initialErf);
+  const [activeSuburb, setActiveSuburb] = useState<string | undefined>(initialSuburb);
+
   const handleStateChange = useCallback(
     (state: SecondDwellingStateSnapshot) => {
+      setActiveErf(state.erf?.trim() || undefined);
+      setActiveSuburb(state.suburb?.trim() || undefined);
       const nextParams = buildSecondDwellingSearchParams({
         zone: state.zone || null,
         area: state.area,
@@ -93,6 +100,15 @@ export const SecondDwellingScreenerPage: React.FC = () => {
       );
     },
     [setSearchParams]
+  );
+
+  const ratesCalculatorHref = useMemo(
+    () =>
+      buildRatesHandoffPath({
+        erf: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+      }),
+    [activeErf, activeSuburb]
   );
 
   return (
@@ -145,7 +161,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to="/rates"
+              to={ratesCalculatorHref}
               className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Rates Calculator
