@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (unified single-parcel fulfillment): mapped buyer uid to PayFast
+ *     custom_str5 in createCheckoutSession and PayFastPaymentProvider.createSession,
+ *     and removed the silent dummySealId SHA-256 fallback in processWebhookPayment so
+ *     single-parcel payment writes fail fast when no verified sealId is supplied.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -200,11 +204,13 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -619,11 +625,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.uid;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -1008,6 +1016,7 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
       },
     });
 
@@ -1085,6 +1094,12 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const verifiedSealId = typeof payload.sealId === 'string' ? payload.sealId.trim() : '';
+    if (!verifiedSealId) {
+      throw new Error('VERIFIED_SEAL_ID_REQUIRED');
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {
@@ -1103,9 +1118,8 @@ export class PaymentGatewayService {
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
@@ -1125,7 +1139,7 @@ export class PaymentGatewayService {
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
@@ -1137,7 +1151,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
       };
     });
   }

@@ -201,6 +201,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       erfNumber: '55443',
       suburb: 'Claremont',
       profile: 'TIER_1_FACTUAL',
+      sealId: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     };
 
     // First delivery
@@ -266,6 +267,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       erfNumber: '1029',
       suburb: 'Camps Bay',
       profile: 'TIER_1_FACTUAL',
+      sealId: 'a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef',
     });
 
     // After payment: entitled!
@@ -804,6 +806,77 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+
+    test('26. PayFast createCheckoutSession maps erfNumber, suburb, profile, sg26, and uid to custom_str1..5', async () => {
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test_custom_str5_passphrase',
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'investor@example.com',
+        sg26: 'C01600070005544300000',
+        uid: 'uid_authenticated_buyer_42',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        notifyUrl: 'https://capewise.co.za/api/commercial/webhook/payment',
+      });
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.equal(checkoutUrl.searchParams.get('notify_url'), 'https://capewise.co.za/api/commercial/webhook/payment');
+      assert.equal(checkoutUrl.searchParams.get('custom_str1'), '55443');
+      assert.equal(checkoutUrl.searchParams.get('custom_str2'), 'Claremont');
+      assert.equal(checkoutUrl.searchParams.get('custom_str3'), 'TIER_2_FEASIBILITY');
+      assert.equal(checkoutUrl.searchParams.get('custom_str4'), 'C01600070005544300000');
+      assert.equal(checkoutUrl.searchParams.get('custom_str5'), 'uid_authenticated_buyer_42');
+      assert.ok(checkoutUrl.searchParams.get('signature'));
+    });
+
+    test('27. processWebhookPayment rejects COMPLETE writes when verified sealId is missing or blank', async () => {
+      const pspReference = 'pf_missing_seal_reject_001';
+      await assert.rejects(
+        () =>
+          gateway.processWebhookPayment({
+            pspReference,
+            sessionId: 'sess_missing_seal_001',
+            amountZar: 199,
+            status: 'COMPLETE',
+            buyerEmail: 'buyer@example.com',
+            erfNumber: '55443',
+            suburb: 'Claremont',
+            profile: 'TIER_1_FACTUAL',
+          }),
+        /VERIFIED_SEAL_ID_REQUIRED/
+      );
+      assert.equal(mockDbState[`commercial_transactions/${pspReference}`], undefined);
+
+      await assert.rejects(
+        () =>
+          gateway.processWebhookPayment({
+            pspReference,
+            sessionId: 'sess_missing_seal_001',
+            amountZar: 199,
+            status: 'COMPLETE',
+            buyerEmail: 'buyer@example.com',
+            erfNumber: '55443',
+            suburb: 'Claremont',
+            profile: 'TIER_1_FACTUAL',
+            sealId: '   ',
+          }),
+        /VERIFIED_SEAL_ID_REQUIRED/
+      );
+      assert.equal(mockDbState[`commercial_transactions/${pspReference}`], undefined);
     });
   });
 });

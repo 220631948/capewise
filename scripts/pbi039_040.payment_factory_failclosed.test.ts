@@ -71,7 +71,11 @@ const checkoutParams: CreateCheckoutParams = {
   cancelUrl: 'https://capewise.co.za/commercial/cancel',
 };
 
-const webhookPayload = (status: WebhookPayload['status'], pspReference: string): WebhookPayload => ({
+const webhookPayload = (
+  status: WebhookPayload['status'],
+  pspReference: string,
+  sealId?: string
+): WebhookPayload => ({
   pspReference,
   sessionId: `sess_${pspReference}`,
   amountZar: 199,
@@ -80,6 +84,7 @@ const webhookPayload = (status: WebhookPayload['status'], pspReference: string):
   erfNumber: '1029',
   suburb: 'Cafda Village, Retreat',
   profile: 'TIER_1_FACTUAL',
+  ...(sealId ? { sealId } : {}),
 });
 
 describe('B-T1: single env-aware provider resolution', () => {
@@ -184,15 +189,35 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
       db: makeDb(state) as any,
       secretKey: 'test-secret',
     });
-    const first = await svc.processWebhookPayment(webhookPayload('COMPLETE', 'pf_t24_ok'));
+    const verifiedSealId = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    const first = await svc.processWebhookPayment(
+      webhookPayload('COMPLETE', 'pf_t24_ok', verifiedSealId)
+    );
     assert.equal(first.success, true);
+    assert.equal(first.sealId, verifiedSealId);
     assert.ok(first.entitlementToken);
     const verification = svc.verifyEntitlementToken(first.entitlementToken!);
     assert.equal(verification.valid, true);
 
-    const replay = await svc.processWebhookPayment(webhookPayload('COMPLETE', 'pf_t24_ok'));
+    const replay = await svc.processWebhookPayment(
+      webhookPayload('COMPLETE', 'pf_t24_ok', verifiedSealId)
+    );
     assert.equal(replay.success, true);
     assert.equal(replay.alreadyProcessed, true);
+  });
+
+  test('T2.4b COMPLETE without verified sealId fails fast instead of synthesizing dummySealId', async () => {
+    const state: DbState = {};
+    const svc = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: makeDb(state) as any,
+      secretKey: 'test-secret',
+    });
+    await assert.rejects(
+      () => svc.processWebhookPayment(webhookPayload('COMPLETE', 'pf_t24b_no_seal')),
+      /VERIFIED_SEAL_ID_REQUIRED/
+    );
+    assert.equal(state['commercial_transactions/pf_t24b_no_seal'], undefined);
   });
 
   test('T2.5 one secret resolution — token minted via PAYMENT_HMAC_SECRET verifies via COMMERCIAL_SECRET_KEY fallback', () => {
