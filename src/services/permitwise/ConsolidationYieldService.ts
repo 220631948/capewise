@@ -3,26 +3,52 @@
  * FILE: src/services/permitwise/ConsolidationYieldService.ts
  * PURPOSE:
  *   Authoritative consolidation yield and unutilized bulk delta engine
- *   for PBI-031 / FEAT-PERM-003.
+ *   for PBI-031 / FEAT-PERM-003. Resolves all zoning parameters and SR1
+ *   area bands exclusively from the schema-validated DmsScheduleRepository.
  *
  * RESPONSIBILITIES:
  *   - Resolve as-is baseline yields across individual cadastral parcels
- *   - Calculate consolidated site envelope under canonical CoCT DMS 2015 Item 22 area bands
- *   - Dissolve internal common boundary setbacks and compute footprint expansion (Item 22)
+ *   - Support both raw parcel payloads and pre-evaluated AssemblyEvaluationResult payloads
+ *   - Compute geodesic polygon area via @turf/area when areaSqm is omitted/zero and fail closed when neither is present
+ *   - Calculate consolidated site envelope under canonical CoCT DMS 2015 Item 22 area bands via DmsScheduleRepository
+ *   - Dissolve internal common boundary setbacks using actual adjoining zone commonSetbackM values
+ *   - Compute accurate split-zoned height ceilings across participating zone envelopes
  *   - Compute unutilized zoning headroom (Permissible GFA - Built GFA) with fail-closed provenance
  *   - Evaluate context-aware 1,000m² rezoning opportunity ladder (GR2, GR4, MU1, GB1)
- *   - Attach statutory Development Charges advisory citing SPLUMA Section 49 & CoCT MPBL Section 66
+ *   - Attach statutory Development Charges advisory citing SPLUMA Section 49 & CoCT MPBL Section 66 and pinned DMS_SCHEDULE_VERSION
+ *
+ * ARCHITECTURE ROLE:
+ *   Domain service & Express route handler for POST /api/permitwise/assembly/consolidation-yield.
+ *
+ * DEPENDENCIES:
+ *   - @turf/area (modular geodesic polygon area calculation)
+ *   - ./DmsScheduleRepository (dmsScheduleRepository, DMS_SCHEDULE_VERSION, STATUTORY_CITATIONS, dwelling unit constants)
+ *   - ./dms2015RulesMatrix (normalizeDmsZoningCode, resolveSr1Envelope, resolveZoneEnvelope)
+ *   - ./CadastralAssemblyService (evaluateAssembly)
+ *   - ../../types/consolidationYield, ../../types/siteAssembly
  * ============================================================
  */
 
+import area from '@turf/area';
+import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import {
+  dmsScheduleRepository,
+  DMS_SCHEDULE_VERSION,
   DMS_SR1_MAX_DWELLING_UNITS_PER_ERF,
   DMS_SR2_MAX_DWELLING_UNITS_PER_ERF,
-  resolveCanonicalSr1Envelope,
-  resolveCanonicalZoneEnvelope,
   STATUTORY_CITATIONS,
 } from './DmsScheduleRepository';
+import {
+  normalizeDmsZoningCode,
+  resolveSr1Envelope,
+  resolveZoneEnvelope,
+} from './dms2015RulesMatrix';
 import { evaluateAssembly } from './CadastralAssemblyService';
+import type {
+  AssemblyEvaluationResult,
+  AssemblyParcelSummary,
+  CadastralParcelInput,
+} from '../../types/siteAssembly';
 import type {
   ConsolidationYieldRequest,
   ConsolidationYieldResult,
@@ -32,35 +58,155 @@ import type {
   BuiltBulkProvenance,
 } from '../../types/consolidationYield';
 
-export function resolveSr1Envelope(areaSqm: number) {
-  const envelope = resolveCanonicalSr1Envelope(areaSqm);
-  return {
-    permissibleGfaSqm: envelope.permissibleGfaSqm,
-    floorFactor: envelope.floorFactor,
-    coverageRatio: envelope.coverageRatio,
-    maxCoverageSqm: envelope.maxCoverageSqm,
-    maxCoveragePct: envelope.maxCoveragePct,
-    wallplateHeightM: envelope.wallplateHeightM,
-    topOfRoofHeightM: envelope.topOfRoofHeightM,
-    maxHeightMeters: envelope.maxHeightMeters,
-    streetSetbackM: envelope.streetSetbackM,
-    commonSetbackM: envelope.commonSetbackM,
-  };
+export { resolveSr1Envelope, resolveZoneEnvelope };
+
+type YieldParcelInput = (CadastralParcelInput | AssemblyParcelSummary) & {
+  geometry?: Feature<Polygon | MultiPolygon>;
+  builtFloorSpaceSqm?: number;
+  buildingFootprintSqm?: number;
+  storeys?: number;
+};
+
+function isValidPolygonGeometry(geometry: unknown): geometry is Feature<Polygon | MultiPolygon> {
+  if (!geometry || typeof geometry !== 'object') return false;
+  const g = geometry as Feature;
+  if (g.type !== 'Feature' || !g.geometry || typeof g.geometry !== 'object') return false;
+  const geomType = g.geometry.type;
+  if (geomType !== 'Polygon' && geomType !== 'MultiPolygon') return false;
+  const rings =
+    geomType === 'Polygon'
+      ? (g.geometry as Polygon).coordinates
+      : (g.geometry as MultiPolygon).coordinates.flat();
+  return Array.isArray(rings) && rings.length > 0 && rings.every((ring) => Array.isArray(ring) && ring.length >= 4);
 }
 
-export function resolveZoneEnvelope(zoningCode: string, areaSqm: number) {
-  const envelope = resolveCanonicalZoneEnvelope(zoningCode, areaSqm);
+/**
+ * Resolves a parcel's area in m² from explicit `areaSqm` or geodesically via `@turf/area`.
+ * Returns `null` when both area and valid geometry are absent (fail-closed).
+ */
+function resolveParcelAreaSqm(parcel: YieldParcelInput): number | null {
+  if (typeof parcel.areaSqm === 'number' && Number.isFinite(parcel.areaSqm) && parcel.areaSqm > 0) {
+    return Math.round(parcel.areaSqm * 100) / 100;
+  }
+  if (isValidPolygonGeometry(parcel.geometry)) {
+    const geodesicSqm = area(parcel.geometry);
+    if (Number.isFinite(geodesicSqm) && geodesicSqm > 0) {
+      return Math.round(geodesicSqm * 100) / 100;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts normalized parcels from an `AssemblyEvaluationResult` when the caller
+ * supplies `assemblyEvaluation` without a top-level `parcels` array.
+ * Prefers `assemblyEval.parcels`, falling back to `primaryCluster.zoningBreakdown`.
+ */
+function extractParcelsFromAssemblyEvaluation(
+  assemblyEval: AssemblyEvaluationResult,
+): YieldParcelInput[] {
+  // 1. Prefer normalized parcel summaries retained on AssemblyEvaluationResult
+  if (Array.isArray(assemblyEval.parcels) && assemblyEval.parcels.length >= 2) {
+    return assemblyEval.parcels;
+  }
+
+  // 2. Fallback: reconstruct baseline slices from primaryCluster.zoningBreakdown (or clusters)
+  const primary = assemblyEval.primaryCluster ?? assemblyEval.clusters?.[0] ?? null;
+  if (!primary) return [];
+
+  const breakdown = primary.zoningBreakdown ?? [];
+  const sg26s = primary.parcelSg26s ?? [];
+  const submittedCount = Math.max(
+    assemblyEval.totalParcelsSubmitted ?? 0,
+    sg26s.length,
+    breakdown.length,
+  );
+
+  if (submittedCount < 2 || breakdown.length === 0) {
+    return [];
+  }
+
+  // Uniform zoning across N >= 2 parcels in primaryCluster: distribute total area across each parcel
+  if (breakdown.length === 1) {
+    const slice = breakdown[0];
+    const totalArea = slice.areaSqm > 0 ? slice.areaSqm : primary.totalAreaSqm;
+    if (!(totalArea > 0)) return [];
+    const perParcelArea = Math.round((totalArea / submittedCount) * 100) / 100;
+    return Array.from({ length: submittedCount }, (_, idx) => ({
+      sg26: sg26s[idx] ?? `${primary.clusterId}-P${idx + 1}`,
+      erfNumber: sg26s[idx]?.slice(-4) ?? `Erf ${idx + 1}`,
+      allotmentArea: '',
+      zoningCode: slice.zoningCode,
+      areaSqm: perParcelArea,
+    }));
+  }
+
+  // Split zoning: one normalized slice per zoning entry in breakdown
+  return breakdown.map((slice, idx) => ({
+    sg26: sg26s[idx] ?? `${primary.clusterId}-${slice.zoningCode}-${idx + 1}`,
+    erfNumber: sg26s[idx]?.slice(-4) ?? `Zone ${slice.zoningCode}`,
+    allotmentArea: '',
+    zoningCode: slice.zoningCode,
+    areaSqm: slice.areaSqm,
+  }));
+}
+
+function createFailureResult(
+  code: string,
+  message: string,
+  evaluatedAt: string,
+  totalParcels: number,
+): ConsolidationYieldResult {
   return {
-    permissibleGfaSqm: envelope.permissibleGfaSqm,
-    floorFactor: envelope.floorFactor,
-    coverageRatio: envelope.coverageRatio,
-    maxCoverageSqm: envelope.maxCoverageSqm,
-    maxCoveragePct: envelope.maxCoveragePct,
-    wallplateHeightM: envelope.wallplateHeightM,
-    topOfRoofHeightM: envelope.topOfRoofHeightM,
-    maxHeightMeters: envelope.maxHeightMeters,
-    streetSetbackM: envelope.streetSetbackM,
-    commonSetbackM: envelope.commonSetbackM,
+    ok: false,
+    code,
+    message,
+    dmsScheduleVersion: DMS_SCHEDULE_VERSION,
+    evaluatedAt,
+    totalParcels,
+    isContiguous: false,
+    baseline: {
+      totalAreaSqm: 0,
+      totalPermissibleGfaSqm: 0,
+      totalEstimatedBuiltGfaSqm: 0,
+      totalDwellingUnits: 0,
+      parcels: [],
+    },
+    consolidated: {
+      consolidatedAreaSqm: 0,
+      primaryZoningCode: 'UNKNOWN',
+      isSplitZoned: false,
+      permissibleGfaSqm: 0,
+      effectiveFloorFactor: 0,
+      maxCoverageSqm: 0,
+      maxHeightMeters: 0,
+      maxDwellingUnits: 0,
+      internalSetbackDissolvedMeters: 0,
+      buildableFootprintExpansionSqm: 0,
+    },
+    lift: {
+      gfaLiftSqm: 0,
+      gfaLiftPercent: 0,
+      footprintExpansionSqm: 0,
+      footprintExpansionPercent: 0,
+      dwellingUnitLift: 0,
+      unutilizedHeadroomSqm: 0,
+      unutilizedHeadroomPercent: 0,
+      provenance: 'PROVENANCE_ASSUMED_VACANT',
+      advisories: [],
+    },
+    rezoningLadder: [],
+    developmentCharges: {
+      applicable: false,
+      noticeCode: 'NO_ADDITIONAL_DC_TRIGGERED',
+      statutoryReference: STATUTORY_CITATIONS.DEVELOPMENT_CHARGES.fullRef,
+      assessmentBasis: {
+        netAdditionalGfaSqm: 0,
+        netAdditionalDwellingUnits: 0,
+        engineeringSectors: [],
+      },
+      disclaimer: 'No consolidation uplift detected.',
+    },
   };
 }
 
@@ -81,98 +227,82 @@ export class ConsolidationYieldService {
    */
   static evaluateYield(request: ConsolidationYieldRequest): ConsolidationYieldResult {
     const evaluatedAt = new Date().toISOString();
-    let parcels = request.parcels ?? [];
+    let parcels: YieldParcelInput[] = request.parcels ?? [];
     let assemblyEval = request.assemblyEvaluation;
 
-    // If assemblyEvaluation is supplied but no parcels, extract from assembly
-    if (assemblyEval && (!parcels || parcels.length === 0)) {
-      parcels = (assemblyEval as any).parcels ?? [];
+    // If assemblyEvaluation is supplied without raw parcels, extract normalized summaries or zoning breakdown slices
+    if (assemblyEval && parcels.length === 0) {
+      parcels = extractParcelsFromAssemblyEvaluation(assemblyEval);
     }
 
     if (!parcels || parcels.length < 2) {
-      return {
-        ok: false,
-        code: 'INSUFFICIENT_PARCELS_FOR_ASSEMBLY',
-        message: 'Consolidation yield requires at least 2 cadastral parcels for evaluation.',
+      return createFailureResult(
+        'INSUFFICIENT_PARCELS_FOR_ASSEMBLY',
+        'Consolidation yield requires at least 2 cadastral parcels for evaluation.',
         evaluatedAt,
-        totalParcels: parcels?.length ?? 0,
-        isContiguous: false,
-        baseline: {
-          totalAreaSqm: 0,
-          totalPermissibleGfaSqm: 0,
-          totalEstimatedBuiltGfaSqm: 0,
-          totalDwellingUnits: 0,
-          parcels: [],
-        },
-        consolidated: {
-          consolidatedAreaSqm: 0,
-          primaryZoningCode: 'UNKNOWN',
-          isSplitZoned: false,
-          permissibleGfaSqm: 0,
-          effectiveFloorFactor: 0,
-          maxCoverageSqm: 0,
-          maxHeightMeters: 0,
-          maxDwellingUnits: 0,
-          internalSetbackDissolvedMeters: 0,
-          buildableFootprintExpansionSqm: 0,
-        },
-        lift: {
-          gfaLiftSqm: 0,
-          gfaLiftPercent: 0,
-          footprintExpansionSqm: 0,
-          footprintExpansionPercent: 0,
-          dwellingUnitLift: 0,
-          unutilizedHeadroomSqm: 0,
-          unutilizedHeadroomPercent: 0,
-          provenance: 'PROVENANCE_ASSUMED_VACANT',
-          advisories: [],
-        },
-        rezoningLadder: [],
-        developmentCharges: {
-          applicable: false,
-          noticeCode: 'NO_ADDITIONAL_DC_TRIGGERED',
-          statutoryReference: STATUTORY_CITATIONS.DEVELOPMENT_CHARGES.fullRef,
-          assessmentBasis: {
-            netAdditionalGfaSqm: 0,
-            netAdditionalDwellingUnits: 0,
-            engineeringSectors: [],
-          },
-          disclaimer: 'No consolidation uplift detected.',
-        },
-      };
+        parcels?.length ?? 0,
+      );
+    }
+
+    // Validate parcel areas (computing geodesic area via @turf/area if areaSqm is missing/zero)
+    const resolvedAreas: number[] = [];
+    for (let idx = 0; idx < parcels.length; idx++) {
+      const resolvedArea = resolveParcelAreaSqm(parcels[idx]);
+      if (resolvedArea === null) {
+        const label = parcels[idx].sg26 || parcels[idx].erfNumber || `index ${idx}`;
+        return createFailureResult(
+          'INVALID_PARCEL_AREA',
+          `Parcel ${label} is missing a positive areaSqm and valid GeoJSON polygon geometry.`,
+          evaluatedAt,
+          parcels.length,
+        );
+      }
+      resolvedAreas.push(resolvedArea);
     }
 
     // Run spatial contiguity evaluation if not provided
     if (!assemblyEval) {
-      assemblyEval = evaluateAssembly({ parcels });
+      const hasGeometries = parcels.every((p) => isValidPolygonGeometry(p.geometry));
+      if (hasGeometries) {
+        assemblyEval = evaluateAssembly({ parcels: parcels as CadastralParcelInput[] });
+      }
     }
 
-    const isContiguous = assemblyEval.isContiguous;
-    const internalCommonBoundaryMeters = assemblyEval.internalCommonBoundaryLengthMeters ?? 0;
+    const isContiguous = assemblyEval?.isContiguous ?? false;
+    const internalCommonBoundaryMeters = assemblyEval?.internalCommonBoundaryLengthMeters ?? 0;
 
     // 1. Resolve individual baseline parcels
+    const commonSetbackBySg26 = new Map<string, number>();
+    const commonSetbackByZone = new Map<string, number>();
+    const baselineCommonSetbacks: number[] = [];
+
     const baselineParcels: BaselineParcelYield[] = parcels.map((parcel, idx) => {
-      const areaSqm = parcel.areaSqm > 0 ? parcel.areaSqm : 500;
-      const zoningCode = parcel.zoningCode?.trim().toUpperCase() || 'SR1';
+      const areaSqm = resolvedAreas[idx];
+      const zoningCode = normalizeDmsZoningCode(parcel.zoningCode, { defaultToSr1: true });
       const envelope = resolveZoneEnvelope(zoningCode, areaSqm);
+
+      const sg26Key = (parcel.sg26 || '').trim().toUpperCase();
+      if (sg26Key) commonSetbackBySg26.set(sg26Key, envelope.commonSetbackM);
+      commonSetbackByZone.set(zoningCode, envelope.commonSetbackM);
+      baselineCommonSetbacks.push(envelope.commonSetbackM);
 
       let estimatedBuiltGfa = 0;
       let provenance: BuiltBulkProvenance = 'PROVENANCE_ASSUMED_VACANT';
 
       // Check if user override or building polygon footprint exists
-      if (typeof (parcel as any).builtFloorSpaceSqm === 'number') {
-        estimatedBuiltGfa = (parcel as any).builtFloorSpaceSqm;
+      if (typeof parcel.builtFloorSpaceSqm === 'number') {
+        estimatedBuiltGfa = parcel.builtFloorSpaceSqm;
         provenance = 'PROVENANCE_USER_OVERRIDE';
-      } else if (typeof (parcel as any).buildingFootprintSqm === 'number') {
-        const storeys = (parcel as any).storeys ?? 1;
-        estimatedBuiltGfa = (parcel as any).buildingFootprintSqm * storeys;
+      } else if (typeof parcel.buildingFootprintSqm === 'number') {
+        const storeys = parcel.storeys ?? 1;
+        estimatedBuiltGfa = parcel.buildingFootprintSqm * storeys;
         provenance = 'PROVENANCE_GIS_POLYGON';
       }
 
       const unutilizedHeadroom = Math.max(0, envelope.permissibleGfaSqm - estimatedBuiltGfa);
 
       return {
-        sg26: parcel.sg26,
+        sg26: parcel.sg26 || `PARCEL-${idx + 1}`,
         erfNumber: parcel.erfNumber || `Erf ${idx + 1}`,
         areaSqm,
         zoningCode,
@@ -204,7 +334,7 @@ export class ConsolidationYieldService {
     // 3. Compute Consolidated Envelope
     let consolidatedPermissibleGfa = 0;
     let consolidatedMaxCoverageSqm: number | null = 0;
-    let consolidatedMaxHeightMeters = 10.0;
+    let consolidatedMaxHeightMeters = 0;
     let consolidatedWallplateHeightMeters: number | null = null;
     let consolidatedStreetSetbackM = 3.5;
     let consolidatedCommonSetbackM = 3.0;
@@ -228,7 +358,7 @@ export class ConsolidationYieldService {
             ? DMS_SR2_MAX_DWELLING_UNITS_PER_ERF
             : Math.floor(totalBaselineArea / 100);
     } else {
-      // Split-zoned assemblage: compute area-weighted sub-envelope sum
+      // Split-zoned assemblage: compute area-weighted sub-envelope sum and participating max height
       let allUnbounded = true;
       let boundedCoverageSum = 0;
       for (const p of baselineParcels) {
@@ -240,6 +370,10 @@ export class ConsolidationYieldService {
         } else {
           boundedCoverageSum += p.areaSqm;
         }
+        consolidatedMaxHeightMeters = Math.max(
+          consolidatedMaxHeightMeters,
+          sliceEnvelope.maxHeightMeters,
+        );
       }
       consolidatedPermissibleGfa = Math.round(consolidatedPermissibleGfa * 100) / 100;
       consolidatedMaxCoverageSqm = allUnbounded
@@ -249,10 +383,32 @@ export class ConsolidationYieldService {
     }
 
     // Footprint expansion from dissolved internal common setbacks (DMS Item 22)
-    // Internal boundary setback sterilizes ~1.5m - 3.0m on each side.
-    // Dissolving common boundary length × typical setback width (e.g. 1.5m each side = 3.0m width)
-    const dissolvedSetbackWidthMeters = 3.0;
-    const buildableFootprintExpansionSqm = Math.round(internalCommonBoundaryMeters * dissolvedSetbackWidthMeters * 100) / 100;
+    // Uses actual commonSetbackM values of the adjoining zones so zero-setback zones produce 0 m² expansion.
+    let buildableFootprintExpansionSqm = 0;
+    if (internalCommonBoundaryMeters > 0) {
+      if (assemblyEval && Array.isArray(assemblyEval.adjoiningPairs) && assemblyEval.adjoiningPairs.length > 0) {
+        let totalExpansion = 0;
+        for (const pair of assemblyEval.adjoiningPairs) {
+          const setbackA =
+            commonSetbackBySg26.get(pair.sg26A.trim().toUpperCase()) ??
+            commonSetbackByZone.get(normalizeDmsZoningCode(pair.zoningCodeA, { defaultToSr1: true })) ??
+            resolveZoneEnvelope(pair.zoningCodeA, totalBaselineArea / parcels.length).commonSetbackM;
+          const setbackB =
+            commonSetbackBySg26.get(pair.sg26B.trim().toUpperCase()) ??
+            commonSetbackByZone.get(normalizeDmsZoningCode(pair.zoningCodeB, { defaultToSr1: true })) ??
+            resolveZoneEnvelope(pair.zoningCodeB, totalBaselineArea / parcels.length).commonSetbackM;
+          totalExpansion += pair.sharedLengthMeters * (setbackA + setbackB);
+        }
+        buildableFootprintExpansionSqm = Math.round(totalExpansion * 100) / 100;
+      } else {
+        const dissolvedSetbackWidthMeters =
+          baselineCommonSetbacks.length === 2
+            ? baselineCommonSetbacks[0] + baselineCommonSetbacks[1]
+            : (baselineCommonSetbacks.reduce((acc, s) => acc + s, 0) / baselineCommonSetbacks.length) * 2;
+        buildableFootprintExpansionSqm =
+          Math.round(internalCommonBoundaryMeters * dissolvedSetbackWidthMeters * 100) / 100;
+      }
+    }
 
     const effectiveFloorFactor = totalBaselineArea > 0
       ? Math.round((consolidatedPermissibleGfa / totalBaselineArea) * 100) / 100
@@ -323,8 +479,9 @@ export class ConsolidationYieldService {
 
     return {
       ok: true,
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
       evaluatedAt,
-      totalParcels: parcels.length,
+      totalParcels: assemblyEval?.totalParcelsSubmitted ?? baselineParcels.length,
       isContiguous,
       baseline: {
         totalAreaSqm: Math.round(totalBaselineArea * 100) / 100,
@@ -370,50 +527,41 @@ export class ConsolidationYieldService {
   ): RezoningOpportunityOption[] {
     const isAbove1000 = siteAreaSqm >= 1000;
 
-    const candidates: Array<{
+    const candidateTargets: Array<{
       zoneCode: string;
       zoneTitle: string;
       category: 'GENERAL_RESIDENTIAL' | 'MIXED_USE' | 'COMMERCIAL';
-      floorFactor: number;
-      maxHeightMeters: number;
       requiredApplicationType: string;
     }> = [
       {
         zoneCode: 'GR2',
         zoneTitle: 'General Residential 2 (Townhouses & Low-Rise Flats)',
         category: 'GENERAL_RESIDENTIAL',
-        floorFactor: 1.0,
-        maxHeightMeters: 15.0,
         requiredApplicationType: 'Section 42(a) Rezoning to GR2',
       },
       {
         zoneCode: 'GR4',
         zoneTitle: 'General Residential 4 (High-Density Multi-Storey Apartments)',
         category: 'GENERAL_RESIDENTIAL',
-        floorFactor: 1.5,
-        maxHeightMeters: 24.0,
         requiredApplicationType: 'Section 42(a) Rezoning to GR4',
       },
       {
         zoneCode: 'MU1',
         zoneTitle: 'Mixed Use 1 (Ground Floor Retail + Residential Above)',
         category: 'MIXED_USE',
-        floorFactor: 1.5,
-        maxHeightMeters: 15.0,
         requiredApplicationType: 'Section 42(a) Rezoning to MU1',
       },
       {
         zoneCode: 'GB1',
         zoneTitle: 'General Business 1 (Commercial Offices & Commercial Hub)',
         category: 'COMMERCIAL',
-        floorFactor: 1.5,
-        maxHeightMeters: 15.0,
         requiredApplicationType: 'Section 42(a) Rezoning to GB1',
       },
     ];
 
-    return candidates.map((cand) => {
-      const potentialGfaSqm = Math.round(siteAreaSqm * cand.floorFactor * 100) / 100;
+    return candidateTargets.map((cand) => {
+      const envelope = dmsScheduleRepository.resolveEnvelope(cand.zoneCode, siteAreaSqm)!;
+      const potentialGfaSqm = envelope.permissibleGfaSqm;
       const incrementalGfaSqm = Math.max(0, Math.round((potentialGfaSqm - currentConsolidatedGfa) * 100) / 100);
 
       return {
@@ -422,8 +570,8 @@ export class ConsolidationYieldService {
         category: cand.category,
         potentialGfaSqm,
         incrementalGfaSqm,
-        maxHeightMeters: cand.maxHeightMeters,
-        typicalFloorFactor: cand.floorFactor,
+        maxHeightMeters: envelope.maxHeightMeters,
+        typicalFloorFactor: envelope.floorFactor,
         requiredApplicationType: cand.requiredApplicationType,
         thresholdMet: isAbove1000,
       };
@@ -516,4 +664,3 @@ export async function handleConsolidationYieldRequest(
     });
   }
 }
-

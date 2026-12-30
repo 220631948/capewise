@@ -72,10 +72,12 @@ import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { isValidSg26 } from './StatutoryHardBlockerService';
 import type {
+  AssemblyAdjoiningPair,
   AssemblyAdvisoryNotice,
   AssemblyCluster,
   AssemblyEvaluationRequest,
   AssemblyEvaluationResult,
+  AssemblyParcelSummary,
   AssemblyZoningSlice,
   CadastralParcelInput,
 } from '../../types/siteAssembly';
@@ -289,6 +291,7 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
   const allowSplitZoning = request.options?.allowSplitZoning ?? true;
 
   const edges: Array<[number, number]> = [];
+  const adjoiningPairs: AssemblyAdjoiningPair[] = [];
   const cornerTouchPairs: Array<[number, number]> = [];
   const healedPairs: Array<[number, number]> = [];
   let internalCommonBoundaryLengthMeters = 0;
@@ -306,6 +309,13 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
       if (pair.adjacent) {
         edges.push([i, j]);
         internalCommonBoundaryLengthMeters += pair.sharedLengthMeters;
+        adjoiningPairs.push({
+          sg26A: parcels[i].sg26.trim().toUpperCase(),
+          sg26B: parcels[j].sg26.trim().toUpperCase(),
+          zoningCodeA: parcels[i].zoningCode?.trim().toUpperCase() || 'UNKNOWN',
+          zoningCodeB: parcels[j].zoningCode?.trim().toUpperCase() || 'UNKNOWN',
+          sharedLengthMeters: Math.round(pair.sharedLengthMeters * 100) / 100,
+        });
         if (pair.sliverHealed) healedPairs.push([i, j]);
       } else if (pair.cornerTouch) {
         cornerTouchPairs.push([i, j]);
@@ -409,6 +419,17 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
         .filter((sg26) => !primaryCluster.parcelSg26s.includes(sg26))
     : [];
 
+  const normalizedParcels: AssemblyParcelSummary[] = parcels.map((parcel) => ({
+    sg26: parcel.sg26.trim().toUpperCase(),
+    erfNumber: parcel.erfNumber,
+    allotmentArea: parcel.allotmentArea ?? '',
+    zoningCode: parcel.zoningCode?.trim().toUpperCase() || 'UNKNOWN',
+    areaSqm:
+      parcel.areaSqm > 0
+        ? Math.round(parcel.areaSqm * 100) / 100
+        : Math.round(area(parcel.geometry) * 100) / 100,
+  }));
+
   return {
     isContiguous: clusters.length === 1,
     totalParcelsSubmitted: parcels.length,
@@ -419,6 +440,8 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
     totalAssembledAreaSqm: Math.round(clusters.reduce((sum, cluster) => sum + cluster.totalAreaSqm, 0) * 100) / 100,
     internalCommonBoundaryLengthMeters: Math.round(internalCommonBoundaryLengthMeters * 100) / 100,
     ...(minimumClusterDistanceMeters !== undefined ? { minimumClusterDistanceMeters } : {}),
+    parcels: normalizedParcels,
+    adjoiningPairs,
     advisories,
     evaluatedAt: new Date().toISOString(),
     versionPinned: { engineVersion: ENGINE_VERSION, dmsVersion: DMS_VERSION },

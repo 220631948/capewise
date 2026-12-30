@@ -44,6 +44,7 @@ import {
   CommercialSnapshotCheckoutModal,
   getDossierAcknowledgementCopy,
 } from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 interface ModalTestContext {
   dom: JSDOM;
@@ -53,7 +54,8 @@ interface ModalTestContext {
 async function withCheckoutModal(
   props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
   fetchImpl: typeof fetch,
-  fn: (ctx: ModalTestContext) => Promise<void>
+  fn: (ctx: ModalTestContext) => Promise<void>,
+  options?: { wrapInPublicEditorialPortal?: boolean }
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost/pricing',
@@ -110,16 +112,30 @@ async function withCheckoutModal(
   const root = createRoot(container);
 
   try {
+    let editorialPortalHost: HTMLDivElement | null = null;
+    if (options?.wrapInPublicEditorialPortal) {
+      const editorialRoot = dom.window.document.createElement('div');
+      editorialRoot.className = 'dark public-editorial';
+      editorialPortalHost = dom.window.document.createElement('div');
+      editorialPortalHost.setAttribute('data-portal-host', 'public-editorial');
+      editorialRoot.appendChild(editorialPortalHost);
+      dom.window.document.body.appendChild(editorialRoot);
+    }
+
+    const modalEl = React.createElement(CommercialSnapshotCheckoutModal, {
+      isOpen: true,
+      onClose: () => {},
+      erfNumber: '',
+      suburb: '',
+      initialProfile: 'TIER_1_FACTUAL',
+      ...props,
+    });
+
     await act(async () => {
       root.render(
-        React.createElement(CommercialSnapshotCheckoutModal, {
-          isOpen: true,
-          onClose: () => {},
-          erfNumber: '',
-          suburb: '',
-          initialProfile: 'TIER_1_FACTUAL',
-          ...props,
-        })
+        editorialPortalHost
+          ? React.createElement(PortalContainerProvider, { value: editorialPortalHost }, modalEl)
+          : modalEl
       );
     });
 
@@ -391,6 +407,201 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.doesNotMatch(tier2Expected, /\bUDZ\b|tax advice|tax practitioner/i);
       assert.match(tier2Expected, /mathematical pre-feasibility screening/i);
       assert.match(tier2Expected, /independent verification/i);
+    });
+  });
+
+  it('populates erfNumber and suburb via street-address autocomplete and supports manual erf fallback on 503', async () => {
+    const requestedAddressUrls: string[] = [];
+    let addressMode: 'matches' | 'empty' | 'unavailable' = 'matches';
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/address')) {
+        requestedAddressUrls.push(url);
+        if (addressMode === 'unavailable') {
+          return new Response(
+            JSON.stringify({ code: 'COCT_CADASTRE_UNAVAILABLE', error: 'Unavailable' }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (addressMode === 'empty') {
+          return new Response(JSON.stringify({ results: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C01600000000554430000',
+                erfNumber: '55443',
+                suburb: 'GARDENS',
+                address: '12 KLOOF NEK ROAD, GARDENS',
+                zoning: 'General Residential 4',
+                extentM2: 480,
+                coordinates: [18.409, -33.931],
+                source: 'coct-property-featureserver',
+              },
+              {
+                sg26Code: 'C01600000000554440000',
+                erfNumber: '55444',
+                suburb: 'TAMBOERSKLOOF',
+                address: '14 KLOOF NEK ROAD, TAMBOERSKLOOF',
+                zoning: 'General Residential 4',
+                extentM2: 510,
+                coordinates: [18.408, -33.932],
+                source: 'coct-property-featureserver',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+      const addressInput = rootNode.querySelector('#checkout-street-address') as HTMLInputElement | null;
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
+      assert.ok(addressInput, 'street-address autocomplete input must render when parcel is not locked');
+
+      // Queries shorter than 3 characters must be ignored
+      await act(async () => {
+        setInputValue(dom, addressInput, '12');
+        await new Promise((r) => setTimeout(r, 340));
+      });
+      assert.strictEqual(requestedAddressUrls.length, 0, 'queries shorter than 3 chars must not fetch');
+
+      // Typing a valid street address fetches after debounce and opens listbox
+      await act(async () => {
+        setInputValue(dom, addressInput, '12 Kloof Nek');
+        await new Promise((r) => setTimeout(r, 360));
+      });
+      assert.strictEqual(requestedAddressUrls.length, 1);
+      assert.ok(requestedAddressUrls[0].includes('/api/commercial/lookup/address?q=12+Kloof+Nek'));
+
+      const options = rootNode.querySelectorAll('[role="option"]');
+      assert.strictEqual(options.length, 2, 'matching addresses must render in combobox listbox');
+
+      // Select second option via keyboard ArrowDown + Enter
+      await act(async () => {
+        addressInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      await act(async () => {
+        addressInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+
+      assert.strictEqual(erfInput.value, '55444', 'selecting match must auto-fill erfNumber');
+      assert.strictEqual(suburbInput.value, 'TAMBOERSKLOOF', 'selecting match must auto-fill suburb');
+
+      // 503 failure shows inline alert and keeps manual Erf entry usable
+      addressMode = 'unavailable';
+      await act(async () => {
+        setInputValue(dom, addressInput, '88 Somerset Road');
+        await new Promise((r) => setTimeout(r, 360));
+      });
+      const alertEl = rootNode.querySelector('[role="alert"]');
+      assert.ok(alertEl, '503 address lookup must render an accessible alert');
+      assert.match(alertEl.textContent || '', /temporarily unavailable/i);
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '9999');
+      });
+      assert.strictEqual(erfInput.value, '9999', 'manual Erf entry must stay usable after 503');
+    });
+
+    // When parcel is locked (launched from a map parcel), autocomplete input must not render
+    await withCheckoutModal({ erfNumber: '1029', suburb: 'SEA POINT' }, mockFetch, async ({ rootNode }) => {
+      assert.strictEqual(
+        rootNode.querySelector('#checkout-street-address'),
+        null,
+        'locked parcel checkout must not render street-address autocomplete'
+      );
+    });
+  });
+
+  it('portals inside .dark.public-editorial via PortalContainerProvider and uses semantic role tokens', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+
+    await withCheckoutModal(
+      {},
+      mockFetch,
+      async ({ rootNode }) => {
+        const dialog = rootNode.querySelector('[role="dialog"]') as HTMLElement | null;
+        assert.ok(dialog, 'dialog must render');
+        assert.ok(
+          dialog.closest('.dark.public-editorial'),
+          'dialog must portal inside .dark.public-editorial when PortalContainerProvider is present'
+        );
+        assert.ok(
+          dialog.className.includes('bg-elevated') &&
+            dialog.className.includes('border-border-default') &&
+            dialog.className.includes('text-fg-primary'),
+          'dialog must use semantic role tokens (bg-elevated, border-border-default, text-fg-primary)'
+        );
+        assert.ok(
+          !dialog.className.includes('bg-surface-100'),
+          'dialog must not hardcode raw bg-surface-100'
+        );
+        assert.ok(
+          !dialog.innerHTML.includes('text-surface-900/50'),
+          'modal must not use low-contrast text-surface-900/50'
+        );
+      },
+      { wrapInPublicEditorialPortal: true }
+    );
+  });
+
+  it('aligns the Erf and Suburb input grid with items-end and pins the CTA and tier price to the sticky footer', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ rootNode }) => {
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement | null;
+      const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement | null;
+      assert.ok(erfInput && suburbInput, 'erf and suburb inputs must render');
+
+      const inputGrid = erfInput.closest('.grid');
+      assert.ok(inputGrid, 'erf and suburb inputs must share a grid container');
+      assert.ok(
+        inputGrid.className.includes('items-end'),
+        'erf and suburb input grid must use items-end so inputs share the same vertical baseline'
+      );
+
+      const stickyFooter = rootNode.querySelector(
+        '[data-testid="checkout-sticky-footer"]'
+      ) as HTMLElement | null;
+      assert.ok(stickyFooter, 'sticky footer must render');
+      assert.ok(
+        stickyFooter.className.includes('shrink-0'),
+        'sticky footer must use shrink-0 so it stays pinned below the scrollable body'
+      );
+
+      const footerCta = findButtonByText(stickyFooter, 'Create Checkout Session');
+      assert.ok(footerCta, 'Create Checkout Session button must live inside the sticky footer');
+
+      const tierPriceLabel = stickyFooter.querySelector(
+        '[data-testid="checkout-selected-tier-price"]'
+      );
+      assert.ok(tierPriceLabel, 'selected tier price label must render inside the sticky footer');
+      assert.match(tierPriceLabel.textContent || '', /Tier 1 \(R199\)/);
+
+      const disclaimer = Array.from(stickyFooter.querySelectorAll('p')).find((p) =>
+        p.textContent?.includes('Payments processed through secure gateway')
+      );
+      assert.ok(disclaimer, 'legal disclaimer must render in sticky footer');
+      assert.ok(
+        disclaimer.className.includes('text-fg-secondary'),
+        'sticky footer disclaimer must use AA text-fg-secondary token'
+      );
+
+      // Switching to Tier 2 updates the sticky footer price label
+      const tier2Button = findButtonByText(rootNode, 'Tier 2')!;
+      await act(async () => {
+        tier2Button.click();
+      });
+      assert.match(tierPriceLabel.textContent || '', /Tier 2 \(R450\)/);
     });
   });
 });

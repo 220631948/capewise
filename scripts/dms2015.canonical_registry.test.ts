@@ -78,7 +78,7 @@ const PROMULGATED_SR1_CASES: readonly ExpectedSr1Band[] = [
 describe('Canonical CoCT DMS 2015 Schedule 3 & MPBL Citation Registry', () => {
   it('1. Encodes promulgated DMS Item 22 SR1 area bands and canonical citations', () => {
     const repo = new InMemoryDmsScheduleRepository();
-    assert.equal(repo.getAreaBands('SR1').length, 6);
+    assert.equal(repo.getAreaBands('SR1').length, 7);
     assert.equal(repo.getZone('UNSUPPORTED_ZONE'), null, 'Must fail closed on unsupported zones');
     assert.equal(repo.resolveEnvelope('UNSUPPORTED_ZONE', 700), null, 'resolveEnvelope must fail closed');
 
@@ -276,7 +276,17 @@ describe('Canonical CoCT DMS 2015 Schedule 3 & MPBL Citation Registry', () => {
 
     for (const filePath of filesToScan) {
       const content = fs.readFileSync(filePath, 'utf8');
+      const isCanonicalCitationRegistry =
+        path.basename(filePath) === 'statutoryCitationRegistry.ts';
       for (const pattern of forbiddenPatterns) {
+        if (
+          isCanonicalCitationRegistry &&
+          (pattern === 'MPBL Section 38' || pattern === 'MPBL §35')
+        ) {
+          // statutoryCitationRegistry.ts legitimately defines MPBL_SECTION_35_BASE_RIGHTS
+          // and MPBL_SECTION_38_NON_CONFORMING_USE under their proper statutory meanings.
+          continue;
+        }
         assert.equal(
           content.includes(pattern),
           false,

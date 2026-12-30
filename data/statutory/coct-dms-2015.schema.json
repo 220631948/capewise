@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://capewise.co.za/schemas/statutory/coct-dms-2015.schema.json",
+  "title": "City of Cape Town Development Management Scheme (DMS 2015) Statutory Schedule",
+  "description": "Strict JSON Schema for the versioned CoCT DMS 2015 zoning schedule covering all 27 standard base zones and SR1 erf-extent bands.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "version",
+    "effectiveDate",
+    "municipality",
+    "statutoryDisclaimer",
+    "sr1AreaBands",
+    "zones"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effectiveDate": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "municipality": {
+      "type": "string",
+      "const": "City of Cape Town"
+    },
+    "statutoryDisclaimer": {
+      "type": "string",
+      "minLength": 20
+    },
+    "sr1AreaBands": {
+      "type": "array",
+      "minItems": 7,
+      "items": {
+        "$ref": "#/$defs/sr1AreaBand"
+      }
+    },
+    "zones": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "SR1", "SR2",
+        "GR1", "GR2", "GR3", "GR4", "GR5", "GR6",
+        "GB1", "GB2", "GB3", "GB4", "GB5", "GB6", "GB7",
+        "MU1", "MU2", "MU3",
+        "GI1", "GI2",
+        "LB1", "LB2",
+        "OS1", "OS2", "OS3",
+        "CO1", "CO2"
+      ],
+      "properties": {
+        "SR1": { "$ref": "#/$defs/zoneRules" },
+        "SR2": { "$ref": "#/$defs/zoneRules" },
+        "GR1": { "$ref": "#/$defs/zoneRules" },
+        "GR2": { "$ref": "#/$defs/zoneRules" },
+        "GR3": { "$ref": "#/$defs/zoneRules" },
+        "GR4": { "$ref": "#/$defs/zoneRules" },
+        "GR5": { "$ref": "#/$defs/zoneRules" },
+        "GR6": { "$ref": "#/$defs/zoneRules" },
+        "GB1": { "$ref": "#/$defs/zoneRules" },
+        "GB2": { "$ref": "#/$defs/zoneRules" },
+        "GB3": { "$ref": "#/$defs/zoneRules" },
+        "GB4": { "$ref": "#/$defs/zoneRules" },
+        "GB5": { "$ref": "#/$defs/zoneRules" },
+        "GB6": { "$ref": "#/$defs/zoneRules" },
+        "GB7": { "$ref": "#/$defs/zoneRules" },
+        "MU1": { "$ref": "#/$defs/zoneRules" },
+        "MU2": { "$ref": "#/$defs/zoneRules" },
+        "MU3": { "$ref": "#/$defs/zoneRules" },
+        "GI1": { "$ref": "#/$defs/zoneRules" },
+        "GI2": { "$ref": "#/$defs/zoneRules" },
+        "LB1": { "$ref": "#/$defs/zoneRules" },
+        "LB2": { "$ref": "#/$defs/zoneRules" },
+        "OS1": { "$ref": "#/$defs/zoneRules" },
+        "OS2": { "$ref": "#/$defs/zoneRules" },
+        "OS3": { "$ref": "#/$defs/zoneRules" },
+        "CO1": { "$ref": "#/$defs/zoneRules" },
+        "CO2": { "$ref": "#/$defs/zoneRules" }
+      }
+    }
+  },
+  "$defs": {
+    "scaleCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metric"],
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": ["guest_rooms", "bedrooms", "floor_area_sqm", "children", "occupants"]
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "policyNote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citation": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "useEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["useName", "sectionReference"],
+      "properties": {
+        "useName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conditions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "scaleConditions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scaleCondition" }
+        },
+        "applicationType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sectionReference": {
+          "type": "string",
+          "pattern": "^CoCT MPBL Item \\d+\\([a-c]\\)"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "parkingRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["standardRatio", "pt1Ratio", "pt2Ratio"],
+      "properties": {
+        "standardRatio": { "type": "number", "minimum": 0 },
+        "pt1Ratio": { "type": "number", "minimum": 0 },
+        "pt2Ratio": { "type": "number", "minimum": 0 }
+      }
+    },
+    "sr1AreaBand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minAreaSqm",
+        "maxAreaSqm",
+        "floorFactor",
+        "maxFloorSpaceSqm",
+        "coveragePct",
+        "maxHeightM",
+        "streetSetbackM",
+        "commonSetbackM",
+        "rearSetbackM",
+        "bylawSection"
+      ],
+      "properties": {
+        "minAreaSqm": { "type": "number", "minimum": 0 },
+        "maxAreaSqm": { "type": ["number", "null"], "minimum": 1 },
+        "floorFactor": { "type": ["number", "null"], "minimum": 0 },
+        "maxFloorSpaceSqm": { "type": ["number", "null"], "minimum": 1 },
+        "coveragePct": { "type": ["number", "null"], "minimum": 1, "maximum": 100 },
+        "wallplateHeightM": { "type": "number", "minimum": 1, "maximum": 100 },
+        "maxHeightM": { "type": "number", "minimum": 1, "maximum": 100 },
+        "streetSetbackM": { "type": "number", "minimum": 0, "maximum": 30 },
+        "commonSetbackM": { "type": "number", "minimum": 0, "maximum": 30 },
+        "rearSetbackM": { "type": "number", "minimum": 0, "maximum": 30 },
+        "bylawSection": { "type": "string", "minLength": 1 }
+      }
+    },
+    "zoneRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "name",
+        "category",
+        "bylawSection",
+        "primaryUses",
+        "additionalUses",
+        "consentUses",
+        "statutoryNotice",
+        "maxFloorFactor",
+        "maxCoveragePct",
+        "maxHeightM",
+        "streetSetbackM",
+        "commonSetbackM",
+        "rearSetbackM",
+        "minParkingBaysPerUnit",
+        "parkingRules"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|OS[1-3]|CO[12])$"
+        },
+        "name": { "type": "string", "minLength": 3 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "RESIDENTIAL",
+            "COMMERCIAL",
+            "MIXED_USE",
+            "INDUSTRIAL",
+            "COMMUNITY",
+            "OPEN_SPACE",
+            "AGRICULTURAL",
+            "OTHER"
+          ]
+        },
+        "bylawSection": { "type": "string", "minLength": 5 },
+        "primaryUses": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/useEntry" }
+        },
+        "additionalUses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/useEntry" }
+        },
+        "consentUses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/useEntry" }
+        },
+        "prohibitedUses": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "statutoryNotice": { "type": "string", "minLength": 20 },
+        "maxFloorFactor": { "type": "number", "minimum": 0, "maximum": 20 },
+        "maxCoveragePct": { "type": ["number", "null"], "minimum": 1, "maximum": 100 },
+        "maxHeightM": { "type": "number", "minimum": 1, "maximum": 120 },
+        "streetSetbackM": { "type": "number", "minimum": 0, "maximum": 30 },
+        "commonSetbackM": { "type": "number", "minimum": 0, "maximum": 30 },
+        "rearSetbackM": { "type": "number", "minimum": 0, "maximum": 30 },
+        "minParkingBaysPerUnit": { "type": "number", "minimum": 0, "maximum": 10 },
+        "parkingRules": { "$ref": "#/$defs/parkingRules" }
+      }
+    }
+  }
+}

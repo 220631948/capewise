@@ -697,7 +697,16 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
   assert.equal(steepSlopeResult.hasPotentialBlocker, false);
   assert.notEqual(steepSlopeResult.verdict, 'STATUTORILY_BLOCKED');
   assert.ok(steepSlopeResult.opportunityScore > 25); // Not capped at 25
-  assert.ok(steepSlopeResult.statutoryCitations.some((c) => c.includes('MPBL §161') || c.includes('DMS Section 161')));
+  assert.ok(
+    steepSlopeResult.statutoryCitations.some(
+      (c) => c.includes('Item 126') && c.includes('SANS 10400-H')
+    )
+  );
+  assert.ok(
+    !steepSlopeResult.statutoryCitations.some(
+      (c) => c.includes('MPBL §161') || c.includes('DMS Section 161')
+    )
+  );
 });
 
 // ------------------------------------------------------------

@@ -26,7 +26,8 @@
  * KEY ELEMENTS:
  *   - DmsBaseZoneParams, StatutoryBulkEnvelope, ZoningEnvelopeFeature interfaces
  *   - DMS_ZONING_DATABASE record containing all statutory base zone parameters
- *   - getDmsZoningParams(zoningRaw): Resolves statutory parameters from zoning codes
+ *   - getDmsZoningParams(zoningRaw): Resolves statutory parameters from zoning codes (with SR1 fallback)
+ *   - findExactDmsZoningParams(zoningRaw): Exact-match lookup over DMS_ZONING_DATABASE returning null for unmapped codes
  *   - calculateStatutoryBulk(options): Deterministic bulk and GFA calculator
  *   - createZoningEnvelopeFeature(parcel): Assembles 3D MapLibre fill-extrusion GeoJSON
  *   - SpatialThresholdFailure, SpatialBoundaryFailure, ZoningEnvelopeGeometryError
@@ -42,8 +43,12 @@
  *     StatutoryBulkEnvelope calculation metrics and MapLibre 3D fill-extrusion GeoJSON
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Reconciled SR1 Bed & Breakfast out of primaryUses into additionalUses
+ *     (matching CoCT MPBL Item 21(b) in dms2015RulesMatrix.ts), aligned GR4-GR6 Hotel
+ *     as consentUse, and added LB1/LB2 base zone parameters.
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
+ *   - 2026-12-29: Added findExactDmsZoningParams exact-match lookup helper to distinguish mapped vs unmapped DMS codes
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -93,6 +98,7 @@ export class ZoningEnvelopeGeometryError extends Error {
 export type DmsZoneCategory =
   | 'Single Residential'
   | 'General Residential'
+  | 'Local Business'
   | 'General Business'
   | 'Mixed Use'
   | 'General Industrial'
@@ -124,6 +130,7 @@ export interface DmsBaseZoneParams {
   typicalStoreyHeightMeters: number;
   estimatedStoreys: number;
   primaryUses: string[];
+  additionalUses?: string[];
   consentUses: string[];
 }
 
@@ -208,7 +215,8 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 3,
-    primaryUses: ['Dwelling house', 'Second dwelling (up to 60m²)', 'Home occupation', 'Bed & Breakfast'],
+    primaryUses: ['Dwelling house', 'Private road', 'Home occupation', 'Open space'],
+    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home child care'],
     consentUses: ['Crèche / Day care', 'Place of instruction', 'Guest house', 'House shop', 'Place of worship'],
   },
   SR2: {
@@ -283,7 +291,8 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 4,
     primaryUses: ['Flats / Apartments', 'Group housing', 'Boarding house', 'Residential building'],
-    consentUses: ['Institution', 'Place of instruction', 'Medical consulting rooms'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Institution', 'Place of instruction', 'Medical consulting rooms'],
   },
   GR3: {
     code: 'GR3',
@@ -307,7 +316,8 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 4,
     primaryUses: ['Block of flats', 'Boarding house', 'Dwelling house'],
-    consentUses: ['Institution', 'Place of instruction'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Place of instruction'],
   },
   GR4: {
     code: 'GR4',
@@ -330,8 +340,9 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 7,
-    primaryUses: ['Block of flats', 'Boarding house', 'Hotel', 'Residential building'],
-    consentUses: ['Institution', 'Conference facility', 'Restaurant ancillary to hotel'],
+    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility', 'Restaurant ancillary to hotel'],
   },
   GR5: {
     code: 'GR5',
@@ -354,8 +365,9 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 8,
-    primaryUses: ['Block of flats', 'Hotel', 'Residential building'],
-    consentUses: ['Institution', 'Conference facility'],
+    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility'],
   },
   GR6: {
     code: 'GR6',
@@ -378,8 +390,61 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 10,
-    primaryUses: ['Block of flats', 'Hotel', 'Residential building'],
-    consentUses: ['Institution', 'Conference facility'],
+    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility'],
+  },
+
+  // --- Local Business Zones ---
+  LB1: {
+    code: 'LB1',
+    name: 'Local Business 1: Intermediate Business',
+    category: 'Local Business',
+    baseZone: 'Local Business (LB1)',
+    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
+    maxPermissibleHeightMeters: 10.0,
+    maxPermissibleHeightRoofMeters: 11.0,
+    floorFactor: 1.0,
+    maxFloorSpaceCapM2: null,
+    maxCoveragePercent: 75,
+    setbacks: {
+      street: '3.5m',
+      streetMeters: 3.5,
+      commonBoundary: '3.0m',
+      commonBoundaryMeters: 3.0,
+      rear: '3.0m',
+      rearMeters: 3.0,
+    },
+    typicalStoreyHeightMeters: 3.3,
+    estimatedStoreys: 3,
+    primaryUses: ['Office', 'Dwelling house', 'Boarding house', 'Flats', 'Open space'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Business premises', 'Restaurant', 'Place of instruction'],
+  },
+  LB2: {
+    code: 'LB2',
+    name: 'Local Business 2: Local Business',
+    category: 'Local Business',
+    baseZone: 'Local Business (LB2)',
+    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
+    maxPermissibleHeightMeters: 12.0,
+    maxPermissibleHeightRoofMeters: 13.0,
+    floorFactor: 1.0,
+    maxFloorSpaceCapM2: null,
+    maxCoveragePercent: 75,
+    setbacks: {
+      street: '0.0m',
+      streetMeters: 0.0,
+      commonBoundary: '0.0m up to 10m height, then 3.0m',
+      commonBoundaryMeters: 0.0,
+      rear: '3.0m',
+      rearMeters: 3.0,
+    },
+    typicalStoreyHeightMeters: 3.4,
+    estimatedStoreys: 3,
+    primaryUses: ['Shop', 'Office', 'Dwelling house', 'Second dwelling', 'Boarding house', 'Flats', 'Open space'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Restaurant', 'Place of instruction', 'Place of assembly'],
   },
 
   // --- General Business Zones ---
@@ -428,7 +493,7 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 4,
-    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Flats'],
+    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Flats', 'Hotel', 'Guest house'],
     consentUses: ['Place of entertainment', 'Service station'],
   },
   GB3: {
@@ -686,9 +751,120 @@ const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
   Object.keys(DMS_ZONING_DATABASE).map(k => [k, new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i')])
 );
 
+// Pre-compiled exact-name patterns for full statutory zone designations (e.g. "Single Residential 1", "SR-1")
+const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; pattern: RegExp }> = [
+  ...Object.keys(DMS_ZONING_DATABASE).map((code) => {
+    const match = code.match(/^([A-Z]+)(\d+)$/);
+    const prefix = match?.[1] ?? code;
+    const num = match?.[2] ?? '';
+    return {
+      code,
+      pattern: new RegExp(`(^|[^A-Z0-9])${prefix}[\\s-]${num}([^A-Z0-9]|$)`, 'i'),
+    };
+  }),
+  { code: 'SR1', pattern: /\bSINGLE\s+RESIDENTIAL\s+1\b/i },
+  { code: 'SR2', pattern: /\bSINGLE\s+RESIDENTIAL\s+2\b/i },
+  { code: 'GR1', pattern: /\bGENERAL\s+RESIDENTIAL\s+1\b/i },
+  { code: 'GR2', pattern: /\bGENERAL\s+RESIDENTIAL\s+2\b/i },
+  { code: 'GR3', pattern: /\bGENERAL\s+RESIDENTIAL\s+3\b/i },
+  { code: 'GR4', pattern: /\bGENERAL\s+RESIDENTIAL\s+4\b/i },
+  { code: 'GR5', pattern: /\bGENERAL\s+RESIDENTIAL\s+5\b/i },
+  { code: 'GR6', pattern: /\bGENERAL\s+RESIDENTIAL\s+6\b/i },
+  { code: 'GB1', pattern: /\bGENERAL\s+BUSINESS\s+1\b/i },
+  { code: 'GB2', pattern: /\bGENERAL\s+BUSINESS\s+2\b/i },
+  { code: 'GB3', pattern: /\bGENERAL\s+BUSINESS\s+3\b/i },
+  { code: 'GB4', pattern: /\bGENERAL\s+BUSINESS\s+4\b/i },
+  { code: 'GB5', pattern: /\bGENERAL\s+BUSINESS\s+5\b/i },
+  { code: 'GB6', pattern: /\bGENERAL\s+BUSINESS\s+6\b/i },
+  { code: 'GB7', pattern: /\bGENERAL\s+BUSINESS\s+7\b/i },
+  { code: 'MU1', pattern: /\bMIXED[\s-]+USE\s+1\b/i },
+  { code: 'MU2', pattern: /\bMIXED[\s-]+USE\s+2\b/i },
+  { code: 'MU3', pattern: /\bMIXED[\s-]+USE\s+3\b/i },
+  { code: 'GI1', pattern: /\bGENERAL\s+INDUSTRIAL\s+1\b/i },
+  { code: 'GI2', pattern: /\bGENERAL\s+INDUSTRIAL\s+2\b/i },
+];
+
 // Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
 const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();
+const EXACT_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams | null>();
 const MAX_LOOKUP_CACHE_SIZE = 500;
+
+/**
+ * Resolves statutory DMS 2015 parameters ONLY when the raw zoning code or label
+ * explicitly matches a codified entry in `DMS_ZONING_DATABASE` (SR1-SR2, GR1-GR6,
+ * GB1-GB7, MU1-MU3, GI1-GI2). Returns `null` for unmapped codes (e.g. CO1, OS1,
+ * AG, TR1) instead of silently defaulting to SR1.
+ */
+export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+  if (!zoningRaw || typeof zoningRaw !== 'string') {
+    return null;
+  }
+
+  const raw = zoningRaw.toUpperCase().trim();
+  if (!raw || raw === 'N/A' || raw === 'UNKNOWN') {
+    return null;
+  }
+
+  if (EXACT_ZONING_LOOKUP_CACHE.has(raw)) {
+    return EXACT_ZONING_LOOKUP_CACHE.get(raw) ?? null;
+  }
+
+  let matched: DmsBaseZoneParams | null = null;
+
+  // 1. Direct exact key lookup (e.g. "SR1", "GI1", "GR2")
+  if (DMS_ZONING_DATABASE[raw]) {
+    matched = DMS_ZONING_DATABASE[raw];
+  }
+
+  // 2. Standalone codified zone token inside a label (e.g. "General Industrial 1 (GI1)")
+  if (!matched) {
+    for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
+      if (regex.test(raw)) {
+        matched = DMS_ZONING_DATABASE[k];
+        break;
+      }
+    }
+  }
+
+  // 3. Hyphen/space separated codified token (e.g. "SR-1", "GI 1", "GB-5")
+  if (!matched) {
+    const compactMatch = raw.match(/(?:^|[^A-Z0-9])(SR|GR|GB|MU|GI)[\s-]([1-7])(?:[^A-Z0-9]|$)/);
+    if (compactMatch) {
+      const candidate = `${compactMatch[1]}${compactMatch[2]}`;
+      if (DMS_ZONING_DATABASE[candidate]) {
+        matched = DMS_ZONING_DATABASE[candidate];
+      }
+    }
+  }
+
+  // 4. Full codified zone designation name (e.g. "Single Residential 2", "General Industrial 1")
+  if (!matched) {
+    for (const { code, pattern } of EXACT_ZONE_NAME_PATTERNS) {
+      if (pattern.test(raw)) {
+        matched = DMS_ZONING_DATABASE[code];
+        break;
+      }
+    }
+  }
+
+  if (EXACT_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
+    const firstKey = EXACT_ZONING_LOOKUP_CACHE.keys().next().value;
+    if (firstKey !== undefined) {
+      EXACT_ZONING_LOOKUP_CACHE.delete(firstKey);
+    }
+  }
+  EXACT_ZONING_LOOKUP_CACHE.set(raw, matched);
+
+  return matched;
+}
+
+/**
+ * Alias for `resolveExactDmsZoningParams` performing an exact-match lookup
+ * against `DMS_ZONING_DATABASE` without falling back to SR1.
+ */
+export function findExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+  return resolveExactDmsZoningParams(zoningRaw);
+}
 
 /**
  * Resolves statutory DMS parameters from any raw zoning code or descriptive string.
@@ -1056,7 +1232,7 @@ export class ZoningEnvelopeMassingService {
       });
       streetSetbackM = rights.setbacks.streetSetbackM;
       commonSetbackM = rights.setbacks.commonSetbackM;
-      coveragePermittedSqm = rights.maxCoverageSqm;
+      coveragePermittedSqm = rights.maxCoverageSqm ?? safeErfAreaSqm;
     } catch {
       const dmsParams = getDmsZoningParams(zoningCode);
       streetSetbackM = dmsParams.setbacks.streetMeters;
@@ -1106,7 +1282,7 @@ export class ZoningEnvelopeMassingService {
           });
           streetSetbackM = rights.setbacks.streetSetbackM;
           commonSetbackM = rights.setbacks.commonSetbackM;
-          coveragePermittedSqm = rights.maxCoverageSqm;
+          coveragePermittedSqm = rights.maxCoverageSqm ?? effectiveErfArea;
         }
       } catch {
         // Retain previously resolved setback numbers

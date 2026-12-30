@@ -38,6 +38,7 @@ import {
   type ProposedBuildingEnvelope,
   type ParcelSpatialContext,
 } from '../src/services/permitwise/DepartureDeltaService';
+import { PermitWiseScreeningOrchestrator } from '../src/services/permitwise/PermitWiseScreeningOrchestrator';
 
 
 const VALID_SG26 = 'C0160001000004920000100000';
@@ -286,9 +287,9 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   assert.strictEqual(heritageBlocker.active, true);
   assert.ok(heritageBlocker.statute.includes('National Heritage Resources Act'));
 
-  // Case 2: Coastal Setback Protection Zone
+  // Case 2: High-Risk Coastal Hazard Line (fatal) vs Coastal Protection Zone (conditional)
   const coastalContext: ParcelSpatialContext = {
-    isCoastalSetbackZone: true,
+    isCoastalHazardZone: true,
   };
   const coastalResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, coastalContext);
   assert.strictEqual(coastalResult.fatalBlockerDetected, true);
@@ -297,6 +298,13 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   assert.ok(coastalBlocker);
   assert.strictEqual(coastalBlocker.active, true);
   assert.ok(coastalBlocker.statute.includes('Integrated Coastal Management Act'));
+
+  // 100m Coastal Protection Zone (isCoastalSetbackZone) stays a conditional gate, not fatal
+  const cpzResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, {
+    isCoastalSetbackZone: true,
+  });
+  assert.strictEqual(cpzResult.fatalBlockerDetected, false);
+  assert.strictEqual(cpzResult.feasibilityScore, 100);
 
   // Case 3: 1:100yr Floodline Hazard Corridor
   const floodContext: ParcelSpatialContext = {
@@ -332,7 +340,7 @@ test('DepartureDeltaService - handles multiple hard blockers simultaneously', ()
   };
   const multiContext: ParcelSpatialContext = {
     isHeritageGrade1Or2: true,
-    isCoastalSetbackZone: true,
+    isCoastalHazardZone: true,
     is100YrFloodline: true,
     isRoadWideningReserve: true,
   };
@@ -581,7 +589,9 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
 
   await handleDepartureEvaluationRequest(mockReq, mockRes, {
     verifyToken: async () => ({ uid: 'user_contract_test' }),
-    parcelsStore,
+    orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore(parcelsStore, {
+      defaultMatchMode: 'legacyErfFallback',
+    }),
   });
 
   assert.strictEqual(statusCode, 200);
@@ -601,7 +611,11 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
       await handleDepartureEvaluationRequest(
         { params: { sg26: VALID_SG26 }, body, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
         res,
-        { parcelsStore: [] },
+        {
+          orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore([], {
+            defaultMatchMode: 'legacyErfFallback',
+          }),
+        },
       );
       assert.equal(res.statusCode, 400);
       assert.equal(res.body.code, 'MISSING_PARCEL_FACTS');
@@ -611,7 +625,7 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
 });
 
 test('departure evaluation refuses to score a zone the DMS schedule does not carry', async () => {
-  for (const zoneCode of ['R1', 'MU3', 'NOTAZONE']) {
+  for (const zoneCode of ['R1', 'MU9', 'NOTAZONE']) {
     await test(zoneCode, async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(

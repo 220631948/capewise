@@ -66,6 +66,7 @@
 
 import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+import { getStatutoryCitation } from './statutoryCitationRegistry';
 import { isValidSg26 as isCanonicalSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 import {
@@ -450,20 +451,21 @@ export class OpportunityScoringService {
 
     // When proposedLandUseClass is omitted:
     const standardBayRequirement = null;
+    const parkingCitationRef = getStatutoryCitation('DMS_ITEM_137_PARKING').sectionRef;
     let citation: string;
     if (parkingZone === 'PT2') {
       citation =
-        'PT2 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requires a use-specific parking row and a verified PT-area designation.';
+        `PT2 area supplied by caller. No bay quota calculated: ${parkingCitationRef} requires a use-specific parking row and a verified PT-area designation.`;
     } else if (parkingZone === 'PT1') {
       citation =
-        'PT1 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requirements vary by use and PT-area designation.';
+        `PT1 area supplied by caller. No bay quota calculated: ${parkingCitationRef} requirements vary by use and PT-area designation.`;
     } else {
       const isTransitProximate =
         typeof transitDistanceM === 'number' && Number.isFinite(transitDistanceM) && transitDistanceM >= 0 && transitDistanceM <= 500;
       const distMsg = isTransitProximate
         ? 'Caller-supplied transit distance is within the 500m opportunity-score heuristic.'
         : 'Caller-supplied transit distance is outside the 500m opportunity-score heuristic or unavailable.';
-      citation = `${distMsg} No statutory bay quota calculated: MPBL item 137 / DMS Table 13 is use-specific.`;
+      citation = `${distMsg} No statutory bay quota calculated: ${parkingCitationRef} is use-specific.`;
     }
 
     return {

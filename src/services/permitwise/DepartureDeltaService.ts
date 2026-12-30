@@ -69,18 +69,28 @@ import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 import {
   validatePermitwiseSg26Param,
-  findParcelInStore,
   sendMissingParcelFactsResponse,
 } from './permitwiseRouteHelpers';
-import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+import {
+  StatutoryHardBlockerService,
+  type BlockerEvidenceStatus,
+  type ProposalContext,
+  type SubScreenerAdapters,
+} from './StatutoryHardBlockerService';
+import {
+  PermitWiseScreeningOrchestrator,
+  isAttestedSpatialEvidence,
+  type AttestedSpatialEvidence,
+} from './PermitWiseScreeningOrchestrator';
+import { getStatutoryCitation } from './statutoryCitationRegistry';
 export { isValidSg26 };
 
 export interface ProposedBuildingEnvelope {
   proposedHeightM: number;
   proposedFloorFactor: number;
   proposedCoveragePct: number;
-  proposedStreetSetbackM: number;
-  proposedCommonSetbackM: number;
+  proposedStreetSetbackM?: number;
+  proposedCommonSetbackM?: number;
   proposedParkingBays?: number;
   expectedUnits?: number;
 }
@@ -90,12 +100,19 @@ export interface ParcelSpatialContext {
   isHeritage?: boolean;
   heritageGrade?: string | null;
   isCoastalSetback?: boolean;
+  isCoastalHazardZone?: boolean;
   isFloodline100Yr?: boolean;
+  isFloodLineHazard?: boolean;
   hasRoadReservation?: boolean;
   isHeritageGrade1Or2?: boolean;
   isCoastalSetbackZone?: boolean;
   is100YrFloodline?: boolean;
   isRoadWideningReserve?: boolean;
+  hasCriticalInfrastructureMoratorium?: boolean;
+  infrastructureTier?: string;
+  isProtectedNatureReserve?: boolean;
+  evidenceProvenance?: BlockerEvidenceStatus;
+  subScreeners?: SubScreenerAdapters;
 }
 
 export type DepartureDimension =
@@ -174,7 +191,7 @@ export class DepartureDeltaService {
     sg26: string,
     zoneCode: string,
     proposal: ProposedBuildingEnvelope,
-    spatialContext?: ParcelSpatialContext
+    spatialContext?: ParcelSpatialContext | AttestedSpatialEvidence
   ): DepartureEvaluationResult {
     return DepartureDeltaService.evaluateDepartures(
       sg26,
@@ -191,7 +208,7 @@ export class DepartureDeltaService {
     sg26: string,
     zoneCode: string,
     proposal: ProposedBuildingEnvelope,
-    spatialContext?: ParcelSpatialContext
+    spatialContext?: ParcelSpatialContext | AttestedSpatialEvidence
   ): DepartureEvaluationResult {
     const rules: DmsZoneRules = getDmsZoningRules(zoneCode);
     const hasArea = typeof spatialContext?.areaSqm === 'number' && Number.isFinite(spatialContext.areaSqm) && spatialContext.areaSqm > 0;
@@ -222,7 +239,7 @@ export class DepartureDeltaService {
       deltaAbs: heightDeltaAbs,
       deltaPct: heightDeltaPct,
       departureRequired: heightDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem:
         rules.code === 'SR1'
           ? `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Height Regulations`
@@ -251,7 +268,7 @@ export class DepartureDeltaService {
       deltaAbs: farDeltaAbs,
       deltaPct: farDeltaPct,
       departureRequired: farDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem:
         rules.code === 'SR1'
           ? `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Bulk Control`
@@ -263,6 +280,7 @@ export class DepartureDeltaService {
 
     // Dimension C: Ground Coverage
     const statCoverage = envelope.maxCoveragePct;
+    let covDeltaPct = 0;
     if (statCoverage === null) {
       const propCoverage =
         proposal.proposedCoveragePct !== undefined && Number.isFinite(Number(proposal.proposedCoveragePct))
@@ -284,7 +302,7 @@ export class DepartureDeltaService {
     } else {
       const propCoverage = Number(proposal.proposedCoveragePct) || statCoverage;
       const covDeltaAbs = Number(Math.max(0, propCoverage - statCoverage).toFixed(1));
-      const covDeltaPct =
+      covDeltaPct =
         statCoverage > 0
           ? Number(((covDeltaAbs / statCoverage) * 100).toFixed(1))
           : 0;
@@ -299,7 +317,7 @@ export class DepartureDeltaService {
         deltaAbs: covDeltaAbs,
         deltaPct: covDeltaPct,
         departureRequired: covDeparture,
-        statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+        statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
         policyItem: 'CoCT MPBL Scheme Regulations Coverage Ceilings',
         recommendation: covDeparture
           ? `Exceeds maximum allowable coverage by ${covDeltaAbs}% (+${covDeltaPct}%). Requires ${STATUTORY_CITATIONS.MPBL_SECTION_42_B.shortRef} coverage departure.`
@@ -331,7 +349,7 @@ export class DepartureDeltaService {
       deltaAbs: streetRelaxationAbs,
       deltaPct: streetRelaxationPct,
       departureRequired: streetDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem:
         rules.code === 'SR1'
           ? `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Street Boundary Setback Regulations`
@@ -365,7 +383,7 @@ export class DepartureDeltaService {
       deltaAbs: commonRelaxationAbs,
       deltaPct: commonRelaxationPct,
       departureRequired: commonDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT MPBL Common Boundary Setback Regulations',
       recommendation: commonDeparture
         ? `Side/rear building line relaxation of ${commonRelaxationAbs}m requested (${commonRelaxationPct}% reduction). Requires Section 42(b) departure.`
@@ -399,7 +417,7 @@ export class DepartureDeltaService {
       deltaAbs: parkingShortfall,
       deltaPct: parkingDeltaPct,
       departureRequired: parkingDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT Parking Minimum Standards By-Law',
       recommendation: parkingDeparture
         ? `Shortfall of ${parkingShortfall} bay(s) (${parkingDeltaPct}% deficit). Requires Section 42(b) parking departure or PT1/PT2 overlay verification.`
@@ -411,26 +429,33 @@ export class DepartureDeltaService {
     ).length;
 
     // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate
-    const hardBlockers = this.evaluateHardBlockers(spatialContext);
+    const densityProposal: ProposalContext = {
+      additionalUnits:
+        proposal.expectedUnits !== undefined ? Number(proposal.expectedUnits) : 1,
+      additionalFar: farDeltaAbs,
+    };
+    const hardBlockers = this.evaluateHardBlockers(spatialContext, densityProposal);
     const fatalBlockerDetected = hardBlockers.some((b) => b.active);
 
     // 3. Multi-Criteria Risk Scoring (MCDA)
     // Sub-risks (0–100):
     const heightRisk = Math.min(100, Math.round(heightDeltaPct * 1.5));
     const bulkRisk = Math.min(100, Math.round(farDeltaPct * 1.5));
+    const coverageRisk = Math.min(100, Math.round(covDeltaPct * 1.5));
     const setbackRisk = Math.min(
       100,
       Math.round(((streetRelaxationPct + commonRelaxationPct) / 2) * 1.2)
     );
     const parkingRisk = Math.min(100, Math.round(parkingDeltaPct * 1.2));
 
-    // Weighted composite risk: Height 30%, Bulk 30%, Setbacks 25%, Parking 15%
+    // Weighted composite risk: Height 25%, Bulk 25%, Coverage 15%, Setbacks 20%, Parking 15%
     const rawRiskScore = Math.min(
       100,
       Math.round(
-        heightRisk * 0.3 +
-          bulkRisk * 0.3 +
-          setbackRisk * 0.25 +
+        heightRisk * 0.25 +
+          bulkRisk * 0.25 +
+          coverageRisk * 0.15 +
+          setbackRisk * 0.2 +
           parkingRisk * 0.15
       )
     );
@@ -492,17 +517,38 @@ export class DepartureDeltaService {
    * StatutoryHardBlockerService.evaluate() directly.
    */
   public static evaluateHardBlockers(
-    context?: ParcelSpatialContext
+    context?: ParcelSpatialContext | AttestedSpatialEvidence,
+    proposal?: ProposalContext
   ): HardBlockerFinding[] {
-    const assessment = StatutoryHardBlockerService.evaluate('', {
-      isHeritageProtected: context?.isHeritage,
-      isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
-      heritageGrade: context?.heritageGrade,
-      isCoastalHazardZone: context?.isCoastalSetback || context?.isCoastalSetbackZone,
-      isCoastalSetbackZone: context?.isCoastalSetbackZone,
-      isFloodLineHazard: context?.isFloodline100Yr || context?.is100YrFloodline,
-      hasRoadReservation: context?.hasRoadReservation || context?.isRoadWideningReserve,
-    });
+    const effectiveProposal: ProposalContext = proposal ?? { additionalUnits: 1 };
+
+    const assessment = isAttestedSpatialEvidence(context)
+      ? StatutoryHardBlockerService.evaluate(
+          context.sg26,
+          context.spatialContext,
+          effectiveProposal
+        )
+      : StatutoryHardBlockerService.evaluate(
+          '',
+          {
+            isHeritageProtected: context?.isHeritage,
+            isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
+            heritageGrade: context?.heritageGrade ?? undefined,
+            // Keep 100m Coastal Protection Zone (isCoastalSetbackZone) strictly
+            // separate from fatal High-Risk Coastal Hazard (isCoastalHazardZone).
+            isCoastalHazardZone: context?.isCoastalHazardZone ?? context?.isCoastalSetback,
+            isCoastalSetbackZone: context?.isCoastalSetbackZone,
+            isFloodLineHazard:
+              context?.isFloodLineHazard ?? context?.isFloodline100Yr ?? context?.is100YrFloodline,
+            hasRoadReservation: context?.hasRoadReservation ?? context?.isRoadWideningReserve,
+            hasCriticalInfrastructureMoratorium: context?.hasCriticalInfrastructureMoratorium,
+            infrastructureTier: context?.infrastructureTier,
+            isProtectedNatureReserve: context?.isProtectedNatureReserve,
+            evidenceProvenance: context?.evidenceProvenance,
+            subScreeners: context?.subScreeners,
+          },
+          effectiveProposal
+        );
 
     return assessment.findings
       .filter((finding) => finding.severity === 'FATAL_BLOCKER')
@@ -523,7 +569,7 @@ import type { Auth } from 'firebase-admin/auth';
 export interface DepartureRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
+  orchestrator?: PermitWiseScreeningOrchestrator;
 }
 
 /**
@@ -560,21 +606,19 @@ export async function handleDepartureEvaluationRequest(
     const asZone = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
     let zoningCode: string | undefined =
       asZone(body.zoneCode) || asZone(body.zoning) || asZone(rawProposal.zoneCode) || undefined;
-    let spatialContext: ParcelSpatialContext = body.spatialContext || {};
+    // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
+    const orchestrator =
+      deps?.orchestrator ??
+      PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
+        defaultMatchMode: 'legacyErfFallback',
+      });
+    const evidence = await orchestrator.screenParcel(cleanSg26, {
+      userSpatialContext: body.spatialContext,
+      matchMode: 'legacyErfFallback',
+    });
 
-    const match = findParcelInStore(deps?.parcelsStore, cleanSg26, 'legacyErfFallback');
-    if (match) {
-      if (!zoningCode) {
-        zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
-      }
-      spatialContext = {
-        areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
-        isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
-        heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
-        isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
-        isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
-        hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
-      };
+    if (!zoningCode && evidence.zoningCode) {
+      zoningCode = asZone(evidence.zoningCode);
     }
 
     if (!zoningCode) {
@@ -597,21 +641,27 @@ export async function handleDepartureEvaluationRequest(
       return;
     }
 
+    const parseOptionalFinite = (val: unknown): number | undefined => {
+      if (val === undefined || val === null || val === '') return undefined;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : undefined;
+    };
+
     const proposal: ProposedBuildingEnvelope = {
       proposedHeightM: Number(rawProposal.proposedHeightM) || 0,
       proposedFloorFactor: Number(rawProposal.proposedFloorFactor) || 0,
       proposedCoveragePct: Number(rawProposal.proposedCoveragePct) || 0,
-      proposedStreetSetbackM: Number(rawProposal.proposedStreetSetbackM) || 0,
-      proposedCommonSetbackM: Number(rawProposal.proposedCommonSetbackM) || 0,
-      proposedParkingBays: rawProposal.proposedParkingBays !== undefined ? Number(rawProposal.proposedParkingBays) : undefined,
-      expectedUnits: rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
+      proposedStreetSetbackM: parseOptionalFinite(rawProposal.proposedStreetSetbackM),
+      proposedCommonSetbackM: parseOptionalFinite(rawProposal.proposedCommonSetbackM),
+      proposedParkingBays: parseOptionalFinite(rawProposal.proposedParkingBays),
+      expectedUnits: parseOptionalFinite(rawProposal.expectedUnits),
     };
 
     const evaluation = DepartureDeltaService.evaluateDepartures(
       cleanSg26,
       zoningCode,
       proposal,
-      spatialContext
+      evidence
     );
 
     res.json({

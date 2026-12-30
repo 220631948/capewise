@@ -125,9 +125,40 @@ export interface StatutoryFeasibilityReport {
   isOfflineFallback?: boolean;
 }
 
+export interface DevelopmentProformaInputs {
+  landAcquisitionCostZar: number;
+  hardConstructionCostPerSqmZar: number;
+  professionalFeesPercent: number;
+  developmentChargesZar: number;
+  contingencyPercent: number;
+  salesRatePerSqmZar: number;
+}
+
+export interface DevelopmentProformaSummary {
+  permissibleGlaSqm: number;
+  grossDevelopmentValueZar: number;
+  landAcquisitionCostZar: number;
+  hardConstructionCostZar: number;
+  professionalFeesZar: number;
+  developmentChargesZar: number;
+  contingencyZar: number;
+  totalDevelopmentCostZar: number;
+  netDevelopmentProfitZar: number;
+  profitOnCostPercent: number;
+  profitOnGdvPercent: number;
+  residualLandValueZar: number;
+}
+
+export interface SiteAssemblyScenarioOverrides {
+  far?: number | null;
+  maxHeightMeters?: number | null;
+  maxCoveragePercent?: number | null;
+}
+
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;
+  ownerUid?: string;
   projectId: string | null;
   title: string;
   description?: string;
@@ -137,7 +168,10 @@ export interface SiteAssemblyProject {
   mergedGeometry: Feature<Polygon | MultiPolygon> | null;
   asIsScenario: BulkScenario;
   proposedScenario: BulkScenario;
+  proposedOverrides?: SiteAssemblyScenarioOverrides;
   comparison: ScenarioComparison;
+  proformaInputs?: DevelopmentProformaInputs;
+  proformaSummary?: DevelopmentProformaSummary;
   feasibilityReport?: StatutoryFeasibilityReport;
   createdAt: string;
   updatedAt: string;
@@ -203,6 +237,22 @@ export interface AssemblyCluster {
   zoningBreakdown: AssemblyZoningSlice[];
 }
 
+export interface AssemblyParcelSummary {
+  sg26: string;
+  erfNumber: string;
+  allotmentArea: string;
+  zoningCode: string;
+  areaSqm: number;
+}
+
+export interface AssemblyAdjoiningPair {
+  sg26A: string;
+  sg26B: string;
+  zoningCodeA: string;
+  zoningCodeB: string;
+  sharedLengthMeters: number;
+}
+
 export interface AssemblyEvaluationResult {
   isContiguous: boolean;
   totalParcelsSubmitted: number;
@@ -213,6 +263,9 @@ export interface AssemblyEvaluationResult {
   totalAssembledAreaSqm: number;
   internalCommonBoundaryLengthMeters: number;
   minimumClusterDistanceMeters?: number;
+  /** Normalized parcel summaries evaluated in this assemblage (enables assemblyEvaluation-only consolidation calls). */
+  parcels?: AssemblyParcelSummary[];
+  adjoiningPairs?: AssemblyAdjoiningPair[];
   advisories: AssemblyAdvisoryNotice[];
   evaluatedAt: string;
   versionPinned: {
