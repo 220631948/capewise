@@ -23,6 +23,7 @@
  *   - @/components/ui/useToast
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added unit tests for limit-aware preview cache bypass (100/250/500), complete-sample (<15 rows) cache reuse, and tabular Download GeoJSON disabled guard.
  *   - 2026-12-29: Unified test coverage from PR #1752 and PR #1754.
  * ============================================================
  */
@@ -73,6 +74,8 @@ async function withModalDom(
     requestAnimationFrame: g.requestAnimationFrame,
     cancelAnimationFrame: g.cancelAnimationFrame,
     fetch: g.fetch,
+    createObjectURL: URL.createObjectURL,
+    revokeObjectURL: URL.revokeObjectURL,
   };
 
   g.window = dom.window;
@@ -106,6 +109,8 @@ async function withModalDom(
   g.requestAnimationFrame = raf;
   g.cancelAnimationFrame = caf;
   g.fetch = ((input: string | URL | Request) => fetchImpl(String(input))) as typeof fetch;
+  URL.createObjectURL = () => 'blob:mock-open-data-export';
+  URL.revokeObjectURL = () => {};
 
   const React = await import('react');
   const { act } = React;
@@ -165,6 +170,8 @@ async function withModalDom(
       root.unmount();
     });
     Object.assign(g, prev);
+    URL.createObjectURL = prev.createObjectURL;
+    URL.revokeObjectURL = prev.revokeObjectURL;
     dom.window.close();
   }
 }
@@ -366,6 +373,201 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
         assert.ok(latest);
         assert.equal(latest.variant, 'success');
         assert.match(String(latest.description), /Successfully loaded 1 features/i);
+      },
+    );
+  });
+
+  it('bypasses 15-row preview cache when actions request 100, 250, or 500 rows', async () => {
+    const buildPointsResponse = (count: number) =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: Array.from({ length: count }, (_, idx) => ({
+            type: 'Feature',
+            id: idx + 1,
+            geometry: {
+              type: 'Point',
+              coordinates: [18.42 + idx * 0.0001, -33.92 - idx * 0.0001],
+            },
+            properties: { STOP_NAME: `Station ${idx + 1}` },
+          })),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const parseRequestedLimit = (proxyUrl: string): number => {
+      const target = decodeURIComponent(proxyUrl.replace('/api/proxy?url=', ''));
+      const parsed = new URL(target);
+      return Number(parsed.searchParams.get('resultRecordCount'));
+    };
+
+    const runActionAfter15RowPreview = async (
+      buttonText: 'Add to Map' | 'Spreadsheet' | 'Download GeoJSON' | 'Download CSV',
+      expectedLimit: number,
+    ) => {
+      const requestedLimits: number[] = [];
+      await withModalDom(
+        async (url) => {
+          const limit = parseRequestedLimit(url);
+          requestedLimits.push(limit);
+          return buildPointsResponse(limit);
+        },
+        async ({ doc, act, addCalls, spreadsheetCalls, getToasts }) => {
+          const mycitiCard = findCardByTitle(doc, 'MyCiTi Bus Stations');
+          const titleBtn = mycitiCard.querySelector('h3 button') as HTMLButtonElement | null;
+          assert.ok(titleBtn);
+
+          await act(async () => {
+            titleBtn.click();
+            await new Promise((r) => setTimeout(r, 25));
+          });
+
+          assert.deepEqual(requestedLimits, [15], 'Preview should request 15 rows');
+
+          const aside = doc.querySelector('aside');
+          assert.ok(aside, 'Expected inspector aside pane');
+          const actionBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes(buttonText),
+          ) as HTMLButtonElement | undefined;
+          assert.ok(actionBtn, `Expected "${buttonText}" button in inspector`);
+
+          await act(async () => {
+            actionBtn.click();
+            await new Promise((r) => setTimeout(r, 25));
+          });
+
+          assert.deepEqual(
+            requestedLimits,
+            [15, expectedLimit],
+            `"${buttonText}" must bypass 15-row preview cache and request ${expectedLimit} rows`,
+          );
+
+          if (buttonText === 'Add to Map') {
+            assert.equal(addCalls[0]?.count, 100);
+          } else if (buttonText === 'Spreadsheet') {
+            assert.equal(spreadsheetCalls[0]?.count, 250);
+          } else {
+            assert.equal(getToasts()[0]?.variant, 'success');
+          }
+        },
+      );
+    };
+
+    await runActionAfter15RowPreview('Add to Map', 100);
+    await runActionAfter15RowPreview('Spreadsheet', 250);
+    await runActionAfter15RowPreview('Download GeoJSON', 500);
+    await runActionAfter15RowPreview('Download CSV', 500);
+  });
+
+  it('reuses complete preview payload without extra network calls when dataset has fewer than 15 rows', async () => {
+    let fetchCount = 0;
+    await withModalDom(
+      async () => {
+        fetchCount += 1;
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: Array.from({ length: 4 }, (_, idx) => ({
+              type: 'Feature',
+              id: idx + 1,
+              geometry: { type: 'Point', coordinates: [18.42 + idx * 0.001, -33.92] },
+              properties: { STOP_NAME: `Small Station ${idx + 1}` },
+            })),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+      async ({ doc, act, addCalls, spreadsheetCalls }) => {
+        const mycitiCard = findCardByTitle(doc, 'MyCiTi Bus Stations');
+        const titleBtn = mycitiCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
+
+        await act(async () => {
+          titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+        assert.equal(fetchCount, 1);
+
+        const aside = doc.querySelector('aside')!;
+        const findAsideBtn = (label: string) =>
+          Array.from(aside.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes(label),
+          ) as HTMLButtonElement;
+
+        for (const label of ['Add to Map', 'Download GeoJSON', 'Download CSV', 'Spreadsheet']) {
+          await act(async () => {
+            findAsideBtn(label).click();
+            await new Promise((r) => setTimeout(r, 25));
+          });
+        }
+
+        assert.equal(
+          fetchCount,
+          1,
+          'Actions should reuse the complete 4-row preview cache without redundant network calls',
+        );
+        assert.equal(addCalls[0]?.count, 4);
+        assert.equal(spreadsheetCalls[0]?.count, 4);
+      },
+    );
+  });
+
+  it('disables Download GeoJSON with CSV/Spreadsheet tooltip for tabular datasets and exports CSV via f=json', async () => {
+    const requestedTargets: string[] = [];
+    await withModalDom(
+      async (url) => {
+        const decoded = decodeURIComponent(url.replace('/api/proxy?url=', ''));
+        requestedTargets.push(decoded);
+        const limit = Number(new URL(decoded).searchParams.get('resultRecordCount'));
+        return new Response(
+          JSON.stringify({
+            features: Array.from({ length: limit }, (_, idx) => ({
+              attributes: { OBJECTID: idx + 1, OFFICIAL_SUBURB: 'SEA POINT', GV2025_VAL: 6400000 },
+            })),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+      async ({ doc, act, getToasts }) => {
+        const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        const titleBtn = valuationsCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
+
+        await act(async () => {
+          titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        const aside = doc.querySelector('aside');
+        assert.ok(aside, 'Expected inspector aside pane');
+        const geoJsonBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download GeoJSON'),
+        ) as HTMLButtonElement | undefined;
+        const csvBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download CSV'),
+        ) as HTMLButtonElement | undefined;
+
+        assert.ok(geoJsonBtn, 'Expected Download GeoJSON button');
+        assert.ok(csvBtn, 'Expected Download CSV button');
+        assert.equal(geoJsonBtn.disabled, true, 'Download GeoJSON must be disabled for tabular datasets');
+        assert.match(geoJsonBtn.title, /CSV/i);
+        assert.match(geoJsonBtn.title, /Spreadsheet/i);
+        assert.equal(csvBtn.disabled, false, 'Download CSV must remain enabled for tabular datasets');
+
+        await act(async () => {
+          csvBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        assert.equal(requestedTargets.length, 2, 'CSV export should fetch 500 rows after 15-row preview');
+        for (const target of requestedTargets) {
+          assert.equal(target.includes('f=geojson'), false, 'Tabular dataset must never request f=geojson');
+          assert.equal(target.includes('f=json'), true, 'Tabular dataset must request f=json');
+          assert.equal(target.includes('returnGeometry=false'), true);
+        }
+        assert.equal(new URL(requestedTargets[1]).searchParams.get('resultRecordCount'), '500');
+        assert.equal(getToasts()[0]?.variant, 'success');
+        assert.match(String(getToasts()[0]?.description), /500 attribute rows/i);
       },
     );
   });

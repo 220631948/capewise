@@ -35,6 +35,7 @@
  *   Output: Typed provider contracts and normalized discovered layer objects
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional resolveLayerById() method for curated and live-discovered layer resolution
  *   - Initial creation for CapeWise Extensible Geospatial Provider Architecture
  *   - Enforces EPSG:4326 WGS84 coordinates and Null-Island [0,0] rejection guardrails
  *   - Real Data Policy: Providers surface honest unconfigured/offline states
@@ -179,6 +180,11 @@ export interface GeospatialDataProvider {
    * Fetch full metadata for a specific layer.
    */
   getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null>;
+
+  /**
+   * Optional direct layer resolver supporting curated and live-discovered layers.
+   */
+  resolveLayerById?(layerId: string): Promise<DiscoveredGeospatialLayer | null>;
 
   /**
    * Optional GeoJSON fetcher for vector layers.

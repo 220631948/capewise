@@ -45,6 +45,7 @@
  *     Layer addition callbacks, spreadsheet data sync, and browser file exports
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added limit-aware preview cache checks (15/100/250/500 rows), disabled Download GeoJSON with tooltip and handler guard for tabular datasets, and surfaced loading state during exports.
  *   - 2026-12-29: Disabled map overlay injection for tabular datasets, added explicit error state in preview pane, and replaced 0-record success/info toasts with warning toasts while surfacing destructive error toasts on upstream failures.
  *   - 2026-11-08: Added flex-wrap and min-h-[44px] touch target to category chips to prevent clipping "Civic & Community" (UI-004).
  *   - Multi-provider architecture: Unified Hub uniting CoCT, WCG, Earth Engine, and Open GeoJSON
@@ -109,6 +110,16 @@ export interface OpenDataExplorerModalProps {
 
 type ExplorerTab = 'curated' | 'live-search' | 'earth-engine' | 'custom-feed';
 
+const PREVIEW_ROW_LIMIT = 15;
+const MAP_ROW_LIMIT = 100;
+const SPREADSHEET_ROW_LIMIT = 250;
+const EXPORT_ROW_LIMIT = 500;
+
+interface CachedPreviewPayload {
+  payload: OpenDatasetFeaturePayload;
+  requestedLimit: number;
+}
+
 const CATEGORIES: { id: OpenDatasetCategory | 'all'; label: string }[] = [
   { id: 'all', label: 'All Datasets' },
   { id: 'cadastre', label: 'Cadastre & Land' },
@@ -131,7 +142,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [selectedCategory, setSelectedCategory] = useState<OpenDatasetCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectingDataset, setInspectingDataset] = useState<OpenDatasetItem | null>(null);
-  const [previewPayload, setPreviewPayload] = useState<OpenDatasetFeaturePayload | null>(null);
+  const [previewCache, setPreviewCache] = useState<CachedPreviewPayload | null>(null);
+  const previewPayload = previewCache?.payload ?? null;
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<OpenDatasetItem[]>([]);
@@ -214,15 +226,49 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     return queryOpenDatasetGeoJson(dataset, { limit });
   };
 
+  const getReusablePreviewPayload = (
+    datasetId: string,
+    requiredLimit: number
+  ): OpenDatasetFeaturePayload | null => {
+    if (!previewCache) return null;
+    const { payload, requestedLimit } = previewCache;
+    if (payload.datasetId !== datasetId || payload.recordCount <= 0) {
+      return null;
+    }
+    const meetsRequestedLimit = requestedLimit >= requiredLimit;
+    const isCompleteSample = payload.recordCount < requestedLimit;
+    return meetsRequestedLimit || isCompleteSample ? payload : null;
+  };
+
+  const updatePreviewCacheIfInspected = (
+    datasetId: string,
+    payload: OpenDatasetFeaturePayload,
+    requestedLimit: number
+  ) => {
+    if (inspectingDataset?.id !== datasetId || payload.recordCount <= 0) {
+      return;
+    }
+    setPreviewCache(prev => {
+      if (
+        prev &&
+        prev.payload.datasetId === datasetId &&
+        prev.requestedLimit >= requestedLimit
+      ) {
+        return prev;
+      }
+      return { payload, requestedLimit };
+    });
+  };
+
   // Load preview features when a dataset is selected for inspection
   const handleInspect = async (dataset: OpenDatasetItem) => {
     setInspectingDataset(dataset);
-    setPreviewPayload(null);
+    setPreviewCache(null);
     setPreviewError(null);
     setIsLoadingPreview(true);
     try {
-      const payload = await fetchDatasetPayload(dataset, 15);
-      setPreviewPayload(payload);
+      const payload = await fetchDatasetPayload(dataset, PREVIEW_ROW_LIMIT);
+      setPreviewCache({ payload, requestedLimit: PREVIEW_ROW_LIMIT });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : `Could not fetch live records for ${dataset.title}.`;
@@ -250,12 +296,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
     setActiveActionId(dataset.id);
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
+      let payload = getReusablePreviewPayload(dataset.id, MAP_ROW_LIMIT);
       if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 100 });
+        payload = await queryOpenDatasetGeoJson(dataset, { limit: MAP_ROW_LIMIT });
+        updatePreviewCacheIfInspected(dataset.id, payload, MAP_ROW_LIMIT);
       }
 
       if (payload.recordCount === 0) {
@@ -292,12 +336,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const handleOpenSpreadsheet = async (dataset: OpenDatasetItem) => {
     setActiveActionId(dataset.id);
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
+      let payload = getReusablePreviewPayload(dataset.id, SPREADSHEET_ROW_LIMIT);
       if (!payload) {
-        payload = await fetchDatasetPayload(dataset, 250);
+        payload = await fetchDatasetPayload(dataset, SPREADSHEET_ROW_LIMIT);
+        updatePreviewCacheIfInspected(dataset.id, payload, SPREADSHEET_ROW_LIMIT);
       }
 
       if (payload.recordCount === 0) {
@@ -393,13 +435,21 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Export handlers
   const handleExportGeoJson = async (dataset: OpenDatasetItem) => {
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'warning',
+        title: 'Tabular Dataset',
+        description: `${dataset.title} has no map geometry. Export CSV or open it in the Spreadsheet Workbench instead.`
+      });
+      return;
+    }
+
+    setActiveActionId(dataset.id);
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
+      let payload = getReusablePreviewPayload(dataset.id, EXPORT_ROW_LIMIT);
       if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
+        payload = await queryOpenDatasetGeoJson(dataset, { limit: EXPORT_ROW_LIMIT });
+        updatePreviewCacheIfInspected(dataset.id, payload, EXPORT_ROW_LIMIT);
       }
       if (payload.recordCount === 0) {
         toast({
@@ -421,17 +471,18 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         title: 'Export Failed',
         description: err instanceof Error ? err.message : 'Could not generate GeoJSON file.'
       });
+    } finally {
+      setActiveActionId(null);
     }
   };
 
   const handleExportCsv = async (dataset: OpenDatasetItem) => {
+    setActiveActionId(dataset.id);
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
+      let payload = getReusablePreviewPayload(dataset.id, EXPORT_ROW_LIMIT);
       if (!payload) {
-        payload = await fetchDatasetPayload(dataset, 500);
+        payload = await fetchDatasetPayload(dataset, EXPORT_ROW_LIMIT);
+        updatePreviewCacheIfInspected(dataset.id, payload, EXPORT_ROW_LIMIT);
       }
       if (payload.recordCount === 0) {
         toast({
@@ -453,6 +504,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         title: 'Export Failed',
         description: err instanceof Error ? err.message : 'Could not generate CSV file.'
       });
+    } finally {
+      setActiveActionId(null);
     }
   };
 
@@ -756,17 +809,35 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportGeoJson(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
+                        disabled={
+                          inspectingDataset.geometryType === 'table' ||
+                          activeActionId === inspectingDataset.id
+                        }
+                        title={
+                          inspectingDataset.geometryType === 'table'
+                            ? 'Tabular dataset — export CSV or open in Spreadsheet instead'
+                            : 'Download features as GeoJSON'
+                        }
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+                        {activeActionId === inspectingDataset.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-600 dark:text-primary-400" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+                        )}
                         Download GeoJSON
                       </button>
                       <button
                         type="button"
                         onClick={() => handleExportCsv(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
+                        disabled={activeActionId === inspectingDataset.id}
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
+                        {activeActionId === inspectingDataset.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-state-warning" />
+                        ) : (
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
+                        )}
                         Download CSV
                       </button>
                     </div>

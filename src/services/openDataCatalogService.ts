@@ -35,6 +35,7 @@
  *     Sanitized EPSG:4326 GeoJSON FeatureCollection and client download blobs
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added bounded live-layer cache (registerLiveOpenDatasets/resolveLiveOpenDatasetById), wired getOpenDatasetById to resolve cached live layers, and routed tabular queryOpenDatasetGeoJson calls through queryOpenDatasetTable.
  *   - 2026-12-29: Migrated retired CoCT /arcgis/Hosted/ and WCG /server/ URLs to live /agsext/Theme_Based/ and /server2/ endpoints; reclassified 4 tabular FeatureServers to geometryType 'table'; preserved null geometries for table queries and replaced silent error swallowing with typed OpenDatasetQueryError.
  *   - Connects to verified CoCT ArcGIS Online org nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za
  *   - Strict Hartebeesthoek94 / WGS84 outSR=4326 enforcement
@@ -398,11 +399,52 @@ const OPEN_DATASETS_BY_ID = new Map<string, OpenDatasetItem>(
   CURATED_OPEN_DATASETS.map(item => [item.id, item])
 );
 
+const LIVE_CCT_DATASET_ID_PREFIX = 'cct-live-';
+
 /**
- * Fast O(1) lookup for curated open datasets by ID.
+ * Maximum number of live-discovered ArcGIS Hub datasets retained in memory.
+ */
+export const MAX_LIVE_DATASET_CACHE_SIZE = 100;
+
+const LIVE_OPEN_DATASETS_BY_ID = new Map<string, OpenDatasetItem>();
+
+/**
+ * Stores live-discovered OpenDatasetItem records in a bounded LRU-ordered cache.
+ */
+export function registerLiveOpenDatasets(items: readonly OpenDatasetItem[]): void {
+  for (const item of items) {
+    if (!item?.id) continue;
+    if (LIVE_OPEN_DATASETS_BY_ID.has(item.id)) {
+      LIVE_OPEN_DATASETS_BY_ID.delete(item.id);
+    }
+    LIVE_OPEN_DATASETS_BY_ID.set(item.id, item);
+    while (LIVE_OPEN_DATASETS_BY_ID.size > MAX_LIVE_DATASET_CACHE_SIZE) {
+      const oldestKey = LIVE_OPEN_DATASETS_BY_ID.keys().next().value;
+      if (oldestKey === undefined) break;
+      LIVE_OPEN_DATASETS_BY_ID.delete(oldestKey);
+    }
+  }
+}
+
+/**
+ * Returns all currently cached live-discovered open datasets.
+ */
+export function getLiveOpenDatasets(): OpenDatasetItem[] {
+  return Array.from(LIVE_OPEN_DATASETS_BY_ID.values());
+}
+
+/**
+ * Clears the in-memory live-discovered dataset cache (primarily for deterministic testing).
+ */
+export function clearLiveOpenDatasetsCache(): void {
+  LIVE_OPEN_DATASETS_BY_ID.clear();
+}
+
+/**
+ * Fast O(1) lookup for curated and live-discovered open datasets by ID.
  */
 export function getOpenDatasetById(id: string): OpenDatasetItem | undefined {
-  return OPEN_DATASETS_BY_ID.get(id);
+  return OPEN_DATASETS_BY_ID.get(id) ?? LIVE_OPEN_DATASETS_BY_ID.get(id);
 }
 
 export interface QueryDatasetOptions {
@@ -545,7 +587,17 @@ export async function queryOpenDatasetGeoJson(
 ): Promise<OpenDatasetFeaturePayload> {
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
-  const isTable = dataset.geometryType === 'table';
+
+  if (dataset.geometryType === 'table') {
+    const tablePayload = await queryOpenDatasetTable(dataset, {
+      limit,
+      where: whereClause,
+      signal: options.signal,
+      fetchFn: options.fetchFn
+    });
+    return tablePayloadToFeaturePayload(tablePayload);
+  }
+
   const fetchImpl = options.fetchFn ?? fetch;
 
   // Construct the ArcGIS query URL
@@ -553,18 +605,16 @@ export async function queryOpenDatasetGeoJson(
     where: whereClause,
     outFields: '*',
     f: 'geojson',
-    resultRecordCount: String(limit)
+    resultRecordCount: String(limit),
+    outSR: '4326'
   });
 
-  if (!isTable) {
-    queryParams.append('outSR', '4326');
-    if (options.bbox) {
-      const [minLng, minLat, maxLng, maxLat] = options.bbox;
-      queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
-      queryParams.append('geometryType', 'esriGeometryEnvelope');
-      queryParams.append('spatialRel', 'esriSpatialRelIntersects');
-      queryParams.append('inSR', '4326');
-    }
+  if (options.bbox) {
+    const [minLng, minLat, maxLng, maxLat] = options.bbox;
+    queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
+    queryParams.append('geometryType', 'esriGeometryEnvelope');
+    queryParams.append('spatialRel', 'esriSpatialRelIntersects');
+    queryParams.append('inSR', '4326');
   }
 
   const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
@@ -642,26 +692,17 @@ export async function queryOpenDatasetGeoJson(
     );
   }
 
-  const validFeatures: Feature[] = isTable
-    ? featureCollection.features
-        .filter((f): f is Feature => Boolean(f && typeof f === 'object'))
-        .map(f => ({
-          ...f,
-          type: 'Feature' as const,
-          geometry: f.geometry ?? null,
-          properties: f.properties ?? {}
-        }))
-    : (featureCollection.features as Feature[]).filter((f: any) => {
-        if (!f?.geometry) return false;
-        if (f.geometry.type === 'Point') {
-          const [lng, lat] = f.geometry.coordinates;
-          if (typeof lng !== 'number' || typeof lat !== 'number') return false;
-          if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
-          // Western Cape / Cape Town bounds roughly [16..21, -36..-30]
-          return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
-        }
-        return true;
-      });
+  const validFeatures: Feature[] = (featureCollection.features as Feature[]).filter((f: any) => {
+    if (!f?.geometry) return false;
+    if (f.geometry.type === 'Point') {
+      const [lng, lat] = f.geometry.coordinates;
+      if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+      if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+      // Western Cape / Cape Town bounds roughly [16..21, -36..-30]
+      return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+    }
+    return true;
+  });
 
   return {
     datasetId: dataset.id,
@@ -677,8 +718,43 @@ export async function queryOpenDatasetGeoJson(
   };
 }
 
+function toLiveDatasetId(serviceName: string): string {
+  return `${LIVE_CCT_DATASET_ID_PREFIX}${serviceName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+}
+
+function buildLiveArcGisDatasetItem(service: { name: string; url?: string }): OpenDatasetItem {
+  const cleanTitle = service.name.replace(/_/g, ' ');
+  const lowerName = service.name.toLowerCase();
+  let category: OpenDatasetCategory = 'civic';
+  if (lowerName.includes('valuation') || lowerName.includes('rates')) category = 'valuation';
+  else if (lowerName.includes('zoning') || lowerName.includes('plan')) category = 'zoning';
+  else if (lowerName.includes('water') || lowerName.includes('electric') || lowerName.includes('service')) category = 'services';
+  else if (lowerName.includes('tree') || lowerName.includes('wetland') || lowerName.includes('air')) category = 'environmental';
+  else if (lowerName.includes('property') || lowerName.includes('parcels')) category = 'cadastre';
+
+  return {
+    id: toLiveDatasetId(service.name),
+    title: cleanTitle,
+    category,
+    description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
+    serviceUrl: service.url || coctAgolFeatureServer(service.name),
+    layerId: 0,
+    geometryType: lowerName.includes('station') || lowerName.includes('vendor') ? 'point' : 'polygon',
+    attribution: 'City of Cape Town — Live ArcGIS REST Directory',
+    updateCycle: 'Dynamic',
+    license: 'City of Cape Town Open Data Policy',
+    color: '#0e98d9',
+    recordCountEstimate: 'Dynamic remote feed',
+    featured: false,
+    tags: [cleanTitle.toLowerCase(), 'live', 'cct', 'arcgis'],
+    keyFields: ['OBJECTID', 'NAME'],
+    sourcePortal: 'City of Cape Town ODP' as const
+  };
+}
+
 /**
- * Searches the live City of Cape Town ArcGIS Online organization services catalog.
+ * Searches the live City of Cape Town ArcGIS Online organization services catalog
+ * and registers discovered FeatureServers in the bounded live-layer cache.
  */
 export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetItem[]> {
   try {
@@ -686,51 +762,73 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
     const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
 
     const res = await fetch(proxyUrl);
-    if (!res.ok) return [];
+    if (res.ok === false) return [];
 
     const data = await res.json();
     if (!data.services || !Array.isArray(data.services)) return [];
 
     const lowerQuery = query.toLowerCase().trim();
-    
+
     // Filter matching service names
     const matches = data.services
-      .filter((s: { name: string; type: string }) => 
+      .filter((s: { name: string; type: string }) =>
         s.type === 'FeatureServer' && (!lowerQuery || s.name.toLowerCase().includes(lowerQuery))
       )
       .slice(0, 15);
 
-    return matches.map((s: { name: string; url?: string }) => {
-      const cleanTitle = s.name.replace(/_/g, ' ');
-      let category: OpenDatasetCategory = 'civic';
-      if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates')) category = 'valuation';
-      else if (s.name.toLowerCase().includes('zoning') || s.name.toLowerCase().includes('plan')) category = 'zoning';
-      else if (s.name.toLowerCase().includes('water') || s.name.toLowerCase().includes('electric') || s.name.toLowerCase().includes('service')) category = 'services';
-      else if (s.name.toLowerCase().includes('tree') || s.name.toLowerCase().includes('wetland') || s.name.toLowerCase().includes('air')) category = 'environmental';
-      else if (s.name.toLowerCase().includes('property') || s.name.toLowerCase().includes('parcels')) category = 'cadastre';
-
-      return {
-        id: `cct-live-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-        title: cleanTitle,
-        category,
-        description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
-        serviceUrl: s.url || coctAgolFeatureServer(s.name),
-        layerId: 0,
-        geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
-        attribution: 'City of Cape Town — Live ArcGIS REST Directory',
-        updateCycle: 'Dynamic',
-        license: 'City of Cape Town Open Data Policy',
-        color: '#0e98d9',
-        recordCountEstimate: 'Dynamic remote feed',
-        featured: false,
-        tags: [cleanTitle.toLowerCase(), 'live', 'cct', 'arcgis'],
-        keyFields: ['OBJECTID', 'NAME'],
-        sourcePortal: 'City of Cape Town ODP' as const
-      };
-    });
+    const liveItems = matches.map((s: { name: string; url?: string }) =>
+      buildLiveArcGisDatasetItem(s)
+    );
+    registerLiveOpenDatasets(liveItems);
+    return liveItems;
   } catch (err) {
     console.error('[OpenDataCatalogService] Failed to search live ArcGIS Hub:', err);
     return [];
+  }
+}
+
+/**
+ * Resolves a live-discovered `cct-live-*` dataset by ID, falling back to an on-demand
+ * ArcGIS Hub catalog lookup via /api/proxy when the cache has not yet been populated.
+ */
+export async function resolveLiveOpenDatasetById(
+  layerId: string,
+  options: { fetchFn?: typeof fetch; signal?: AbortSignal } = {}
+): Promise<OpenDatasetItem | undefined> {
+  const existing = getOpenDatasetById(layerId);
+  if (existing) {
+    return existing;
+  }
+
+  if (!layerId.startsWith(LIVE_CCT_DATASET_ID_PREFIX)) {
+    return undefined;
+  }
+
+  try {
+    const proxyUrl = `/api/proxy?url=${encodeURIComponent(COCT_AGOL_SERVICES_CATALOG_URL)}`;
+    const fetchImpl = options.fetchFn ?? fetch;
+    const res = await fetchImpl(proxyUrl, { signal: options.signal });
+    if (res.ok === false) return undefined;
+
+    const data = await res.json();
+    if (!data?.services || !Array.isArray(data.services)) return undefined;
+
+    const matchedService = data.services.find(
+      (s: { name?: string; type?: string; url?: string }) =>
+        s?.type === 'FeatureServer' &&
+        typeof s.name === 'string' &&
+        toLiveDatasetId(s.name) === layerId
+    );
+    if (!matchedService) {
+      return undefined;
+    }
+
+    const item = buildLiveArcGisDatasetItem(matchedService);
+    registerLiveOpenDatasets([item]);
+    return item;
+  } catch (err) {
+    console.error('[OpenDataCatalogService] On-demand live layer lookup failed:', err);
+    return undefined;
   }
 }
 

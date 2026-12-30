@@ -35,6 +35,7 @@
  *   Output: Strict assertions on mapped layers, catalog queries, health payloads, and subclass contracts
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added unit tests for live-discovered cct-live-* layer metadata, GeospatialProviderRegistry.resolveLayer, fetchGeoJson, and on-demand fallback.
  *   - Initial unit test suite for extracted OpenDataGeospatialProvider base class
  *
  * AI AGENT NOTES:
@@ -54,7 +55,11 @@ import {
   cityOfCapeTownProvider
 } from '@/services/geospatialProviders/CityOfCapeTownProvider';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
-import { CURATED_OPEN_DATASETS } from '@/services/openDataCatalogService';
+import { geospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
+import {
+  CURATED_OPEN_DATASETS,
+  clearLiveOpenDatasetsCache
+} from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { DiscoveredGeospatialLayer } from '@/types/geospatialProvider';
 
@@ -64,6 +69,7 @@ const ORIGINAL_DATE_NOW = Date.now;
 afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
   Date.now = ORIGINAL_DATE_NOW;
+  clearLiveOpenDatasetsCache();
 });
 
 class TestOpenDataProvider extends OpenDataGeospatialProvider<'cct_arcgis_hub'> {
@@ -377,5 +383,146 @@ describe('CityOfCapeTownProvider and WesternCapeProvider — subclass parity', (
     }) as typeof fetch;
     assert.equal((await cct.checkHealth()).message, 'Failed to reach CoCT ArcGIS services');
     assert.equal((await wcg.checkHealth()).message, 'Unable to reach Western Cape GIS servers');
+  });
+
+  it('resolves live-discovered cct-live-* layers across getLayerMetadata, GeospatialProviderRegistry.resolveLayer, and fetchGeoJson', async () => {
+    const cct = new CityOfCapeTownProvider();
+    const liveServiceUrl =
+      'https://services1.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Heritage_Overlay_Stations/FeatureServer';
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      assert.ok(url.startsWith('/api/proxy?url='), 'All ArcGIS requests must route through /api/proxy');
+      const decoded = decodeURIComponent(url.replace('/api/proxy?url=', ''));
+
+      if (decoded.includes('/arcgis/rest/services?f=json')) {
+        return new Response(
+          JSON.stringify({
+            services: [
+              {
+                name: 'Heritage_Overlay_Stations',
+                type: 'FeatureServer',
+                url: liveServiceUrl
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (decoded.startsWith(`${liveServiceUrl}/0/query`)) {
+        assert.equal(decoded.includes('outSR=4326'), true);
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 1,
+                geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+                properties: { NAME: 'Castle of Good Hope' }
+              },
+              {
+                type: 'Feature',
+                id: 2,
+                geometry: { type: 'Point', coordinates: [0, 0] },
+                properties: { NAME: 'Null Island Noise' }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const discovered = await cct.discoverLayers('heritage');
+    const liveLayer = discovered.find(l => l.id === 'cct-live-heritage-overlay-stations');
+    assert.ok(liveLayer, 'Expected live-discovered layer from discoverLayers');
+
+    const metadata = await cct.getLayerMetadata('cct-live-heritage-overlay-stations');
+    assert.ok(metadata, 'getLayerMetadata must succeed for live-discovered layer');
+    assert.equal(metadata.id, 'cct-live-heritage-overlay-stations');
+    assert.equal(metadata.crs, 'EPSG:4326');
+    assert.equal(metadata.provenance, 'live_external_layer');
+
+    const resolved = await geospatialProviderRegistry.resolveLayer(
+      'cct-live-heritage-overlay-stations'
+    );
+    assert.ok(resolved, 'GeospatialProviderRegistry.resolveLayer must find live-discovered layer');
+    assert.equal(resolved.layer.id, 'cct-live-heritage-overlay-stations');
+    assert.equal(resolved.provider.id, 'cct-arcgis-provider');
+
+    const geoJson = await cct.fetchGeoJson('cct-live-heritage-overlay-stations', { limit: 50 });
+    assert.equal(geoJson.features.length, 1, 'Null-Island [0,0] point must be filtered out');
+    assert.equal(geoJson.features[0].properties?.NAME, 'Castle of Good Hope');
+  });
+
+  it('supports on-demand live catalog lookup when a cct-live-* layer is requested before discoverLayers', async () => {
+    clearLiveOpenDatasetsCache();
+    const cct = new CityOfCapeTownProvider();
+    const liveServiceUrl =
+      'https://services1.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Stormwater_Catchments/FeatureServer';
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const decoded = decodeURIComponent(String(input).replace('/api/proxy?url=', ''));
+      if (decoded.includes('/arcgis/rest/services?f=json')) {
+        return new Response(
+          JSON.stringify({
+            services: [
+              {
+                name: 'Stormwater_Catchments',
+                type: 'FeatureServer',
+                url: liveServiceUrl
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (decoded.startsWith(`${liveServiceUrl}/0/query`)) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 1,
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.41, -33.92],
+                      [18.43, -33.92],
+                      [18.43, -33.94],
+                      [18.41, -33.94],
+                      [18.41, -33.92]
+                    ]
+                  ]
+                },
+                properties: { NAME: 'Salt River Catchment' }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const resolved = await geospatialProviderRegistry.resolveLayer(
+      'cct-live-stormwater-catchments'
+    );
+    assert.ok(resolved, 'On-demand resolveLayer must find uncached cct-live-* layer');
+    assert.equal(resolved.provider.id, 'cct-arcgis-provider');
+
+    const metadata = await cct.getLayerMetadata('cct-live-stormwater-catchments');
+    assert.ok(metadata);
+    assert.equal(metadata.title, 'Stormwater Catchments');
+
+    const geoJson = await cct.fetchGeoJson('cct-live-stormwater-catchments');
+    assert.equal(geoJson.features.length, 1);
+    assert.equal(geoJson.features[0].properties?.NAME, 'Salt River Catchment');
   });
 });
