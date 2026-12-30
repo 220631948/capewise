@@ -64,6 +64,29 @@ export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
 
+/**
+ * Determines whether a subscription record is currently entitled to paid features
+ * and export metering. Returns true when status is 'active', or when status is
+ * 'canceled' with cancelAtPeriodEnd === true and an unexpired currentPeriodEnd.
+ */
+export function isSubscriptionEntitledForPeriod(
+  subscription: Pick<SubscriptionRecord, 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd'>,
+  now: Date | number = Date.now()
+): boolean {
+  if (subscription.status === 'active') {
+    return true;
+  }
+  if (subscription.status === 'canceled' && subscription.cancelAtPeriodEnd === true) {
+    if (!subscription.currentPeriodEnd) {
+      return false;
+    }
+    const periodEndMs = Date.parse(subscription.currentPeriodEnd);
+    const nowMs = typeof now === 'number' ? now : now.getTime();
+    return Number.isFinite(periodEndMs) && periodEndMs > nowMs;
+  }
+  return false;
+}
+
 export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;
