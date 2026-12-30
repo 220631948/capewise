@@ -41,6 +41,7 @@
  *     DiscoveredGeospatialLayer descriptors and EPSG:4326 GeoJSON features
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated fallback cadastre layer URL and checkHealth() probe from retired /server/ to live /server2/rest/services.
  *   - Extensible provider architecture implementation for Western Cape Government
  *   - Extracted shared Open Data mapping, health checks, discovery, and metadata lookup to OpenDataGeospatialProvider
  *   - Added SG21 provincial farm field definitions and lookup/search delegation

@@ -29,6 +29,7 @@
  *   Output: curated dataset grid markup
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Disabled Map action button for non-spatial table datasets with explanatory tooltip.
  *   - 2026-11-17: Extracted verbatim from OpenDataPortalExplorerModal.
  *     Markup and classes unchanged; receives shared state as flat props.
  *
@@ -126,29 +127,24 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             {item.attribution.split('—')[0]}
           </span>
           <div className="flex items-center gap-1.5">
-            {(() => {
-              const isTable = item.geometryType === 'table';
-              return (
-                <button
-                  type="button"
-                  onClick={() => handleAddToMap(item)}
-                  disabled={activeActionId === item.id || isTable}
-                  className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  title={
-                    isTable
-                      ? 'Tabular dataset — open in Table workbench instead'
-                      : 'Add as interactive layer to MapLibre'
-                  }
-                >
-                  {activeActionId === item.id ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Layers className="w-3.5 h-3.5" />
-                  )}
-                  <span>Map</span>
-                </button>
-              );
-            })()}
+            <button
+              type="button"
+              onClick={() => handleAddToMap(item)}
+              disabled={item.geometryType === 'table' || activeActionId === item.id}
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              title={
+                item.geometryType === 'table'
+                  ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
+                  : 'Add as interactive layer to MapLibre'
+              }
+            >
+              {activeActionId === item.id ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Layers className="w-3.5 h-3.5" />
+              )}
+              <span>Map</span>
+            </button>
             <button
               type="button"
               onClick={() => handleOpenSpreadsheet(item)}

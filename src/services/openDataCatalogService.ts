@@ -35,6 +35,7 @@
  *     Sanitized EPSG:4326 GeoJSON FeatureCollection and client download blobs
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated retired CoCT /arcgis/Hosted/ and WCG /server/ URLs to live /agsext/Theme_Based/ and /server2/ endpoints; reclassified 4 tabular FeatureServers to geometryType 'table'; preserved null geometries for table queries and replaced silent error swallowing with typed OpenDatasetQueryError.
  *   - Connects to verified CoCT ArcGIS Online org nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za
  *   - Strict Hartebeesthoek94 / WGS84 outSR=4326 enforcement
  *   - Null-Island coordinates ([0,0] or outside Western Cape extent) rejected automatically
@@ -72,6 +73,7 @@ export class OpenDataQueryError extends Error {
   readonly code: OpenDataQueryErrorCode;
   readonly datasetId: string;
   readonly status?: number;
+  readonly arcgisCode?: number;
   readonly cause?: unknown;
 
   constructor(
@@ -80,6 +82,7 @@ export class OpenDataQueryError extends Error {
       code: OpenDataQueryErrorCode;
       datasetId: string;
       status?: number;
+      arcgisCode?: number;
       cause?: unknown;
     },
   ) {
@@ -88,9 +91,13 @@ export class OpenDataQueryError extends Error {
     this.code = options.code;
     this.datasetId = options.datasetId;
     this.status = options.status;
+    this.arcgisCode = options.arcgisCode;
     this.cause = options.cause;
   }
 }
+
+export { OpenDataQueryError as OpenDatasetQueryError };
+export type OpenDatasetQueryErrorCode = OpenDataQueryErrorCode;
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
@@ -528,7 +535,9 @@ export function tablePayloadToFeaturePayload(
 
 /**
  * Queries an Open Data FeatureServer endpoint via the backend /api/proxy.
- * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries.
+ * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries for spatial layers,
+ * while preserving null-geometry attribute rows and omitting spatial bbox filters for tables.
+ * Throws OpenDataQueryError on network errors, non-OK HTTP responses, or ArcGIS error payloads.
  */
 export async function queryOpenDatasetGeoJson(
   dataset: OpenDatasetItem,
@@ -536,100 +545,136 @@ export async function queryOpenDatasetGeoJson(
 ): Promise<OpenDatasetFeaturePayload> {
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
+  const isTable = dataset.geometryType === 'table';
   const fetchImpl = options.fetchFn ?? fetch;
 
   // Construct the ArcGIS query URL
   const queryParams = new URLSearchParams({
     where: whereClause,
     outFields: '*',
-    outSR: '4326',
     f: 'geojson',
     resultRecordCount: String(limit)
   });
 
-  if (options.bbox && dataset.geometryType !== 'table') {
-    const [minLng, minLat, maxLng, maxLat] = options.bbox;
-    queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
-    queryParams.append('geometryType', 'esriGeometryEnvelope');
-    queryParams.append('spatialRel', 'esriSpatialRelIntersects');
-    queryParams.append('inSR', '4326');
+  if (!isTable) {
+    queryParams.append('outSR', '4326');
+    if (options.bbox) {
+      const [minLng, minLat, maxLng, maxLat] = options.bbox;
+      queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
+      queryParams.append('geometryType', 'esriGeometryEnvelope');
+      queryParams.append('spatialRel', 'esriSpatialRelIntersects');
+      queryParams.append('inSR', '4326');
+    }
   }
 
   const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
 
+  let res: Response;
   try {
-    const res = await fetchImpl(proxyUrl, { signal: options.signal });
-    if (!res.ok) {
-      throw new OpenDataQueryError(
-        `Upstream request failed with HTTP ${res.status}${res.statusText ? ` (${res.statusText})` : ''}`,
-        { code: 'HTTP_ERROR', datasetId: dataset.id, status: res.status },
-      );
-    }
-
-    const data = await res.json();
-
-    if (data && typeof data === 'object' && 'error' in data && data.error) {
-      const arcErr = data.error as { code?: number; message?: string };
-      throw new OpenDataQueryError(
-        arcErr.message || `Upstream ArcGIS error for ${dataset.id}`,
-        {
-          code: 'UPSTREAM_ERROR',
-          datasetId: dataset.id,
-          status: typeof arcErr.code === 'number' ? arcErr.code : undefined,
-        },
-      );
-    }
-
-    // Validate FeatureCollection structure
-    if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-      throw new OpenDataQueryError(
-        `Unexpected response payload for dataset ${dataset.id}: expected GeoJSON FeatureCollection`,
-        { code: 'INVALID_RESPONSE', datasetId: dataset.id },
-      );
-    }
-
-    // Preserve null-geometry attribute rows for tabular datasets; filter out
-    // missing geometries and Null-Island / out-of-extent points for spatial layers.
-    const validFeatures: Feature[] =
-      dataset.geometryType === 'table'
-        ? data.features.filter((f: unknown): f is Feature => Boolean(f && typeof f === 'object'))
-        : data.features.filter((f: any) => {
-            if (!f?.geometry) return false;
-            if (f.geometry.type === 'Point') {
-              const [lng, lat] = f.geometry.coordinates;
-              if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
-              // Western Cape extent roughly [16..21, -36..-30]
-              return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
-            }
-            return true;
-          });
-
-    return {
-      datasetId: dataset.id,
-      datasetTitle: dataset.title,
-      featureCollection: {
-        type: 'FeatureCollection',
-        features: validFeatures
-      },
-      fetchedAt: new Date().toISOString(),
-      recordCount: validFeatures.length,
-      geometryType: dataset.geometryType,
-      color: dataset.color
-    };
+    res = await fetchImpl(proxyUrl, { signal: options.signal });
   } catch (err) {
-    if (options.throwOnError) {
-      throw err;
-    }
-    console.error(`[OpenDataCatalogService] Failed to query dataset ${dataset.id}:`, err);
-    if (err instanceof OpenDataQueryError) {
-      throw err;
-    }
     throw new OpenDataQueryError(
-      err instanceof Error ? err.message : `Failed to query dataset ${dataset.id}`,
-      { code: 'NETWORK_ERROR', datasetId: dataset.id, cause: err },
+      `Network failure querying dataset "${dataset.title}": ${err instanceof Error ? err.message : 'Unable to reach proxy'}`,
+      {
+        code: 'NETWORK_ERROR',
+        datasetId: dataset.id,
+        cause: err
+      }
     );
   }
+
+  if (res.ok === false) {
+    throw new OpenDataQueryError(
+      `Upstream dataset "${dataset.title}" returned HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''}`,
+      {
+        code: 'HTTP_ERROR',
+        datasetId: dataset.id,
+        status: res.status
+      }
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new OpenDataQueryError(
+      `Invalid JSON payload received for dataset "${dataset.title}"`,
+      {
+        code: 'INVALID_RESPONSE',
+        datasetId: dataset.id,
+        cause: err
+      }
+    );
+  }
+
+  if (
+    data &&
+    typeof data === 'object' &&
+    'error' in data &&
+    (data as { error?: unknown }).error
+  ) {
+    const arcErr = (data as { error: { code?: number; message?: string; details?: string[] } }).error;
+    const detail = Array.isArray(arcErr.details) && arcErr.details.length > 0
+      ? ` (${arcErr.details.join('; ')})`
+      : '';
+    const arcCode = typeof arcErr.code === 'number' ? arcErr.code : undefined;
+    throw new OpenDataQueryError(
+      `Upstream service error for "${dataset.title}": ${arcErr.message || 'Unknown ArcGIS error'}${detail}`,
+      {
+        code: 'UPSTREAM_ERROR',
+        datasetId: dataset.id,
+        status: arcCode,
+        arcgisCode: arcCode
+      }
+    );
+  }
+
+  const featureCollection = data as { type?: string; features?: unknown[] } | null;
+  if (!featureCollection || featureCollection.type !== 'FeatureCollection' || !Array.isArray(featureCollection.features)) {
+    throw new OpenDataQueryError(
+      `Unexpected payload format for dataset "${dataset.title}": expected GeoJSON FeatureCollection`,
+      {
+        code: 'INVALID_RESPONSE',
+        datasetId: dataset.id
+      }
+    );
+  }
+
+  const validFeatures: Feature[] = isTable
+    ? featureCollection.features
+        .filter((f): f is Feature => Boolean(f && typeof f === 'object'))
+        .map(f => ({
+          ...f,
+          type: 'Feature' as const,
+          geometry: f.geometry ?? null,
+          properties: f.properties ?? {}
+        }))
+    : (featureCollection.features as Feature[]).filter((f: any) => {
+        if (!f?.geometry) return false;
+        if (f.geometry.type === 'Point') {
+          const [lng, lat] = f.geometry.coordinates;
+          if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+          if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+          // Western Cape / Cape Town bounds roughly [16..21, -36..-30]
+          return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+        }
+        return true;
+      });
+
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    featureCollection: {
+      type: 'FeatureCollection',
+      features: validFeatures
+    },
+    fetchedAt: new Date().toISOString(),
+    recordCount: validFeatures.length,
+    geometryType: dataset.geometryType,
+    color: dataset.color
+  };
 }
 
 /**

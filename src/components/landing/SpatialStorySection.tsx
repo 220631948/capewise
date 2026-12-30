@@ -38,6 +38,7 @@
  *   Output: Rendered chapter detail, updated coordinates, and SVG reticle transition
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Exported STORY_CHAPTERS for contract testing and updated water chapter datasetId from tabular cct-suburb-water-billing to verified spatial dataset cct-wetlands.
  *   - 2026-10-13 (Transformation Lead): Consolidated 320vh (3,296px) pinned scroll
  *     marathon into an accessible, high-impact 6-chapter Layer Explorer (~550px).
  *     Eliminated window useScroll listeners and scroll-jacking. Preserved exact

@@ -2,17 +2,17 @@
  * ============================================================
  * FILE: src/components/map/__tests__/OpenDataPortalExplorerModal.unit.test.tsx
  * PURPOSE:
- *   Unit tests verifying honest toast feedback and tabular-dataset UI guards
- *   in OpenDataPortalExplorerModal and CuratedTab:
- *   - Map button disabled for geometryType: 'table' datasets
- *   - Warning toast (never green success) when a spatial query returns 0 features
- *   - Destructive error toast when an upstream query fails (HTTP 503)
+ *   Unit tests verifying honest toast feedback, preview error alerts, and
+ *   tabular-dataset UI guards in OpenDataPortalExplorerModal and CuratedTab:
+ *   - Map button disabled for geometryType: 'table' datasets in CuratedTab and inspector
+ *   - Warning toast (never green success or info) when a query returns 0 features/rows
+ *   - Destructive error toast and role="alert" banner when an upstream query fails (HTTP 503)
  *   - Success toast and layer injection when spatial features are returned
  *   - Spreadsheet opening with live rows for tabular datasets
  *
  * RESPONSIBILITIES:
  *   - Render OpenDataPortalExplorerModal in JSDOM with mocked fetch
- *   - Inspect emitted toasts via useToast state and verify callbacks
+ *   - Inspect emitted toasts via useToast state, preview pane alerts, and callbacks
  *
  * ARCHITECTURE ROLE:
  *   Offline CI-safe UI unit test discovered by npm run test:discover.
@@ -23,7 +23,7 @@
  *   - @/components/ui/useToast
  *
  * CHANGE NOTES:
- *   - 2026-12-29: Initial test suite for honest toast behavior and table guards.
+ *   - 2026-12-29: Unified test coverage from PR #1752 and PR #1754.
  * ============================================================
  */
 
@@ -53,10 +53,13 @@ async function withModalDom(
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLButtonElement: g.HTMLButtonElement,
+    HTMLInputElement: g.HTMLInputElement,
     SVGElement: g.SVGElement,
     Element: g.Element,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
+    DocumentFragment: g.DocumentFragment,
     EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
@@ -75,10 +78,13 @@ async function withModalDom(
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
@@ -178,59 +184,111 @@ function findButtonByText(root: ParentNode, text: string): HTMLButtonElement {
 }
 
 describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
-  it('disables Map overlay button for tabular datasets while keeping Table enabled', async () => {
+  it('disables Map overlay button for tabular datasets in CuratedTab and inspector while keeping Table enabled', async () => {
     await withModalDom(
       async () =>
-        new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      async ({ doc }) => {
+        new Response(
+          JSON.stringify({
+            features: [{ attributes: { OFFICIAL_SUBURB: 'SEA POINT', GV2025_VAL: 6400000 } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act, addCalls }) => {
         const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        assert.ok(valuationsCard.textContent?.includes('TABLE'), 'Expected TABLE badge on tabular dataset');
         const mapBtn = findButtonByText(valuationsCard, 'Map');
         const tableBtn = findButtonByText(valuationsCard, 'Table');
 
         assert.equal(mapBtn.disabled, true, 'Map button must be disabled for tabular datasets');
         assert.equal(tableBtn.disabled, false, 'Table button must remain enabled for tabular datasets');
+
+        const titleBtn = valuationsCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
+        await act(async () => {
+          titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        const aside = doc.querySelector('aside');
+        assert.ok(aside, 'Expected inspector aside pane');
+        const inspectorAddBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Add to Map'),
+        ) as HTMLButtonElement | undefined;
+        assert.ok(inspectorAddBtn, 'Expected Add to Map button in inspector');
+        assert.equal(
+          inspectorAddBtn.disabled,
+          true,
+          'Inspector Add to Map button must be disabled for table datasets',
+        );
+        assert.equal(addCalls.length, 0);
       },
     );
   });
 
-  it('shows warning toast (not green success) when a spatial dataset returns 0 features', async () => {
+  it('shows warning toast (not green success or info) when a dataset returns 0 features/rows', async () => {
     await withModalDom(
       async () =>
         new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
-      async ({ doc, act, getToasts, addCalls }) => {
+      async ({ doc, act, getToasts, addCalls, spreadsheetCalls }) => {
         const parcelsCard = findCardByTitle(doc, 'Cadastral Land Parcels');
         const mapBtn = findButtonByText(parcelsCard, 'Map');
 
         await act(async () => {
           mapBtn.click();
-          await new Promise((r) => setTimeout(r, 20));
+          await new Promise((r) => setTimeout(r, 25));
         });
 
         assert.equal(addCalls.length, 0, '0-feature payload must not inject a map layer');
-        const latest = getToasts()[0];
-        assert.ok(latest, 'Expected a toast to be emitted');
-        assert.equal(latest.variant, 'warning');
-        assert.match(String(latest.description), /0 mappable features/i);
+        const latestMapToast = getToasts()[0];
+        assert.ok(latestMapToast, 'Expected a toast to be emitted');
+        assert.equal(latestMapToast.variant, 'warning');
+        assert.match(String(latestMapToast.description), /0 mappable features/i);
+
+        const tableBtn = findButtonByText(parcelsCard, 'Table');
+        await act(async () => {
+          tableBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        assert.equal(spreadsheetCalls.length, 0, '0-row payload must not open spreadsheet');
+        assert.equal(getToasts()[0]?.variant, 'warning');
+        assert.equal(
+          getToasts().some((t) => t.variant === 'info'),
+          false,
+          'Must not emit info toast when 0 rows are returned for spreadsheet',
+        );
       },
     );
   });
 
-  it('shows destructive error toast when upstream returns HTTP 503', async () => {
+  it('shows destructive error toast and preview alert when upstream returns HTTP 503', async () => {
     await withModalDom(
       async () => new Response('Service Unavailable', { status: 503, statusText: 'Service Unavailable' }),
       async ({ doc, act, getToasts, addCalls }) => {
         const parcelsCard = findCardByTitle(doc, 'Cadastral Land Parcels');
-        const mapBtn = findButtonByText(parcelsCard, 'Map');
+        const titleBtn = parcelsCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
 
         await act(async () => {
+          titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        const alertEl = doc.querySelector('aside [role="alert"]');
+        assert.ok(alertEl, 'Expected role="alert" error banner in preview pane');
+        assert.match(alertEl.textContent ?? '', /Upstream request failed/i);
+        assert.ok(
+          getToasts().some((t) => t.variant === 'destructive'),
+          'Expected destructive toast on preview failure',
+        );
+
+        const mapBtn = findButtonByText(parcelsCard, 'Map');
+        await act(async () => {
           mapBtn.click();
-          await new Promise((r) => setTimeout(r, 20));
+          await new Promise((r) => setTimeout(r, 25));
         });
 
         assert.equal(addCalls.length, 0);
@@ -247,13 +305,9 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
       async () =>
         new Response(
           JSON.stringify({
-            type: 'FeatureCollection',
             features: [
               {
-                type: 'Feature',
-                id: 1,
-                geometry: null,
-                properties: { OFFICIAL_SUBURB: 'CLAREMONT', GV2025_VAL: 4500000 },
+                attributes: { OBJECTID: 1, OFFICIAL_SUBURB: 'CLAREMONT', GV2025_VAL: 4500000 },
               },
             ],
           }),
@@ -265,7 +319,7 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
 
         await act(async () => {
           tableBtn.click();
-          await new Promise((r) => setTimeout(r, 20));
+          await new Promise((r) => setTimeout(r, 25));
         });
 
         assert.equal(spreadsheetCalls.length, 1);
@@ -302,7 +356,7 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
 
         await act(async () => {
           mapBtn.click();
-          await new Promise((r) => setTimeout(r, 20));
+          await new Promise((r) => setTimeout(r, 25));
         });
 
         assert.equal(addCalls.length, 1);

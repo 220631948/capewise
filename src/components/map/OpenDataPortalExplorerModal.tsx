@@ -45,6 +45,7 @@
  *     Layer addition callbacks, spreadsheet data sync, and browser file exports
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Disabled map overlay injection for tabular datasets, added explicit error state in preview pane, and replaced 0-record success/info toasts with warning toasts while surfacing destructive error toasts on upstream failures.
  *   - 2026-11-08: Added flex-wrap and min-h-[44px] touch target to category chips to prevent clipping "Civic & Community" (UI-004).
  *   - Multi-provider architecture: Unified Hub uniting CoCT, WCG, Earth Engine, and Open GeoJSON
  *   - Integrated GEE status check with honest unconfigured UI states and zero fake satellite data
@@ -131,6 +132,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectingDataset, setInspectingDataset] = useState<OpenDatasetItem | null>(null);
   const [previewPayload, setPreviewPayload] = useState<OpenDatasetFeaturePayload | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<OpenDatasetItem[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
@@ -216,18 +218,19 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const handleInspect = async (dataset: OpenDatasetItem) => {
     setInspectingDataset(dataset);
     setPreviewPayload(null);
+    setPreviewError(null);
     setIsLoadingPreview(true);
     try {
       const payload = await fetchDatasetPayload(dataset, 15);
       setPreviewPayload(payload);
     } catch (err) {
+      const message =
+        err instanceof Error ? err.message : `Could not fetch live records for ${dataset.title}.`;
+      setPreviewError(message);
       toast({
         variant: 'destructive',
         title: 'Preview Failed',
-        description:
-          err instanceof Error
-            ? `Could not fetch live records for ${dataset.title}: ${err.message}`
-            : `Could not fetch live records for ${dataset.title}.`
+        description: message
       });
     } finally {
       setIsLoadingPreview(false);
@@ -238,16 +241,19 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const handleAddToMap = async (dataset: OpenDatasetItem) => {
     if (dataset.geometryType === 'table') {
       toast({
-        variant: 'info',
+        variant: 'warning',
         title: 'Tabular Dataset',
-        description: `${dataset.title} has no map geometry. Open it in Spreadsheet or screen individual parcels in Planning.`
+        description: `${dataset.title} has no map geometry. Open it in the Spreadsheet Workbench or export CSV instead.`
       });
       return;
     }
 
     setActiveActionId(dataset.id);
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 100 });
       }
@@ -275,9 +281,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         variant: 'destructive',
         title: 'Layer Load Failed',
         description:
-          err instanceof Error
-            ? `Unable to load features from ${dataset.title}: ${err.message}`
-            : `Unable to load features from ${dataset.title}.`
+          err instanceof Error ? err.message : `Unable to load features from ${dataset.title}.`
       });
     } finally {
       setActiveActionId(null);
@@ -288,7 +292,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const handleOpenSpreadsheet = async (dataset: OpenDatasetItem) => {
     setActiveActionId(dataset.id);
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
         payload = await fetchDatasetPayload(dataset, 250);
       }
@@ -297,7 +304,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         toast({
           variant: 'warning',
           title: 'No Rows Available',
-          description: `${dataset.title} returned 0 records.`
+          description: `${dataset.title} returned 0 attribute rows.`
         });
         return;
       }
@@ -317,9 +324,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         variant: 'destructive',
         title: 'Spreadsheet Sync Failed',
         description:
-          err instanceof Error
-            ? `Failed to load records for ${dataset.title}: ${err.message}`
-            : `Failed to load records for ${dataset.title}.`
+          err instanceof Error ? err.message : `Failed to load attributes for ${dataset.title}.`
       });
     } finally {
       setActiveActionId(null);
@@ -389,7 +394,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   // Export handlers
   const handleExportGeoJson = async (dataset: OpenDatasetItem) => {
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
       }
@@ -411,17 +419,17 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Export Failed',
-        description:
-          err instanceof Error
-            ? `Could not generate GeoJSON file: ${err.message}`
-            : 'Could not generate GeoJSON file.'
+        description: err instanceof Error ? err.message : 'Could not generate GeoJSON file.'
       });
     }
   };
 
   const handleExportCsv = async (dataset: OpenDatasetItem) => {
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
         payload = await fetchDatasetPayload(dataset, 500);
       }
@@ -429,7 +437,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         toast({
           variant: 'warning',
           title: 'Nothing to Export',
-          description: `${dataset.title} returned 0 records.`
+          description: `${dataset.title} returned 0 attribute rows.`
         });
         return;
       }
@@ -443,10 +451,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Export Failed',
-        description:
-          err instanceof Error
-            ? `Could not generate CSV file: ${err.message}`
-            : 'Could not generate CSV file.'
+        description: err instanceof Error ? err.message : 'Could not generate CSV file.'
       });
     }
   };
@@ -642,8 +647,14 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         <span className="text-xs font-semibold text-fg-primary truncate block">{inspectingDataset.attribution}</span>
                       </div>
                       <div className="p-2.5 rounded-lg bg-muted border border-border-default">
-                        <span className="text-[10px] text-fg-secondary block font-mono">Projection</span>
-                        <span className="text-xs font-mono font-semibold text-state-success">EPSG:4326 (WGS84)</span>
+                        <span className="text-[10px] text-fg-secondary block font-mono">
+                          {inspectingDataset.geometryType === 'table' ? 'Format' : 'Projection'}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-state-success">
+                          {inspectingDataset.geometryType === 'table'
+                            ? 'Tabular (Non-Spatial)'
+                            : 'EPSG:4326 (WGS84)'}
+                        </span>
                       </div>
                       <div className="p-2.5 rounded-lg bg-muted border border-border-default">
                         <span className="text-[10px] text-fg-secondary block font-mono">Update Cycle</span>
@@ -670,11 +681,15 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...
                           </div>
+                        ) : previewError ? (
+                          <div role="alert" className="p-4 text-center text-xs text-state-error font-mono">
+                            Upstream request failed: {previewError}
+                          </div>
                         ) : !previewPayload || previewPayload.recordCount === 0 ? (
                           <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             {inspectingDataset.geometryType === 'table'
-                              ? 'No tabular records returned for this dataset.'
-                              : 'No geometry sample available in current viewport extent.'}
+                              ? 'No attribute rows returned for this table dataset.'
+                              : 'No spatial features returned for this dataset.'}
                           </div>
                         ) : (
                           <Table disableWrapper caption="Open Data Portal feature preview" className="w-full text-left text-[11px] font-mono">
@@ -713,12 +728,12 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => handleAddToMap(inspectingDataset)}
                         disabled={
-                          activeActionId === inspectingDataset.id ||
-                          inspectingDataset.geometryType === 'table'
+                          inspectingDataset.geometryType === 'table' ||
+                          activeActionId === inspectingDataset.id
                         }
                         title={
                           inspectingDataset.geometryType === 'table'
-                            ? 'Tabular dataset — open in Spreadsheet workbench instead'
+                            ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
                             : 'Add as interactive layer to MapLibre'
                         }
                         className="min-h-[44px] px-3 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
