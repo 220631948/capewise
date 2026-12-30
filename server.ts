@@ -492,6 +492,7 @@ import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type Cadastr
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -5043,11 +5044,32 @@ async function startServer() {
 
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
+      const isSuperAdmin =
+        identity?.role === 'super_admin' ||
+        decodedToken.role === 'super_admin' ||
+        decodedToken.isSuperAdmin === true;
 
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin,
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
         resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
 
@@ -5081,6 +5103,23 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    bylawRagSearch: async (ragInput, ragCtx) => {
+      const ragResult = await retrieveBylawsAndNotes(
+        ragInput,
+        {
+          uid: ragCtx.userId,
+          tenantId: ragCtx.tenantId,
+          isSuperAdmin: false,
+        },
+        { firestoreDb: getDb() }
+      );
+      return {
+        clauses: ragResult.clauses,
+        workspaceRecords: ragResult.workspaceRecords,
+        backend: ragResult.backend,
+        latencyMs: ragResult.latencyMs,
+      };
+    },
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);

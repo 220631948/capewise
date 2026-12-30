@@ -127,12 +127,29 @@ function authHeaders(idToken: string | null): Record<string, string> {
 
 export type GenerateTextFailureReason = 'unauthorized' | 'quota' | 'unavailable' | 'aborted';
 
+export interface GenerateTextRagContext {
+  enabled?: boolean;
+  query?: string;
+  erfNumber?: string;
+  suburb?: string;
+  currentZoning?: string;
+  proposedZoning?: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  center?: [number, number];
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
+
 export interface GenerateTextOptions {
   onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
   onHttpStatus?: (
     status: number,
     data?: { isQuotaExceeded?: boolean; error?: string } | null
   ) => void;
+  ragContext?: GenerateTextRagContext;
 }
 
 export interface SpatialQueryFilters {
@@ -664,13 +681,20 @@ export const geminiService = {
       return null;
     }
     try {
+      const sanitizedRagContext = options?.ragContext
+        ? geminiService.scrubParcelData(options.ragContext as Record<string, unknown>)
+        : undefined;
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction }
+          payload: {
+            prompt,
+            systemInstruction,
+            ...(sanitizedRagContext ? { ragContext: sanitizedRagContext } : {}),
+          }
         })
       });
 
