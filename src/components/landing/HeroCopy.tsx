@@ -39,6 +39,10 @@
  *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired aria-activedescendant and unique option IDs, flattened
+ *     <li role="option"> markup (removing nested buttons), added onBlur
+ *     dismissal via listboxRef, and added a persistent sr-only role="status"
+ *     live region for debounced suburb suggestions.
  *   - 2026-12-28: Added lightweight inline hero search form with 300ms debounced
  *     suburb autocomplete and classifyHeroSearchQuery routing helper without
  *     introducing heavy map, workspace, or Radix imports.
@@ -105,17 +109,20 @@ export const HeroCopy: React.FC = () => {
   const inputId = useId();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const listboxRef = useRef<HTMLUListElement | null>(null);
 
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<SuburbSuggestion[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [statusMessage, setStatusMessage] = useState("");
 
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2 || ERF_QUERY_PATTERN.test(trimmed)) {
       setSuggestions([]);
       setActiveIndex(-1);
+      setStatusMessage("");
       return;
     }
 
@@ -128,15 +135,24 @@ export const HeroCopy: React.FC = () => {
         );
         if (!res.ok) {
           setSuggestions([]);
+          setActiveIndex(-1);
+          setStatusMessage("Unable to load suburb suggestions right now.");
           return;
         }
         const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
         const items = Array.isArray(data.suburbs) ? data.suburbs.slice(0, 6) : [];
         setSuggestions(items);
         setActiveIndex(-1);
+        setStatusMessage(
+          items.length === 0
+            ? `No matching suburbs found for "${trimmed}". Press Search to look up on the map.`
+            : `${items.length} matching ${items.length === 1 ? "suburb" : "suburbs"} available. Use arrow keys to navigate.`,
+        );
       } catch (err) {
         if ((err as { name?: string })?.name !== "AbortError") {
           setSuggestions([]);
+          setActiveIndex(-1);
+          setStatusMessage("Unable to load suburb suggestions right now.");
         }
       }
     }, HERO_SEARCH_DEBOUNCE_MS);
@@ -151,14 +167,24 @@ export const HeroCopy: React.FC = () => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
+        setActiveIndex(-1);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
+  const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (!nextTarget || !listboxRef.current?.contains(nextTarget)) {
+      setIsOpen(false);
+      setActiveIndex(-1);
+    }
+  };
+
   const handleSelectSuburb = (suburbName: string) => {
     setIsOpen(false);
+    setActiveIndex(-1);
     setQuery(suburbName);
     navigate(classifyHeroSearchQuery(suburbName, suburbName));
   };
@@ -194,6 +220,8 @@ export const HeroCopy: React.FC = () => {
   };
 
   const showDropdown = isOpen && suggestions.length > 0;
+  const activeOptionId =
+    showDropdown && activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined;
 
   return (
     <div className="relative z-10 flex w-full flex-col items-start">
@@ -253,12 +281,14 @@ export const HeroCopy: React.FC = () => {
                 setIsOpen(true);
               }}
               onFocus={() => setIsOpen(true)}
+              onBlur={handleBlur}
               onKeyDown={handleKeyDown}
               placeholder="Search ERF, suburb (e.g. Claremont), or street..."
               autoComplete="off"
               role="combobox"
               aria-expanded={showDropdown}
               aria-controls={showDropdown ? listboxId : undefined}
+              aria-activedescendant={activeOptionId}
               aria-autocomplete="list"
               className="min-h-[48px] w-full rounded-xl border border-border-control bg-surface-900/85 pl-10 pr-4 text-sm text-white placeholder:text-fg-placeholder shadow-lg backdrop-blur-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-base"
             />
@@ -271,8 +301,18 @@ export const HeroCopy: React.FC = () => {
           </button>
         </form>
 
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="sr-only"
+        >
+          {statusMessage}
+        </div>
+
         {showDropdown && (
           <ul
+            ref={listboxRef}
             id={listboxId}
             role="listbox"
             aria-label="Matching Cape Town suburbs"
@@ -281,22 +321,23 @@ export const HeroCopy: React.FC = () => {
             {suggestions.map((item, idx) => (
               <li
                 key={item.suburb}
+                id={`${listboxId}-option-${idx}`}
                 role="option"
                 aria-selected={idx === activeIndex}
+                tabIndex={-1}
+                onMouseEnter={() => setActiveIndex(idx)}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleSelectSuburb(item.suburb);
+                }}
+                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-sm transition-colors ${
+                  idx === activeIndex
+                    ? "bg-primary-600/30 text-white"
+                    : "text-surface-100 hover:bg-surface-800"
+                }`}
               >
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleSelectSuburb(item.suburb)}
-                  className={`flex min-h-[44px] w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors ${
-                    idx === activeIndex
-                      ? "bg-primary-600/30 text-white"
-                      : "text-surface-100 hover:bg-surface-800"
-                  }`}
-                >
-                  <span className="font-medium">{item.suburb}</span>
-                  <span className="text-xs text-surface-300">Suburb profile</span>
-                </button>
+                <span className="font-medium">{item.suburb}</span>
+                <span className="text-xs text-surface-300">Suburb profile</span>
               </li>
             ))}
           </ul>
