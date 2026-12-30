@@ -1,0 +1,55 @@
+# ============================================================
+# FILE: infra/valhalla/docker-compose.yml
+# PURPOSE:
+#   Private backend network composition for the self-hosted Cape Town
+#   Valhalla pedestrian routing container.
+# RESPONSIBILITIES:
+#   - Keep Valhalla strictly private on an internal backend network
+#   - Bound memory and tile storage to the Western Cape extract
+#   - Expose container healthcheck via /status
+# ============================================================
+
+services:
+  valhalla-routing:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        WESTERN_CAPE_EXTRACT_VERSION: ${VALHALLA_NETWORK_VERSION:-OSM_WESTERN_CAPE_2026_Q4}
+        WESTERN_CAPE_OSM_URL: ${WESTERN_CAPE_OSM_URL:-https://download.geofabrik.de/africa/south-africa-latest.osm.pbf}
+    container_name: capewise-valhalla-routing
+    restart: unless-stopped
+    # Exposed ONLY on the private internal Docker network (never published to 0.0.0.0).
+    expose:
+      - "8002"
+    environment:
+      WESTERN_CAPE_EXTRACT_VERSION: ${VALHALLA_NETWORK_VERSION:-OSM_WESTERN_CAPE_2026_Q4}
+      serve_tiles: "True"
+      use_tiles_ignore_pbf: "True"
+      build_admins: "False"
+      build_time_zones: "False"
+      build_elevation: "False"
+      build_transit: "False"
+      build_tar: "True"
+      server_threads: "4"
+    volumes:
+      - valhalla_western_cape_tiles:/custom_files
+    networks:
+      - capewise_routing_internal
+    mem_limit: 2g
+    cpus: "2.0"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8002/status"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  valhalla_western_cape_tiles:
+    driver: local
+
+networks:
+  capewise_routing_internal:
+    driver: bridge
+    internal: true
