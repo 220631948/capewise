@@ -34,6 +34,9 @@
  *     CSV string, KML XML string, or AutoCAD R2000 ASCII DXF string
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated convertGeoJsonToKml() to emit <innerBoundaryIs> holes for Polygon/MultiPolygon,
+ *     serialize GeometryCollection recursively as <MultiGeometry>, XML-escape <name>, and escape ]]> in CDATA.
+ *   - 2026-12-29: Replaced explicit `any` types in CSV and KML export helpers with structural GeoJSON types.
  *   - CSV lat/lng for polygons use the first ring's first coordinate (approximate).
  *   - CSV string values are double-quoted with escaped quotes.
  *   - DXF maps South African Lo19 Westing/Southing (y, x) to right-handed CAD

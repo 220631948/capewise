@@ -30,7 +30,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Updated to verify server-endpoint delegation after
- *     removing duplicated client binary Shapefile/DBF/KML parsers.
+ *     removing duplicated client binary Shapefile/DBF/KML parsers while
+ *     retaining unit coverage for shared pure GIS helpers.
+ *   - 2026-12-28: Added unit tests for exported shared helpers (extractWktParam,
+ *     extractWktPrimaryName, ensureClosedRing, mapGeometryCoordinates).
  *   - 2026-12-26: Initial unit test suite for browser GIS normalizer.
  *
  * AI AGENT NOTES:
@@ -45,7 +48,11 @@ import path from 'node:path';
 import {
   GisImportError,
   detectGisFileFormat,
+  ensureClosedRing,
+  extractWktParam,
+  extractWktPrimaryName,
   getFileExtension,
+  mapGeometryCoordinates,
   normalizeGisFileOnServer,
   previewGisFileOnServer,
   stripGisExtension,
@@ -191,4 +198,95 @@ test('duplicated client binary Shapefile/DBF parser has been removed from gisImp
   assert.ok(!src.includes('function parseZippedShapefile'), 'parseZippedShapefile must be removed');
   assert.match(src, /\/api\/import\/gis\/preview/);
   assert.match(src, /\/api\/import\/gis\/normalize/);
+});
+
+test('exported shared GIS helpers support WKT options, ring closure, and recursive coordinate mapping', () => {
+  const singleQuotedWkt = `PROJCS['  Hartebeesthoek94_Lo19  ',PARAMETER['central_meridian',19.0]]`;
+  const doubleQuotedWkt = `PROJCS["  Hartebeesthoek94_Lo19  ",PARAMETER["central_meridian",19.0]]`;
+  const blankNameWkt = `PROJCS["   ",GEOGCS["GCS_WGS_1984"]]`;
+
+  // extractWktParam default vs doubleQuoteOnly
+  assert.strictEqual(extractWktParam(singleQuotedWkt, 'central_meridian'), 19);
+  assert.strictEqual(extractWktParam(singleQuotedWkt, 'central_meridian', { doubleQuoteOnly: true }), null);
+  assert.strictEqual(extractWktParam(doubleQuotedWkt, 'central_meridian', { doubleQuoteOnly: true }), 19);
+
+  // extractWktPrimaryName default vs doubleQuoteOnly + trim
+  assert.strictEqual(extractWktPrimaryName(singleQuotedWkt), '  Hartebeesthoek94_Lo19  ');
+  assert.strictEqual(
+    extractWktPrimaryName(singleQuotedWkt, { doubleQuoteOnly: true, trim: true }),
+    'Unknown CRS',
+  );
+  assert.strictEqual(
+    extractWktPrimaryName(doubleQuotedWkt, { doubleQuoteOnly: true, trim: true }),
+    'Hartebeesthoek94_Lo19',
+  );
+  assert.strictEqual(
+    extractWktPrimaryName(blankNameWkt, { doubleQuoteOnly: true, trim: true }),
+    'Unknown CRS',
+  );
+
+  // ensureClosedRing
+  assert.deepEqual(
+    ensureClosedRing([
+      [18.4, -33.9],
+      [18.5, -33.9],
+      [18.5, -33.8],
+    ]),
+    [
+      [18.4, -33.9],
+      [18.5, -33.9],
+      [18.5, -33.8],
+      [18.4, -33.9],
+    ],
+  );
+  const alreadyClosed: [number, number][] = [
+    [18.4, -33.9],
+    [18.5, -33.9],
+    [18.5, -33.8],
+    [18.4, -33.9],
+  ];
+  assert.strictEqual(ensureClosedRing(alreadyClosed), alreadyClosed);
+  assert.deepEqual(ensureClosedRing([[18.4, -33.9], [18.5, -33.9]]), [
+    [18.4, -33.9],
+    [18.5, -33.9],
+  ]);
+
+  // mapGeometryCoordinates across nested GeometryCollection
+  const mapped = mapGeometryCoordinates(
+    {
+      type: 'GeometryCollection',
+      geometries: [
+        { type: 'Point', coordinates: [1, 2] },
+        {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [1, 2],
+              [3, 4],
+              [5, 6],
+              [1, 2],
+            ],
+          ],
+        },
+      ],
+    },
+    ([x, y]) => [x + 10, y - 10],
+  );
+  assert.deepEqual(mapped, {
+    type: 'GeometryCollection',
+    geometries: [
+      { type: 'Point', coordinates: [11, -8] },
+      {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [11, -8],
+            [13, -6],
+            [15, -4],
+            [11, -8],
+          ],
+        ],
+      },
+    ],
+  });
 });
