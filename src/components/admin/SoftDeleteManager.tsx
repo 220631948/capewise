@@ -181,16 +181,16 @@ export const SoftDeleteManager = () => {
   if (!isSuperAdmin) return null;
 
   return (
-    <Card className="bg-surface-900 border-surface-800 text-surface-200 shadow-xl overflow-hidden">
-      <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
+    <Card className="bg-elevated border-border-default text-fg-primary shadow-xl overflow-hidden">
+      <CardHeader className="border-b border-border-subtle bg-elevated px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
               <ShieldAlert className="w-5 h-5 text-state-error" />
             </div>
             <div>
-              <CardTitle className="text-white text-base">Restoration & Retention</CardTitle>
-              <p className="text-xs text-surface-400">Manage soft-deleted system entities</p>
+              <CardTitle className="text-fg-primary text-base">Restoration & Retention</CardTitle>
+              <p className="text-xs text-fg-secondary">Manage soft-deleted system entities</p>
             </div>
           </div>
           <IconButton
@@ -202,7 +202,7 @@ export const SoftDeleteManager = () => {
             label="Refresh deleted records"
             onClick={fetchDeletedRecords}
             disabled={loading}
-            className="border border-surface-700 hover:bg-surface-800 text-surface-200"
+            className="border border-border-default hover:bg-muted text-fg-secondary hover:text-fg-primary"
           />
         </div>
       </CardHeader>
@@ -212,27 +212,27 @@ export const SoftDeleteManager = () => {
             placeholder="Audit justification code or note (Required for Restore)" 
             value={justification}
             onChange={e => setJustification(e.target.value)}
-            className="bg-surface-800/50 border-surface-700 text-sm h-10 w-full"
+            className="bg-canvas border-border-control text-fg-primary text-sm h-10 w-full"
           />
         </div>
 
         {deletedEntities.length === 0 ? (
-          <div className="text-center py-10 bg-surface-800/20 rounded-xl border border-dashed border-surface-700/50">
-            <UserX className="w-8 h-8 text-surface-600 mx-auto mb-3" />
-            <p className="text-sm font-medium text-surface-400">No deleted entities detected in retention window</p>
+          <div className="text-center py-10 bg-muted/50 rounded-xl border border-dashed border-border-default">
+            <UserX className="w-8 h-8 text-fg-muted mx-auto mb-3" />
+            <p className="text-sm font-medium text-fg-secondary">No deleted entities detected in retention window</p>
           </div>
         ) : (
           <div className="space-y-3">
             {deletedEntities.map(ent => (
-              <div key={ent.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-xl bg-surface-800/30 border border-surface-700/50">
+              <div key={ent.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-xl bg-muted/60 border border-border-subtle">
                 <div className="mb-3 sm:mb-0">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-sm font-semibold text-surface-200">{ent.name}</span>
-                    <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-surface-700 text-surface-300">
+                    <span className="text-sm font-semibold text-fg-primary">{ent.name}</span>
+                    <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-elevated border border-border-default text-fg-secondary">
                       {ent.type}
                     </span>
                   </div>
-                  <div className="text-xs text-surface-500 font-mono">
+                  <div className="text-xs text-fg-muted font-mono">
                     Deleted: {new Date(ent.deletedAt).toLocaleString()} | ID: {ent.id}
                   </div>
                 </div>

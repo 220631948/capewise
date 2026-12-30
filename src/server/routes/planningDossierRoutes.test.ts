@@ -333,3 +333,119 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent requests', async () => {
+  const store = new Map<string, Record<string, any>>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: Record<string, any>, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx = {
+          get: async (ref: any) => ref.get(),
+          set: (ref: any, data: any, options?: any) => ref.set(data, options),
+          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  const quotaApp = express();
+  quotaApp.use(express.json());
+  quotaApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'free-pilot-concurrent' }),
+    verificationLedger: new Map<string, any>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = quotaApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    // Fire 7 concurrent export requests for a brand-new Free Pilot tenant
+    const responses = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            erfNumber: String(3000 + idx),
+            suburb: 'Claremont',
+            zoningCode: 'SR1',
+            valuationZar: 3200000,
+          }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
+      )
+    );
+
+    const succeeded = responses.filter((r) => r.status === 200);
+    const exhausted = responses.filter((r) => r.status === 402);
+
+    assert.equal(succeeded.length, 5, 'exactly 5 Free Pilot exports must succeed');
+    assert.equal(exhausted.length, 2, 'requests beyond 5 must return HTTP 402');
+    for (const item of exhausted) {
+      assert.equal(item.body.code, 'QUOTA_EXHAUSTED');
+      assert.equal(item.body.planId, 'free');
+      assert.equal(item.body.exportsUsed, 5);
+      assert.equal(item.body.exportQuota, 5);
+    }
+
+    const persistedSub = store.get('subscriptions/free-pilot-concurrent');
+    assert.ok(persistedSub, 'Free Pilot subscription must be persisted');
+    assert.equal(persistedSub.planId, 'free');
+    assert.equal(persistedSub.exportsUsed, 5);
+    assert.equal(persistedSub.exportQuota, 5);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
