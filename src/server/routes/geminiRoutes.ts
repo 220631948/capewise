@@ -56,6 +56,10 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-28: Enforced explicit per-call timeouts around ai.models.generateContent,
+ *     replaced invalid hardcoded gemini-3.5-flash with gemini-2.5-flash, mapped
+ *     non-429/non-503 upstream errors to HTTP 502/504 with sanitized messages,
+ *     and added Sentry reporting on upstream failures.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -66,6 +70,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import type { GenerateContentParameters } from '@google/genai';
 import crypto from 'crypto';
 import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
@@ -79,6 +84,7 @@ import {
   UpstreamCircuitOpenError,
   UpstreamResilienceClient,
   type UpstreamTelemetrySink,
+  defaultSentryTelemetrySink,
   isErrorReported,
   isTimeoutError,
 } from '../http/upstreamResilience.ts';
@@ -87,6 +93,32 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import type {
+  captureServerException,
+  captureServerMessage,
+} from '../sentry.ts';
+import {
+  retrieveBylawsAndNotes,
+  type LexicalRagQuery,
+  type LexicalRagResponse,
+} from '../rag/lexicalRagService.ts';
+import type { RequesterScope } from '../../db/operations.ts';
+
+export interface GeminiRagContextPayload {
+  enabled?: boolean;
+  query?: string;
+  erfNumber?: string;
+  suburb?: string;
+  currentZoning?: string;
+  proposedZoning?: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  center?: [number, number];
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -95,9 +127,46 @@ export interface GeminiRouteDependencies {
   adminApp?: App | null;
   getDb?: () => Firestore | null;
   timeoutMs?: number;
+  geminiTimeoutMs?: number;
   circuitBreakerOptions?: CircuitBreakerOptions;
   resilience?: UpstreamResilienceClient;
   telemetry?: UpstreamTelemetrySink;
+  captureException?: typeof captureServerException;
+  captureMessage?: typeof captureServerMessage;
+  retrieveBylawsAndNotes?: (
+    input: LexicalRagQuery,
+    scope: RequesterScope
+  ) => Promise<LexicalRagResponse>;
+  createAiClient?: (apiKey: string) => Promise<{
+    models: {
+      generateContent: (args: {
+        model: string;
+        contents: unknown;
+        config?: unknown;
+      }) => Promise<{ text?: string }>;
+    };
+  }>;
+}
+
+function buildGeminiTelemetrySink(deps: GeminiRouteDependencies): UpstreamTelemetrySink | undefined {
+  if (deps.telemetry) return deps.telemetry;
+  if (!deps.captureException && !deps.captureMessage) return undefined;
+  return {
+    captureException: (err, context) => {
+      if (deps.captureException) {
+        deps.captureException(err, context);
+      } else {
+        defaultSentryTelemetrySink.captureException(err, context);
+      }
+    },
+    captureMessage: (message, context) => {
+      if (deps.captureMessage) {
+        deps.captureMessage(message, context);
+      } else {
+        defaultSentryTelemetrySink.captureMessage(message, context);
+      }
+    },
+  };
 }
 
 const DEFAULT_GEMINI_TIMEOUT_MS = 20_000;
@@ -153,12 +222,13 @@ const AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS = {
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
   const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? deps.geminiTimeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const telemetry = buildGeminiTelemetrySink(deps);
   const resilience =
     deps.resilience ??
     new UpstreamResilienceClient({
       defaultCircuitBreaker: deps.circuitBreakerOptions,
-      telemetry: deps.telemetry,
+      telemetry,
     });
   return async (req, res) => {
     const adminAuth = resolveAdminAuth();
@@ -200,6 +270,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     // mirror the areaSummary token-gate pattern. Runs AFTER input validation
     // above and BEFORE any model call below. parseQuery stays public
     // (cheap model + limiter + validation).
+    let verifiedChatIdentity: { uid: string; tenantId: string; isSuperAdmin: boolean } | null = null;
     if (action === 'chat' || action === 'insights') {
       const idToken = req.headers.authorization?.split('Bearer ')[1];
       if (!idToken) {
@@ -207,7 +278,21 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       }
       try {
         if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
-        await adminAuth.verifyIdToken(idToken);
+        const decoded = (await adminAuth.verifyIdToken(idToken)) as {
+          uid?: string;
+          tenantId?: string;
+          role?: string;
+          isSuperAdmin?: boolean;
+        };
+        const uid = typeof decoded?.uid === 'string' ? decoded.uid : '';
+        if (!uid) {
+          return res.status(401).json({ error: 'Invalid or expired ID token.' });
+        }
+        verifiedChatIdentity = {
+          uid,
+          tenantId: typeof decoded.tenantId === 'string' && decoded.tenantId.trim() ? decoded.tenantId.trim() : uid,
+          isSuperAdmin: decoded.role === 'super_admin' || decoded.isSuperAdmin === true,
+        };
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -234,15 +319,19 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
+      const ai = deps.createAiClient
+        ? await deps.createAiClient(apiKey)
+        : await (async () => {
+            const { GoogleGenAI } = await import("@google/genai");
+            return new GoogleGenAI({
+              apiKey,
+              httpOptions: {
+                headers: {
+                  'User-Agent': 'aistudio-build',
+                }
+              }
+            });
+          })();
 
       if (action === 'parseQuery') {
         const result = await resilience.execute(
@@ -293,6 +382,86 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
+        let outboundContents: unknown = payload.prompt ?? payload.message ?? '';
+        let groundingCitations: Array<{
+          type: 'bylaw' | 'workspace';
+          id: string;
+          source: string;
+          title: string;
+        }> | undefined;
+
+        const ragCtx = payload?.ragContext as GeminiRagContextPayload | undefined;
+        if (ragCtx && typeof ragCtx === 'object' && ragCtx.enabled !== false && verifiedChatIdentity) {
+          const zoningSet = new Set<string>();
+          for (const z of [
+            ...(Array.isArray(ragCtx.zoningCodes) ? ragCtx.zoningCodes : []),
+            ragCtx.currentZoning,
+            ragCtx.proposedZoning,
+          ]) {
+            if (typeof z === 'string' && z.trim()) {
+              zoningSet.add(z.trim().toUpperCase());
+            }
+          }
+
+          const ragQueryText =
+            typeof ragCtx.query === 'string' && ragCtx.query.trim()
+              ? ragCtx.query.trim()
+              : typeof outboundContents === 'string'
+                ? outboundContents.slice(0, 500)
+                : '';
+
+          const ragQuery: LexicalRagQuery = {
+            query: ragQueryText,
+            zoningCodes: Array.from(zoningSet),
+            sectionRef: typeof ragCtx.sectionRef === 'string' ? ragCtx.sectionRef.slice(0, 80) : undefined,
+            erfNumber: typeof ragCtx.erfNumber === 'string' ? ragCtx.erfNumber.slice(0, 64) : undefined,
+            suburb: typeof ragCtx.suburb === 'string' ? ragCtx.suburb.slice(0, 80) : undefined,
+            center: Array.isArray(ragCtx.center) && ragCtx.center.length === 2 ? ragCtx.center : undefined,
+            radiusMeters: typeof ragCtx.radiusMeters === 'number' ? ragCtx.radiusMeters : undefined,
+            includeBylaws: ragCtx.includeBylaws !== false,
+            includeWorkspaceNotes: ragCtx.includeWorkspaceNotes !== false,
+            limit: typeof ragCtx.limit === 'number' ? ragCtx.limit : 6,
+          };
+
+          const scope: RequesterScope = {
+            uid: verifiedChatIdentity.uid,
+            tenantId: verifiedChatIdentity.tenantId,
+            isSuperAdmin: verifiedChatIdentity.isSuperAdmin,
+          };
+
+          try {
+            const ragResult = deps.retrieveBylawsAndNotes
+              ? await deps.retrieveBylawsAndNotes(ragQuery, scope)
+              : await retrieveBylawsAndNotes(ragQuery, scope, {
+                  firestoreDb: resolveDb(),
+                });
+
+            // Re-scrub retrieved payload defensively before injecting into prompt
+            scrubObject(ragResult);
+
+            if (ragResult.groundingText) {
+              outboundContents = `${String(outboundContents)}\n\n---\n${ragResult.groundingText}\n---`;
+            }
+
+            groundingCitations = [
+              ...ragResult.clauses.map((c) => ({
+                type: 'bylaw' as const,
+                id: c.clauseCode,
+                source: `${c.instrument} ${c.sectionNumber}`,
+                title: c.title,
+              })),
+              ...ragResult.workspaceRecords.map((w) => ({
+                type: 'workspace' as const,
+                id: w.id,
+                source: `workspace:${w.recordType}:erf-${w.propertyId}`,
+                title: w.title,
+              })),
+            ];
+          } catch (ragErr) {
+            console.warn('[RAG-WARN] Grounding retrieval failed; proceeding without RAG excerpts:', ragErr instanceof Error ? ragErr.message : ragErr);
+          }
+        }
+
         const result = await resilience.execute(
           {
             provider: 'gemini',
@@ -303,7 +472,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           (signal) =>
             ai.models.generateContent({
               model: targetModel,
-              contents: payload.prompt,
+              contents: outboundContents as GenerateContentParameters['contents'],
               config: {
                 ...config,
                 abortSignal: signal,
@@ -311,7 +480,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             })
         );
 
-        return res.json({ text: result.text });
+        return res.json(
+          groundingCitations !== undefined
+            ? { text: result.text, groundingCitations }
+            : { text: result.text }
+        );
       } else if (action === 'areaSummary') {
         // Phase 3: server-derive evidence pack + token gate + citation validator + cache + quota
         const { center, erfNumber, parcelRef, include } = payload?.references ?? {};
@@ -759,19 +932,26 @@ Return JSON only.`;
       
       res.status(400).json({ error: "Invalid action" });
     } catch (err: unknown) {
-      if (!isErrorReported(err)) {
-        resilience.reportFailure(err, { provider: 'gemini', route: '/api/gemini' });
-      }
-
       const isCircuitOpen = err instanceof UpstreamCircuitOpenError;
       const isQuotaError = !isCircuitOpen && isGeminiQuotaError(err);
       const isUnavailableError = !isCircuitOpen && isGeminiUnavailableError(err);
       const isTimeout = !isCircuitOpen && isTimeoutError(err);
 
+      if (!isErrorReported(err)) {
+        resilience.reportFailure(err, { provider: 'gemini', route: '/api/gemini' });
+      }
+
       if (isCircuitOpen) {
         console.warn("GEMINI_CIRCUIT_OPEN (503)");
       } else if (isQuotaError) {
         console.warn("GEMINI_QUOTA_EXCEEDED (429)");
+        (telemetry ?? defaultSentryTelemetrySink).captureMessage(
+          'Gemini upstream quota exceeded (429)',
+          {
+            level: 'warning',
+            tags: { route: '/api/gemini', provider: 'gemini', action: String(action ?? 'unknown'), status: '429' },
+          }
+        );
       } else if (isUnavailableError) {
         console.warn("GEMINI_UNAVAILABLE (503): Model experiencing high demand.");
       } else if (isTimeout) {
@@ -798,7 +978,6 @@ Return JSON only.`;
             : isTimeout
               ? "The AI request timed out. Please try again."
               : "The AI upstream service returned an error. Please try again.";
-
       // No raw err.message in the response: on a provider failure it carries
       // the upstream error JSON verbatim, in `error` as well as `details`.
       // Clients read only text/fallback/error/isQuotaExceeded/isUnavailable;
@@ -818,12 +997,13 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
   const resolveAdminReady = () =>
     (deps.getAdminApp ? deps.getAdminApp() : null) ??
     (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? deps.geminiTimeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const telemetry = buildGeminiTelemetrySink(deps);
   const resilience =
     deps.resilience ??
     new UpstreamResilienceClient({
       defaultCircuitBreaker: deps.circuitBreakerOptions,
-      telemetry: deps.telemetry,
+      telemetry,
     });
   return async (req, res) => {
     if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });

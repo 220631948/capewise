@@ -37,6 +37,10 @@
  *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502/503/504 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Fixed Nominatim single-object reverse normalization, unified
+ *     OpenCage/Nominatim confidence to [0, 1], persisted reverse cache writes,
+ *     made Nominatim User-Agent contact configurable via environment, and
+ *     replaced explicit `any` annotations with `unknown` + typed response narrowing.
  *   - 2026-12-28: Added single-flight coalescing, separate OpenCage/Nominatim circuit
  *     breakers, reverse geocoding cacheSet persistence, sanitized 502/503/504 errors,
  *     and scrubbed Sentry failure/state telemetry.
@@ -44,6 +48,9 @@
  *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
  *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
  *   - Coordinates returned as EPSG:4326 [lng, lat]; clients must not reorder.
+ *   - 2026-12-28: Added local in-flight promise deduplication, OpenCage failure
+ *     cooldown failover to Nominatim, reverse lookup cacheSet writes, sanitized
+ *     502 error responses, and Sentry upstream error reporting.
  *
  * AI AGENT NOTES:
  *   - Keep OPENCAGE_API_KEY reads inside this module only (server process env).
@@ -65,8 +72,13 @@ import {
   UpstreamCircuitOpenError,
   UpstreamResilienceClient,
   type UpstreamTelemetrySink,
+  defaultSentryTelemetrySink,
   isTimeoutError,
 } from '../http/upstreamResilience.ts';
+import type {
+  captureServerException,
+  captureServerMessage,
+} from '../sentry.ts';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -86,39 +98,105 @@ export interface GeocodeResult {
   confidence?: number;
 }
 
+interface ForwardLookupResult {
+  results: GeocodeResult[];
+  source: GeocodeResult['source'];
+}
+
 const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
 
-const normalizeOpenCage = (data: any): GeocodeResult[] => {
+const activeGeocodeCaches = new Set<Map<string, CachedGeocode>>();
+
+/** Test helper: clears all active in-memory geocode TTL caches. */
+export function clearGeocodeCacheForTesting(): void {
+  for (const cache of activeGeocodeCaches) {
+    cache.clear();
+  }
+}
+
+const DEFAULT_NOMINATIM_CONTACT = 'https://capewise-fd-dev.web.app';
+
+/**
+ * Builds a compliant OSM Nominatim User-Agent header using configurable
+ * server environment variables instead of a placeholder contact address.
+ */
+export function getNominatimUserAgent(): string {
+  const customUserAgent = process.env.NOMINATIM_USER_AGENT?.trim();
+  if (customUserAgent) {
+    return customUserAgent;
+  }
+  const contact =
+    process.env.NOMINATIM_CONTACT_EMAIL?.trim() ||
+    process.env.NOMINATIM_CONTACT?.trim() ||
+    DEFAULT_NOMINATIM_CONTACT;
+  return `CapeWise/1.0 (${contact})`;
+}
+
+const clampConfidence = (value: unknown): number | undefined => {
+  if (value == null || value === '') return undefined;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.min(1, Math.max(0, num));
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+interface OpenCageResultItem {
+  geometry?: { lat?: number; lng?: number };
+  formatted?: string;
+  address?: string;
+  confidence?: unknown;
+}
+
+interface NominatimResultItem {
+  lat?: unknown;
+  lon?: unknown;
+  display_name?: string;
+  address?: { formatted?: string };
+  importance?: unknown;
+}
+
+const normalizeOpenCage = (data: unknown): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const components = data?.results ?? [];
-  for (const r of components.slice(0, MAX_RESULTS)) {
-    const lat = r?.geometry?.lat;
-    const lng = r?.geometry?.lng;
+  const components = isRecord(data) && Array.isArray(data.results) ? data.results : [];
+  for (const item of components.slice(0, MAX_RESULTS)) {
+    const r = (isRecord(item) ? item : {}) as OpenCageResultItem;
+    const lat = r.geometry?.lat;
+    const lng = r.geometry?.lng;
+    if (typeof lat !== 'number' || typeof lng !== 'number') continue;
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     results.push({
       address: r.formatted || r.address || '',
       lat,
       lng,
       source: 'opencage',
-      confidence: r.confidence != null ? r.confidence / 10 : undefined,
+      confidence: r.confidence != null ? clampConfidence(Number(r.confidence) / 10) : undefined,
     });
   }
   return results;
 };
 
-const normalizeNominatim = (data: any): GeocodeResult[] => {
+const normalizeNominatim = (data: unknown): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const items = Array.isArray(data) ? data : data?.results ?? [];
-  for (const r of items.slice(0, MAX_RESULTS)) {
-    const lat = Number(r?.lat);
-    const lng = Number(r?.lon);
+  const items: unknown[] = Array.isArray(data)
+    ? data
+    : isRecord(data) && Array.isArray(data.results)
+      ? data.results
+      : isRecord(data) && !('error' in data) && (data.lat != null || data.lon != null)
+        ? [data]
+        : [];
+  for (const item of items.slice(0, MAX_RESULTS)) {
+    const r = (isRecord(item) ? item : {}) as NominatimResultItem;
+    const lat = Number(r.lat);
+    const lng = Number(r.lon);
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     results.push({
       address: r.display_name || r.address?.formatted || '',
       lat,
       lng,
       source: 'nominatim',
-      confidence: r.importance != null ? r.importance * 10 : undefined,
+      confidence: clampConfidence(r.importance),
     });
   }
   return results;
@@ -132,6 +210,10 @@ export interface GeocodeRouteDependencies {
   circuitBreakerOptions?: CircuitBreakerOptions;
   resilience?: UpstreamResilienceClient;
   telemetry?: UpstreamTelemetrySink;
+  openCageCooldownMs?: number;
+  now?: () => number;
+  captureException?: typeof captureServerException;
+  captureMessage?: typeof captureServerMessage;
 }
 
 function resolveGeocodeErrorStatus(err: unknown): { status: 502 | 503 | 504; message: string } {
@@ -146,19 +228,58 @@ function resolveGeocodeErrorStatus(err: unknown): { status: 502 | 503 | 504; mes
 
 export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
   const router = Router();
+  const now = deps.now ?? Date.now;
   const geocodeCache = new Map<string, CachedGeocode>();
+  activeGeocodeCaches.add(geocodeCache);
   const timeoutMs = deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
+  const telemetry: UpstreamTelemetrySink | undefined =
+    deps.telemetry ??
+    (deps.captureException || deps.captureMessage
+      ? {
+          captureException: (err, context) => {
+            if (deps.captureException) {
+              deps.captureException(err, context);
+            } else {
+              defaultSentryTelemetrySink.captureException(err, context);
+            }
+          },
+          captureMessage: (message, context) => {
+            if (deps.captureMessage) {
+              deps.captureMessage(message, context);
+            } else {
+              defaultSentryTelemetrySink.captureMessage(message, context);
+            }
+          },
+        }
+      : undefined);
+  const defaultCircuitBreaker: CircuitBreakerOptions | undefined = deps.circuitBreakerOptions
+    ? { ...deps.circuitBreakerOptions, now: deps.circuitBreakerOptions.now ?? now }
+    : deps.now
+      ? { now }
+      : undefined;
+  const providerCircuitBreakers: Record<string, CircuitBreakerOptions> | undefined =
+    deps.openCageCooldownMs !== undefined && !deps.circuitBreakerOptions
+      ? {
+          opencage: {
+            failureThreshold: 1,
+            resetTimeoutMs: deps.openCageCooldownMs,
+            now,
+          },
+        }
+      : undefined;
   const resilience =
     deps.resilience ??
     new UpstreamResilienceClient({
-      defaultCircuitBreaker: deps.circuitBreakerOptions,
-      telemetry: deps.telemetry,
+      defaultCircuitBreaker,
+      providerCircuitBreakers,
+      telemetry,
+      now,
     });
   const coalescer = resilience.getSingleFlightCoalescer();
 
   const cacheGet = (key: string): GeocodeResult[] | null => {
     const entry = geocodeCache.get(key);
-    if (!entry || Date.now() >= entry.expiresAt) {
+    if (!entry || now() >= entry.expiresAt) {
       if (entry) geocodeCache.delete(key);
       return null;
     }
@@ -166,13 +287,12 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
   };
 
   const cacheSet = (key: string, results: GeocodeResult[]): void => {
-    geocodeCache.set(key, { results, expiresAt: Date.now() + CACHE_TTL_MS });
+    geocodeCache.set(key, { results, expiresAt: now() + CACHE_TTL_MS });
     if (geocodeCache.size > MAX_CACHE_ENTRIES) {
       const first = geocodeCache.keys().next().value;
       if (first !== undefined) geocodeCache.delete(first);
     }
   };
-
   const upstreamFetchJson = async (
     url: string,
     headers: Record<string, string>,
@@ -193,7 +313,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       });
     }
     try {
-      return JSON.parse(text);
+      return JSON.parse(text) as unknown;
     } catch {
       throw new UpstreamBadResponseError({
         provider,
@@ -230,7 +350,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     }
 
     try {
-      const outcome = await coalescer.run(key, async () => {
+      const outcome = await coalescer.run<ForwardLookupResult>(key, async () => {
         let results: GeocodeResult[] = [];
         let source: GeocodeResult['source'] = 'nominatim';
         const route = '/api/geocode/forward';
@@ -279,7 +399,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
                 url.toString(),
                 {
                   Accept: 'application/json',
-                  'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+                  'User-Agent': getNominatimUserAgent(),
                 },
                 signal,
                 'nominatim',
@@ -329,7 +449,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     }
 
     try {
-      const result = await coalescer.run(key, async () => {
+      const result = await coalescer.run<GeocodeResult | null>(key, async () => {
         let resolvedResult: GeocodeResult | null = null;
         const route = '/api/geocode/reverse';
 
@@ -379,7 +499,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
                 url.toString(),
                 {
                   Accept: 'application/json',
-                  'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+                  'User-Agent': getNominatimUserAgent(),
                 },
                 signal,
                 'nominatim',

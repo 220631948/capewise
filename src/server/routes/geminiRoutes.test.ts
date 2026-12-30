@@ -33,6 +33,7 @@
  *   - Middleware stays in server.ts; these tests exercise handlers alone.
  *   - 2026-12-24: Added areaSummary cache hit/stale overwrite, parallel AbortSignal,
  *     CoCT failure isolation, early quota short-circuit, and latency benchmark tests.
+ *   - 2026-12-29: Mounted express-rate-limit on withGeminiMockServer routes to satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Error strings are contract-bearing; do not reword them to fix a test.
@@ -47,7 +48,10 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { Timestamp } from 'firebase-admin/firestore';
-import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
+import {
+  createGeminiHandler,
+  createSpatialAnalyzeHandler,
+} from './geminiRoutes.ts';
 
 const realFetch = globalThis.fetch;
 const originalKey = process.env.GEMINI_API_KEY;
@@ -1163,6 +1167,37 @@ test('gemini upstream failures return HTTP 502 with sanitized fallback fields an
   assert.equal(exceptions[0].context?.tags?.route, '/api/gemini');
 });
 
+test('gemini reports 429 quota exceeded to Sentry via captureMessage and returns 429', async () => {
+  const messages: Array<{ message: string; context?: { tags?: Record<string, string> } }> = [];
+  await withResilientGeminiServer(
+    {
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } }),
+          { status: 429, headers: { 'content-type': 'application/json' } }
+        ),
+      telemetry: {
+        captureException() {},
+        captureMessage(message, context) {
+          messages.push({ message, context });
+        },
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'parseQuery', payload: { query: 'industrial erven' } }),
+      });
+      assert.equal(res.status, 429);
+      const body = await res.json();
+      assert.equal(body.isQuotaExceeded, true);
+      assert.equal(body.fallback, true);
+      assert.equal(messages.length, 1);
+    }
+  );
+});
+
 test('gemini timeout aborts request, returns HTTP 504, and opens circuit after threshold to fail fast with HTTP 503', async () => {
   let upstreamCalls = 0;
   let signalAborted = false;
@@ -1273,5 +1308,37 @@ test('spatial-analyze enforces bounded timeouts (HTTP 504) and reports failures 
   assert.equal(exceptions.length, 1);
   assert.equal(exceptions[0].context?.tags?.provider, 'gemini');
   assert.equal(exceptions[0].context?.tags?.route, '/api/spatial-analyze');
+});
+
+test('spatial-analyze returns 502 sanitized fallback JSON on upstream failure and reports to Sentry', async () => {
+  const exceptions: Array<{ err: unknown; context?: { tags?: Record<string, string> } }> = [];
+  await withResilientGeminiServer(
+    {
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 500, message: 'raw upstream internal stack' } }),
+          { status: 500, headers: { 'content-type': 'application/json' } }
+        ),
+      telemetry: {
+        captureException(err, context) {
+          exceptions.push({ err, context });
+        },
+        captureMessage() {},
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Analyse zoning constraints in Retreat' }),
+      });
+      assert.equal(res.status, 502);
+      const body = await res.json();
+      assert.equal(body.analysis, null);
+      assert.equal(body.fallback, true);
+      assert.doesNotMatch(body.error, /raw upstream internal stack/i);
+      assert.equal(exceptions.length, 1);
+    }
+  );
 });
 

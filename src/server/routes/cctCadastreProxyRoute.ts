@@ -46,6 +46,9 @@
  *     constructed target URLs from the allowlisted upstream base with
  *     encodeURIComponent-encoded path segments to eliminate CodeQL
  *     js/request-forgery taint flow.
+ *   - 2026-12-28: Wired ProxyLruCache and SingleFlightProxyCoordinator for GET
+ *     requests, replaced HTTP 200 error masking with 502/503/504 status codes,
+ *     and added POPIA-scrubbed Sentry telemetry on upstream failures.
  *
  * AI AGENT NOTES:
  *   - Never widen CCT_UPSTREAMS without explicit approval.
@@ -62,8 +65,13 @@ import {
   UpstreamCircuitOpenError,
   UpstreamResilienceClient,
   type UpstreamTelemetrySink,
+  defaultSentryTelemetrySink,
   isTimeoutError,
 } from '../http/upstreamResilience.ts';
+import type {
+  captureServerException,
+  captureServerMessage,
+} from '../sentry.ts';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -77,6 +85,7 @@ const ALLOWED_METHODS = new Set(['GET', 'HEAD']);
 const ALLOWED_FORMATS = new Set(['json', 'geojson', 'pjson']);
 const DEFAULT_TIMEOUT_MS = 6000;
 const ROUTE_TAG = '/api/cct-cadastre';
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 export interface CctCadastreProxyDeps {
   fetchImpl?: typeof fetch;
@@ -85,6 +94,8 @@ export interface CctCadastreProxyDeps {
   resilience?: UpstreamResilienceClient;
   circuitBreakerOptions?: CircuitBreakerOptions;
   telemetry?: UpstreamTelemetrySink;
+  captureException?: typeof captureServerException;
+  captureMessage?: typeof captureServerMessage;
 }
 
 export interface ResolveTargetResult {
@@ -263,11 +274,31 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       maxTotalBytes: 32 * 1024 * 1024,
       ttlMs: 5 * 60 * 1000,
     });
+  const telemetry: UpstreamTelemetrySink | undefined =
+    deps.telemetry ??
+    (deps.captureException || deps.captureMessage
+      ? {
+          captureException: (err, context) => {
+            if (deps.captureException) {
+              deps.captureException(err, context);
+            } else {
+              defaultSentryTelemetrySink.captureException(err, context);
+            }
+          },
+          captureMessage: (message, context) => {
+            if (deps.captureMessage) {
+              deps.captureMessage(message, context);
+            } else {
+              defaultSentryTelemetrySink.captureMessage(message, context);
+            }
+          },
+        }
+      : undefined);
   const resilience =
     deps.resilience ??
     new UpstreamResilienceClient({
       defaultCircuitBreaker: deps.circuitBreakerOptions,
-      telemetry: deps.telemetry,
+      telemetry,
     });
 
   return async (req, res) => {
@@ -305,7 +336,6 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
     }
 
     console.log(`[CCT_CADASTRE_PROXY] Requesting: ${targetUrl}`);
-
     try {
       const outcome = await resilience.execute<CctCadastreUpstreamOutcome>(
         {
@@ -392,12 +422,12 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
       if (outcome.kind === 'head_ok') {
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('content-type', JSON_CONTENT_TYPE);
         return res.status(200).end();
       }
 
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('content-type', 'application/json; charset=utf-8');
+      res.setHeader('content-type', JSON_CONTENT_TYPE);
       res.setHeader('x-capewise-cache', 'MISS');
       return res.status(200).send(outcome.body);
     } catch (err: unknown) {
