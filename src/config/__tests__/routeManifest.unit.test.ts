@@ -321,9 +321,13 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     const guestSearch = searchManifestRoutes('', { isAuthenticated: false });
     assert.deepStrictEqual(
       guestSearch.map((r) => r.fullPath).sort(),
-      ['/app/heritage', '/app/map', '/app/map3d'],
-      'Guest Cmd+K search must only expose public-first spatial routes',
+      ['/app/heritage', '/app/map', '/app/map3d', '/app/suburbs'],
+      'Guest Cmd+K search must expose public-first spatial and suburb preview routes',
     );
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas/:areaId']?.guard, 'public');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['parcel/:parcelId']?.guard, 'public');
   });
 
   it('keeps route_inventory.json synchronized with APP_ROUTE_MANIFEST', () => {
