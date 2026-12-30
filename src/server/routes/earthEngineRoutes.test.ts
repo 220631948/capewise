@@ -110,13 +110,14 @@ function stubStacFetch(reply: StubHandlerReply = {}) {
 
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const urlStr = String(url);
+    const parsedUrl = new URL(urlStr);
     calls.push({ url: urlStr, init });
 
     if (reply.throwError) {
       throw reply.throwError;
     }
 
-    if (reply.failPlanetaryComputer && urlStr.includes('planetarycomputer.microsoft.com')) {
+    if (reply.failPlanetaryComputer && parsedUrl.hostname === 'planetarycomputer.microsoft.com') {
       return {
         ok: false,
         status: 503,
@@ -322,7 +323,13 @@ test('configuring OPEN_STAC_TILE_PROVIDER_URL=https://titiler.xyz works end-to-e
     assert.equal(res.headers.get('x-tile-adapter'), 'stac-cog-titiler');
   }
 
-  const cogCalls = calls.filter((c) => c.url.includes('titiler.xyz/cog/tiles/WebMercatorQuad/'));
+  const cogCalls = calls.filter((c) => {
+    const parsed = new URL(c.url);
+    return (
+      parsed.hostname === 'titiler.xyz' &&
+      parsed.pathname.startsWith('/cog/tiles/WebMercatorQuad/')
+    );
+  });
   assert.equal(cogCalls.length, 4);
   const ndviCogUrl = new URL(cogCalls[0].url);
   assert.equal(ndviCogUrl.searchParams.get('asset_as_band'), 'true');

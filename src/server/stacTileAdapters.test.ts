@@ -228,11 +228,14 @@ test('PlanetaryComputerTileAdapter registers mosaic searchId, sets asset_as_band
 
 test('StacTileFailoverCoordinator switches to fallback TiTiler COG adapter when Planetary Computer fails', async () => {
   const fetchImpl = (async (url: string | URL | Request) => {
-    const urlStr = String(url);
-    if (urlStr.includes('planetarycomputer.microsoft.com')) {
+    const parsedUrl = new URL(String(url));
+    if (parsedUrl.hostname === 'planetarycomputer.microsoft.com') {
       return jsonResponse({ detail: 'Unknown search ID.' }, 503);
     }
-    if (urlStr.includes('earth-search.aws.element84.com/v1/search')) {
+    if (
+      parsedUrl.hostname === 'earth-search.aws.element84.com' &&
+      parsedUrl.pathname === '/v1/search'
+    ) {
       return jsonResponse({
         features: [
           {
@@ -244,7 +247,10 @@ test('StacTileFailoverCoordinator switches to fallback TiTiler COG adapter when 
         ],
       });
     }
-    if (urlStr.includes('titiler.xyz/cog/tiles/WebMercatorQuad/')) {
+    if (
+      parsedUrl.hostname === 'titiler.xyz' &&
+      parsedUrl.pathname.startsWith('/cog/tiles/WebMercatorQuad/')
+    ) {
       return pngResponse();
     }
     return jsonResponse({}, 404);
