@@ -401,6 +401,14 @@ service cloud.firestore {
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
     }
 
+    // ─── Site Assemblies ─────────────────────────────────────────────
+    match /site_assemblies/{assemblyId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
     // ─── Drawings ────────────────────────────────────────────────────
     match /drawings/{drawingId} {
       allow read: if isDocTenantMember();

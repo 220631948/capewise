@@ -676,6 +676,7 @@ import {
   computeImportedLayerFitBounds,
 } from './map/importLayerDeepLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { usePausableDismiss } from '@/hooks/usePausableDismiss';
 
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
@@ -1865,6 +1866,11 @@ export const MapPage = () => {
     setEnvelopeScenario(null);
   }, [setAssembledParcels, setEnvelopeScenario, setIs3dEnvelopeActive]);
 
+  const handleLoadAssembledParcels = useCallback((parcels: AssembledParcel[]) => {
+    setAssembledParcels(parcels);
+    setDrawerOpen(true);
+  }, [setAssembledParcels, setDrawerOpen]);
+
   const selectedErfSyncRef = useRef(selectedErf);
   selectedErfSyncRef.current = selectedErf;
   const drawerOpenSyncRef = useRef(drawerOpen);
@@ -2242,12 +2248,27 @@ export const MapPage = () => {
     editingNote, setEditingNote,
   } = useDrawingAuthoring();
 
-  useEffect(() => {
-    if (toastMsg) {
-      const timer = setTimeout(() => setToastMsg(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [toastMsg, setToastMsg]);
+  const handleDismissToastMsg = useCallback(() => {
+    setToastMsg(null);
+  }, [setToastMsg]);
+
+  const toastMsgDismiss = usePausableDismiss({
+    isOpen: Boolean(toastMsg),
+    durationMs: 3000,
+    onDismiss: handleDismissToastMsg,
+    resetKey: toastMsg,
+  });
+
+  const handleDismissLassoFeedback = useCallback(() => {
+    setLassoFeedback(null);
+  }, [setLassoFeedback]);
+
+  const lassoFeedbackDismiss = usePausableDismiss({
+    isOpen: Boolean(lassoFeedback),
+    durationMs: 4000,
+    onDismiss: handleDismissLassoFeedback,
+    resetKey: lassoFeedback,
+  });
   
   // OSINT state
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
@@ -4632,7 +4653,6 @@ export const MapPage = () => {
         pendingDrawModeRef.current = 'polygon';
       }
       setLassoFeedback('Draw a polygon — intersecting features will be selected (true intersects: point/line/polygon).');
-      setTimeout(() => setLassoFeedback(null), 4000);
     } else if (m === 'box') {
       setDrawMode('square');
       if (drawRef.current) {
@@ -4643,7 +4663,6 @@ export const MapPage = () => {
         pendingDrawModeRef.current = 'square';
       }
       setLassoFeedback('Draw a rectangle — intersecting features will be selected.');
-      setTimeout(() => setLassoFeedback(null), 4000);
     } else {
       setDrawMode('select');
       pendingDrawModeRef.current = null;
@@ -6168,6 +6187,10 @@ export const MapPage = () => {
                 isMeasuringMode={isMeasuringMode}
                 setIsMeasuringMode={setIsMeasuringMode}
                 lassoFeedback={lassoFeedback}
+                onDismissLassoFeedback={lassoFeedbackDismiss.dismiss}
+                lassoFeedbackKeepOpen={lassoFeedbackDismiss.keepOpen}
+                onToggleLassoFeedbackKeepOpen={lassoFeedbackDismiss.toggleKeepOpen}
+                lassoFeedbackContainerProps={lassoFeedbackDismiss.containerProps}
                 isBufferPicking={isBufferPicking}
                 setIsBufferPicking={setIsBufferPicking}
                 isBufferPanelOpen={isBufferPanelOpen}
@@ -8363,6 +8386,7 @@ export const MapPage = () => {
                 onRemoveAssembledParcel={handleRemoveAssembledParcel}
                 onClearAssembly={handleClearAssembly}
                 onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                onLoadAssembledParcels={handleLoadAssembledParcels}
                 onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
@@ -8573,10 +8597,19 @@ export const MapPage = () => {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
+            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast max-w-[92vw]"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-state-success" />
-            <span>{toastMsg}</span>
+            <InlineAlert
+              variant="success"
+              onDismiss={toastMsgDismiss.dismiss}
+              dismissLabel="Dismiss map notification"
+              keepOpen={toastMsgDismiss.keepOpen}
+              onToggleKeepOpen={toastMsgDismiss.toggleKeepOpen}
+              className="rounded-full px-4 py-2 items-center gap-2 shadow-lg text-xs font-semibold backdrop-blur-md"
+              {...toastMsgDismiss.containerProps}
+            >
+              <span>{toastMsg}</span>
+            </InlineAlert>
           </motion.div>
         )}
       </AnimatePresence>
