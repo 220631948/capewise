@@ -3,9 +3,10 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-28 (CI runs six parallel blocking jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, secret-scan with pinned SHA-256-verified gitleaks@8.30.1 CLI + scripts/quality/security-gate.sh and fetch-depth: 0, security-compliance with shallow checkout covering the 13 remaining compliance/parity/workflow-linting gates, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+LAST-VERIFIED: 2026-12-29 (CI runs six parallel blocking jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, secret-scan with pinned SHA-256-verified gitleaks@8.30.1 CLI via ./.github/actions/setup-gitleaks + scripts/quality/security-gate.sh and fetch-depth: 0, security-compliance with shallow checkout covering the 14 remaining compliance/citation/parity/workflow-linting gates, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm, setup-gitleaks & run-gates actions with actions/setup-node reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
 CHANGE NOTES:
-  - 2026-12-28: isolated secret scanning into a dedicated blocking `secret-scan` job using a pinned SHA-256-verified `gitleaks@8.30.1` CLI and `scripts/quality/security-gate.sh` (commit history + working tree, zero GitHub API calls), and dropped `fetch-depth: 0` from `security-compliance`.
+  - 2026-12-29: reconciled `secret-scan` job isolation with `./.github/actions/setup-gitleaks` (pinned `gitleaks` `v8.30.1`, SHA-256 verified) and `scripts/quality/security-gate.sh` (commit history + working tree, zero GitHub API calls), keeping `fetch-depth: 0` isolated to `secret-scan` and shallow checkout on `security-compliance`.
+  - 2026-12-28: replaced `gitleaks/gitleaks-action` documentation with `./.github/actions/setup-gitleaks` (pinned `gitleaks` `v8.30.1`, SHA-256 verified) and `scripts/quality/security-gate.sh` (`--range`/`--full` git history + `--dir .` working tree).
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
@@ -55,11 +56,11 @@ via `./.github/actions/setup-node-npm`, `secret-scan` runs on `ubuntu-latest` wi
 pinned SHA-256-verified `gitleaks` release archive (zero GitHub API calls), and `functions-build` runs on
 `ubuntu-latest` with Node 24 LTS (via `.nvmrc`) cached on `functions/package-lock.json`:
 
-| Action / Binary | Version (verified 2026-12-28) |
+| Action / Binary | Version (verified 2026-12-29) |
 | --------------- | ----------------------------- |
 | `actions/checkout` | SHA-pinned (`v7.0.1`) |
 | `actions/setup-node` | SHA-pinned (`v7.2.0`, Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
-| `gitleaks` CLI | `v8.30.1` (SHA-256-verified release archive in `jobs.secret-scan`) |
+| `./.github/actions/setup-gitleaks` | Pinned `gitleaks` CLI (`v8.30.1`, SHA-256 verified; zero GitHub API calls, used in `jobs.secret-scan`) |
 
 Steps that must be green across the six parallel blocking jobs:
 
@@ -70,14 +71,15 @@ Steps that must be green across the six parallel blocking jobs:
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Sharded test discovery (shards 1/4–4/4) | `npm run test:discover -- --shard=<1..4>/4` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
-| `secret-scan` | Secret Scan | Pinned SHA-256-verified `gitleaks@8.30.1` CLI + `bash scripts/quality/security-gate.sh --range ...` (or `--full`) + `bash scripts/quality/security-gate.sh --dir .` | Fail-closed commit-history and working-tree secret scanning with `.gitleaks.toml` and `--redact` (`fetch-depth: 0`, zero GitHub API calls), isolated so findings never hide downstream compliance feedback |
-| `security-compliance` | Compliance, Parity & Workflow Linting | `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run citations:gate`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run qa:ci-parity`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `npm run jargon:gate -- --dir .`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Shallow-checkout execution of all 13 mechanical compliance, test-script, link, citation, spec, Mermaid, reachability, CI-parity, env-name, governance, jargon, and workflow syntax/security linting gates |
+| `secret-scan` | Secret Scan | `./.github/actions/setup-gitleaks` (pinned SHA-256-verified `gitleaks@8.30.1` CLI) + `bash scripts/quality/security-gate.sh --range ...` (or `--full`) + `bash scripts/quality/security-gate.sh --dir .` | Fail-closed commit-history and working-tree secret scanning with `.gitleaks.toml` and `--redact` (`fetch-depth: 0`, zero GitHub API calls), isolated so findings never hide downstream compliance feedback |
+| `security-compliance` | Compliance, Parity & Workflow Linting | `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run citations:gate`, `npm run citations:statutory`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run qa:ci-parity`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `npm run jargon:gate -- --dir .`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Shallow-checkout execution of all 14 mechanical compliance, test-script, link, citation, statutory-citation, spec, Mermaid, reachability, CI-parity, env-name, governance, jargon, and workflow syntax/security linting gates |
 | `a11y-audit` | Accessibility Audit | `node scripts/qa/a11y-ci-audit.mjs` | Playwright + `@axe-core/playwright` WCAG 2.2 AA audit across 14 public and guest routes |
 | `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
 
-**Composite action note:** `.github/actions/setup-node-npm/action.yml` and
-`.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
-Node/npm setup and lint/typecheck gate definitions cannot drift between workflows.
+**Composite action note:** `.github/actions/setup-node-npm/action.yml`,
+`.github/actions/setup-gitleaks/action.yml`, and `.github/actions/run-gates/action.yml`
+are consumed by `.github/workflows/ci.yml` so Node/npm setup, pinned Gitleaks CLI
+installation, and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
 SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
@@ -88,7 +90,7 @@ before merge. For local workflow verification (mirroring `jobs.security-complian
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
 `npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
-`ci.yml` (`secret-scan`, `security-compliance`, lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
+`ci.yml` (`secret-scan` via `./.github/actions/setup-gitleaks` and `scripts/quality/security-gate.sh`, `security-compliance`, lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
 but is **not** a PR-time gate — there is no
 `.github/workflows/security.yml` in this repository. PR-time security enforcement comes from
 `ci.yml`'s `secret-scan` and `security-compliance` jobs plus the local `npm run security:gate` and `npm run security:scan` (gitleaks whole-history).
@@ -180,7 +182,7 @@ git checkout --theirs package-lock.json && npm install --package-lock-only && np
 
 ### Clearing historical secret-scan failures
 
-Secret scanners (`GitGuardian Security Checks` and CI `jobs.secret-scan` via `scripts/quality/security-gate.sh --range`) inspect the full `base..head` commit history of a PR. If an earlier commit on a feature branch introduced a flagged fixture or token, a follow-up fix commit alone will not clear the scan. Recreate the PR on a fresh branch from `origin/master` carrying only the cleaned diff (without force-pushing protected history or weakening secret scanning) and close the superseded PR with a link to the replacement.
+Secret scanners (`GitGuardian Security Checks` and CI `jobs.secret-scan` via `scripts/quality/security-gate.sh --range` and the pinned `gitleaks` CLI) inspect the full `base..head` commit history of a PR. If an earlier commit on a feature branch introduced a flagged fixture or token, a follow-up fix commit alone will not clear the scan. Recreate the PR on a fresh branch from `origin/master` carrying only the cleaned diff (without force-pushing protected history or weakening secret scanning) and close the superseded PR with a link to the replacement.
 
 ## Tracked-file caveat
 

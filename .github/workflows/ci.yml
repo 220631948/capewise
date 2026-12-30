@@ -19,8 +19,8 @@
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
-#   - jobs.secret-scan (pinned SHA-256-verified gitleaks CLI + scripts/quality/security-gate.sh commit-history and working-tree scans, fetch-depth: 0, zero GitHub API calls)
-#   - jobs.security-compliance (compliance, conflict markers, test scripts, doc links, citations, specs, mermaid, reachability, ci-parity, env-names, governance, jargon, workflow lint)
+#   - jobs.secret-scan (pinned SHA-256-verified gitleaks CLI via ./.github/actions/setup-gitleaks + scripts/quality/security-gate.sh commit-history and working-tree scans, fetch-depth: 0, zero GitHub API calls)
+#   - jobs.security-compliance (compliance, conflict markers, test scripts, doc links, citations, statutory citations, specs, mermaid, reachability, ci-parity, env-names, governance, jargon, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
@@ -29,7 +29,8 @@
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
-#   - gitleaks@8.30.1 (SHA-256-verified release archive via scripts/quality/security-gate.sh)
+#   - ./.github/actions/setup-gitleaks (pinned gitleaks CLI v8.30.1, SHA-256 verified)
+#   - scripts/quality/security-gate.sh (git-history + working-tree secret scans with .gitleaks.toml and --redact)
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
 #   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
@@ -72,11 +73,12 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
-#   - 2026-12-28: replaced gitleaks/gitleaks-action with a dedicated blocking `secret-scan` job
-#     installing a pinned SHA-256-verified gitleaks CLI (v8.30.1) and invoking
-#     scripts/quality/security-gate.sh for both commit-history and working-tree scans with zero
-#     GitHub API calls; dropped fetch-depth: 0 from security-compliance so all 13 remaining
-#     compliance, parity, and workflow-linting checks always run in parallel.
+#   - 2026-12-28: replaced `gitleaks/gitleaks-action` with the pinned, SHA-256-verified
+#     `./.github/actions/setup-gitleaks` composite action and `scripts/quality/security-gate.sh`
+#     (`--range` for PR/merge_group/push commits with `--full` fallback, plus `--dir .` working-tree
+#     scan) isolated in a dedicated blocking `secret-scan` job with `fetch-depth: 0` and zero GitHub
+#     API calls; dropped `fetch-depth: 0` from `security-compliance` so all 14 remaining compliance,
+#     statutory-citation, parity, and workflow-linting checks always run in parallel.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -117,6 +119,9 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      - name: Verify DMS 2015 statutory schedule schema
+        run: npm run qa:dms-schedule
+
       - name: Run ESLint and TypeScript typecheck
         uses: ./.github/actions/run-gates
 
@@ -128,6 +133,9 @@ jobs:
 
       - name: Verify lazy chunk boundaries
         run: npm run qa:lazy-chunks
+
+      - name: Verify MapLibre worker parity
+        run: npm run qa:maplibre-worker
 
   tests:
     name: Tests (shard ${{ matrix.shard }}/4)
@@ -191,21 +199,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install pinned Gitleaks CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          GITLEAKS_VERSION="8.30.1"
-          GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-          GITLEAKS_ARCHIVE="$(mktemp /tmp/gitleaks.XXXXXX.tar.gz)"
-          GITLEAKS_TMPDIR="$(mktemp -d /tmp/gitleaks-bin.XXXXXX)"
-          trap 'rm -rf "$GITLEAKS_ARCHIVE" "$GITLEAKS_TMPDIR"' EXIT
-          curl -sSfL -o "$GITLEAKS_ARCHIVE" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          printf '%s  %s\n' "$GITLEAKS_SHA256" "$GITLEAKS_ARCHIVE" | sha256sum -c -
-          tar -xzf "$GITLEAKS_ARCHIVE" -C "$GITLEAKS_TMPDIR" gitleaks
-          sudo install -m 0755 "$GITLEAKS_TMPDIR/gitleaks" /usr/local/bin/gitleaks
-          gitleaks version
+      - name: Setup pinned Gitleaks CLI
+        uses: ./.github/actions/setup-gitleaks
 
       # Commit-history secret scan via scripts/quality/security-gate.sh (.gitleaks.toml + --redact)
       # with zero GitHub REST API calls. Event SHAs are passed through env vars to avoid
@@ -289,6 +284,11 @@ jobs:
       # unresolved heading-name citations.
       - name: Verify citation integrity
         run: npm run citations:gate
+
+      # Statutory citation integrity. Fails on out-of-range or unallowlisted MPBL
+      # section references and banned statutory claims in PermitWise services.
+      - name: Verify PermitWise statutory citations
+        run: npm run citations:statutory
 
       - name: Verify specification suite
         run: npm run docs:specs
