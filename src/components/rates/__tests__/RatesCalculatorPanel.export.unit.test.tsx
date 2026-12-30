@@ -523,4 +523,177 @@ describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
       dom.window.close();
     }
   });
+
+  it('fills erfInput and suburbInput via street-address autocomplete, triggers handleErfLookup, and preserves manual fallback on 503', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevFetch = globalThis.fetch;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    let addressUnavailable = false;
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+
+      if (url.includes('/api/commercial/lookup/address')) {
+        if (addressUnavailable) {
+          return new Response(
+            JSON.stringify({ code: 'COCT_CADASTRE_UNAVAILABLE', error: 'Unavailable' }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C01600070000432100000',
+                erfNumber: '4321',
+                suburb: 'GARDENS',
+                address: '12 KLOOF NEK ROAD, GARDENS',
+                zoning: 'Single Residential 1',
+                extentM2: 520,
+                coordinates: [18.409, -33.931],
+                source: 'coct-property-featureserver',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            sg26Code: 'C01600070000432100000',
+            erfNumber: '4321',
+            suburb: 'GARDENS',
+            municipality: 'City of Cape Town',
+            extentM2: 520,
+            zoning: 'Single Residential 1',
+            address: '12 KLOOF NEK ROAD, GARDENS',
+            coordinates: [18.409, -33.931],
+            source: 'coct-property-featureserver',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.startsWith('/api/suburbs')) {
+        return new Response(
+          JSON.stringify({
+            suburbs: [
+              {
+                suburb: 'GARDENS',
+                medianValueZar: 5_200_000,
+                zarPerSqm: 28000,
+                propertyCount: 410,
+                valueChangePct: 11,
+                provenanceBadge: 'CoCT GV2025',
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 10,
+            totalPages: 1,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPanel } = await import('@/components/rates/RatesCalculatorPanel');
+
+    const container = dom.window.document.getElementById('root')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(RatesCalculatorPanel, { variant: 'editorial' })
+          )
+        );
+      });
+
+      const addressInput = container.querySelector(
+        '#rates-street-address-input'
+      ) as HTMLInputElement | null;
+      const erfInput = container.querySelector('#rates-erf-input') as HTMLInputElement | null;
+      const suburbInput = container.querySelector('#rates-suburb-input') as HTMLInputElement | null;
+      assert.ok(addressInput && erfInput && suburbInput, 'address, erf, and suburb inputs must render');
+
+      await act(async () => {
+        setNativeValue(addressInput, '12 Kloof Nek');
+        await new Promise((r) => setTimeout(r, 360));
+      });
+
+      const option = container.querySelector('[role="option"]') as HTMLLIElement | null;
+      assert.ok(option, 'autocomplete must render matching address option');
+
+      await act(async () => {
+        option.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 50));
+      });
+
+      assert.strictEqual(erfInput.value, '4321', 'selecting address must fill erfInput');
+      assert.strictEqual(suburbInput.value, 'GARDENS', 'selecting address must fill suburbInput');
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/commercial/lookup/erf?erfNumber=4321&suburb=GARDENS')),
+        'selecting address must automatically invoke handleErfLookup'
+      );
+      assert.ok(
+        (container.textContent || '').includes('12 KLOOF NEK ROAD, GARDENS'),
+        'resolved parcel card must display selected address'
+      );
+
+      // Verify 503 on address lookup renders alert while manual erf input remains editable
+      addressUnavailable = true;
+      await act(async () => {
+        setNativeValue(addressInput, '99 Main Road');
+        await new Promise((r) => setTimeout(r, 360));
+      });
+      const alertEl = container.querySelector('[role="alert"]');
+      assert.ok(alertEl, '503 address lookup must show accessible alert');
+      assert.match(alertEl.textContent || '', /temporarily unavailable/i);
+
+      await act(async () => {
+        setNativeValue(erfInput, '7890');
+      });
+      assert.strictEqual(erfInput.value, '7890', 'manual erf input must stay editable after 503');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

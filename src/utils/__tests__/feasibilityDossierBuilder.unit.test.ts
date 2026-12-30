@@ -35,6 +35,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation alongside extraction of feasibilityDossierBuilder.ts.
+ *   - 2026-12-29: Updated unresolved-zone fixture from MU3 to MU9 after MU3 became a canonical DMS 2015 zone.
  * ============================================================
  */
 
@@ -225,7 +226,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       sg26Code: 'ERF-1029',
       suburb: 'Claremont',
       extentM2: 540,
-      zoningCode: 'MU3',
+      zoningCode: 'MU9',
       municipalValuationZar: 2850000,
       profile: 'TIER_1_FACTUAL',
       generatedAt: FIXED_TIMESTAMP,

@@ -9,7 +9,7 @@
  * RESPONSIBILITIES:
  *   - Set WCAG 2.2 SC 2.4.2 page title via useRouteMeta({ title })
  *   - Parse val, cat, meter, erf, suburb, and autosave query parameters
- *   - Render RatesCalculatorPanel with variant="workspace" using surface-50..900 tokens
+ *   - Render RatesCalculatorPanel with variant="workspace" using semantic workspace tokens
  *   - Strip autosave=1 from the URL via replace navigation after one-time snapshot save
  *   - Sync calculator edits back to URL search parameters without re-triggering autosave
  *   - Provide quick links to related workspace tools (/app/map, /app/appeals)
@@ -33,13 +33,15 @@
  *   Output: Workspace rates calculator with localStorage snapshot persistence
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated legacy surface-* utilities to semantic workspace tokens
+ *     (bg-canvas, bg-elevated, bg-muted, text-fg-*, border-border-*) for ui:tokens parity.
  *   - 2026-12-28: Added useRouteMeta({ title }) for WCAG 2.2 SC 2.4.2 page title
  *     compliance and scripts/route-meta-coverage.static.test.ts parity.
  *   - 2026-12-28: Created protected /app/rates workspace route with URL snapshot
  *     handoff to resolve the /rates sign-in redirect loop.
  *
  * AI AGENT NOTES:
- *   - Use only workspace surface-50..900 tokens on this authenticated route.
+ *   - Use only semantic workspace tokens (bg-canvas/bg-elevated/bg-muted/text-fg-*) on this authenticated route.
  *   - Keep all rates formulas delegated to RatesCalculatorPanel / computeCoctRates().
  * ============================================================
  */
@@ -115,18 +117,18 @@ export const AppRatesPage: React.FC = () => {
   );
 
   return (
-    <div className="min-h-full bg-surface-50 text-surface-900 py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-full bg-canvas text-fg-primary py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-surface-200 pb-5">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-surface-200 bg-surface-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary-600">
+            <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-muted px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary-600">
               <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Workspace Rates Calculator · FY2026/27</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-surface-900">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-fg-primary">
               Municipal Rates Calculator
             </h1>
-            <p className="text-sm text-surface-600 max-w-2xl">
+            <p className="text-sm text-fg-secondary max-w-2xl">
               Estimate City of Cape Town FY2026/27 post-SAPOA property rates, compare saved
               valuation snapshots, and export CSV or PDF schedules from your workspace.
             </p>
@@ -135,14 +137,14 @@ export const AppRatesPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/app/map"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-300 bg-surface-50 px-3.5 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-elevated px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <MapIcon className="h-4 w-4 text-primary-600" aria-hidden="true" />
               <span>Interactive Map</span>
             </Link>
             <Link
               to="/app/appeals"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-300 bg-surface-50 px-3.5 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-elevated px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Scale className="h-4 w-4 text-primary-600" aria-hidden="true" />
               <span>Valuation Appeals</span>
