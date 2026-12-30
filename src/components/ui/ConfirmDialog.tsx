@@ -39,6 +39,9 @@
  *     hover:bg-red-500 (raw red, not in the token system) to bg-state-error /
  *     text-surface-50 / hover:bg-state-error/90 so it uses only sanctioned
  *     design tokens and flips correctly in dark mode.
+ *   - 2026-12-29: Added optional fallbackFocusRef for detached openers, preserved
+ *     opener restoration when custom onCloseAutoFocus does not preventDefault,
+ *     and prevented synchronous close while async onConfirm settles.
  *   - 2026-12-21: Destructive action text migrated to semantic text-fg-on-primary.
  *
  * AI AGENT NOTES:
@@ -68,9 +71,10 @@ interface ConfirmDialogProps {
   cancelText?: string;
   variant?: "default" | "destructive";
   isLoading?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel?: () => void;
   onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof AlertDialogContent>["onCloseAutoFocus"];
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function ConfirmDialog({
@@ -85,11 +89,18 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   onCloseAutoFocus,
+  fallbackFocusRef,
 }: ConfirmDialogProps) {
   const openerRef = React.useRef<HTMLElement | null>(null);
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isLoading) return;
+        onOpenChange(nextOpen);
+      }}
+    >
       <AlertDialogContent
         aria-busy={isLoading}
         onOpenAutoFocus={() => {
@@ -99,11 +110,18 @@ export function ConfirmDialog({
         onCloseAutoFocus={(event) => {
           if (onCloseAutoFocus) {
             onCloseAutoFocus(event);
-            return;
+            if (event.defaultPrevented) {
+              return;
+            }
           }
           if (openerRef.current?.isConnected) {
             event.preventDefault();
             openerRef.current.focus({ preventScroll: true });
+            return;
+          }
+          if (fallbackFocusRef?.current?.isConnected) {
+            event.preventDefault();
+            fallbackFocusRef.current.focus({ preventScroll: true });
           }
         }}
       >
@@ -130,7 +148,13 @@ export function ConfirmDialog({
                 e.preventDefault();
                 return;
               }
-              onConfirm();
+              const result = onConfirm();
+              // If onConfirm returns a Promise (async action), prevent Radix from auto-closing
+              // so the dialog remains open with isLoading until the async mutation settles.
+              if (result && typeof (result as Promise<unknown>).then === "function") {
+                e.preventDefault();
+                return;
+              }
               // If not controlled by external isLoading state, close the dialog immediately.
               // When isLoading is true, the dialog remains open displaying the spinner until loading completes.
               if (!isLoading) {

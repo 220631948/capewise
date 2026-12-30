@@ -59,9 +59,10 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -252,7 +253,21 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
     });
   };
 
+  const compareScenarioButtonRef = useRef<HTMLButtonElement>(null);
+  const pinnedScenarioIds = useMemo(
+    () => pinnedScenarios.map((pin) => pin.id),
+    [pinnedScenarios],
+  );
+  const {
+    registerItemRef: registerPinRef,
+    focusAfterDelete: focusAfterPinDelete,
+  } = useListDeletionFocus({
+    itemKeys: pinnedScenarioIds,
+    fallbackRef: compareScenarioButtonRef,
+  });
+
   const handleRemovePinnedScenario = (pinId: string) => {
+    focusAfterPinDelete(pinId);
     setPinnedScenarios((prev) => prev.filter((item) => item.id !== pinId));
   };
 
@@ -768,6 +783,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              ref={compareScenarioButtonRef}
               type="button"
               variant="outline"
               size="sm"
@@ -916,6 +932,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   </td>
                   <td className="py-2.5 px-3 text-right">
                     <button
+                      ref={registerPinRef(pin.id)}
                       type="button"
                       onClick={() => handleRemovePinnedScenario(pin.id)}
                       aria-label={`Remove ${pin.label}`}
