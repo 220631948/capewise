@@ -33,6 +33,7 @@
  *   - Middleware stays in server.ts; these tests exercise handlers alone.
  *   - 2026-12-24: Added areaSummary cache hit/stale overwrite, parallel AbortSignal,
  *     CoCT failure isolation, early quota short-circuit, and latency benchmark tests.
+ *   - 2026-12-29: Mounted express-rate-limit on withGeminiMockServer routes to satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Error strings are contract-bearing; do not reword them to fix a test.
@@ -47,7 +48,11 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { Timestamp } from 'firebase-admin/firestore';
-import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
+import {
+  createGeminiHandler,
+  createSpatialAnalyzeHandler,
+  type GeminiRouteDependencies,
+} from './geminiRoutes.ts';
 
 const realFetch = globalThis.fetch;
 const originalKey = process.env.GEMINI_API_KEY;
@@ -1215,4 +1220,277 @@ test('chat and insights stream SSE frames and terminal [DONE] when payload.strea
   );
 });
 
+async function withGeminiMockServer(
+  opts: {
+    fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
+    geminiTimeoutMs?: number;
+    captureException?: GeminiRouteDependencies['captureException'];
+    captureMessage?: GeminiRouteDependencies['captureMessage'];
+  },
+  run: (base: string) => Promise<void>,
+) {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    return opts.fetchImpl(url, init);
+  }) as typeof fetch;
+
+  const deps: GeminiRouteDependencies = {
+    adminAuth,
+    geminiTimeoutMs: opts.geminiTimeoutMs ?? 500,
+    captureException: opts.captureException,
+    captureMessage: opts.captureMessage,
+  };
+
+  const geminiMockTestLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/gemini', geminiMockTestLimiter, createGeminiHandler(deps));
+  app.post('/api/spatial-analyze', geminiMockTestLimiter, createSpatialAnalyzeHandler(deps));
+
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = localServer.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    await run(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    localServer.close();
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+}
+
+test('gemini chat with enableSearch selects valid gemini-2.5-flash model (not gemini-3.5-flash)', async () => {
+  const requestedUrls: string[] = [];
+
+  await withGeminiMockServer(
+    {
+      fetchImpl: async (url) => {
+        requestedUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: 'Search-grounded answer' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer valid-token',
+        },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'Latest zoning news',
+            prompt: 'Latest zoning news in Cape Town',
+            enableSearch: true,
+          },
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.text, 'Search-grounded answer');
+      assert.equal(requestedUrls.length, 1);
+      assert.match(requestedUrls[0], /models\/gemini-2\.5-flash:/);
+      assert.doesNotMatch(requestedUrls[0], /gemini-3\.5-flash/);
+    },
+  );
+});
+
+test('gemini parseQuery returns 504 on timeout and reports exception to Sentry', async () => {
+  const capturedExceptions: unknown[] = [];
+
+  await withGeminiMockServer(
+    {
+      geminiTimeoutMs: 30,
+      captureException: (err: unknown) => {
+        capturedExceptions.push(err);
+        return 'exc-id';
+      },
+      fetchImpl: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'parseQuery',
+          payload: { query: 'commercial parcels in Sea Point' },
+        }),
+      });
+      assert.equal(res.status, 504);
+      const body = await res.json();
+      assert.equal(body.text, null);
+      assert.equal(body.fallback, true);
+      assert.match(body.error, /timed out/i);
+      assert.equal(capturedExceptions.length, 1);
+    },
+  );
+});
+
+test('gemini returns 502 with sanitized error on non-429/non-503 upstream failure and reports to Sentry', async () => {
+  const capturedExceptions: unknown[] = [];
+  const capturedMessages: string[] = [];
+
+  await withGeminiMockServer(
+    {
+      captureException: (err: unknown) => {
+        capturedExceptions.push(err);
+        return 'exc-id';
+      },
+      captureMessage: (msg: string) => {
+        capturedMessages.push(msg);
+        return 'msg-id';
+      },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 500, message: 'Internal Google secret backend 10.1.2.3' } }),
+          { status: 500, headers: { 'content-type': 'application/json' } },
+        ),
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'parseQuery',
+          payload: { query: 'residential erven in Retreat' },
+        }),
+      });
+      assert.equal(res.status, 502);
+      const body = await res.json();
+      assert.equal(body.text, null);
+      assert.equal(body.fallback, true);
+      assert.doesNotMatch(body.error, /10\.1\.2\.3|secret backend/i);
+      assert.equal(capturedExceptions.length, 1);
+      assert.equal(capturedMessages.length, 0);
+    },
+  );
+});
+
+test('gemini reports 429 quota exceeded to Sentry via captureMessage and returns 429', async () => {
+  const capturedMessages: string[] = [];
+
+  await withGeminiMockServer(
+    {
+      captureMessage: (msg: string) => {
+        capturedMessages.push(msg);
+        return 'msg-id';
+      },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        ),
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'parseQuery',
+          payload: { query: 'industrial erven' },
+        }),
+      });
+      assert.equal(res.status, 429);
+      const body = await res.json();
+      assert.equal(body.isQuotaExceeded, true);
+      assert.equal(body.fallback, true);
+      assert.equal(capturedMessages.length, 1);
+    },
+  );
+});
+
+test('spatial-analyze enforces timeout with 504 fallback JSON and reports to Sentry', async () => {
+  const capturedExceptions: unknown[] = [];
+
+  await withGeminiMockServer(
+    {
+      geminiTimeoutMs: 30,
+      captureException: (err: unknown) => {
+        capturedExceptions.push(err);
+        return 'exc-id';
+      },
+      fetchImpl: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Analyse zoning constraints in Retreat' }),
+      });
+      assert.equal(res.status, 504);
+      const body = await res.json();
+      assert.equal(body.analysis, null);
+      assert.equal(body.fallback, true);
+      assert.match(body.error, /timed out/i);
+      assert.equal(capturedExceptions.length, 1);
+    },
+  );
+});
+
+test('spatial-analyze returns 502 sanitized fallback JSON on upstream failure and reports to Sentry', async () => {
+  const capturedExceptions: unknown[] = [];
+
+  await withGeminiMockServer(
+    {
+      captureException: (err: unknown) => {
+        capturedExceptions.push(err);
+        return 'exc-id';
+      },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ error: { code: 500, message: 'raw upstream internal stack' } }),
+          { status: 500, headers: { 'content-type': 'application/json' } },
+        ),
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Analyse zoning constraints in Retreat' }),
+      });
+      assert.equal(res.status, 502);
+      const body = await res.json();
+      assert.equal(body.analysis, null);
+      assert.equal(body.fallback, true);
+      assert.equal(body.error, 'Failed to synthesize geospatial text analysis');
+      assert.doesNotMatch(body.error, /raw upstream internal stack/i);
+      assert.equal(capturedExceptions.length, 1);
+    },
+  );
+});
 

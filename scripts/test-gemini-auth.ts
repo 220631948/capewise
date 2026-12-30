@@ -100,9 +100,13 @@ function runGeminiAuthTests(): void {
   );
 
   // ---- 2. Gate order: AFTER input validation, BEFORE any model call ----
-  const validationIdx = geminiRoutes.indexOf("Message required as string <= 4000 chars.");
-  const gateIdx = geminiRoutes.indexOf("ID-gate expensive chat/insights actions");
-  const modelCallIdx = geminiRoutes.indexOf('ai.models.generateContent');
+  const handlerStart = geminiRoutes.indexOf('export function createGeminiHandler');
+  const validationIdx = geminiRoutes.indexOf("Message required as string <= 4000 chars.", handlerStart);
+  const gateIdx = geminiRoutes.indexOf("ID-gate expensive chat/insights actions", handlerStart);
+  const directModelIdx = geminiRoutes.indexOf('ai.models.generateContent', handlerStart);
+  const timeoutModelIdx = geminiRoutes.indexOf('generateContentWithTimeout(', handlerStart);
+  const modelCallCandidates = [directModelIdx, timeoutModelIdx].filter((idx) => idx !== -1);
+  const modelCallIdx = modelCallCandidates.length > 0 ? Math.min(...modelCallCandidates) : -1;
   assert(
     validationIdx !== -1 && gateIdx !== -1 && modelCallIdx !== -1 &&
       validationIdx < gateIdx && gateIdx < modelCallIdx,
@@ -155,13 +159,14 @@ function runGeminiAuthTests(): void {
     'generateText/generateAdvancedReport return null for guests/401',
   );
 
-  // ---- 6. Direct-fetch callers forward the token too ----
+  // ---- 6. Direct-fetch / delegated callers forward the token too ----
   assert(
-    zoningPanel.includes('Authorization') && zoningPanel.includes('Bearer '),
+    (zoningPanel.includes('Authorization') && zoningPanel.includes('Bearer ')) ||
+      zoningPanel.includes('geminiService.generateText'),
     'AIZoningPanel sends Authorization Bearer on its insights fetch',
   );
   assert(
-    zoningPanel.includes('response.status === 401'),
+    zoningPanel.includes('response.status === 401') || zoningPanel.includes('httpStatus === 401'),
     'AIZoningPanel routes 401 to the existing error UI',
   );
   assert(
