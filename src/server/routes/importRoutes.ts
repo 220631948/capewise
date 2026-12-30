@@ -47,6 +47,12 @@
  *     columnMapping, fileName, createdAt, updatedAt }
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added opt-in `?view=summary` polling mode to
+ *     GET /api/import/:jobId/status, skipped Firestore `rows` subcollection
+ *     reads on summary cache misses, cached terminal hydrated Firestore jobs
+ *     in a per-router read-through cache, and stripped unused
+ *     `geometry.coordinates` from `enrichedRows` while preserving full GeoJSON
+ *     in `imported_geojson`.
  *   - 2026-12-29: Replaced process-local stagedGisUploads and importJobs Maps with
  *     tenant-scoped Firestore collections (gis_staged_uploads with chunked payloads
  *     and import_jobs) with TTL expiration, fixed executeGisImportJob adminApp check,
@@ -116,6 +122,14 @@ interface ImportErrorRow {
   status?: 'failed' | 'ambiguous';
 }
 
+interface CompactEnrichedRowGeometry {
+  type: GeoJSON.Geometry['type'];
+}
+
+type CompactEnrichedRowResult = Omit<EnrichedRowResult, 'geometry'> & {
+  geometry: CompactEnrichedRowGeometry | null;
+};
+
 interface ImportJob {
   jobId: string;
   ownerId: string;
@@ -127,13 +141,15 @@ interface ImportJob {
   ambiguousCount: number;
   failedCount: number;
   errorRows: ImportErrorRow[];
-  enrichedRows: EnrichedRowResult[];
+  enrichedRows: CompactEnrichedRowResult[];
   resultLayerId: string | null;
   warning: string | null;
   columnMapping: ImportColumnMapping | null;
   fileName: string | null;
   createdAt: number;
   updatedAt: number;
+  cachedAt?: number;
+  expiresAtMs?: number | null;
 }
 
 export interface ImportRouteDependencies {
@@ -185,6 +201,15 @@ function normalizeColumnMapping(mapping: ImportColumnMapping | null | undefined)
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
+function compactEnrichedRowGeometry(
+  row: EnrichedRowResult | CompactEnrichedRowResult,
+): CompactEnrichedRowResult {
+  return {
+    ...row,
+    geometry: row.geometry ? { type: row.geometry.type } : null,
+  };
+}
+
 function chunkJsonItems<T>(items: T[], maxItemsPerChunk: number, maxChunkBytes: number): T[][] {
   const chunks: T[][] = [];
   let current: T[] = [];
@@ -210,7 +235,7 @@ function chunkJsonItems<T>(items: T[], maxItemsPerChunk: number, maxChunkBytes: 
   return chunks;
 }
 
-function chunkEnrichedRows(rows: EnrichedRowResult[]): EnrichedRowResult[][] {
+function chunkEnrichedRows(rows: CompactEnrichedRowResult[]): CompactEnrichedRowResult[][] {
   return chunkJsonItems(rows, IMPORT_JOB_ROWS_PER_CHUNK, IMPORT_JOB_CHUNK_MAX_BYTES);
 }
 
@@ -298,7 +323,11 @@ function serializeJobSummary(job: Pick<
   };
 }
 
-function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: EnrichedRowResult[]): ImportJob {
+function hydrateJobFromDoc(
+  docId: string,
+  data: Record<string, unknown>,
+  enrichedRows: CompactEnrichedRowResult[],
+): ImportJob {
   const statusRaw = typeof data.status === 'string' ? data.status : 'completed';
   const status: ImportJob['status'] =
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
@@ -610,6 +639,7 @@ async function loadImportJobFromFirestore(
   db: import('firebase-admin/firestore').Firestore,
   jobId: string,
   callerTenantId: string,
+  options?: { includeRows?: boolean },
 ): Promise<ImportJob | null> {
   const jobDocRef = db.collection('import_jobs').doc(jobId);
   if (typeof jobDocRef.get !== 'function') return null;
@@ -625,31 +655,44 @@ async function loadImportJobFromFirestore(
     return null;
   }
 
-  const enrichedRows: EnrichedRowResult[] = [];
-  const rowsCol = jobDocRef.collection('rows');
-  if (typeof rowsCol.get === 'function') {
-    const rowsSnap = await rowsCol.get();
-    const sortedDocs = [...rowsSnap.docs].sort((a, b) => {
-      const idxA = Number((a.data()?.chunkIndex as number | undefined) ?? 0);
-      const idxB = Number((b.data()?.chunkIndex as number | undefined) ?? 0);
-      return idxA - idxB;
-    });
-    for (const chunkDoc of sortedDocs) {
-      const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
-      if (typeof chunkData?.rowsJson === 'string') {
-        try {
-          const parsed = JSON.parse(chunkData.rowsJson) as EnrichedRowResult[];
-          if (Array.isArray(parsed)) enrichedRows.push(...parsed);
-        } catch {
-          // Skip malformed chunk JSON rather than failing the whole read.
+  const includeRows = options?.includeRows ?? true;
+  const enrichedRows: CompactEnrichedRowResult[] = [];
+  if (includeRows) {
+    const rowsCol = jobDocRef.collection('rows');
+    if (typeof rowsCol.get === 'function') {
+      const rowsSnap = await rowsCol.get();
+      const sortedDocs = [...rowsSnap.docs].sort((a, b) => {
+        const idxA = Number((a.data()?.chunkIndex as number | undefined) ?? 0);
+        const idxB = Number((b.data()?.chunkIndex as number | undefined) ?? 0);
+        return idxA - idxB;
+      });
+      for (const chunkDoc of sortedDocs) {
+        const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
+        if (typeof chunkData?.rowsJson === 'string') {
+          try {
+            const parsed = JSON.parse(chunkData.rowsJson) as Array<EnrichedRowResult | CompactEnrichedRowResult>;
+            if (Array.isArray(parsed)) {
+              for (const row of parsed) {
+                enrichedRows.push(compactEnrichedRowGeometry(row));
+              }
+            }
+          } catch {
+            // Skip malformed chunk JSON rather than failing the whole read.
+          }
+        } else if (Array.isArray(chunkData?.rows)) {
+          for (const row of chunkData.rows as Array<EnrichedRowResult | CompactEnrichedRowResult>) {
+            enrichedRows.push(compactEnrichedRowGeometry(row));
+          }
         }
-      } else if (Array.isArray(chunkData?.rows)) {
-        enrichedRows.push(...(chunkData.rows as EnrichedRowResult[]));
       }
     }
   }
 
-  return hydrateJobFromDoc(snap.id, data, enrichedRows);
+  const hydrated = hydrateJobFromDoc(snap.id, data, enrichedRows);
+  if (expiresAtMs !== null) {
+    hydrated.expiresAtMs = expiresAtMs;
+  }
+  return hydrated;
 }
 
 export function createImportRouter(deps: ImportRouteDependencies): Router {
@@ -722,6 +765,19 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     req.file = undefined;
   }
 
+  // Read-through cache strictly for terminal (completed/failed) fully hydrated Firestore jobs.
+  const hydratedJobCache = new Map<string, ImportJob>();
+
+  // Evict expired terminal job cache entries periodically.
+  setInterval(() => {
+    const now = Date.now();
+    for (const [jobId, job] of hydratedJobCache.entries()) {
+      const lastActiveAt = job.cachedAt ?? job.updatedAt;
+      const ttlExpired = now - lastActiveAt > jobTtlMs;
+      const docExpired = job.expiresAtMs !== undefined && job.expiresAtMs !== null && job.expiresAtMs <= now;
+      if (ttlExpired || docExpired) hydratedJobCache.delete(jobId);
+    }
+  }, 5 * 60 * 1000).unref();
   const csvSchema = z.object({
     rows: z
       .array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))
@@ -764,11 +820,13 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // Sort errorRows by row number for deterministic reporting
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
       .filter((f): f is GeoJSON.Feature => f !== null);
+
+    // Strip unused geometry.coordinates from enrichedRows after building full GeoJSON features for imported_geojson.
+    job.enrichedRows = enrichedResults.map(compactEnrichedRowGeometry);
 
     // ---- Phase 2: persist matched parcels (tenant-scoped Firestore layer) ----
     const db = getPersistenceDb();
@@ -1054,11 +1112,13 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     );
 
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
       .filter((f): f is GeoJSON.Feature => f !== null);
+
+    // Strip unused geometry.coordinates from enrichedRows after building full GeoJSON features for imported_geojson.
+    job.enrichedRows = enrichedResults.map(compactEnrichedRowGeometry);
 
     const db = getPersistenceDb();
     if (!db) {
@@ -1559,13 +1619,39 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     const { jobId } = req.params;
     const normalizedId = Array.isArray(jobId) ? jobId[0] : jobId;
+    const viewParam = Array.isArray(req.query.view) ? req.query.view[0] : req.query.view;
+    const isSummaryView = viewParam === 'summary';
     const callerTenantId = identity.tenantId || identity.uid;
+    const cachedJob = hydratedJobCache.get(normalizedId);
+    if (cachedJob) {
+      const now = Date.now();
+      const lastActiveAt = cachedJob.cachedAt ?? cachedJob.updatedAt;
+      const ttlExpired = now - lastActiveAt > jobTtlMs;
+      const docExpired = cachedJob.expiresAtMs !== undefined && cachedJob.expiresAtMs !== null && cachedJob.expiresAtMs <= now;
+      if (ttlExpired || docExpired) {
+        hydratedJobCache.delete(normalizedId);
+      } else {
+        if (cachedJob.tenantId !== callerTenantId) {
+          return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+        }
+        return res.json(isSummaryView ? serializeJobSummary(cachedJob) : serializeJob(cachedJob));
+      }
+    }
 
     const db = getPersistenceDb();
     if (db) {
       try {
-        const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId);
+        const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId, {
+          includeRows: !isSummaryView,
+        });
         if (persistedJob) {
+          if (isSummaryView) {
+            return res.json(serializeJobSummary(persistedJob));
+          }
+          // Cache fully hydrated terminal Firestore jobs in memory within jobTtlMs to avoid repeated chunk reads.
+          if (persistedJob.status === 'completed' || persistedJob.status === 'failed') {
+            hydratedJobCache.set(normalizedId, { ...persistedJob, cachedAt: Date.now() });
+          }
           return res.json(serializeJob(persistedJob));
         }
       } catch (err: unknown) {

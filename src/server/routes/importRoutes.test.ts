@@ -28,6 +28,8 @@
  *   Output: status codes + JSON bodies asserted against the contract
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit `any` assertions with typed test helpers
+ *     to keep ESLint warnings within the repository cap.
  *   - 2026-11-06: Created alongside importRoutes.ts.
  *   - Firestore db is stubbed as null; the POST returns 500 for the
  *     persistence path but validation (400) is tested first.
@@ -40,16 +42,74 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Server as HttpServer } from 'node:http';
+import type { App as AdminApp } from 'firebase-admin/app';
+import type { Firestore } from 'firebase-admin/firestore';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
 import { createProcessGeojsonHandler } from './processGeojsonRoute.ts';
 import { buildLayerTileCacheKey, setTileCacheEntry } from '../http/tileCache.ts';
 
+type AuthedRequest = express.Request & {
+  auth?: { identity: { uid: string; tenantId: string } };
+};
 
+interface EnrichedRowBody {
+  status: string;
+  erfNumber: string | null;
+  suburb: string | null;
+  zoningCode: string | null;
+  valuationZar: number | null;
+  verificationStatus: string;
+  provenance: string;
+  geometry: { type: string; coordinates?: unknown } | null;
+}
+
+interface ImportJobBody {
+  jobId: string;
+  status: string;
+  rowCount: number;
+  processedRows: number;
+  matchedCount: number;
+  ambiguousCount: number;
+  failedCount: number;
+  errorRows: Array<{ row: number; reason: string }>;
+  enrichedRows: EnrichedRowBody[];
+  resultLayerId: string | null;
+  columnMapping: Record<string, string> | null;
+}
+
+interface GisPreviewBody {
+  uploadId: string;
+  format: string;
+  totalFeatureCount: number;
+  validFeatureCount: number;
+}
+
+interface GisNormalizeBody {
+  format: string;
+  layerName: string;
+  validFeatureCount: number;
+  jobId: string | null;
+}
+
+interface PersistedLayerDoc {
+  tenantId: string;
+  ownerId: string;
+  status: string;
+  featuresReady: boolean;
+  featuresVersion: number;
+  featureCount: number;
+}
+
+interface PersistedFeatureDoc {
+  geometry: { type: string; coordinates: unknown };
+  feature: { geometry: { type: string; coordinates: unknown } };
+}
 
 const stubDeps = {
   getDb: () => null,
-  getAdminApp: () => ({ name: 'test', options: {} } as any),
+  getAdminApp: () => ({ name: 'test', options: {} } as unknown as AdminApp),
   enrichmentDeps: {
     queryParcelsByPoint: async () => [],
     queryZoningByPoint: async () => null,
@@ -61,14 +121,14 @@ function mountApp() {
   app.use(express.json());
   // Stub auth identity (normally provided by requireAuth() in server.ts).
   app.use((req, _res, next) => {
-    (req as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    (req as AuthedRequest).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
     next();
   });
   app.use(createImportRouter(stubDeps));
   return app;
 }
 
-let server: any;
+let server: HttpServer;
 let baseUrl = '';
 
 async function startServer(): Promise<string> {
@@ -78,7 +138,7 @@ async function startServer(): Promise<string> {
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   const addr = srv.address() as { port: number };
-  server = srv as any;
+  server = srv;
   baseUrl = `http://127.0.0.1:${addr.port}`;
   return baseUrl;
 }
@@ -195,13 +255,13 @@ test('GET /api/import/:jobId/status returns 404 for unknown job', async () => {
 
 test('POST /api/import/csv commits features subcollection BEFORE marking parent imported_geojson doc ready', async () => {
   const opLog: string[] = [];
-  let parentPayload: Record<string, any> | null = null;
-  const writtenFeatures: Array<{ docId: string; data: Record<string, any> }> = [];
+  let parentPayload: Record<string, unknown> | null = null;
+  const writtenFeatures: Array<{ docId: string; data: Record<string, unknown> }> = [];
 
   const mockDb = {
     collection: (name: string) => ({
       doc: (docId: string) => ({
-        set: async (data: Record<string, any>) => {
+        set: async (data: Record<string, unknown>) => {
           if (name === 'imported_geojson') {
             opLog.push(`parent:set:${name}/${docId}`);
             parentPayload = data;
@@ -217,9 +277,9 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
       }),
     }),
     batch: () => {
-      const ops: Array<{ colName: string; docId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; docId: string; data: Record<string, unknown> }> = [];
       return {
-        set: (ref: { __colName: string; __subDocId: string }, data: Record<string, any>) => {
+        set: (ref: { __colName: string; __subDocId: string }, data: Record<string, unknown>) => {
           ops.push({ colName: ref.__colName, docId: ref.__subDocId, data });
         },
         commit: async () => {
@@ -236,12 +296,12 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
   const persistApp = express();
   persistApp.use(express.json());
   persistApp.use((r, _res, next) => {
-    (r as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    (r as AuthedRequest).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
     next();
   });
   persistApp.use(
     createImportRouter({
-      getDb: () => mockDb as any,
+      getDb: () => mockDb as unknown as Firestore,
       getAdminApp: stubDeps.getAdminApp,
     }),
   );
@@ -289,7 +349,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
 });
 
 test('teardown: stop test server', async () => {
-  await new Promise<void>((resolve) => server.close(resolve));
+  await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
 // ============================================================================
@@ -475,7 +535,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   app.use((req, _res, next) => {
     const tenantHeader = req.headers['x-test-tenant'] as string | undefined;
     const uidHeader = req.headers['x-test-uid'] as string | undefined;
-    (req as any).auth = {
+    (req as AuthedRequest).auth = {
       identity: { uid: uidHeader || 'user-enrich', tenantId: tenantHeader || 'tenant-alpha' },
     };
     next();
@@ -483,7 +543,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
 
   app.use(
     createImportRouter({
-      getDb: () => fakeFs.db as any,
+      getDb: () => fakeFs.db as unknown as Firestore,
       getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 3,
@@ -585,7 +645,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     });
 
     assert.strictEqual(res.status, 200);
-    const body = (await res.json()) as any;
+    const body = (await res.json()) as ImportJobBody;
     assert.strictEqual(body.status, 'completed');
     assert.strictEqual(body.rowCount, 6);
     assert.strictEqual(body.processedRows, 6);
@@ -602,10 +662,10 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.strictEqual(addrRow.zoningCode, 'GR4');
     assert.strictEqual(addrRow.valuationZar, null, 'valuation must remain null when absent from CoCT register');
     assert.match(addrRow.provenance, /City of Cape Town Property FeatureServer/i);
-    assert.strictEqual(addrRow.geometry.type, 'Polygon');
+    assert.strictEqual(addrRow.geometry?.type, 'Polygon');
 
     // Verify Firestore layer tenant scoping
-    const persistedLayer = fakeFs.writtenLayers[body.resultLayerId] as any;
+    const persistedLayer = fakeFs.writtenLayers[body.resultLayerId] as PersistedLayerDoc;
     assert.strictEqual(persistedLayer.tenantId, 'tenant-alpha');
     assert.strictEqual(persistedLayer.ownerId, 'user-enrich');
     assert.strictEqual(fakeFs.writtenFeatures.length, 3);
@@ -633,17 +693,18 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       body: JSON.stringify({ rows: fiftyRows, async: true }),
     });
     assert.strictEqual(asyncRes.status, 202);
-    const asyncBody = (await asyncRes.json()) as any;
+    const asyncBody = (await asyncRes.json()) as { jobId: string };
     assert.ok(asyncBody.jobId);
 
     // Poll until completed
-    let finalStatus: any = null;
+    let finalStatus: ImportJobBody | null = null;
     for (let attempt = 0; attempt < 40; attempt++) {
       const pollRes = await fetch(`${url}/api/import/${asyncBody.jobId}/status`);
-      finalStatus = await pollRes.json();
+      finalStatus = (await pollRes.json()) as ImportJobBody;
       if (finalStatus.status === 'completed' || finalStatus.status === 'failed') break;
       await new Promise((r) => setTimeout(r, 25));
     }
+    assert.ok(finalStatus);
     assert.strictEqual(finalStatus.status, 'completed');
     assert.strictEqual(finalStatus.processedRows, 50);
     assert.strictEqual(finalStatus.matchedCount, 45);
@@ -676,7 +737,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       }),
     });
     assert.strictEqual(gisRes.status, 200);
-    const gisBody = (await gisRes.json()) as any;
+    const gisBody = (await gisRes.json()) as ImportJobBody;
     assert.strictEqual(gisBody.matchedCount, 2);
     assert.strictEqual(gisBody.failedCount, 0);
 
@@ -691,7 +752,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.strictEqual(gisBody.enrichedRows[1].verificationStatus, 'user-supplied');
     assert.strictEqual(gisBody.enrichedRows[1].zoningCode, null);
     assert.strictEqual(gisBody.enrichedRows[1].valuationZar, null);
-    assert.strictEqual(gisBody.enrichedRows[1].geometry.type, 'Polygon');
+    assert.strictEqual(gisBody.enrichedRows[1].geometry?.type, 'Polygon');
     assert.match(gisBody.enrichedRows[1].provenance, /outside CoCT cadastre coverage/i);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
@@ -708,7 +769,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       const tenantHeader = r.headers['x-test-tenant'] as string | undefined;
       const uidHeader = r.headers['x-test-uid'] as string | undefined;
       if (uidHeader !== 'UNAUTHENTICATED') {
-        (r as any).auth = {
+        (r as AuthedRequest).auth = {
           identity: { uid: uidHeader || 'user-alpha', tenantId: tenantHeader || 'tenant-alpha' },
         };
       }
@@ -716,7 +777,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     });
     app.use(
       createImportRouter({
-        getDb: () => fakeFs.db as any,
+        getDb: () => fakeFs.db as unknown as Firestore,
         getAdminApp: stubDeps.getAdminApp,
       }),
     );
@@ -750,7 +811,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       }),
     });
     assert.strictEqual(res1.status, 200);
-    const body1 = (await res1.json()) as any;
+    const body1 = (await res1.json()) as { jobId: string };
     alphaJob1Id = body1.jobId;
 
     // Verify chunked rows subcollection (65 rows with 50/chunk => 2 chunks)
@@ -772,7 +833,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       }),
     });
     assert.strictEqual(res2.status, 200);
-    alphaJob2Id = ((await res2.json()) as any).jobId;
+    alphaJob2Id = ((await res2.json()) as { jobId: string }).jobId;
 
     const resBeta = await fetch(`${first.url}/api/import/csv`, {
       method: 'POST',
@@ -787,7 +848,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       }),
     });
     assert.strictEqual(resBeta.status, 200);
-    betaJobId = ((await resBeta.json()) as any).jobId;
+    betaJobId = ((await resBeta.json()) as { jobId: string }).jobId;
   } finally {
     await new Promise<void>((resolve) => first.srv.close(() => resolve()));
   }
@@ -813,7 +874,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     // Status fallback after restart reconstructs all 65 chunked enrichedRows + columnMapping
     const statusRes = await fetch(`${restarted.url}/api/import/${alphaJob1Id}/status`);
     assert.strictEqual(statusRes.status, 200);
-    const hydrated = (await statusRes.json()) as any;
+    const hydrated = (await statusRes.json()) as ImportJobBody;
     assert.strictEqual(hydrated.jobId, alphaJob1Id);
     assert.strictEqual(hydrated.enrichedRows.length, 65);
     assert.strictEqual(hydrated.enrichedRows[0].erfNumber, '1000');
@@ -831,7 +892,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
 
 test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 features via chunked persistence without erfNumber attribute', async () => {
   const layerBatchSizes: number[] = [];
-  let layerParentDoc: Record<string, any> | null = null;
+  let layerParentDoc: Record<string, unknown> | null = null;
   const jobChunkDocs: Array<{ docId: string; rowCount: number }> = [];
   const stagedDocs: Record<string, Record<string, unknown>> = {};
   const stagedChunks: Record<string, Record<string, Record<string, unknown>>> = {};
@@ -841,7 +902,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
   const mockDb = {
     collection: (name: string) => ({
       doc: (docId: string) => ({
-        set: async (data: Record<string, any>) => {
+        set: async (data: Record<string, unknown>) => {
           if (name === 'imported_geojson') {
             layerParentDoc = data;
           } else if (name === 'gis_staged_uploads') {
@@ -887,10 +948,10 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
       }),
     }),
     batch: () => {
-      const ops: Array<{ colName: string; docId: string; subName: string; subDocId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; docId: string; subName: string; subDocId: string; data: Record<string, unknown> }> = [];
       const deletes: Array<{ colName: string; docId: string; subName: string; subDocId: string }> = [];
       return {
-        set: (ref: { __colName: string; __docId: string; __subName: string; __subDocId: string }, data: Record<string, any>) => {
+        set: (ref: { __colName: string; __docId: string; __subName: string; __subDocId: string }, data: Record<string, unknown>) => {
           ops.push({ colName: ref.__colName, docId: ref.__docId, subName: ref.__subName, subDocId: ref.__subDocId, data });
         },
         delete: (ref: { __colName: string; __docId: string; __subName: string; __subDocId: string }) => {
@@ -928,12 +989,12 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
   app.use((r, _res, next) => {
     const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-gis';
     const uid = (r.headers['x-test-uid'] as string) || 'user-gis';
-    (r as any).auth = { identity: { uid, tenantId: tenant } };
+    (r as AuthedRequest).auth = { identity: { uid, tenantId: tenant } };
     next();
   });
   app.use(
     createImportRouter({
-      getDb: () => mockDb as any,
+      getDb: () => mockDb as unknown as Firestore,
       getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 16,
@@ -958,7 +1019,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
         queryZoningByPoint: async () => ({
           type: 'Feature',
           properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4 (GR4)' },
-          geometry: null as any,
+          geometry: null as unknown as GeoJSON.Geometry,
         }),
       },
     }),
@@ -995,7 +1056,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
 
     const previewRes = await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: form });
     assert.strictEqual(previewRes.status, 200);
-    const preview = (await previewRes.json()) as any;
+    const preview = (await previewRes.json()) as GisPreviewBody;
     assert.ok(preview.uploadId);
     assert.strictEqual(preview.format, 'geojson');
     assert.strictEqual(preview.totalFeatureCount, 600);
@@ -1008,7 +1069,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
       body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
     });
     assert.strictEqual(enrichRes.status, 200);
-    const job = (await enrichRes.json()) as any;
+    const job = (await enrichRes.json()) as ImportJobBody;
     assert.strictEqual(job.status, 'completed');
     assert.strictEqual(job.rowCount, 600);
     assert.strictEqual(job.matchedCount, 600);
@@ -1022,9 +1083,10 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
     // Verify chunked Firestore persistence (>400 features split into 400 + 200 batches)
     assert.deepEqual(layerBatchSizes, [400, 200]);
     assert.ok(layerParentDoc);
-    assert.strictEqual((layerParentDoc as any).tenantId, 'tenant-gis');
-    assert.strictEqual((layerParentDoc as any).featuresReady, true);
-    assert.strictEqual((layerParentDoc as any).featureCount, 600);
+    const parentDoc = layerParentDoc as unknown as PersistedLayerDoc;
+    assert.strictEqual(parentDoc.tenantId, 'tenant-gis');
+    assert.strictEqual(parentDoc.featuresReady, true);
+    assert.strictEqual(parentDoc.featureCount, 600);
     assert.strictEqual(jobChunkDocs.reduce((sum, c) => sum + c.rowCount, 0), 600);
 
     // Verify tenant-scoped status polling
@@ -1045,7 +1107,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
   app.use((r, _res, next) => {
     const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-a';
     const uid = (r.headers['x-test-uid'] as string) || 'user-a';
-    (r as any).auth = { identity: { uid, tenantId: tenant } };
+    (r as AuthedRequest).auth = { identity: { uid, tenantId: tenant } };
     next();
   });
   app.use(
@@ -1076,7 +1138,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
 
     const res1 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form1 });
     assert.strictEqual(res1.status, 201);
-    const body1 = (await res1.json()) as any;
+    const body1 = (await res1.json()) as GisNormalizeBody;
     assert.strictEqual(body1.format, 'kml');
     assert.strictEqual(body1.layerName, 'My KML Overlay');
     assert.strictEqual(body1.validFeatureCount, 1);
@@ -1088,7 +1150,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     form2.append('file', new Blob([xxeKml], { type: 'application/xml' }), 'evil.kml');
     const res2 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form2 });
     assert.strictEqual(res2.status, 400);
-    const body2 = (await res2.json()) as any;
+    const body2 = (await res2.json()) as { error: { code: string } };
     assert.strictEqual(body2.error.code, 'UNSAFE_XML_ENTITY');
 
     // Third request from tenant-a hits per-tenant rate limit (429)
@@ -1306,6 +1368,244 @@ test('importRoutes CSV and GIS persistence immediately invalidate tileCache for 
     assert.strictEqual(tileCache[unrelatedKey], 'keep-value', 'unrelated layer cache must remain intact');
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('GET /api/import/:jobId/status?view=summary omits rows, skips Firestore rows subcollection on cache miss, caches full hydration, and strips enrichedRows geometry.coordinates while preserving imported_geojson geometries', async () => {
+  const jobDocs = new Map<string, Record<string, unknown>>();
+  const jobRowChunks = new Map<string, Map<string, Record<string, unknown>>>();
+  const persistedLayerFeatures = new Map<string, Array<Record<string, unknown>>>();
+
+  let parentGetCount = 0;
+  let rowsSubcollectionGetCount = 0;
+
+  const polygonGeom: GeoJSON.Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [18.410, -33.910],
+        [18.412, -33.910],
+        [18.412, -33.908],
+        [18.410, -33.908],
+        [18.410, -33.910],
+      ],
+    ],
+  };
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (docId: string) => ({
+        set: async (data: Record<string, unknown>) => {
+          if (name === 'import_jobs') {
+            jobDocs.set(docId, { ...data });
+          }
+        },
+        get: async () => {
+          if (name === 'import_jobs') {
+            parentGetCount += 1;
+            const found = jobDocs.get(docId);
+            return { id: docId, exists: Boolean(found), data: () => found };
+          }
+          return { id: docId, exists: false, data: () => undefined };
+        },
+        collection: (subName: string) => ({
+          doc: (subDocId: string) => ({
+            __colName: name,
+            __docId: docId,
+            __subName: subName,
+            __subDocId: subDocId,
+          }),
+          get: async () => {
+            if (name === 'import_jobs' && subName === 'rows') {
+              rowsSubcollectionGetCount += 1;
+              const chunks = jobRowChunks.get(docId);
+              const docs = chunks
+                ? Array.from(chunks.entries()).map(([id, data]) => ({ id, data: () => data }))
+                : [];
+              return { docs };
+            }
+            return { docs: [] };
+          },
+        }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<{ colName: string; docId: string; subName: string; subDocId: string; data: Record<string, unknown> }> = [];
+      return {
+        set: (
+          ref: { __colName: string; __docId: string; __subName: string; __subDocId: string },
+          data: Record<string, unknown>,
+        ) => {
+          ops.push({
+            colName: ref.__colName,
+            docId: ref.__docId,
+            subName: ref.__subName,
+            subDocId: ref.__subDocId,
+            data,
+          });
+        },
+        commit: async () => {
+          for (const op of ops) {
+            if (op.colName === 'import_jobs' && op.subName === 'rows') {
+              if (!jobRowChunks.has(op.docId)) jobRowChunks.set(op.docId, new Map());
+              jobRowChunks.get(op.docId)!.set(op.subDocId, { ...op.data });
+            } else if (op.colName === 'imported_geojson' && op.subName === 'features') {
+              if (!persistedLayerFeatures.has(op.docId)) persistedLayerFeatures.set(op.docId, []);
+              persistedLayerFeatures.get(op.docId)!.push({ ...op.data });
+            }
+          }
+        },
+      };
+    },
+  };
+
+  async function buildServer() {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-alpha';
+      const uid = (r.headers['x-test-uid'] as string) || 'user-alpha';
+      (r as AuthedRequest).auth = { identity: { uid, tenantId: tenant } };
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => mockDb as unknown as Firestore,
+        getAdminApp: () => ({} as unknown as AdminApp),
+        enrichmentDeps: {
+          queryParcelsByPoint: async () => [
+            {
+              type: 'Feature',
+              geometry: polygonGeom,
+              properties: {
+                PRTY_NMBR: '5001',
+                OFC_SBRB_NAME: 'GREEN POINT',
+                ADR_NO: '42',
+                STR_NAME: 'SOMERSET RD',
+                SHAPE_AREA: 650,
+              },
+            },
+          ],
+          queryZoningByPoint: async () => ({
+            type: 'Feature',
+            geometry: polygonGeom,
+            properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4' },
+          }),
+        },
+      }),
+    );
+
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const addr = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${addr.port}` };
+  }
+
+  let jobId = '';
+  let resultLayerId = '';
+
+  const first = await buildServer();
+  try {
+    const createRes = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'polygon-batch.csv',
+        rows: [
+          { latitude: -33.909, longitude: 18.411 },
+          { latitude: -33.909, longitude: 18.411 },
+        ],
+      }),
+    });
+    assert.strictEqual(createRes.status, 200);
+    const created = (await createRes.json()) as ImportJobBody;
+    jobId = created.jobId;
+    resultLayerId = created.resultLayerId ?? '';
+
+    // 1. Returned enrichedRows keep geometry.type and strip geometry.coordinates
+    assert.strictEqual(created.enrichedRows.length, 2);
+    assert.deepEqual(created.enrichedRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in (created.enrichedRows[0].geometry ?? {}), false);
+
+    // 2. Persisted import_jobs/{jobId}/rows chunks also strip geometry.coordinates
+    const chunks = jobRowChunks.get(jobId);
+    assert.ok(chunks && chunks.size >= 1, 'expected persisted row chunks');
+    const chunkRows = JSON.parse(String(Array.from(chunks.values())[0].rowsJson)) as Array<{ geometry: Record<string, unknown> }>;
+    assert.deepEqual(chunkRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in chunkRows[0].geometry, false);
+
+    // 3. imported_geojson/{layerId}/features retains full GeoJSON polygon coordinates
+    const layerFeatures = persistedLayerFeatures.get(resultLayerId) as unknown as PersistedFeatureDoc[] | undefined;
+    assert.ok(layerFeatures && layerFeatures.length === 2, 'expected persisted layer features');
+    assert.strictEqual(layerFeatures[0].geometry.type, 'Polygon');
+    assert.deepEqual(layerFeatures[0].geometry.coordinates, polygonGeom.coordinates);
+    assert.deepEqual(layerFeatures[0].feature.geometry.coordinates, polygonGeom.coordinates);
+
+    // 4. ?view=summary returns summary fields only and enforces tenant isolation
+    const summaryMemRes = await fetch(`${first.url}/api/import/${jobId}/status?view=summary`);
+    assert.strictEqual(summaryMemRes.status, 200);
+    const summaryMem = (await summaryMemRes.json()) as Record<string, unknown>;
+    assert.strictEqual(summaryMem.jobId, jobId);
+    assert.strictEqual(summaryMem.status, 'completed');
+    assert.strictEqual(summaryMem.matchedCount, 2);
+    assert.strictEqual(summaryMem.resultLayerId, resultLayerId);
+    assert.strictEqual('enrichedRows' in summaryMem, false, 'summary response must omit enrichedRows');
+    assert.strictEqual('errorRows' in summaryMem, false, 'summary response must omit errorRows');
+
+    const crossTenantSummary = await fetch(`${first.url}/api/import/${jobId}/status?view=summary`, {
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(crossTenantSummary.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => first.srv.close(() => resolve()));
+  }
+
+  // Fresh router instance with empty in-memory hydratedJobCache (cache miss)
+  parentGetCount = 0;
+  rowsSubcollectionGetCount = 0;
+  const restarted = await buildServer();
+  try {
+    // 5. Cache-miss ?view=summary executes 1 parent doc read and 0 rows subcollection reads
+    const summaryMissRes = await fetch(`${restarted.url}/api/import/${jobId}/status?view=summary`);
+    assert.strictEqual(summaryMissRes.status, 200);
+    const summaryMiss = (await summaryMissRes.json()) as Record<string, unknown>;
+    assert.strictEqual(summaryMiss.jobId, jobId);
+    assert.strictEqual(summaryMiss.status, 'completed');
+    assert.strictEqual('enrichedRows' in summaryMiss, false);
+    assert.strictEqual('errorRows' in summaryMiss, false);
+    assert.strictEqual(parentGetCount, 1, 'summary cache miss must execute exactly 1 parent doc read');
+    assert.strictEqual(rowsSubcollectionGetCount, 0, 'summary cache miss must execute 0 rows subcollection reads');
+
+    // Cross-tenant summary cache miss still returns 404 and 0 rows subcollection reads
+    const crossTenantMiss = await fetch(`${restarted.url}/api/import/${jobId}/status?view=summary`, {
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(crossTenantMiss.status, 404);
+    assert.strictEqual(rowsSubcollectionGetCount, 0);
+
+    // 6. Full GET /status after summary miss hydrates rows once (proving summary did not poison cache)
+    const fullMissRes = await fetch(`${restarted.url}/api/import/${jobId}/status`);
+    assert.strictEqual(fullMissRes.status, 200);
+    const fullHydrated = (await fullMissRes.json()) as ImportJobBody;
+    assert.strictEqual(fullHydrated.enrichedRows.length, 2);
+    assert.deepEqual(fullHydrated.enrichedRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in (fullHydrated.enrichedRows[0].geometry ?? {}), false);
+    assert.strictEqual(rowsSubcollectionGetCount, 1, 'first full status miss must read rows subcollection once');
+
+    const parentReadsAfterFirstFull = parentGetCount;
+    const rowReadsAfterFirstFull = rowsSubcollectionGetCount;
+
+    // 7. Second full GET /status hits in-memory cache with 0 additional Firestore reads
+    const fullCachedRes = await fetch(`${restarted.url}/api/import/${jobId}/status`);
+    assert.strictEqual(fullCachedRes.status, 200);
+    const fullCached = (await fullCachedRes.json()) as ImportJobBody;
+    assert.strictEqual(fullCached.enrichedRows.length, 2);
+    assert.strictEqual(parentGetCount, parentReadsAfterFirstFull, 'cached full read must not re-read parent doc');
+    assert.strictEqual(rowsSubcollectionGetCount, rowReadsAfterFirstFull, 'cached full read must not re-read rows chunks');
+  } finally {
+    await new Promise<void>((resolve) => restarted.srv.close(() => resolve()));
   }
 });
 
