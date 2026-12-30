@@ -180,6 +180,7 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
       isHeritageProtected: false,
       isFloodLineHazard: false,
       isCoastalHazardZone: false,
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
     };
     const unknownAssessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', unknownAgeContext);
     assert.strictEqual(unknownAssessment.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active, false);

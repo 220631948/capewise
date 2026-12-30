@@ -69,6 +69,7 @@ import {
 } from './permitwiseRouteHelpers';
 import {
   StatutoryHardBlockerService,
+  type AssessmentVerdict,
   type BlockerEvidenceStatus,
   type ProposalContext,
   type SubScreenerAdapters,
@@ -150,11 +151,17 @@ export interface HardBlockerFinding {
   active: boolean;
 }
 
+export interface HardBlockerEvaluation extends Array<HardBlockerFinding> {
+  verdict: AssessmentVerdict;
+  evidenceStatus: BlockerEvidenceStatus;
+}
+
 export type DepartureRiskCategory =
   | 'LOW'
   | 'MODERATE'
   | 'HIGH'
-  | 'SEVERE_BLOCKER';
+  | 'SEVERE_BLOCKER'
+  | 'INSUFFICIENT_EVIDENCE';
 
 export interface DepartureEvaluationResult {
   sg26: string;
@@ -165,6 +172,8 @@ export interface DepartureEvaluationResult {
   departuresRequiredCount: number;
   hardBlockers: HardBlockerFinding[];
   fatalBlockerDetected: boolean;
+  blockerVerdict: AssessmentVerdict;
+  evidenceStatus: BlockerEvidenceStatus;
   rawRiskScore: number;
   effectiveRiskScore: number;
   feasibilityScore: number;
@@ -395,6 +404,11 @@ export class DepartureDeltaService {
     };
     const hardBlockers = this.evaluateHardBlockers(spatialContext, densityProposal);
     const fatalBlockerDetected = hardBlockers.some((b) => b.active);
+    const blockerVerdict = hardBlockers.verdict;
+    const evidenceStatus = hardBlockers.evidenceStatus;
+    const isEvidenceUnverified =
+      blockerVerdict === 'INSUFFICIENT_EVIDENCE' ||
+      evidenceStatus !== 'SERVER_VERIFIED_SPATIAL';
 
     // 3. Multi-Criteria Risk Scoring (MCDA)
     // Sub-risks (0–100):
@@ -430,7 +444,22 @@ export class DepartureDeltaService {
       feasibilityScore = Math.min(feasibilityScore, 25);
       riskCategory = 'SEVERE_BLOCKER';
       approvalPathway =
-        'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
+        evidenceStatus === 'SERVER_VERIFIED_SPATIAL'
+          ? 'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development'
+          : 'Provisional Blocker Cap (Unverified Scenario) — Verification Required';
+    } else if (isEvidenceUnverified) {
+      // Fail-closed gate: unscreened, expired, or unverified parcels must never
+      // emit LOW risk, feasibilityScore 100, or administrative clearance.
+      feasibilityScore = Math.min(feasibilityScore, 50);
+      if (rawRiskScore > 55 || departuresRequiredCount >= 3) {
+        riskCategory = 'HIGH';
+        approvalPathway =
+          'Contested Municipal Planning Tribunal (MPT) Review & Statutory Evidence Verification Required';
+      } else {
+        riskCategory = 'INSUFFICIENT_EVIDENCE';
+        approvalPathway =
+          'Statutory Spatial Evidence Unverified — Live Screening & Conveyancing Verification Required';
+      }
     } else if (rawRiskScore > 55 || departuresRequiredCount >= 3) {
       riskCategory = 'HIGH';
       approvalPathway =
@@ -456,8 +485,10 @@ export class DepartureDeltaService {
       proposedEnvelope: proposal,
       deltas,
       departuresRequiredCount,
-      hardBlockers,
+      hardBlockers: [...hardBlockers],
       fatalBlockerDetected,
+      blockerVerdict,
+      evidenceStatus,
       rawRiskScore,
       effectiveRiskScore,
       feasibilityScore,
@@ -478,7 +509,7 @@ export class DepartureDeltaService {
   public static evaluateHardBlockers(
     context?: ParcelSpatialContext | AttestedSpatialEvidence,
     proposal?: ProposalContext
-  ): HardBlockerFinding[] {
+  ): HardBlockerEvaluation {
     const effectiveProposal: ProposalContext = proposal ?? { additionalUnits: 1 };
 
     const assessment = isAttestedSpatialEvidence(context)
@@ -509,7 +540,7 @@ export class DepartureDeltaService {
           effectiveProposal
         );
 
-    return assessment.findings
+    const fatalFindings: HardBlockerFinding[] = assessment.findings
       .filter((finding) => finding.severity === 'FATAL_BLOCKER')
       .map((finding) => ({
         // The canonical evaluator emits a fixed key set; HardBlockerKey narrows it.
@@ -520,6 +551,11 @@ export class DepartureDeltaService {
         reason: finding.reason,
         active: finding.active,
       }));
+
+    return Object.assign(fatalFindings, {
+      verdict: assessment.verdict,
+      evidenceStatus: assessment.evidenceStatus,
+    });
   }
 }
 

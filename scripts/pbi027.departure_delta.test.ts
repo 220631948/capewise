@@ -166,7 +166,14 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
     expectedUnits: 1,
   };
 
-  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  const verifiedCleanContext: ParcelSpatialContext = {
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
+  };
+
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal, verifiedCleanContext);
 
   assert.strictEqual(result.sg26, VALID_SG26);
   assert.strictEqual(result.zoneCode, 'SR1');
@@ -176,6 +183,12 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
   assert.strictEqual(result.feasibilityScore, 100);
   assert.strictEqual(result.riskCategory, 'LOW');
   assert.ok(result.approvalPathway.includes('Conforms'));
+
+  // Unscreened parcel (no spatialContext) must fail closed and never emit LOW or 100
+  const unscreenedResult = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  assert.strictEqual(unscreenedResult.riskCategory, 'INSUFFICIENT_EVIDENCE');
+  assert.ok(unscreenedResult.feasibilityScore < 100);
+  assert.strictEqual(unscreenedResult.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
 
   // Verify all deltas are flagged departureRequired = false
   for (const delta of result.deltas) {
@@ -287,6 +300,10 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
 
   // 100m Coastal Protection Zone (isCoastalSetbackZone) stays a conditional gate, not fatal
   const cpzResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, {
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
     isCoastalSetbackZone: true,
   });
   assert.strictEqual(cpzResult.fatalBlockerDetected, false);
@@ -566,6 +583,7 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
       id: VALID_SG26,
       zoning: 'SR1',
       areaSqm: 500,
+      isAuthoritative: true,
       isHeritage: false,
       isCoastalSetback: false,
       isFloodline100Yr: false,

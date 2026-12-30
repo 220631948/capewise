@@ -362,6 +362,10 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
 
     // 1. Coastal Protection Zone (100m CPZ) must NOT trigger a fatal blocker
     const cpzResult = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'SR1', baseProposal, {
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+      isHeritage: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
       isCoastalSetbackZone: true,
     });
     assert.equal(cpzResult.fatalBlockerDetected, false);
@@ -463,7 +467,16 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
       },
       res,
       {
-        orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore([]),
+        orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore([
+          {
+            id: VALID_SG26,
+            zoning: 'SR1',
+            isAuthoritative: true,
+            isHeritageProtected: false,
+            isCoastalHazardZone: false,
+            isFloodLineHazard: false,
+          },
+        ]),
       }
     );
 

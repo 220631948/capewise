@@ -433,7 +433,10 @@ export class StatutoryHardBlockerService {
     const hasFloodAttested =
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
-      hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' &&
+      hasHeritageAttested &&
+      hasCoastalAttested &&
+      hasFloodAttested;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
