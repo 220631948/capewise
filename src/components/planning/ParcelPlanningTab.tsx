@@ -64,6 +64,8 @@
  *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
  *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
+ *   - 2026-12-30: Migrated legacy surface-* utility classes to semantic design tokens
+ *     (text-fg-secondary, text-fg-on-primary).
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *
@@ -294,35 +296,35 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <TabsTrigger
             variant="segmented"
             value="rights_matrix"
-            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-on-primary data-[state=active]:border-primary-500"
           >
             Rights Matrix
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
             value="departure_deltas"
-            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-on-primary data-[state=active]:border-primary-500"
           >
             Departures
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
             value="opportunity_matrix"
-            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-on-primary data-[state=active]:border-primary-500"
           >
             Opportunity
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
             value="massing_3d"
-            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-on-primary data-[state=active]:border-primary-500"
           >
             3D Massing
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
             value="feasibility_dossier"
-            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-on-primary data-[state=active]:border-primary-500"
           >
             Dossier
           </TabsTrigger>
@@ -371,7 +373,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 <h3 className="text-base font-bold text-fg-primary mt-1">
                   ERF {feature.erfNumber || feature.id}
                 </h3>
-                <p className="text-xs text-surface-500 mt-0.5">
+                <p className="text-xs text-fg-secondary mt-0.5">
                   {feature.zoning || 'SR1'} • {feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || (feature.properties as any)?.extentM2 || 0}m²
                 </p>
               </div>
@@ -379,7 +381,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               <div className="text-right">
                 <div className="text-3xl font-extrabold text-primary-600 dark:text-primary-400 font-mono" role="status" aria-live="polite">
                   {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.developmentPotentialScore}` : '—'}
-                  <span className="text-xs font-normal text-surface-400">/100</span>
+                  <span className="text-xs font-normal text-fg-secondary">/100</span>
                 </div>
                 <span className="text-[10px] font-semibold text-state-success">
                   {isLoadingPotential ? 'Evaluating…' : feasibilityTier}
@@ -392,7 +394,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               <div className="mt-4 pt-3 border-t border-border-default space-y-2 text-xs">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-surface-500">Zoning Envelope Capacity</span>
+                    <span className="text-fg-secondary">Zoning Envelope Capacity</span>
                     <span className="font-semibold text-fg-primary font-mono">
                       {potentialProfile.scoreBreakdown.zoningCapacityScore}%
                     </span>
@@ -407,7 +409,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-surface-500">15-Min Transit & Amenities</span>
+                    <span className="text-fg-secondary">15-Min Transit & Amenities</span>
                     <span className="font-semibold text-fg-primary font-mono">
                       {potentialProfile.scoreBreakdown.accessibilityScore}%
                     </span>
@@ -422,7 +424,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-surface-500">Climate & Catchment Resilience</span>
+                    <span className="text-fg-secondary">Climate & Catchment Resilience</span>
                     <span className="font-semibold text-fg-primary font-mono">
                       {potentialProfile.scoreBreakdown.climateResilienceScore}%
                     </span>
@@ -446,7 +448,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               </div>
             )}
             {!potentialProfile && !isLoadingPotential && !potentialError && (
-              <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-surface-500">
+              <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-fg-secondary">
                 [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
               </p>
             )}
@@ -496,7 +498,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               </Button>
             </div>
             {potentialProfile && (
-              <p className="mt-2 text-[10px] text-surface-400 font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
+              <p className="mt-2 text-[10px] text-fg-secondary font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
             )}
           </div>
 
@@ -514,12 +516,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
             {potentialProfile ? (
               <p className="text-[11px] text-fg-secondary leading-relaxed">
-                <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.fifteenMinuteAccessSummary}
+                <span className="font-mono text-fg-secondary">[estimate]</span> {potentialProfile.fifteenMinuteAccessSummary}
               </p>
             ) : (
-              <p role="status" className="text-[11px] text-surface-500 italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
+              <p role="status" className="text-[11px] text-fg-secondary italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
             )}
-            <p className="text-[10px] text-surface-400 font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
+            <p className="text-[10px] text-fg-secondary font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
           </div>
 
           {/* 4. Climate Resilience Snapshot */}
@@ -535,13 +537,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             </div>
 
             {potentialProfile ? (
-              <p className="text-[11px] text-surface-500 leading-relaxed">
-                <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.climateExposureSummary} Statutory constraints: {potentialProfile.statutoryConstraints.join(' ')}
+              <p className="text-[11px] text-fg-secondary leading-relaxed">
+                <span className="font-mono text-fg-secondary">[estimate]</span> {potentialProfile.climateExposureSummary} Statutory constraints: {potentialProfile.statutoryConstraints.join(' ')}
               </p>
             ) : (
-              <p role="status" className="text-[11px] text-surface-500 italic">[missing] Climate snapshot unavailable until potential evaluation completes.</p>
+              <p role="status" className="text-[11px] text-fg-secondary italic">[missing] Climate snapshot unavailable until potential evaluation completes.</p>
             )}
-            <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
+            <p className="text-[10px] text-fg-secondary font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
 
           {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}
