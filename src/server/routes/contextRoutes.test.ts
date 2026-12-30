@@ -664,8 +664,9 @@ test('air-quality sends v3 multi-station query without legacy sort/order and fal
 
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
+      const parsedUrl = new URL(url);
       seenUrls.push(url);
-      if (url.includes('air-quality-api.open-meteo.com')) {
+      if (parsedUrl.hostname === 'air-quality-api.open-meteo.com') {
         return new Response(
           JSON.stringify({
             current: {
@@ -676,7 +677,7 @@ test('air-quality sends v3 multi-station query without legacy sort/order and fal
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (url.includes('/v3/locations?')) {
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations') {
         return new Response(
           JSON.stringify({
             results: [
@@ -709,10 +710,10 @@ test('air-quality sends v3 multi-station query without legacy sort/order and fal
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (url.endsWith('/v3/locations/1002/latest')) {
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations/1002/latest') {
         return new Response('upstream error', { status: 500 });
       }
-      if (url.endsWith('/v3/locations/1003/latest')) {
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations/1003/latest') {
         return new Response(
           JSON.stringify({
             results: [{ sensorsId: 13, value: 14.8, datetime: { utc: freshIso }, locationsId: 1003 }],
