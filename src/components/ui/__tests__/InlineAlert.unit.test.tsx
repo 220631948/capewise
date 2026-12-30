@@ -214,4 +214,39 @@ describe('InlineAlert', () => {
     assert.match(h3Html, /role="status"/);
     assert.match(h3Html, /<h3 class="font-display font-semibold">Nested H3 Notice<\/h3>/);
   });
+
+  it('renders a keyboard-focusable Keep open toggle button with aria-pressed when onToggleKeepOpen is provided', () => {
+    const unpinnedHtml = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        {
+          variant: 'success',
+          onDismiss: () => {},
+          dismissLabel: 'Dismiss status',
+          keepOpen: false,
+          onToggleKeepOpen: () => {},
+        },
+        'Saved changes'
+      )
+    );
+    assert.match(unpinnedHtml, /role="status"/);
+    assert.match(unpinnedHtml, /aria-pressed="false"/);
+    assert.ok(unpinnedHtml.includes('Keep open'));
+    assert.match(unpinnedHtml, /aria-label="Dismiss status"/);
+
+    const pinnedHtml = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        {
+          variant: 'info',
+          onDismiss: () => {},
+          keepOpen: true,
+          onToggleKeepOpen: () => {},
+        },
+        'Draw a polygon'
+      )
+    );
+    assert.match(pinnedHtml, /aria-pressed="true"/);
+    assert.ok(pinnedHtml.includes('Keeping open'));
+  });
 });
