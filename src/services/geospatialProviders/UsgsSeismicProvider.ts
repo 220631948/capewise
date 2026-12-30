@@ -34,6 +34,8 @@
  *     PropertySeismicRiskSummary with nearest event, magnitude, and fault context
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Route browser USGS seismic GET requests through /api/proxy via
+ *     resolveBrowserProxyUrl() while keeping Node/server fetches direct.
  *   - 2026-12-28: Propagate USGS HTTP/payload/network failures cleanly to DataGovernor
  *     with AbortSignal.timeout in fetchRegionalEvents() and checkHealth(), and fix
  *     0-km epicenter truthiness check so on-parcel M>=4.0 events classify as NOTABLE.
@@ -59,6 +61,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { resolveBrowserProxyUrl } from '@/utils/apiConfig';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
@@ -98,10 +101,13 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
     try {
-      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson', {
-        signal: AbortSignal.timeout(UsgsSeismicProvider.HEALTH_TIMEOUT_MS),
-        headers: { Accept: 'application/json' }
-      });
+      const res = await fetch(
+        resolveBrowserProxyUrl('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson'),
+        {
+          signal: AbortSignal.timeout(UsgsSeismicProvider.HEALTH_TIMEOUT_MS),
+          headers: { Accept: 'application/json' }
+        }
+      );
       if (!res.ok) {
         return {
           status: 'degraded',
@@ -249,7 +255,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
 
   public async fetchRegionalEvents(): Promise<SeismicEventRecord[]> {
     const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-    const res = await fetch(url, {
+    const res = await fetch(resolveBrowserProxyUrl(url), {
       signal: AbortSignal.timeout(UsgsSeismicProvider.FETCH_TIMEOUT_MS),
       headers: { Accept: 'application/json' }
     });

@@ -34,6 +34,8 @@
  *     PropertyTransitSummary with nearest transit, amenity counts, and walkability
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Route browser Overpass POST probes and queries through /api/proxy
+ *     via resolveBrowserProxyUrl() and omit forbidden User-Agent headers in browser contexts.
  *   - Adapted from GEV traffic.js and overpassProxy.test.mjs mirror rotation
  *   - Scoped specifically to South African transit types (MyCiTi, Metrorail, minibus taxi)
  *   - Strictly enforces ODbL attribution
@@ -54,6 +56,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { resolveBrowserProxyUrl } from '@/utils/apiConfig';
 import { haversineMeters } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
@@ -112,14 +115,18 @@ export class OsmTransportProvider implements GeospatialDataProvider {
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const startMs = Date.now();
     const probeQuery = '[out:json][timeout:5];out count;';
+    const isBrowser = typeof window !== 'undefined';
     const results = await Promise.allSettled(
       this.OVERPASS_MIRRORS.map(async (mirror) => {
-        const res = await fetch(mirror, {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/x-www-form-urlencoded'
+        };
+        if (!isBrowser) {
+          headers['User-Agent'] = 'CapeWise-GIS/2.0';
+        }
+        const res = await fetch(resolveBrowserProxyUrl(mirror), {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
-          },
+          headers,
           body: `data=${encodeURIComponent(probeQuery)}`,
           signal: AbortSignal.timeout(4000)
         });
@@ -309,15 +316,19 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     `.trim();
 
     const errors: string[] = [];
+    const isBrowser = typeof window !== 'undefined';
 
     for (const mirror of this.OVERPASS_MIRRORS) {
       try {
-        const res = await fetch(mirror, {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/x-www-form-urlencoded'
+        };
+        if (!isBrowser) {
+          headers['User-Agent'] = 'CapeWise-GIS/2.0';
+        }
+        const res = await fetch(resolveBrowserProxyUrl(mirror), {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
-          },
+          headers,
           body: `data=${encodeURIComponent(qlQuery)}`,
           signal: AbortSignal.timeout(6000)
         });

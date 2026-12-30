@@ -35,6 +35,9 @@
  *   Output: HeritageStatusResult with official gazette fields & dataSource provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Route browser live HPOZ GET fetches through /api/proxy via
+ *     resolveBrowserProxyUrl() unless a custom deps.endpoint is supplied, keeping
+ *     server/Node direct fetches intact.
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 (DATA-022 live HPOZ wiring +
  *     GeoAI heritage_lookup grounding).
  *
@@ -53,6 +56,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import { resolveBrowserProxyUrl } from '../../utils/apiConfig';
 
 export const ODP_SPLIT_3_HPOZ_URL =
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
@@ -630,8 +634,10 @@ export async function fetchLiveHpozFeatures(
     f: 'geojson',
   });
 
+  const upstreamUrl = `${baseUrl}?${params.toString()}`;
+  const requestUrl = deps.endpoint ? upstreamUrl : resolveBrowserProxyUrl(upstreamUrl);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+  const res = await fetchImpl(requestUrl, {
     method: 'GET',
     headers: { Accept: 'application/geo+json, application/json' },
     signal: AbortSignal.timeout(timeoutMs),

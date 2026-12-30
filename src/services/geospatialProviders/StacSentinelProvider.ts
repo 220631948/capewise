@@ -45,6 +45,8 @@
  *     heat resilience, burn scar risk, scene metadata, and statutory Copernicus attribution
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Route browser Planetary Computer STAC POST fallback requests through
+ *     /api/proxy via resolveBrowserProxyUrl() while keeping Element84 direct and Node fetches direct.
  *   - 2026-09-07: Created initial STAC layer discovery (D11).
  *   - 2026-09-10: Hardened with mathematical NDVI calculation, 15% cloud cover fallback
  *     over 90 days, DataGovernor in-flight request coalescing, and Null-Island [0,0] guardrails.
@@ -63,6 +65,7 @@ import type {
   ProviderHealthStatus,
   GeospatialLayerMetadata
 } from '@/types/geospatialProvider';
+import { resolveBrowserProxyUrl } from '@/utils/apiConfig';
 import {
   dataGovernor,
   type GovernedResponse,
@@ -636,12 +639,16 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       limit: 20
     };
 
-    const endpoints = [this.stacEndpoint, this.fallbackEndpoint];
+    const endpoints = [
+      { url: this.stacEndpoint, proxyInBrowser: false },
+      { url: this.fallbackEndpoint, proxyInBrowser: true }
+    ];
     const errors: string[] = [];
 
-    for (const endpoint of endpoints) {
+    for (const { url: endpoint, proxyInBrowser } of endpoints) {
       try {
-        const res = await fetch(endpoint, {
+        const requestUrl = proxyInBrowser ? resolveBrowserProxyUrl(endpoint) : endpoint;
+        const res = await fetch(requestUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
