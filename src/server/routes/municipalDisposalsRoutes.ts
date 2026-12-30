@@ -107,9 +107,9 @@ export const DISPOSAL_UPSTREAMS = Object.freeze({
   disposals:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property_Disposals_Jan_2025_to_June_2026/FeatureServer/0',
   mycitiStations:
-    'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_6/FeatureServer/10',
+    'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
   parkingZones:
-    'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_4/FeatureServer/0',
+    'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/6',
 });
 
 const UPSTREAM_TIMEOUT_MS = 8000;
