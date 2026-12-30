@@ -9578,14 +9578,16 @@ async function startServer() {
     // dist/index.html or 404 without synchronous disk I/O.
     registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
-    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
-    // allowed while keeping arbitrary root dotfiles ignored below.
+    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json, mcp.json, api-catalog)
+    // with dotfiles allowed while keeping arbitrary root dotfiles ignored below.
     app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
       dotfiles: 'allow',
       index: false,
       fallthrough: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.json')) {
+        if (path.basename(filePath) === 'api-catalog') {
+          res.setHeader('Content-Type', 'application/linkset+json; charset=utf-8');
+        } else if (filePath.endsWith('.json')) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
         }
       },

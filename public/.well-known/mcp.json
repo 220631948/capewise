@@ -1,11 +1,11 @@
 {
   "schemaVersion": "1.0",
-  "name": "capewise-geospatial-mcp",
+  "name": "capewise-mcp",
   "version": "2.0.0",
   "description": "CapeWise Urban Property Intelligence MCP v2 server — read-only Cape Town cadastre, DMS 2015 zoning envelopes, municipal rates, Sentinel-2 L2A COG spectral metrics, development pipeline, grid capacity, and suburb infrastructure stress.",
   "transport": {
     "type": "streamable-http",
-    "endpoint": "https://capewise-fd-dev-api.azurewebsites.net/api/mcp",
+    "endpoint": "https://capewise.co.za/api/mcp",
     "stdioCommand": "npx tsx bin/capewise-mcp.ts"
   },
   "auth": {
@@ -13,7 +13,53 @@
     "methods": [
       "firebase-id-token-bearer",
       "api-key"
-    ]
+    ],
+    "caveats": {
+      "apiKey": "API-key and unbound stdio sessions may invoke public Tier-0/Tier-1 and legacy spatial tools only. The 21 bridged agent-core tools marked requiresAuth require a verified firebase-id-token-bearer session.",
+      "firebaseIdTokenBearer": "Required for all 21 auth-gated bridged agent-core tools and tenant-scoped operations."
+    },
+    "toolAuth": {
+      "apiKeyOrFirebase": [
+        "search_parcels",
+        "get_property_dossier",
+        "compute_zoning_envelope",
+        "calculate_municipal_rates",
+        "query_overpass_transit",
+        "get_satellite_ndvi",
+        "env_solar",
+        "env_airquality",
+        "tax_udz_simulator",
+        "flood_risk",
+        "coct_municipal_rates",
+        "run_spatial_agent",
+        "capewise_health",
+        "c3_service_velocity",
+        "suburb_stress_profile"
+      ],
+      "firebaseIdTokenBearerOnly": [
+        "spatial_buffer",
+        "spatial_intersection",
+        "cct_parcels",
+        "cct_zoning",
+        "cct_valuations",
+        "parcel_lookup",
+        "osm_query",
+        "osm_geocoder",
+        "stac_sentinel_ndvi",
+        "gemini_area_summary",
+        "neighborhood_profile",
+        "evidence_compile",
+        "cct_comparables",
+        "development_precedent",
+        "heritage_lookup",
+        "development_pipeline",
+        "grid_capacity",
+        "bylaw_rag_search",
+        "valuation_estimate",
+        "site_assembly_evaluate",
+        "parcel_mcda_compare"
+      ]
+    }
   },
   "tiers": {
     "envVar": "CAPEWISE_MCP_TIER",
@@ -21,6 +67,15 @@
     "supported": [
       "core",
       "all"
+    ],
+    "coreTools": [
+      "capewise_health",
+      "search_parcels",
+      "get_property_dossier",
+      "compute_zoning_envelope",
+      "calculate_municipal_rates",
+      "query_overpass_transit",
+      "get_satellite_ndvi"
     ]
   },
   "spatialInvariants": {
@@ -30,26 +85,57 @@
   },
   "capabilities": {
     "tools": [
-      "capewise_health",
       "search_parcels",
       "get_property_dossier",
       "compute_zoning_envelope",
       "calculate_municipal_rates",
       "query_overpass_transit",
       "get_satellite_ndvi",
+      "spatial_buffer",
+      "spatial_intersection",
+      "cct_parcels",
+      "cct_zoning",
+      "cct_valuations",
+      "parcel_lookup",
+      "osm_query",
+      "osm_geocoder",
+      "stac_sentinel_ndvi",
+      "env_solar",
+      "env_airquality",
+      "gemini_area_summary",
+      "neighborhood_profile",
+      "tax_udz_simulator",
+      "evidence_compile",
+      "cct_comparables",
+      "flood_risk",
+      "development_precedent",
+      "heritage_lookup",
       "development_pipeline",
       "grid_capacity",
-      "suburb_stress_profile",
-      "c3_service_velocity"
+      "coct_municipal_rates",
+      "bylaw_rag_search",
+      "valuation_estimate",
+      "site_assembly_evaluate",
+      "parcel_mcda_compare",
+      "run_spatial_agent",
+      "capewise_health",
+      "c3_service_velocity",
+      "suburb_stress_profile"
     ],
     "resources": [
+      "capewise://parcels/{erfNumber}",
+      "capewise://dossiers/{erfNumber}",
+      "capewise://suburbs/{suburb}",
       "capewise://datasets/index",
       "capewise://reference/dms-2015"
     ],
     "prompts": [
+      "cape_town_due_diligence",
+      "cape_town_rezoning_feasibility",
+      "cape_town_rates_appeal",
       "compare_parcels"
     ]
   },
-  "documentation": "https://capewise-fd-dev.web.app/llms.txt",
-  "apiCatalog": "https://capewise-fd-dev.web.app/.well-known/api-catalog"
+  "documentation": "https://capewise.co.za/llms.txt",
+  "apiCatalog": "https://capewise.co.za/.well-known/api-catalog"
 }

@@ -52,6 +52,9 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Enforced CAPEWISE_MCP_TIER=core allowlist across tool registration, routed
+ *     c3_service_velocity outbound fetches through createToolEgressFetch SSRF guard, and
+ *     replaced suburb_stress_profile null stub with live getSuburbList() + C3 aggregation.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -62,18 +65,22 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   AgentEngine,
   createDefaultRegistry,
+  createToolEgressFetch,
+  EgressPolicyError,
   MAX_STEPS,
   sanitizeCent,
   type AgentEngineDeps,
   type AgentToolContext,
   type CapeWiseTool,
   type Feature,
+  type HostResolver,
 } from '../agent-core/index.ts';
 import {
   CADASTRE_PARCELS_STORE,
@@ -91,6 +98,11 @@ import { SpatialComputationService } from '../services/SpatialComputationService
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
+import {
+  DEFAULT_MIN_SAMPLE_FLOOR,
+  isIndustrialQuarantined,
+  SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
+} from '../services/suburbStressService.ts';
 import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
 import {
@@ -102,12 +114,54 @@ import {
 
 export const MCP_SERVER_VERSION = '2.0.0';
 export const MCP_MAX_RESPONSE_BYTES = 32_000; // ~8k-token budget guard
+export const DEFAULT_MCP_APP_BASE_URL = 'https://capewise.co.za';
+
+/** Allowed hosts for City of Cape Town ArcGIS Hub resolution and C3 Service Requests queries. */
+export const COCT_C3_HUB_EGRESS_HOSTS: readonly string[] = Object.freeze(['www.arcgis.com']);
+export const COCT_C3_EGRESS_HOSTS: readonly string[] = Object.freeze(['services6.arcgis.com']);
+
+/**
+ * Explicit allowlist of tools registered when CAPEWISE_MCP_TIER=core.
+ * Covers server health plus the 6 core spatial tools, omitting extended analytics
+ * and non-core bridged agent-core tools to minimize prompt token overhead.
+ */
+export const CORE_MCP_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
+  'capewise_health',
+  'search_parcels',
+  'get_property_dossier',
+  'compute_zoning_envelope',
+  'calculate_municipal_rates',
+  'query_overpass_transit',
+  'get_satellite_ndvi',
+]);
 
 export type McpTier = 'core' | 'all';
 
 export function getActiveMcpTier(env: NodeJS.ProcessEnv = process.env): McpTier {
   const raw = String(env.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
   return raw === 'core' ? 'core' : 'all';
+}
+
+export function isToolEnabledForTier(toolName: string, tier: McpTier): boolean {
+  return tier === 'all' || CORE_MCP_TOOL_NAMES.has(toolName);
+}
+
+/**
+ * Resolves the canonical web app origin from APP_BASE_URL (stripping trailing slashes),
+ * falling back safely to https://capewise.co.za when unset or invalid.
+ */
+export function resolveMcpAppBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = typeof env.APP_BASE_URL === 'string' ? env.APP_BASE_URL.trim() : '';
+  if (!raw) return DEFAULT_MCP_APP_BASE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return DEFAULT_MCP_APP_BASE_URL;
+    }
+    return parsed.origin;
+  } catch {
+    return DEFAULT_MCP_APP_BASE_URL;
+  }
 }
 
 export interface ZeroInventionValue<T> {
@@ -226,6 +280,11 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  getSuburbList?: typeof getSuburbList;
+  fetch?: typeof fetch;
+  resolveHost?: HostResolver;
+  resolveCoctHubServiceUrl?: typeof resolveCoctHubServiceUrl;
+  env?: NodeJS.ProcessEnv;
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -535,6 +594,12 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const getSuburbListImpl = deps?.getSuburbList ?? getSuburbList;
+  const baseFetch = deps?.fetch ?? globalThis.fetch.bind(globalThis);
+  const resolveHost: HostResolver =
+    deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
+  const resolveCoctHubServiceUrlImpl = deps?.resolveCoctHubServiceUrl ?? resolveCoctHubServiceUrl;
+  const runtimeEnv = deps?.env ?? process.env;
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -545,7 +610,95 @@ export function createCapewiseMcpServerWithDeps(
         'CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (non-PLS / Planning Profession Act Section 41).',
     },
   );
-  const activeTier = getActiveMcpTier();
+  const activeTier = getActiveMcpTier(runtimeEnv);
+
+  const hubEgressFetch = createToolEgressFetch({
+    toolName: 'c3_service_velocity',
+    allowedHosts: COCT_C3_HUB_EGRESS_HOSTS,
+    baseFetch,
+    resolveHost,
+  });
+  const c3QueryEgressFetch = createToolEgressFetch({
+    toolName: 'c3_service_velocity',
+    allowedHosts: COCT_C3_EGRESS_HOSTS,
+    baseFetch,
+    resolveHost,
+  });
+
+  async function queryC3ServiceVelocityCount(
+    suburb: string,
+    retrievedAt: string,
+  ): Promise<{
+    envelope: ZeroInventionValue<number>;
+    egressErrorCode: string | null;
+  }> {
+    const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
+    try {
+      const serviceUrl = await resolveCoctHubServiceUrlImpl(
+        'serviceRequests',
+        COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+        hubEgressFetch,
+      );
+      const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=UPPER(Suburb)%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
+      const res = await c3QueryEgressFetch(layerUrl, { signal: AbortSignal.timeout(5_000) });
+      if (!res.ok) {
+        return {
+          envelope: makeZeroInventionEnvelope<number>(
+            null,
+            'coct-c3-service-requests',
+            `http_${res.status}`,
+            retrievedAt,
+          ),
+          egressErrorCode: null,
+        };
+      }
+      const json = (await res.json()) as { count?: number; error?: unknown };
+      if (json.error) {
+        return {
+          envelope: makeZeroInventionEnvelope<number>(
+            null,
+            'coct-c3-service-requests',
+            'arcgis_error',
+            retrievedAt,
+          ),
+          egressErrorCode: null,
+        };
+      }
+      const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
+      return {
+        envelope: makeZeroInventionEnvelope<number>(
+          count,
+          'coct-c3-service-requests',
+          count === null ? 'count_unavailable' : null,
+          retrievedAt,
+        ),
+        egressErrorCode: null,
+      };
+    } catch (err) {
+      if (err instanceof EgressPolicyError) {
+        return {
+          envelope: makeZeroInventionEnvelope<number>(
+            null,
+            'coct-c3-service-requests',
+            `egress_blocked:${err.code.toLowerCase()}`,
+            retrievedAt,
+          ),
+          egressErrorCode: err.code,
+        };
+      }
+      return {
+        envelope: makeZeroInventionEnvelope<number>(
+          null,
+          'coct-c3-service-requests',
+          err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
+            ? 'timeout'
+            : 'upstream_error',
+          retrievedAt,
+        ),
+        egressErrorCode: null,
+      };
+    }
+  }
 
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
@@ -1112,6 +1265,9 @@ export function createCapewiseMcpServerWithDeps(
   const coreRegistry = createDefaultRegistry(engineDeps);
 
   for (const tool of coreRegistry) {
+    if (!isToolEnabledForTier(tool.name, activeTier)) {
+      continue;
+    }
     const zodShape = jsonSchemaToZodShape(tool.inputSchema);
     const isGeminiAreaSummary = tool.name === 'gemini_area_summary';
     const description = isGeminiAreaSummary
@@ -1280,6 +1436,7 @@ export function createCapewiseMcpServerWithDeps(
   // ==========================================================================
   // AGENT ENGINE DAG RUNNER TOOL: run_spatial_agent
   // ==========================================================================
+  if (isToolEnabledForTier('run_spatial_agent', activeTier)) {
   server.registerTool(
     'run_spatial_agent',
     {
@@ -1412,6 +1569,7 @@ export function createCapewiseMcpServerWithDeps(
       }
     }
   );
+  }
 
   // ==========================================================================
   // MCP RESOURCES (capewise:// URI Templates)
@@ -1881,114 +2039,211 @@ export function createCapewiseMcpServerWithDeps(
     },
   );
 
-  if (activeTier === 'all') {
+  if (isToolEnabledForTier('c3_service_velocity', activeTier)) {
     server.registerTool(
       'c3_service_velocity',
       {
         title: 'CoCT C3 Service Request Velocity',
         description:
-          'Queries City of Cape Town open Service Requests via Hub Item ID resolution to measure aggregate counts for a suburb with zero-invention provenance.',
+          'Queries City of Cape Town open Service Requests via Hub Item ID resolution to measure aggregate counts for a suburb with SSRF-guarded egress and zero-invention provenance.',
         inputSchema: {
           suburb: z.string().trim().min(2).max(80).describe('Official CoCT suburb name'),
         },
       },
       async ({ suburb }) => {
         const retrievedAt = new Date().toISOString();
-        const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
-        try {
-          const serviceUrl = await resolveCoctHubServiceUrl(
-            'serviceRequests',
-            COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
-          );
-          const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=UPPER(Suburb)%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
-          const res = await fetch(layerUrl, { signal: AbortSignal.timeout(5_000) });
-          if (!res.ok) {
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify(
-                    makeZeroInventionEnvelope(null, 'coct-c3-service-requests', `http_${res.status}`, retrievedAt),
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
-          }
-          const json = (await res.json()) as { count?: number };
-          const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
-          return {
-            content: [
-              {
-                type: 'text',
-                text: enforceMcpResponseBudget(
-                  JSON.stringify(
-                    {
-                      suburb,
-                      ...makeZeroInventionEnvelope(
-                        count,
-                        'coct-c3-service-requests',
-                        count === null ? 'count_unavailable' : null,
-                        retrievedAt,
-                      ),
-                    },
-                    null,
-                    2,
-                  ),
-                ),
-              },
-            ],
-          };
-        } catch (err) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(
-                  makeZeroInventionEnvelope(
-                    null,
-                    'coct-c3-service-requests',
-                    err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
-                    retrievedAt,
-                  ),
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+        const { envelope, egressErrorCode } = await queryC3ServiceVelocityCount(suburb, retrievedAt);
+        const payload: Record<string, unknown> = {
+          suburb,
+          ...envelope,
+          policy: 'City of Cape Town Open Data Policy 27781 v3',
+        };
+        if (egressErrorCode) {
+          payload.egressErrorCode = egressErrorCode;
         }
+        return {
+          content: [
+            {
+              type: 'text',
+              text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)),
+            },
+          ],
+        };
       },
     );
+  }
 
+  if (isToolEnabledForTier('suburb_stress_profile', activeTier)) {
     server.registerTool(
       'suburb_stress_profile',
       {
-        title: 'Suburb Infrastructure Stress Profile (Metadata Envelope)',
+        title: 'Suburb Valuation & Infrastructure Stress Profile',
         description:
-          'Returns suburb-level valuation and infrastructure stress provenance pointer with explicit n >= 200 leaderboard floor and n < 5 suppression rules.',
+          'Aggregates live City of Cape Town valuation roll metrics and C3 service request velocity for a suburb with explicit n >= 200 leaderboard floor, n < 5 suppression, industrial denominator quarantine, and zero-invention provenance.',
         inputSchema: {
           suburb: z.string().trim().min(2).max(80).describe('Cape Town suburb name'),
         },
       },
       async ({ suburb }) => {
         const retrievedAt = new Date().toISOString();
-        const payload = {
-          suburb,
+        const normalizedQuery = suburb.trim().toLowerCase();
+        const explorerUrl = `${resolveMcpAppBaseUrl(runtimeEnv)}/app/suburbs`;
+
+        const [suburbResult, c3Result] = await Promise.all([
+          getSuburbListImpl()
+            .then((rows) => ({ ok: true as const, rows }))
+            .catch((err: unknown) => ({
+              ok: false as const,
+              reason:
+                err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
+                  ? 'valuation_roll_timeout'
+                  : 'valuation_roll_unavailable',
+            })),
+          queryC3ServiceVelocityCount(suburb, retrievedAt),
+        ]);
+
+        let matchedSuburbName = suburb;
+        let suppressed = false;
+        let meetsLeaderboardFloor: boolean | null = null;
+        let industrialQuarantined = isIndustrialQuarantined(suburb);
+        let valuationEnvelope: ZeroInventionValue<Record<string, unknown>>;
+        let c3Envelope: ZeroInventionValue<Record<string, unknown>>;
+
+        if (suburbResult.ok === false) {
+          valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+            null,
+            'coct-valuation-roll',
+            suburbResult.reason,
+            retrievedAt,
+          );
+          c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+            c3Result.envelope.value === null
+              ? null
+              : {
+                  openCount: c3Result.envelope.value,
+                  c3Per100Properties: null,
+                },
+            'coct-c3-service-requests',
+            c3Result.envelope.reason,
+            retrievedAt,
+          );
+        } else {
+          const match =
+            suburbResult.rows.find((s) => s.suburb.toLowerCase() === normalizedQuery) ??
+            suburbResult.rows.find((s) => s.suburb.toLowerCase().includes(normalizedQuery));
+
+          if (!match) {
+            valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+              null,
+              'coct-valuation-roll',
+              'suburb_not_found',
+              retrievedAt,
+            );
+            c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+              c3Result.envelope.value === null
+                ? null
+                : {
+                    openCount: c3Result.envelope.value,
+                    c3Per100Properties: null,
+                  },
+              'coct-c3-service-requests',
+              c3Result.envelope.reason,
+              retrievedAt,
+            );
+          } else {
+            matchedSuburbName = match.suburb;
+            const propertyCount =
+              Number.isFinite(match.propertyCount) && match.propertyCount > 0
+                ? Math.floor(match.propertyCount)
+                : 0;
+            industrialQuarantined = isIndustrialQuarantined(match.suburb);
+            suppressed = propertyCount < SMALL_SAMPLE_SUPPRESSION_THRESHOLD;
+            meetsLeaderboardFloor = propertyCount >= DEFAULT_MIN_SAMPLE_FLOOR;
+
+            if (suppressed) {
+              valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                null,
+                'coct-valuation-roll',
+                'sample_below_5_suppressed',
+                retrievedAt,
+              );
+              c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                null,
+                'coct-c3-service-requests',
+                'sample_below_5_suppressed',
+                retrievedAt,
+              );
+            } else {
+              const valuationReason = industrialQuarantined
+                ? 'industrial_denominator_quarantined'
+                : meetsLeaderboardFloor
+                  ? null
+                  : 'below_leaderboard_floor_n_lt_200';
+              valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                scrubPayloadDeep({
+                  suburb: match.suburb,
+                  propertyCount,
+                  medianValueZar: match.medianValueZar,
+                  zarPerSqm: match.zarPerSqm,
+                  valueChangePct: match.valueChangePct,
+                  provenanceBadge: match.provenanceBadge,
+                  meetsLeaderboardFloor,
+                  leaderboardStatus: meetsLeaderboardFloor
+                    ? 'eligible'
+                    : 'below_200_sample_floor',
+                  industrialQuarantined,
+                }),
+                'coct-valuation-roll',
+                valuationReason,
+                retrievedAt,
+              );
+
+              if (c3Result.envelope.value === null) {
+                c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                  null,
+                  'coct-c3-service-requests',
+                  c3Result.envelope.reason ?? 'upstream_error',
+                  retrievedAt,
+                );
+              } else {
+                const c3Per100Properties =
+                  propertyCount > 0 && !industrialQuarantined
+                    ? Number(((c3Result.envelope.value / propertyCount) * 100).toFixed(2))
+                    : null;
+                c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                  {
+                    openCount: c3Result.envelope.value,
+                    c3Per100Properties,
+                  },
+                  'coct-c3-service-requests',
+                  industrialQuarantined ? 'industrial_denominator_quarantined' : null,
+                  retrievedAt,
+                );
+              }
+            }
+          }
+        }
+
+        const payload: Record<string, unknown> = {
+          suburb: matchedSuburbName,
+          requestedSuburb: suburb,
           statisticalRules: {
-            leaderboardMinSample: 200,
-            suppressionThreshold: 5,
+            leaderboardMinSample: DEFAULT_MIN_SAMPLE_FLOOR,
+            suppressionThreshold: SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
             industrialDenominatorQuarantine: true,
           },
-          explorerUrl: `https://capewise-fd-dev.web.app/app/suburbs`,
-          dataEnvelope: makeZeroInventionEnvelope(
-            null,
-            'capewise-suburb-stress-registry',
-            'use_http_api_suburbs_stress_endpoint_for_aggregated_series',
-            retrievedAt,
-          ),
+          suppressed,
+          meetsLeaderboardFloor,
+          industrialQuarantined,
+          explorerUrl,
+          valuationMetrics: valuationEnvelope,
+          c3ServiceRequests: c3Envelope,
+          policy: 'City of Cape Town Open Data Policy 27781 v3',
+          statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
         };
+        if (c3Result.egressErrorCode) {
+          payload.c3EgressErrorCode = c3Result.egressErrorCode;
+        }
         return {
           content: [{ type: 'text', text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)) }],
         };
