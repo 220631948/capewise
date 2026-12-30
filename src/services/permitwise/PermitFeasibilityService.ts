@@ -35,6 +35,9 @@
  *   Output: Structured statutory feasibility evaluation response
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated filterForGuestView to return a bounded Second dwelling
+ *     additional-use preview when present on SR1 or SR2 parcels while keeping
+ *     all other additionalUses, all consentUses, and requiresAuthForFullMatrix: true unchanged.
  *   - 2026-10-27: Zoning resolves explicit query value, then the injected parcel store, and
  *     otherwise returns 400 MISSING_PARCEL_FACTS — the former `|| 'SR1'` default fabricated a
  *     statutory zone for any caller that omitted one. Empty/whitespace query values no longer
@@ -45,7 +48,7 @@
  *     unlock the authenticated response. Invalid verified results return 401.
  *
  * AI AGENT NOTES:
- *   - Never return un-filtered consent uses or additional uses in the guest view.
+ *   - Never return un-filtered consent uses or non-second-dwelling additional uses in the guest view.
  * ============================================================
  */
 
@@ -131,12 +134,21 @@ export class PermitFeasibilityService {
 }
 
 /**
- * Filters a full feasibility response into a restricted guest view with top 3 primary uses
+ * Filters a full feasibility response into a restricted guest view with top 3 primary uses,
+ * a bounded Second dwelling additional-use preview when present on SR1/SR2 parcels,
  * and a sign-up call to action.
  */
 export function filterForGuestView(
   response: ZoningFeasibilityResponse
 ): GuestZoningFeasibilityResponse {
+  const isSingleResidential =
+    response.baseZone.code === 'SR1' || response.baseZone.code === 'SR2';
+  const boundedAdditionalUses = isSingleResidential
+    ? response.additionalUses
+        .filter((entry) => entry.useName.trim().toLowerCase() === 'second dwelling')
+        .slice(0, 1)
+    : [];
+
   return {
     sg26: response.sg26,
     erfNumber: response.erfNumber,
@@ -144,7 +156,7 @@ export function filterForGuestView(
     erfAreaSqm: response.erfAreaSqm,
     baseZone: response.baseZone,
     primaryUses: response.primaryUses.slice(0, 3),
-    additionalUses: [],
+    additionalUses: boundedAdditionalUses,
     consentUses: [],
     requiresAuthForFullMatrix: true,
     signUpCtaMessage:

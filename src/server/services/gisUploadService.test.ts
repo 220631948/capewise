@@ -219,7 +219,7 @@ test('reprojects Hartebeesthoek94 Lo19 South-Oriented Shapefile ZIP accurately t
   assert.strictEqual(result.features[0].properties.NAME, 'City Hall Lo19');
 });
 
-test('rejects incomplete Shapefile bundle missing .dbf and .shx with structured 400 error', async () => {
+test('rejects incomplete Shapefile bundle missing .dbf with structured 400 error (without requiring .shx)', async () => {
   const { shp } = buildPointShapefileBuffers([{ x: 18.4241, y: -33.9249, name: 'OnlyShp' }]);
   const zip = new AdmZip();
   zip.addFile('only.shp', shp);
@@ -231,10 +231,70 @@ test('rejects incomplete Shapefile bundle missing .dbf and .shx with structured 
       assert.strictEqual(err.statusCode, 400);
       assert.strictEqual(err.code, 'INCOMPLETE_SHAPEFILE');
       assert.match(err.message, /\.dbf/i);
-      assert.match(err.message, /\.shx/i);
+      assert.deepEqual(err.details?.missingFiles, ['.dbf']);
       return true;
     },
   );
+});
+
+test('accepts .shx-free Shapefile ZIP and decodes non-ASCII attributes using .cpg codepage', async () => {
+  // Build a Shapefile ZIP with .shp + .dbf + .cpg (NO .shx) containing UTF-8 non-ASCII characters
+  const { shp } = buildPointShapefileBuffers([{ x: 18.4241, y: -33.9249, name: 'Placeholder' }]);
+
+  const utf8Name = 'Bo-Kaap Café — Öst';
+  const fieldLen = 32;
+  const headerLen = 32 + 32 + 1;
+  const recordLen = 1 + fieldLen;
+  const dbf = Buffer.alloc(headerLen + recordLen + 1, 0x20);
+  dbf.writeUInt8(0x03, 0);
+  dbf.writeUInt32LE(1, 4);
+  dbf.writeUInt16LE(headerLen, 8);
+  dbf.writeUInt16LE(recordLen, 10);
+  dbf.fill(0, 32, 64);
+  dbf.write('NAME', 32, 'ascii');
+  dbf.writeUInt8(0x43, 32 + 11);
+  dbf.writeUInt8(fieldLen, 32 + 16);
+  dbf.writeUInt8(0x0d, 64);
+  dbf.writeUInt8(0x20, headerLen);
+  const nameBytes = Buffer.from(utf8Name, 'utf8');
+  nameBytes.copy(dbf, headerLen + 1, 0, Math.min(nameBytes.length, fieldLen));
+  dbf.writeUInt8(0x1a, dbf.length - 1);
+
+  const zip = new AdmZip();
+  zip.addFile('sites.shp', shp);
+  zip.addFile('sites.dbf', dbf);
+  zip.addFile('sites.cpg', Buffer.from('UTF-8\n', 'utf8'));
+
+  const result = await parseAndNormalizeGisUpload(zip.toBuffer(), 'no_shx_utf8.zip');
+  assert.strictEqual(result.format, 'shapefile');
+  assert.strictEqual(result.validFeatureCount, 1);
+  assert.strictEqual(result.features[0].properties.NAME, utf8Name);
+});
+
+test('parses namespaced <kml:Placemark> elements and decodes standard XML entities safely', async () => {
+  const namespacedKml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml:kml xmlns:kml="http://www.opengis.net/kml/2.2">
+  <kml:Document>
+    <kml:Folder>
+      <kml:Placemark kml:id="ns-1">
+        <kml:name>Erf 10 &amp; 11 &lt;North&gt; &quot;CBD&quot; &apos;A&apos;</kml:name>
+        <kml:ExtendedData>
+          <kml:Data name="suburb"><kml:value>Sea Point &amp; Green Point</kml:value></kml:Data>
+        </kml:ExtendedData>
+        <kml:Point>
+          <kml:coordinates>18.4241,-33.9249,0</kml:coordinates>
+        </kml:Point>
+      </kml:Placemark>
+    </kml:Folder>
+  </kml:Document>
+</kml:kml>`;
+
+  const result = await parseAndNormalizeGisUpload(Buffer.from(namespacedKml, 'utf8'), 'namespaced.kml');
+  assert.strictEqual(result.format, 'kml');
+  assert.strictEqual(result.validFeatureCount, 1);
+  assert.strictEqual(result.features[0].id, 'ns-1');
+  assert.strictEqual(result.features[0].properties.name, 'Erf 10 & 11 <North> "CBD" \'A\'');
+  assert.strictEqual(result.features[0].properties.suburb, 'Sea Point & Green Point');
 });
 
 test('rejects path-traversal ZIP archive entries with 400 UNSAFE_ARCHIVE_PATH', async () => {

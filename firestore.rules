@@ -670,6 +670,15 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Staged GIS Uploads (server Admin SDK only) ──────────────────
+    match /gis_staged_uploads/{uploadId} {
+      allow read, write: if false; // Server-only via Admin SDK
+
+      match /chunks/{chunkId} {
+        allow read, write: if false; // Server-only via Admin SDK
+      }
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();
