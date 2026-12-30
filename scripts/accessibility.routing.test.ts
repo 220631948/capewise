@@ -49,7 +49,11 @@ import { LocalAmenityCatalog } from '../src/services/urban/LocalAmenityCatalog.t
 import { AccessibilityScorecardService } from '../src/services/urban/AccessibilityScorecardService.ts';
 import { scorecardToIsochronesGeoJSON } from '../src/services/urban/scorecardGeoJson.ts';
 import { createAccessibilityRouter } from '../src/server/routes/accessibilityRoutes.ts';
-import { createConfiguredAccessibilityScorecardService } from '../src/server/accessibilityServiceFactory.ts';
+import {
+  createConfiguredAccessibilityScorecardService,
+  DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS
+} from '../src/server/accessibilityServiceFactory.ts';
+import { evaluateRoutingReadiness } from './smoke-test-deployment.ts';
 import { FifteenMinuteCityService } from '../src/services/planning/FifteenMinuteCityService.ts';
 import { ParcelPotentialService } from '../src/services/planning/ParcelPotentialService.ts';
 import { buildAmenityCatalogSnapshot, writeAmenityCatalogSnapshot } from './data/refresh-amenity-catalog.ts';
@@ -412,5 +416,85 @@ describe('Self-hosted Cape Town pedestrian routing engine', () => {
     } finally {
       await valhalla.close();
     }
+  });
+
+  test('createConfiguredAccessibilityScorecardService defaults timeout above 250ms and honors explicit env override', async () => {
+    assert.ok(
+      DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS > 250,
+      `Expected default timeout > 250ms, got ${DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS}ms`
+    );
+
+    const slowValhalla = await startMockValhallaServer({
+      delayMs: 320,
+      networkVersionHeader: ACTIVE_EXTRACT_VERSION
+    });
+    try {
+      // With default timeout (2000ms), a 320ms cold isochrone succeeds instead of timing out at 250ms.
+      const defaultConfigured = createConfiguredAccessibilityScorecardService({
+        env: {
+          VALHALLA_ROUTING_URL: slowValhalla.url,
+          VALHALLA_NETWORK_VERSION: ACTIVE_EXTRACT_VERSION
+        }
+      });
+      assert.ok(defaultConfigured.routingProvider, 'routingProvider should be configured');
+      const okScorecard = await defaultConfigured.service.computeScorecard(
+        'SG26-RETREAT-COLD',
+        RETREAT_ORIGIN
+      );
+      assert.equal(okScorecard.status, 'available');
+      assert.equal(okScorecard.provenance.networkVersion, ACTIVE_EXTRACT_VERSION);
+
+      // Explicit env override below 320ms is still honored and fails closed as 'timeout'.
+      const tightConfigured = createConfiguredAccessibilityScorecardService({
+        env: {
+          VALHALLA_ROUTING_URL: slowValhalla.url,
+          VALHALLA_NETWORK_VERSION: ACTIVE_EXTRACT_VERSION,
+          ACCESSIBILITY_ROUTING_TIMEOUT_MS: '100'
+        }
+      });
+      const timedOutScorecard = await tightConfigured.service.computeScorecard(
+        'SG26-RETREAT-TIGHT',
+        RETREAT_ORIGIN
+      );
+      assert.equal(timedOutScorecard.status, 'timeout');
+      assert.equal(timedOutScorecard.isochroneContours, null);
+    } finally {
+      await slowValhalla.close();
+    }
+  });
+
+  test('smoke-test-deployment evaluateRoutingReadiness passes for healthy Valhalla and fails loudly when unhealthy or missing', () => {
+    const healthyChecks = evaluateRoutingReadiness({
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      routing: {
+        healthy: true,
+        networkVersion: ACTIVE_EXTRACT_VERSION,
+        engineVersion: '3.5.1',
+        latencyMs: 18
+      }
+    });
+    assert.ok(healthyChecks.every((c) => c.passed), 'Healthy routing payload must pass all readiness checks');
+
+    const unhealthyChecks = evaluateRoutingReadiness({
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      routing: {
+        healthy: false,
+        networkVersion: ACTIVE_EXTRACT_VERSION,
+        engineVersion: null,
+        latencyMs: 0,
+        reason: 'VALHALLA_ROUTING_URL is not configured.'
+      }
+    });
+    const healthyCheck = unhealthyChecks.find((c) => c.name === 'Valhalla routing engine is healthy');
+    assert.equal(healthyCheck?.passed, false);
+    assert.match(healthyCheck?.detail ?? '', /VALHALLA_ROUTING_URL is not configured/);
+
+    const missingRoutingChecks = evaluateRoutingReadiness({
+      status: 'ok',
+      timestamp: new Date().toISOString()
+    });
+    assert.equal(missingRoutingChecks.every((c) => c.passed), false);
   });
 });

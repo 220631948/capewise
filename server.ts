@@ -1265,9 +1265,27 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: accessibilityRoutingProvider,
+  } = createConfiguredAccessibilityScorecardService();
+
   // Health Check — registered unconditionally before the dev/prod branch so
   // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  registerHealthRoute(app, {
+    getAdminApp,
+    checkRoutingHealth: accessibilityRoutingProvider
+      ? () => accessibilityRoutingProvider.checkHealth(1000)
+      : () => ({
+          healthy: false,
+          networkVersion:
+            process.env.VALHALLA_NETWORK_VERSION?.trim() || 'OSM_WESTERN_CAPE_2026_Q4',
+          engineVersion: null,
+          latencyMs: 0,
+          reason: 'VALHALLA_ROUTING_URL is not configured.',
+        }),
+    routingHealthTimeoutMs: 1000,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -5634,7 +5652,6 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);

@@ -16,7 +16,7 @@ services:
       dockerfile: Dockerfile
       args:
         WESTERN_CAPE_EXTRACT_VERSION: ${VALHALLA_NETWORK_VERSION:-OSM_WESTERN_CAPE_2026_Q4}
-        WESTERN_CAPE_OSM_URL: ${WESTERN_CAPE_OSM_URL:-https://download.geofabrik.de/africa/south-africa-latest.osm.pbf}
+        WESTERN_CAPE_OSM_URL: ""
     container_name: capewise-valhalla-routing
     restart: unless-stopped
     # Exposed ONLY on the private internal Docker network (never published to 0.0.0.0).
@@ -24,16 +24,18 @@ services:
       - "8002"
     environment:
       WESTERN_CAPE_EXTRACT_VERSION: ${VALHALLA_NETWORK_VERSION:-OSM_WESTERN_CAPE_2026_Q4}
+      tile_urls: ""
       serve_tiles: "True"
       use_tiles_ignore_pbf: "True"
+      force_rebuild: "False"
       build_admins: "False"
       build_time_zones: "False"
       build_elevation: "False"
       build_transit: "False"
-      build_tar: "True"
+      build_tar: "False"
       server_threads: "4"
     volumes:
-      - valhalla_western_cape_tiles:/custom_files
+      - ${VALHALLA_TILE_ROOT:-/var/lib/capewise/valhalla}/active:/custom_files:ro
     networks:
       - capewise_routing_internal
     mem_limit: 2g
@@ -44,10 +46,6 @@ services:
       timeout: 3s
       retries: 3
       start_period: 60s
-
-volumes:
-  valhalla_western_cape_tiles:
-    driver: local
 
 networks:
   capewise_routing_internal:

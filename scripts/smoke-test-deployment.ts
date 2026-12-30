@@ -38,6 +38,8 @@
  * ============================================================
  */
 
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runConnectorContractProbes } from './probe-connector-contracts.ts';
 
 interface ProbeResult {
@@ -46,6 +48,52 @@ interface ProbeResult {
   durationMs: number;
   data?: any;
   error?: string;
+}
+
+export interface RoutingReadinessCheck {
+  name: string;
+  passed: boolean;
+  detail?: string;
+}
+
+export function evaluateRoutingReadiness(healthData: any): RoutingReadinessCheck[] {
+  const routing = healthData?.routing;
+  const hasRoutingObject = Boolean(routing && typeof routing === 'object');
+  const isHealthy = hasRoutingObject && routing.healthy === true;
+  const hasNetworkVersion =
+    hasRoutingObject &&
+    typeof routing.networkVersion === 'string' &&
+    routing.networkVersion.trim().length > 0;
+  const hasLatencyMs =
+    hasRoutingObject &&
+    typeof routing.latencyMs === 'number' &&
+    Number.isFinite(routing.latencyMs) &&
+    routing.latencyMs >= 0;
+
+  return [
+    {
+      name: 'Health response includes Valhalla routing readiness metadata',
+      passed: hasRoutingObject,
+      detail: hasRoutingObject ? undefined : `missing routing object in ${JSON.stringify(healthData)}`
+    },
+    {
+      name: 'Valhalla routing engine is healthy',
+      passed: isHealthy,
+      detail: isHealthy
+        ? undefined
+        : `routing unhealthy (${routing?.reason || 'no reason provided'}, networkVersion=${routing?.networkVersion ?? 'none'}, engineVersion=${routing?.engineVersion ?? 'null'}, latencyMs=${routing?.latencyMs ?? 'n/a'})`
+    },
+    {
+      name: 'Valhalla reports active networkVersion',
+      passed: hasNetworkVersion,
+      detail: hasNetworkVersion ? undefined : `got ${JSON.stringify(routing?.networkVersion)}`
+    },
+    {
+      name: 'Valhalla health probe reports latencyMs',
+      passed: hasLatencyMs,
+      detail: hasLatencyMs ? undefined : `got ${JSON.stringify(routing?.latencyMs)}`
+    }
+  ];
 }
 
 const AZURE_API_HOST = process.env.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net';
@@ -125,6 +173,14 @@ async function runSmokeTests() {
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
+  for (const check of evaluateRoutingReadiness(healthRes.data)) {
+    assert(check.passed, check.name, check.detail);
+  }
+  if (healthRes.data?.routing) {
+    console.log(
+      `    Valhalla routing: healthy=${healthRes.data.routing.healthy} version=${healthRes.data.routing.networkVersion} engine=${healthRes.data.routing.engineVersion ?? 'unknown'} latency=${healthRes.data.routing.latencyMs}ms`
+    );
+  }
   console.log(`    API response time: ${healthRes.durationMs}ms`);
 
   // --- 2. Firebase Hosting SPA Probe ---
@@ -247,7 +303,13 @@ async function runSmokeTests() {
   }
 }
 
-runSmokeTests().catch((err) => {
-  console.error('Fatal error executing smoke tests:', err);
-  process.exit(1);
-});
+const isMainModule =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  runSmokeTests().catch((err) => {
+    console.error('Fatal error executing smoke tests:', err);
+    process.exit(1);
+  });
+}

@@ -102,3 +102,71 @@ test('registerHealthRoute serves GET /api/health publicly (no auth middleware)',
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('createHealthHandler includes routing health metadata from checkRoutingHealth while preserving top-level keys', async () => {
+  const handler = createHealthHandler({
+    ...makeDeps(true),
+    checkRoutingHealth: async () => ({
+      healthy: true,
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+      engineVersion: '3.5.1',
+      latencyMs: 14,
+    }),
+  });
+  const { res, result } = makeRes();
+  await handler({} as never, res as never, (() => {}) as never);
+  const body = result.body as Record<string, unknown>;
+  assert.equal(body.status, 'ok');
+  assert.equal(body.hasAdmin, true);
+  assert.equal(typeof body.timestamp, 'string');
+  assert.ok(Object.hasOwn(body, 'mode'));
+  assert.deepEqual(body.routing, {
+    healthy: true,
+    networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+    engineVersion: '3.5.1',
+    latencyMs: 14,
+  });
+});
+
+test('registerHealthRoute keeps HTTP 200 liveness when routing health probe fails or times out', async () => {
+  const express = (await import('express')).default;
+  const app = express();
+  registerHealthRoute(app, {
+    ...makeDeps(false),
+    routingHealthTimeoutMs: 40,
+    checkRoutingHealth: () =>
+      new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({
+            healthy: true,
+            networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+            engineVersion: '3.5.1',
+            latencyMs: 500,
+          });
+        }, 250);
+      }),
+  });
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    const startMs = Date.now();
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+    const elapsedMs = Date.now() - startMs;
+    assert.equal(res.status, 200, 'liveness must stay HTTP 200 even when routing probe times out');
+    assert.ok(elapsedMs < 200, `expected bounded routing health timeout, took ${elapsedMs}ms`);
+    const body = (await res.json()) as {
+      status: string;
+      hasAdmin: boolean;
+      routing?: { healthy: boolean; reason?: string; latencyMs: number };
+    };
+    assert.equal(body.status, 'ok');
+    assert.equal(body.hasAdmin, false);
+    assert.equal(body.routing?.healthy, false);
+    assert.match(body.routing?.reason ?? '', /timeout/i);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

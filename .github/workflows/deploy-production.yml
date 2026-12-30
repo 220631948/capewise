@@ -58,7 +58,13 @@ on:
         options:
           - all
           - azure-only
+          - valhalla-only
           - firebase-only
+      valhalla_network_version:
+        description: 'Western Cape OSM tile release version for Valhalla'
+        required: false
+        default: 'OSM_WESTERN_CAPE_2026_Q4'
+        type: string
       skip_tests:
         description: 'Skip Unit/Integration Tests (Emergency Hotfix Only)'
         required: false
@@ -92,10 +98,56 @@ jobs:
         if: ${{ !inputs.skip_tests }}
         run: npm run test:all
 
+  deploy_valhalla:
+    name: Deploy Private Valhalla (Azure Container Apps)
+    needs: validate_and_test
+    if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' || inputs.target == 'valhalla-only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate Azure CLI (Service Principal)
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AZURE_CLIENT_ID}" ] || [ -z "${AZURE_CLIENT_SECRET}" ] || [ -z "${AZURE_TENANT_ID}" ]; then
+            echo "ERROR: AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, and AZURE_TENANT_ID secrets are required to deploy Valhalla." >&2
+            exit 1
+          fi
+          az login --service-principal \
+            --username "${AZURE_CLIENT_ID}" \
+            --password "${AZURE_CLIENT_SECRET}" \
+            --tenant "${AZURE_TENANT_ID}" >/dev/null
+          if [ -n "${AZURE_SUBSCRIPTION_ID}" ]; then
+            az account set --subscription "${AZURE_SUBSCRIPTION_ID}"
+          fi
+
+      - name: Provision Private Valhalla Container App & Wire VNet
+        shell: bash
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'capewise-storage-rg' }}
+          AZURE_WEBAPP_NAME: capewise-fd-dev-api
+          VALHALLA_STORAGE_ACCOUNT: ${{ vars.VALHALLA_STORAGE_ACCOUNT || 'capewisefddev' }}
+          VALHALLA_TILE_SHARE: ${{ vars.VALHALLA_TILE_SHARE || 'valhalla-tiles' }}
+          VALHALLA_NETWORK_VERSION: ${{ inputs.valhalla_network_version || vars.VALHALLA_NETWORK_VERSION || 'OSM_WESTERN_CAPE_2026_Q4' }}
+          VALHALLA_IMAGE: ${{ vars.VALHALLA_IMAGE || 'ghcr.io/gis-ops/docker-valhalla/valhalla:latest' }}
+          ACCESSIBILITY_ROUTING_TIMEOUT_MS: ${{ vars.ACCESSIBILITY_ROUTING_TIMEOUT_MS || '2000' }}
+        run: bash infra/valhalla/deploy-azure-valhalla.sh
+
   deploy_azure:
     name: Deploy to Azure App Service (Express API)
-    needs: validate_and_test
-    if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
+    needs: [validate_and_test, deploy_valhalla]
+    if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_valhalla.result == 'success' || needs.deploy_valhalla.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'azure-only')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -160,8 +212,8 @@ jobs:
 
   smoke_test:
     name: Post-Deployment Smoke Verification Gate
-    needs: [deploy_azure, deploy_firebase]
-    if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
+    needs: [deploy_valhalla, deploy_azure, deploy_firebase]
+    if: always() && (needs.deploy_valhalla.result == 'success' || needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

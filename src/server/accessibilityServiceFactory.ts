@@ -53,6 +53,8 @@ import {
 } from '../services/urban/LocalAmenityCatalog';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider';
 
+export const DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS = 2000;
+
 export interface ConfiguredAccessibilityServices {
   service: AccessibilityScorecardService;
   routingProvider: ValhallaNetworkProvider | null;
@@ -91,7 +93,10 @@ export function createConfiguredAccessibilityScorecardService(
   const routingUrl = env.VALHALLA_ROUTING_URL?.trim();
   const networkVersion = env.VALHALLA_NETWORK_VERSION?.trim() || DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
   const parsedTimeout = Number(env.ACCESSIBILITY_ROUTING_TIMEOUT_MS);
-  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 250;
+  const timeoutMs =
+    Number.isFinite(parsedTimeout) && parsedTimeout > 0
+      ? parsedTimeout
+      : DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS;
 
   let routingProvider: ValhallaNetworkProvider | null = null;
   if (routingUrl) {

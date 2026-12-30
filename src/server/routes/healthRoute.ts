@@ -37,19 +37,112 @@
 
 import type { Express, RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
+import type { ValhallaHealthStatus } from '../../services/urban/ValhallaNetworkProvider';
+
+export type RoutingHealthStatus = ValhallaHealthStatus;
 
 export interface HealthRouteDependencies {
   getAdminApp: () => App | null;
+  checkRoutingHealth?: () => Promise<RoutingHealthStatus> | RoutingHealthStatus;
+  routingHealthTimeoutMs?: number;
+}
+
+const DEFAULT_ROUTING_HEALTH_TIMEOUT_MS = 1000;
+
+async function resolveRoutingHealthWithTimeout(
+  probe: Promise<RoutingHealthStatus>,
+  timeoutMs: number
+): Promise<RoutingHealthStatus> {
+  const startMs = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      probe,
+      new Promise<RoutingHealthStatus>((resolve) => {
+        timer = setTimeout(() => {
+          resolve({
+            healthy: false,
+            networkVersion: 'unknown',
+            engineVersion: null,
+            latencyMs: Date.now() - startMs,
+            reason: `Routing health probe exceeded ${timeoutMs}ms timeout.`
+          });
+        }, timeoutMs);
+      })
+    ]);
+  } catch (error) {
+    return {
+      healthy: false,
+      networkVersion: 'unknown',
+      engineVersion: null,
+      latencyMs: Date.now() - startMs,
+      reason: error instanceof Error ? error.message : 'Routing health probe failed.'
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as PromiseLike<T>).then === 'function'
+  );
 }
 
 export function createHealthHandler(deps: HealthRouteDependencies): RequestHandler {
+  const timeoutMs =
+    typeof deps.routingHealthTimeoutMs === 'number' &&
+    Number.isFinite(deps.routingHealthTimeoutMs) &&
+    deps.routingHealthTimeoutMs > 0
+      ? deps.routingHealthTimeoutMs
+      : DEFAULT_ROUTING_HEALTH_TIMEOUT_MS;
+
   return (_req, res) => {
     console.log(`[HEALTH] Check requested. Status: ok`);
-    res.json({
-      status: 'ok',
+    const basePayload = {
+      status: 'ok' as const,
       timestamp: new Date().toISOString(),
       mode: process.env.NODE_ENV,
       hasAdmin: !!deps.getAdminApp(),
+    };
+
+    if (!deps.checkRoutingHealth) {
+      res.json(basePayload);
+      return;
+    }
+
+    let resultOrPromise: Promise<RoutingHealthStatus> | RoutingHealthStatus;
+    try {
+      resultOrPromise = deps.checkRoutingHealth();
+    } catch (error) {
+      res.json({
+        ...basePayload,
+        routing: {
+          healthy: false,
+          networkVersion: 'unknown',
+          engineVersion: null,
+          latencyMs: 0,
+          reason: error instanceof Error ? error.message : 'Routing health probe failed.'
+        }
+      });
+      return;
+    }
+
+    if (!isPromiseLike(resultOrPromise)) {
+      res.json({
+        ...basePayload,
+        routing: resultOrPromise,
+      });
+      return;
+    }
+
+    return resolveRoutingHealthWithTimeout(resultOrPromise, timeoutMs).then((routing) => {
+      res.json({
+        ...basePayload,
+        routing,
+      });
     });
   };
 }
