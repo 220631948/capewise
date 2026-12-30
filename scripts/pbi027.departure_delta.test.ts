@@ -189,7 +189,7 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   const proposal: ProposedBuildingEnvelope = {
     proposedHeightM: 12.0, // 10.0m limit -> +2.0m (+20.0%)
     proposedFloorFactor: 1.5, // 1.0 limit -> +0.5 (+50.0%)
-    proposedCoveragePct: 60, // 50% limit -> +10.0% (+20.0%)
+    proposedCoveragePct: 60, // SR1 has no statutory coverage percentage cap under CoCT DMS Item 22
     proposedStreetSetbackM: 2.0, // 3.5m limit -> 1.5m relaxation (42.9%)
     proposedCommonSetbackM: 1.5, // 3.0m limit -> 1.5m relaxation (50.0%)
     proposedParkingBays: 1, // 2 units * 1.0 = 2 bays required -> 1 shortfall
@@ -198,7 +198,7 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
 
   const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
 
-  assert.strictEqual(result.departuresRequiredCount, 6, 'All 6 parameters exceed envelope');
+  assert.strictEqual(result.departuresRequiredCount, 5, 'All 5 capped SR1 parameters exceed envelope (SR1 coverage is uncapped under DMS Item 22)');
   assert.strictEqual(result.riskCategory, 'HIGH');
   assert.ok(result.approvalPathway.includes('Municipal Planning Tribunal'));
 
@@ -220,12 +220,25 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   assert.strictEqual(floorDelta.deltaAbs, 0.5);
   assert.strictEqual(floorDelta.deltaPct, 50.0);
 
-  // 3. Coverage delta
+  // 3. Coverage delta (SR1 has no statutory coverage percentage cap under DMS Item 22)
   const coverageDelta = result.deltas.find((d) => d.dimension === 'COVERAGE');
   assert.ok(coverageDelta);
-  assert.strictEqual(coverageDelta.departureRequired, true);
-  assert.strictEqual(coverageDelta.deltaAbs, 10.0);
-  assert.strictEqual(coverageDelta.deltaPct, 20.0);
+  assert.strictEqual(coverageDelta.statutoryLimit, null);
+  assert.strictEqual(coverageDelta.departureRequired, false);
+  assert.strictEqual(coverageDelta.deltaAbs, 0);
+  assert.strictEqual(coverageDelta.deltaPct, 0);
+
+  // 3b. Coverage delta on a coverage-capped zone (GR2 has 60% statutory coverage cap)
+  const gr2Result = service.evaluateDepartures(VALID_SG26, 'GR2', {
+    ...proposal,
+    proposedCoveragePct: 75, // 60% limit -> +15.0% (+25.0%)
+  });
+  const gr2CoverageDelta = gr2Result.deltas.find((d) => d.dimension === 'COVERAGE');
+  assert.ok(gr2CoverageDelta);
+  assert.strictEqual(gr2CoverageDelta.statutoryLimit, 60);
+  assert.strictEqual(gr2CoverageDelta.departureRequired, true);
+  assert.strictEqual(gr2CoverageDelta.deltaAbs, 15.0);
+  assert.strictEqual(gr2CoverageDelta.deltaPct, 25.0);
 
   // 4. Street setback delta
   const streetSetbackDelta = result.deltas.find((d) => d.dimension === 'STREET_SETBACK');

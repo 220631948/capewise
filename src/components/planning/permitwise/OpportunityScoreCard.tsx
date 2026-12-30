@@ -277,10 +277,14 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               Scenario Ground Coverage
             </span>
             <span className="text-sm font-bold text-fg-primary">
-              {evaluation.envelope.maxCoverageAreaSqm.toLocaleString()} m²
+              {evaluation.envelope.maxCoverageAreaSqm !== null
+                ? `${evaluation.envelope.maxCoverageAreaSqm.toLocaleString()} m²`
+                : 'No statutory cap'}
             </span>
             <span className="text-[10px] text-fg-secondary block mt-0.5">
-              {evaluation.envelope.maxCoveragePct}% of erf extent
+              {evaluation.envelope.maxCoveragePct !== null
+                ? `${evaluation.envelope.maxCoveragePct}% of erf extent`
+                : 'Governed by floor space & setbacks (DMS Item 22)'}
             </span>
           </div>
 

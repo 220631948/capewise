@@ -100,7 +100,7 @@ describe('PBI-038: PermitRightsMatrixView Unit & Contract Tests', () => {
     assert.strictEqual(rules.code, 'SR1');
     assert.strictEqual(rules.category, 'RESIDENTIAL');
     assert.strictEqual(rules.maxFloorFactor, 1.0);
-    assert.strictEqual(rules.maxCoveragePct, 50);
+    assert.strictEqual(rules.maxCoveragePct, null);
     assert.strictEqual(rules.maxHeightM, 10.0);
 
     // Primary uses

@@ -147,8 +147,8 @@ export interface OpportunityEvaluationInput {
 }
 
 export interface StatutoryEnvelope {
-  maxCoveragePct: number;
-  maxCoverageAreaSqm: number;
+  maxCoveragePct: number | null;
+  maxCoverageAreaSqm: number | null;
   floorFactor: number;
   maxPermissibleGfaSqm: number;
   maxHeightM: number;
@@ -228,15 +228,21 @@ export class OpportunityScoringService {
       throw new Error(`No complete DMS zoning envelope is available for ${code || 'the supplied zoning code'}`);
     }
 
-    const maxCoveragePct = rules.maxCoveragePct;
+    const maxCoveragePct = rules.maxCoveragePct ?? null;
     const floorFactor = rules.maxFloorFactor;
     const maxHeightM = rules.maxHeightM;
     // Storeys are an indicative estimate derived from height, not a separate statutory limit.
     const maxStoreys = Math.max(1, Math.floor(maxHeightM / 3.3));
     const cleanSiteArea = siteAreaSqm;
-    const maxCoverageAreaSqm = Math.round(((cleanSiteArea * maxCoveragePct) / 100) * 100) / 100;
+    const maxCoverageAreaSqm =
+      maxCoveragePct !== null
+        ? Math.round(((cleanSiteArea * maxCoveragePct) / 100) * 100) / 100
+        : null;
     const maxPermissibleGfaSqm = Math.round(cleanSiteArea * floorFactor * 100) / 100;
-    if (!Number.isFinite(maxCoverageAreaSqm) || !Number.isFinite(maxPermissibleGfaSqm)) {
+    if (
+      (maxCoverageAreaSqm !== null && !Number.isFinite(maxCoverageAreaSqm)) ||
+      !Number.isFinite(maxPermissibleGfaSqm)
+    ) {
       throw new Error('siteAreaSqm is too large to calculate a finite zoning envelope');
     }
 
@@ -738,7 +744,7 @@ export class OpportunityScoringService {
 
     const reportedPotentialBlockers: string[] = [];
     const statutoryCitations: string[] = [
-      `DMS rules matrix scenario: ${input.baseZoningCode.toUpperCase()} (Coverage: ${envelope.maxCoveragePct}%, Floor Factor: ${envelope.floorFactor}, Height: ${envelope.maxHeightM}m; inputs and matrix version unverified for this parcel)`,
+      `DMS rules matrix scenario: ${input.baseZoningCode.toUpperCase()} (Coverage: ${envelope.maxCoveragePct !== null ? `${envelope.maxCoveragePct}%` : 'No statutory cap'}, Floor Factor: ${envelope.floorFactor}, Height: ${envelope.maxHeightM}m; inputs and matrix version unverified for this parcel)`,
       parking.citation,
     ];
 

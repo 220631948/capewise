@@ -427,10 +427,10 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
   });
 
   it('scores pure coverage departures in MCDA rawRiskScore and lowers feasibilityScore', () => {
-    const result = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'SR1', {
+    const result = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'SR2', {
       proposedHeightM: 8,
       proposedFloorFactor: 0.8,
-      proposedCoveragePct: 75, // SR1 limit is 50% -> +25% (+50% delta)
+      proposedCoveragePct: 90, // SR2 statutory coverage limit is 80% -> +10% (+12.5% delta)
       proposedStreetSetbackM: 4,
       proposedCommonSetbackM: 3.5,
       proposedParkingBays: 2,

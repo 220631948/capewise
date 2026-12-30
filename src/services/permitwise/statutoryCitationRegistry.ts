@@ -504,9 +504,9 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
   DMS_ITEM_137_PARKING: {
     key: 'DMS_ITEM_137_PARKING',
     statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
-    sectionRef: 'CoCT DMS Item 137 / Table 13',
+    sectionRef: 'MPBL item 137 / DMS Table 13',
     fullCitation: 'CoCT MPBL Schedule 3 (DMS) Item 137 / Table 13',
-    noticePrefix: 'CoCT DMS Item 137 / Table 13',
+    noticePrefix: 'MPBL item 137 / DMS Table 13',
     checklistLabel: 'Off-Street Parking Requirements',
     sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 137 / Table 13',
     verificationNote:
