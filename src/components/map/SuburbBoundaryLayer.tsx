@@ -122,6 +122,19 @@ const EMPTY_COLLECTION: FeatureCollection = {
   features: [],
 };
 
+const HOVER_LAYER: LayerProps = {
+  id: SUBURB_BOUNDARY_LAYER_IDS.hover,
+  type: 'line',
+  source: SUBURB_BOUNDARY_LAYER_IDS.source,
+  paint: {
+    'line-color': '#f59e0b', // amber-500 hover highlight
+    'line-width': 4,
+    'line-opacity': 0,
+    'line-dasharray': [4, 2],
+  },
+  filter: ['==', ['get', 'WARD_NAME'], ''],
+};
+
 export default function SuburbBoundaryLayer({
   visible,
   bbox,
@@ -140,7 +153,7 @@ export default function SuburbBoundaryLayer({
     activeSuburbs,
     isInScope,
   } = useGeographicScope();
-  const [hoveredWardId, setHoveredWardId] = useState<string | null>(null);
+  const hoveredWardIdRef = useRef<string | null>(null);
 
   const publishStatus = (next: SuburbBoundaryStatus, detail?: { featureCount?: number; message?: string }) => {
     statusRef.current = next;
@@ -152,6 +165,7 @@ export default function SuburbBoundaryLayer({
   // Fetch all 118 wards when the layer becomes visible. Small enough to load once.
   useEffect(() => {
     if (!visible) {
+      hoveredWardIdRef.current = null;
       setGeometry(EMPTY_COLLECTION);
       if (statusRef.current !== 'idle') publishStatusRef.current('idle');
       return;
@@ -192,33 +206,57 @@ export default function SuburbBoundaryLayer({
     const mapInstance = mapRef.current?.getMap();
     if (!mapInstance) return;
 
-    const handleMouseMove = (e: MapMouseEvent) => {
-      const features = mapInstance.queryRenderedFeatures(e.point, {
-        layers: [SUBURB_BOUNDARY_LAYER_IDS.fill],
-      });
-      const props = features.length > 0
-        ? (features[0].properties as { objectId?: number; WARD_NAME?: string })
-        : null;
-      const wardId = props ? `ward-${props.objectId}` : null;
+    let rafId: number | null = null;
+    let pendingPoint: MapMouseEvent['point'] | null = null;
 
-      if (wardId !== hoveredWardId) {
-        if (hoveredWardId) {
-          mapInstance.setFeatureState(
-            { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: hoveredWardId },
-            { hover: false }
-          );
-        }
-        setHoveredWardId(wardId);
-        if (wardId) {
-          mapInstance.setFeatureState(
-            { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: wardId },
-            { hover: true }
-          );
-          mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['id'], wardId]);
-        } else {
-          mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['get', 'WARD_NAME'], '']);
-        }
+    const cancelPendingHoverFrame = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
       }
+      pendingPoint = null;
+    };
+
+    const handleMouseMove = (e: MapMouseEvent) => {
+      pendingPoint = e.point;
+      if (rafId !== null) return;
+
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        const point = pendingPoint;
+        pendingPoint = null;
+        if (!point) return;
+        if (!mapInstance.getLayer(SUBURB_BOUNDARY_LAYER_IDS.fill)) return;
+
+        const features = mapInstance.queryRenderedFeatures(point, {
+          layers: [SUBURB_BOUNDARY_LAYER_IDS.fill],
+        });
+        const props = features.length > 0
+          ? (features[0].properties as { objectId?: number; WARD_NAME?: string })
+          : null;
+        const wardId = props ? `ward-${props.objectId}` : null;
+
+        if (wardId !== hoveredWardIdRef.current) {
+          if (hoveredWardIdRef.current) {
+            mapInstance.setFeatureState(
+              { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: hoveredWardIdRef.current },
+              { hover: false }
+            );
+          }
+          hoveredWardIdRef.current = wardId;
+          if (wardId) {
+            mapInstance.setFeatureState(
+              { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: wardId },
+              { hover: true }
+            );
+            if (mapInstance.getLayer(SUBURB_BOUNDARY_LAYER_IDS.hover)) {
+              mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['id'], wardId]);
+            }
+          } else if (mapInstance.getLayer(SUBURB_BOUNDARY_LAYER_IDS.hover)) {
+            mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['get', 'WARD_NAME'], '']);
+          }
+        }
+      });
     };
 
     const handleClick = (e: MapMouseEvent) => {
@@ -248,13 +286,17 @@ export default function SuburbBoundaryLayer({
     };
 
     const handleMouseLeave = () => {
-      if (!hoveredWardId) return;
+      cancelPendingHoverFrame();
+      const prevWardId = hoveredWardIdRef.current;
+      if (!prevWardId) return;
+      hoveredWardIdRef.current = null;
       mapInstance.setFeatureState(
-        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: hoveredWardId },
+        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: prevWardId },
         { hover: false }
       );
-      mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['get', 'WARD_NAME'], '']);
-      setHoveredWardId(null);
+      if (mapInstance.getLayer(SUBURB_BOUNDARY_LAYER_IDS.hover)) {
+        mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['get', 'WARD_NAME'], '']);
+      }
     };
 
     mapInstance.on('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseMove);
@@ -262,11 +304,13 @@ export default function SuburbBoundaryLayer({
     mapInstance.on('mouseleave', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseLeave);
 
     return () => {
+      cancelPendingHoverFrame();
+      hoveredWardIdRef.current = null;
       mapInstance.off('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseMove);
       mapInstance.off('click', SUBURB_BOUNDARY_LAYER_IDS.fill, handleClick);
       mapInstance.off('mouseleave', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseLeave);
     };
-  }, [mapRef, hoveredWardId, addSuburb]);
+  }, [mapRef, addSuburb]);
 
   // Update feature-state selected when activeSuburbs changes (scope changes from elsewhere)
   useEffect(() => {
@@ -284,65 +328,61 @@ export default function SuburbBoundaryLayer({
     });
   }, [mapRef, activeSuburbs, isInScope, geometry]);
 
+  const fillLayer = useMemo<LayerProps>(
+    () => ({
+      id: SUBURB_BOUNDARY_LAYER_IDS.fill,
+      type: 'fill',
+      source: SUBURB_BOUNDARY_LAYER_IDS.source,
+      paint: {
+        ...(tokens.fill ? { 'fill-color': tokens.fill } : {}),
+        'fill-opacity': 0.15,
+      },
+    }),
+    [tokens]
+  );
+
+  const lineLayer = useMemo<LayerProps>(
+    () => ({
+      id: SUBURB_BOUNDARY_LAYER_IDS.line,
+      type: 'line',
+      source: SUBURB_BOUNDARY_LAYER_IDS.source,
+      paint: {
+        ...(tokens.line ? { 'line-color': tokens.line } : {}),
+        'line-width': 1.5,
+      },
+    }),
+    [tokens]
+  );
+
+  const symbolLayer = useMemo<LayerProps>(
+    () => ({
+      id: SUBURB_BOUNDARY_LAYER_IDS.symbol,
+      type: 'symbol',
+      source: SUBURB_BOUNDARY_LAYER_IDS.source,
+      minzoom: 11,
+      layout: {
+        'text-field': ['coalesce', ['get', 'WARD_NAME'], ['get', 'WARD_CODE'], ''],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': 11,
+        'text-allow-overlap': false,
+      },
+      paint: {
+        ...(tokens.label ? { 'text-color': tokens.label } : {}),
+        ...(tokens.halo ? { 'text-halo-color': tokens.halo } : {}),
+        'text-halo-width': 1.2,
+      },
+    }),
+    [tokens]
+  );
+
   if (!visible || geometry.features.length === 0) return null;
-
-  const fillLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.fill,
-    type: 'fill',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    paint: {
-      ...(tokens.fill ? { 'fill-color': tokens.fill } : {}),
-      'fill-opacity': 0.15,
-    },
-  };
-
-  const lineLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.line,
-    type: 'line',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    paint: {
-      ...(tokens.line ? { 'line-color': tokens.line } : {}),
-      'line-width': 1.5,
-    },
-  };
-
-  const symbolLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.symbol,
-    type: 'symbol',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    minzoom: 11,
-    layout: {
-      'text-field': ['coalesce', ['get', 'WARD_NAME'], ['get', 'WARD_CODE'], ''],
-      'text-font': ['Noto Sans Bold'],
-      'text-size': 11,
-      'text-allow-overlap': false,
-    },
-    paint: {
-      ...(tokens.label ? { 'text-color': tokens.label } : {}),
-      ...(tokens.halo ? { 'text-halo-color': tokens.halo } : {}),
-      'text-halo-width': 1.2,
-    },
-  };
-
-  const hoverLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.hover,
-    type: 'line',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    paint: {
-      'line-color': '#f59e0b', // amber-500 hover highlight
-      'line-width': 4,
-      'line-opacity': 0,
-      'line-dasharray': [4, 2],
-    },
-    filter: ['==', ['get', 'WARD_NAME'], ''],
-  };
 
   return (
     <Source id={SUBURB_BOUNDARY_LAYER_IDS.source} type="geojson" data={geometry}>
       <Layer {...fillLayer} />
       <Layer {...lineLayer} />
       <Layer {...symbolLayer} />
-      <Layer {...hoverLayer} />
+      <Layer {...HOVER_LAYER} />
     </Source>
   );
 }

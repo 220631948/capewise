@@ -102,7 +102,7 @@ describe('gisGeometryPrimitives', () => {
       assert.equal(extractWktParam(doubleQuotedWkt, 'missing_param'), null);
     });
 
-    it('respects allowSingleQuotes option (default true vs explicit false)', () => {
+    it('respects allowSingleQuotes and doubleQuoteOnly options', () => {
       assert.equal(extractWktParam(singleQuotedWkt, 'central_meridian'), 19);
       assert.equal(
         extractWktParam(singleQuotedWkt, 'central_meridian', { allowSingleQuotes: true }),
@@ -113,7 +113,15 @@ describe('gisGeometryPrimitives', () => {
         null,
       );
       assert.equal(
+        extractWktParam(singleQuotedWkt, 'central_meridian', { doubleQuoteOnly: true }),
+        null,
+      );
+      assert.equal(
         extractWktParam(doubleQuotedWkt, 'Central_Meridian', { allowSingleQuotes: false }),
+        19,
+      );
+      assert.equal(
+        extractWktParam(doubleQuotedWkt, 'Central_Meridian', { doubleQuoteOnly: true }),
         19,
       );
     });
@@ -134,7 +142,7 @@ describe('gisGeometryPrimitives', () => {
       assert.equal(extractWktPrimaryName('NOT_A_WKT'), 'Unknown CRS');
     });
 
-    it('respects allowSingleQuotes option including apostrophes inside double quotes', () => {
+    it('respects allowSingleQuotes and doubleQuoteOnly options including apostrophes inside double quotes', () => {
       const singleQuoted = "PROJCS['Lo19_South',GEOGCS['Hartebeesthoek94']]";
       const apostropheInsideDouble = 'PROJCS["Cape\'s Lo19",GEOGCS["WGS84"]]';
 
@@ -144,7 +152,15 @@ describe('gisGeometryPrimitives', () => {
         'Unknown CRS',
       );
       assert.equal(
+        extractWktPrimaryName(singleQuoted, { doubleQuoteOnly: true }),
+        'Unknown CRS',
+      );
+      assert.equal(
         extractWktPrimaryName(apostropheInsideDouble, { allowSingleQuotes: false }),
+        "Cape's Lo19",
+      );
+      assert.equal(
+        extractWktPrimaryName(apostropheInsideDouble, { doubleQuoteOnly: true }),
         "Cape's Lo19",
       );
     });

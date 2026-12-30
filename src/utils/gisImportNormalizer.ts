@@ -28,11 +28,15 @@
  * ARCHITECTURE ROLE:
  *   Dynamically imported (lazy-loaded) by src/pages/app/ImportPage.tsx
  *   and src/hooks/useTenantData.ts so GIS parsing logic never bloats
- *   the initial landing page or map bundle.
+ *   the initial landing page or map bundle. Pure GIS primitives
+ *   (format detection, WKT extraction, ring closure, coordinate mapping)
+ *   live in ./gisGeometryPrimitives and are re-exported here for callers
+ *   and unit tests.
  *
  * KEY ELEMENTS:
  *   - GisImportError, NormalizedGisOverlayResult, NormalizedGisBulkResult
  *   - detectGisFileFormat, stripGisExtension
+ *   - extractWktParam, extractWktPrimaryName, ensureClosedRing, mapGeometryCoordinates
  *   - parseGisBufferToOverlay, normalizeGisFileForBulkImport
  *   - detectPrjCrs, reprojectCoordinateToWgs84
  *
@@ -47,6 +51,9 @@
  *   Output: Validated WGS84 GeoJSON FeatureCollection and/or normalized CsvRow[]
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Exported extractWktParam, extractWktPrimaryName, ensureClosedRing,
+ *     and mapGeometryCoordinates (with WKT matching/trimming options) for reuse by
+ *     src/server/services/gisUploadService.ts.
  *   - 2026-12-26: Initial implementation for browser-side GIS normalization
  *     across /app/import and map overlay uploaders.
  *   - 2026-12-28: Delegated format detection, WKT parsing, ring closure, and
@@ -70,6 +77,9 @@ import {
 import { autoDetectColumnMapping, type CsvRow } from './csvImportUtils';
 import {
   type GisFileFormat,
+  type ExtractWktParamOptions,
+  type ExtractWktPrimaryNameOptions,
+  type MapGeometryCoordinatesOptions,
   getFileExtension,
   detectGisFileFormat,
   extractWktParam,
@@ -78,7 +88,18 @@ import {
   mapGeometryCoordinates,
 } from './gisGeometryPrimitives';
 
-export { type GisFileFormat, getFileExtension, detectGisFileFormat };
+export {
+  type GisFileFormat,
+  type ExtractWktParamOptions,
+  type ExtractWktPrimaryNameOptions,
+  type MapGeometryCoordinatesOptions,
+  getFileExtension,
+  detectGisFileFormat,
+  extractWktParam,
+  extractWktPrimaryName,
+  ensureClosedRing,
+  mapGeometryCoordinates,
+};
 
 export const GIS_MAX_FEATURES = 500;
 export const GIS_MAX_COLUMNS = 100;
@@ -1143,7 +1164,7 @@ function parseShpBuffer(shpBytes: Uint8Array): Array<GeoJSON.Geometry | null> {
 function parseDbfBuffer(
   dbfBytes: Uint8Array,
   encoding = 'utf-8',
-): Array<Record<string, string | number | boolean | null>> {
+): Array<Record<string, string | number | boolean | null> | null> {
   if (dbfBytes.byteLength < 32) return [];
   const view = new DataView(dbfBytes.buffer, dbfBytes.byteOffset, dbfBytes.byteLength);
   const numRecords = view.getUint32(4, true);
@@ -1169,11 +1190,21 @@ function parseDbfBuffer(
     cursor += 32;
   }
 
-  const records: Array<Record<string, string | number | boolean | null>> = [];
+  const records: Array<Record<string, string | number | boolean | null> | null> = [];
   let recOffset = headerLength;
 
   for (let i = 0; i < numRecords && recOffset + recordLength <= dbfBytes.byteLength; i++) {
     const deletedFlag = dbfBytes[recOffset];
+    if (deletedFlag === 0x1a) {
+      break;
+    }
+    if (deletedFlag === 0x2a) {
+      // Preserve positional slot so subsequent DBF records stay aligned with .shp geometries.
+      records.push(null);
+      recOffset += recordLength;
+      continue;
+    }
+
     let fieldCursor = recOffset + 1;
     const row: Record<string, string | number | boolean | null> = {};
 
@@ -1197,9 +1228,7 @@ function parseDbfBuffer(
       }
     }
 
-    if (deletedFlag !== 0x2a) {
-      records.push(row);
-    }
+    records.push(row);
     recOffset += recordLength;
   }
 

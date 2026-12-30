@@ -40,6 +40,8 @@
  *     rings, and transformed GeoJSON Geometry objects.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added `doubleQuoteOnly` option alias alongside `allowSingleQuotes`
+ *     on WKT helpers for compatibility with callers/tests merged from master.
  *   - 2026-12-28: Extracted from src/utils/gisImportNormalizer.ts,
  *     src/server/services/gisUploadService.ts, and
  *     src/services/spatialAnalysisBus.ts to eliminate cross-pipeline duplication.
@@ -60,6 +62,10 @@ export interface ExtractWktParamOptions {
    * parameter name. When false, matches double quotes only.
    */
   allowSingleQuotes?: boolean;
+  /**
+   * Alias for `allowSingleQuotes: false`. When true, matches double quotes only.
+   */
+  doubleQuoteOnly?: boolean;
 }
 
 export interface ExtractWktPrimaryNameOptions {
@@ -68,6 +74,10 @@ export interface ExtractWktPrimaryNameOptions {
    * CRS name. When false, matches double quotes only.
    */
   allowSingleQuotes?: boolean;
+  /**
+   * Alias for `allowSingleQuotes: false`. When true, matches double quotes only.
+   */
+  doubleQuoteOnly?: boolean;
   /**
    * When true, trims whitespace from the extracted CRS name and falls back to
    * `'Unknown CRS'` if the trimmed result is empty. Defaults to false.
@@ -110,9 +120,9 @@ export function extractWktParam(
   paramName: string,
   options?: ExtractWktParamOptions,
 ): number | null {
-  const allowSingleQuotes = options?.allowSingleQuotes ?? true;
+  const doubleQuoteOnly = options?.doubleQuoteOnly ?? options?.allowSingleQuotes === false;
   const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const quotePattern = allowSingleQuotes ? `["']` : `"`;
+  const quotePattern = doubleQuoteOnly ? `"` : `["']`;
   const re = new RegExp(
     `PARAMETER\\s*\\[\\s*${quotePattern}${escaped}${quotePattern}\\s*,\\s*([+-]?\\d+(?:\\.\\d+)?)`,
     'i',
@@ -132,19 +142,19 @@ export function extractWktPrimaryName(
   wkt: string,
   options?: ExtractWktPrimaryNameOptions,
 ): string {
-  const allowSingleQuotes = options?.allowSingleQuotes ?? true;
+  const doubleQuoteOnly = options?.doubleQuoteOnly ?? options?.allowSingleQuotes === false;
   const trim = options?.trim ?? false;
 
-  const projMatch = allowSingleQuotes
-    ? wkt.match(/PROJCS\s*\[\s*["']([^"']+)["']/i)
-    : wkt.match(/PROJCS\s*\[\s*"([^"]+)"/i);
+  const projMatch = doubleQuoteOnly
+    ? wkt.match(/PROJCS\s*\[\s*"([^"]+)"/i)
+    : wkt.match(/PROJCS\s*\[\s*["']([^"']+)["']/i);
   if (projMatch) {
     return trim ? projMatch[1].trim() || 'Unknown CRS' : projMatch[1];
   }
 
-  const gcsMatch = allowSingleQuotes
-    ? wkt.match(/GEOGCS\s*\[\s*["']([^"']+)["']/i)
-    : wkt.match(/GEOGCS\s*\[\s*"([^"]+)"/i);
+  const gcsMatch = doubleQuoteOnly
+    ? wkt.match(/GEOGCS\s*\[\s*"([^"]+)"/i)
+    : wkt.match(/GEOGCS\s*\[\s*["']([^"']+)["']/i);
   if (gcsMatch) {
     return trim ? gcsMatch[1].trim() || 'Unknown CRS' : gcsMatch[1];
   }
