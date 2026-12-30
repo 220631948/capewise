@@ -252,31 +252,31 @@ export const CommercialSuccessPage: React.FC = () => {
   };
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Payment Complete</span>
+        <span className="text-fg-secondary">Payment Complete</span>
       </nav>
 
       <div className="max-w-2xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-state-success text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-state-success text-xs font-semibold tracking-wide uppercase">
             <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             Order Confirmation
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Thank you for your purchase
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             Your City of Cape Town feasibility dossier is cryptographically sealed with a SHA-256
             fingerprint. Your download link remains active for 24 hours.
           </p>
@@ -286,10 +286,10 @@ export const CommercialSuccessPage: React.FC = () => {
           <div
             role="status"
             aria-live="polite"
-            className="rounded-xl border border-surface-800 bg-surface-900 p-6 flex items-center gap-3"
+            className="rounded-xl border border-border-default bg-elevated p-6 flex items-center gap-3"
           >
             <RefreshCw className="w-5 h-5 text-primary-400 animate-spin shrink-0" aria-hidden="true" />
-            <p className="text-sm text-surface-200">Checking your payment confirmation…</p>
+            <p className="text-sm text-fg-secondary">Checking your payment confirmation…</p>
           </div>
         )}
 
@@ -297,15 +297,15 @@ export const CommercialSuccessPage: React.FC = () => {
           <div
             role="status"
             aria-live="polite"
-            className="rounded-xl border border-surface-700 bg-surface-900 p-6 space-y-4"
+            className="rounded-xl border border-border-default bg-elevated p-6 space-y-4"
           >
             <div className="flex items-start gap-3">
               <Clock className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-surface-50">
+                <h2 className="text-base font-semibold text-fg-primary">
                   Finalising your sealed PDF dossier
                 </h2>
-                <p className="text-sm text-surface-300">
+                <p className="text-sm text-fg-secondary">
                   We are waiting for PayFast payment confirmation to complete. This usually takes a
                   few seconds and refreshes automatically.
                 </p>
@@ -314,7 +314,7 @@ export const CommercialSuccessPage: React.FC = () => {
             <button
               type="button"
               onClick={handleManualRecheck}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-4 text-sm font-semibold text-fg-primary hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               Check again
@@ -326,15 +326,15 @@ export const CommercialSuccessPage: React.FC = () => {
           <div
             role="status"
             aria-live="polite"
-            className="rounded-xl border border-state-warning/40 bg-surface-900 p-6 space-y-4"
+            className="rounded-xl border border-state-warning/40 bg-elevated p-6 space-y-4"
           >
             <div className="flex items-start gap-3">
               <Clock className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-surface-50">
+                <h2 className="text-base font-semibold text-fg-primary">
                   Payment confirmation is taking longer than expected
                 </h2>
-                <p className="text-sm text-surface-300 leading-relaxed">
+                <p className="text-sm text-fg-secondary leading-relaxed">
                   Automatic checks paused after 60 seconds while we wait for payment confirmation.
                   If your payment succeeded, you can check again now or request a fresh download
                   link from Report Recovery.
@@ -345,21 +345,21 @@ export const CommercialSuccessPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleManualRecheck}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-fg-primary hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 Check again
               </button>
               <Link
                 to={recoveryPath}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-4 text-sm font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Report Recovery
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               <Link
                 to="/support"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 text-sm font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Contact Support
               </Link>
@@ -375,17 +375,17 @@ export const CommercialSuccessPage: React.FC = () => {
             <div className="flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-surface-50">
+                <h2 className="text-base font-semibold text-fg-primary">
                   {entitlement ? 'Download unavailable' : 'Payment confirmation unavailable'}
                 </h2>
-                <p className="text-sm text-surface-200">{errorMessage}</p>
+                <p className="text-sm text-fg-secondary">{errorMessage}</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-3">
               {isExpired ? (
                 <Link
                   to={expiredRecoveryPath}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-fg-primary hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Go to Report Recovery
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -395,20 +395,20 @@ export const CommercialSuccessPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => (entitlement ? void handleDownload() : handleManualRecheck())}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-4 text-sm font-semibold text-fg-primary hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <RefreshCw className="w-4 h-4" aria-hidden="true" />
                     Try again
                   </button>
                   <Link
                     to={recoveryPath}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-4 text-sm font-semibold text-fg-primary hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Report Recovery
                   </Link>
                   <Link
                     to="/support"
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 text-sm font-semibold text-fg-secondary hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Contact Support
                   </Link>
@@ -421,16 +421,16 @@ export const CommercialSuccessPage: React.FC = () => {
         {entitlement && (status === 'ready' || status === 'downloading' || status === 'downloaded') && (
           <section
             aria-label="Sealed dossier download"
-            className="rounded-2xl border border-surface-700 bg-surface-900 p-6 sm:p-8 space-y-6"
+            className="rounded-2xl border border-border-default bg-elevated p-6 sm:p-8 space-y-6"
           >
             <div className="flex items-center gap-3 text-state-success">
               <ShieldCheck className="w-6 h-6 shrink-0" aria-hidden="true" />
               <div>
-                <h2 className="text-lg font-bold text-surface-50">
+                <h2 className="text-lg font-bold text-fg-primary">
                   {status === 'downloaded' ? 'Dossier downloaded' : 'Your sealed PDF is ready'}
                 </h2>
                 {entitlement.erfNumber && (
-                  <p className="text-xs text-surface-300">
+                  <p className="text-xs text-fg-secondary">
                     Erf {entitlement.erfNumber}
                     {entitlement.suburb ? ` · ${entitlement.suburb}` : ''}
                   </p>
@@ -438,16 +438,16 @@ export const CommercialSuccessPage: React.FC = () => {
               </div>
             </div>
 
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-xs">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-border-default bg-canvas/60 p-4 text-xs">
               <div>
-                <dt className="text-surface-400 uppercase font-mono">Verification Short Code</dt>
+                <dt className="text-fg-secondary uppercase font-mono">Verification Short Code</dt>
                 <dd className="mt-1 font-mono text-sm font-bold text-primary-400">
                   {entitlement.shortCode}
                 </dd>
               </div>
               <div>
-                <dt className="text-surface-400 uppercase font-mono">Seal ID (SHA-256)</dt>
-                <dd className="mt-1 font-mono text-xs text-surface-200 break-all">
+                <dt className="text-fg-secondary uppercase font-mono">Seal ID (SHA-256)</dt>
+                <dd className="mt-1 font-mono text-xs text-fg-secondary break-all">
                   {entitlement.sealId}
                 </dd>
               </div>
@@ -458,7 +458,7 @@ export const CommercialSuccessPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleDownload()}
                 disabled={status === 'downloading'}
-                className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-surface-50 hover:bg-primary-500 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-fg-primary hover:bg-primary-500 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 {status === 'downloading' ? (
                   <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -470,7 +470,7 @@ export const CommercialSuccessPage: React.FC = () => {
 
               <Link
                 to={`/verify/${encodeURIComponent(entitlement.sealId)}`}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-default bg-muted px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <ShieldCheck className="w-4 h-4 text-primary-400" aria-hidden="true" />
                 Verify seal publicly
@@ -480,25 +480,25 @@ export const CommercialSuccessPage: React.FC = () => {
         )}
 
         {!entitlement && status === 'ready' && (
-          <section className="rounded-2xl border border-surface-800 bg-surface-900 p-6 space-y-4">
-            <h2 className="text-lg font-bold text-surface-50">
+          <section className="rounded-2xl border border-border-default bg-elevated p-6 space-y-4">
+            <h2 className="text-lg font-bold text-fg-primary">
               Need to access a previously purchased dossier?
             </h2>
-            <p className="text-sm text-surface-300 leading-relaxed">
+            <p className="text-sm text-fg-secondary leading-relaxed">
               Your receipt email includes your seal code and direct download link. If your 24-hour
               download window has expired, you can request a fresh link at any time.
             </p>
             <div className="flex flex-wrap gap-3">
               <Link
                 to="/support/report-recovery"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-fg-primary hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Recover a report link
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               <Link
                 to="/app/map"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-2.5 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border-default bg-muted px-5 py-2.5 text-sm font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Open Cape Town Map
               </Link>

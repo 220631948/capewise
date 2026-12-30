@@ -272,14 +272,33 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     onClose();
   }, [initialProfile, onClose]);
 
+  const provincialFarmFieldsRef = React.useRef({
+    farmPrclKey,
+    farmName,
+    farmPortionNo,
+    farmDistrict,
+    farmMunicipality,
+    provincialFarm,
+  });
+  provincialFarmFieldsRef.current = {
+    farmPrclKey,
+    farmName,
+    farmPortionNo,
+    farmDistrict,
+    farmMunicipality,
+    provincialFarm,
+  };
+
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
-      const targetSuburb = isProvincialFarm
-        ? farmMunicipality.trim() || farmDistrict.trim() || selectedSuburb || 'Western Cape'
+      const isFarmProfile = selectedProfile === 'PROVINCIAL_FARM';
+      const farmFields = provincialFarmFieldsRef.current;
+      const targetSuburb = isFarmProfile
+        ? farmFields.farmMunicipality.trim() || farmFields.farmDistrict.trim() || selectedSuburb || 'Western Cape'
         : suburbOverride || lookupResult?.suburb || selectedSuburb;
-      const resolvedErf = isProvincialFarm
-        ? farmPortionNo.trim() || farmPrclKey.trim() || farmName.trim()
+      const resolvedErf = isFarmProfile
+        ? farmFields.farmPortionNo.trim() || farmFields.farmPrclKey.trim() || farmFields.farmName.trim()
         : lookupResult?.erfNumber || erfNumber.trim();
       setState('session');
       setIsLoading(true);
@@ -295,23 +314,23 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           profile: selectedProfile,
           erfNumber: resolvedErf,
           suburb: targetSuburb,
-          sg26: isProvincialFarm ? farmPrclKey.trim() || undefined : lookupResult?.sg26Code,
+          sg26: isFarmProfile ? farmFields.farmPrclKey.trim() || undefined : lookupResult?.sg26Code,
           buyerEmail: buyerEmail.trim(),
           returnUrl: window.location.origin + '/commercial/success',
           cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
         };
 
-        if (isProvincialFarm) {
+        if (isFarmProfile) {
           checkoutPayload.provincialFarm = {
-            prclKey: farmPrclKey.trim() || undefined,
-            farmName: farmName.trim() || undefined,
-            portionNo: farmPortionNo.trim() || undefined,
-            district: farmDistrict.trim() || undefined,
-            municipality: farmMunicipality.trim() || undefined,
-            rdName: provincialFarm?.rdName,
-            areaM2: provincialFarm?.areaM2,
-            csgLink: provincialFarm?.csgLink,
-            coordinates: provincialFarm?.coordinates,
+            prclKey: farmFields.farmPrclKey.trim() || undefined,
+            farmName: farmFields.farmName.trim() || undefined,
+            portionNo: farmFields.farmPortionNo.trim() || undefined,
+            district: farmFields.farmDistrict.trim() || undefined,
+            municipality: farmFields.farmMunicipality.trim() || undefined,
+            rdName: farmFields.provincialFarm?.rdName,
+            areaM2: farmFields.provincialFarm?.areaM2,
+            csgLink: farmFields.provincialFarm?.csgLink,
+            coordinates: farmFields.provincialFarm?.coordinates,
           };
         }
 
@@ -360,19 +379,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [
-      isProvincialFarm,
-      selectedProfile,
-      erfNumber,
-      selectedSuburb,
-      buyerEmail,
-      farmPrclKey,
-      farmName,
-      farmPortionNo,
-      farmDistrict,
-      farmMunicipality,
-      provincialFarm,
-    ]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
   );
 
   // Step 1: Lookup erf to disambiguate before checkout (skipped for PROVINCIAL_FARM)

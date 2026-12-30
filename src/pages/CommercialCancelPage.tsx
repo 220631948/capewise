@@ -80,50 +80,50 @@ export const CommercialCancelPage: React.FC = () => {
   const selectedTier = DOSSIER_TIERS[selectedProfile];
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Checkout Cancelled</span>
+        <span className="text-fg-secondary">Checkout Cancelled</span>
       </nav>
 
       <div className="max-w-2xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-state-warning text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-state-warning text-xs font-semibold tracking-wide uppercase">
             <XCircle className="w-4 h-4" aria-hidden="true" />
             Payment Cancelled
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Your checkout was cancelled
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             No payment has been charged to your account. You can retry checkout for your City of
             Cape Town feasibility dossier whenever you are ready, or return to the interactive map.
           </p>
         </header>
 
-        <section className="rounded-2xl border border-surface-800 bg-surface-900 p-6 sm:p-8 space-y-5">
+        <section className="rounded-2xl border border-border-default bg-elevated p-6 sm:p-8 space-y-5">
           {(erfNumber || rawProfile) && (
-            <div className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-sm text-surface-200 space-y-1">
+            <div className="rounded-xl border border-border-default bg-canvas/60 p-4 text-sm text-fg-secondary space-y-1">
               {erfNumber && (
                 <div>
-                  <span className="text-surface-400">Selected parcel: </span>
-                  <strong className="text-surface-50">Erf {erfNumber}</strong>
-                  {suburb ? <span className="text-surface-300"> · {suburb}</span> : null}
+                  <span className="text-fg-secondary">Selected parcel: </span>
+                  <strong className="text-fg-primary">Erf {erfNumber}</strong>
+                  {suburb ? <span className="text-fg-secondary"> · {suburb}</span> : null}
                 </div>
               )}
               <div>
-                <span className="text-surface-400">Selected tier: </span>
-                <strong className="text-surface-50">{selectedTier.shortLabel}</strong>
-                <span className="text-surface-300"> · {selectedTier.title}</span>
+                <span className="text-fg-secondary">Selected tier: </span>
+                <strong className="text-fg-primary">{selectedTier.shortLabel}</strong>
+                <span className="text-fg-secondary"> · {selectedTier.title}</span>
               </div>
             </div>
           )}
@@ -132,7 +132,7 @@ export const CommercialCancelPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-fg-primary hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
               Retry checkout
@@ -140,7 +140,7 @@ export const CommercialCancelPage: React.FC = () => {
 
             <Link
               to="/app/map"
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-default bg-muted px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <CreditCard className="w-4 h-4 text-primary-400" aria-hidden="true" />
               Return to Map
@@ -148,7 +148,7 @@ export const CommercialCancelPage: React.FC = () => {
 
             <Link
               to="/"
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-800 bg-surface-950 px-5 py-3 text-sm font-semibold text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-default bg-canvas px-5 py-3 text-sm font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Back to Home
             </Link>

@@ -7628,12 +7628,14 @@ async function startServer() {
         farmMeta?.prclKey || farmMeta?.farmName || resolvedErfNumber
       );
 
-      if (
-        !buyerEmail ||
-        !returnUrl ||
-        !cancelUrl ||
-        (isProvincialFarm ? !hasProvincialIdentity : !resolvedErfNumber || !resolvedSuburb)
-      ) {
+      if (isProvincialFarm) {
+        if (!profile || !buyerEmail || !returnUrl || !cancelUrl || !hasProvincialIdentity) {
+          return res.status(400).json({
+            error: 'Missing required checkout fields',
+            code: 'MISSING_CHECKOUT_FIELDS',
+          });
+        }
+      } else if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
