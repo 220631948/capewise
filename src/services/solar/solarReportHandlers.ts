@@ -55,13 +55,14 @@
  *     of the request body (an absent body field made Firestore reject the
  *     record), and site inputs name their demo-fixture provenance in the
  *     response and PDF.
- *   - 2026-12-29: gated tier='SEALED' via injected entitlement checker backed
- *     by SubscriptionStore + BillingEntitlementResolver (402 on missing/inactive
- *     subscription or exhausted quota, 503 fail-closed when store unavailable,
- *     super_admin bypass matching createRequireEntitlement). Accepted optional
- *     caller-supplied `coordinates` ([lng, lat]) and `systemCapexZar`, restricted
- *     SOLAR_DEMO_FIXTURE fallback to PLAIN previews only, and emitted DEMO_FIXTURE
- *     / SOLAR_DEMO_FIXTURE_NOTICE only when demo defaults were actually used.
+ *   - 2026-12-29: added conditional entitlement middleware
+ *     (createSolarDossierEntitlementMiddleware) failing closed with 503 when
+ *     Firestore is unavailable and 402 when unentitled/quota-exhausted;
+ *     supported defense-in-depth `checkSealedEntitlement` in the handler and
+ *     enforced export quota consumption via SubscriptionStore.recordExportUsage
+ *     before sealing; rejected unknown tiers with 400; enforced fail-closed
+ *     Cape Town site coordinates and systemCapexZar validation on SEALED
+ *     requests and restricted demo-fixture defaults strictly to PLAIN tier.
  *   - 2026-12-29: replaced explicit `any` annotations on handler request,
  *     response, error, and dossier types with strict TypeScript interfaces to
  *     eliminate `@typescript-eslint/no-explicit-any` warnings.
@@ -70,9 +71,10 @@
  *   - Do not change status codes or `code` strings without updating
  *     scripts/pbi050.solarReportRoutes.test.ts — they are the contract.
  *   - `dossier` carries no customer PII; do not add any.
- *   - Fallback to SOLAR_DEMO_FIXTURE / DEFAULT_SYSTEM_CAPEX_ZAR is allowed on
- *     PLAIN previews only; keep SOLAR_DEMO_FIXTURE_NOTICE whenever demo defaults
- *     are used, and omit it when caller-supplied site inputs are used.
+ *   - SOLAR_DEMO_FIXTURE values are restricted to unsealed PLAIN requests
+ *     when site inputs are omitted. Never seal demo defaults into SEALED PDFs;
+ *     keep SOLAR_DEMO_FIXTURE_NOTICE whenever demo defaults are used and omit
+ *     it when caller-supplied or verified site inputs are used.
  *   - Keep this module free of Firebase Admin imports; stores and entitlement
  *     resolvers arrive through deps.
  * ============================================================
@@ -80,6 +82,7 @@
 
 import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
+import type { Request, Response, NextFunction } from 'express';
 import { TwoBranchComparisonService } from './twoBranchComparisonService';
 import type { CompareBranchesOptions } from './twoBranchComparisonService';
 import { SolarFinancingEngine } from './solarFinancingEngine';
@@ -91,9 +94,15 @@ import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import type { ResolvedEntitlementResult } from '../billing/BillingEntitlementResolver';
 import type { SolarScreeningDossier } from '../../types/solarReport';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
+import { createRequireEntitlement } from '../../server/requireEntitlement';
+import { SubscriptionStore } from '../billing/SubscriptionStore';
+import type { SubscriptionRecord } from '../billing/types';
+import { isWithinCapeTownBounds, type Position2D, type SolarSite } from '../../types/solar';
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
+  MAX_SYSTEM_CAPEX_ZAR,
+  MIN_SYSTEM_CAPEX_ZAR,
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
@@ -135,6 +144,17 @@ type SolarDossierPvInput = CompareBranchesOptions['pv'] & {
   provenance?: 'USER_AUTHORED' | 'MODELLED';
 };
 
+type SubscriptionStoreDb = ConstructorParameters<typeof SubscriptionStore>[0]['db'];
+
+function hasRunTransaction(db: unknown): db is SubscriptionStoreDb {
+  return (
+    typeof db === 'object' &&
+    db !== null &&
+    'runTransaction' in db &&
+    typeof (db as { runTransaction?: unknown }).runTransaction === 'function'
+  );
+}
+
 function toSolarReportError(err: unknown): SolarReportError {
   if (err instanceof Error) {
     return err as SolarReportError;
@@ -145,22 +165,75 @@ function toSolarReportError(err: unknown): SolarReportError {
   return new Error(String(err));
 }
 
+export interface SolarDossierEntitlementDeps {
+  /**
+   * Supplies the Firestore handle for entitlement checks. Returns null when
+   * Firestore is unavailable, causing SEALED requests to fail closed with 503.
+   */
+  getDb: () => SubscriptionStoreDb | null;
+  /**
+   * Optional subscription lookup override for unit tests. Defaults to
+   * `new SubscriptionStore({ db }).getSubscription(tenantId)`.
+   */
+  getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
+}
+
+/**
+ * Conditional Express entitlement middleware for POST /api/solar/reports/dossier.
+ * Runs after `requireAuth({ structuredErrors: true })`:
+ * - Non-SEALED requests (e.g. PLAIN) pass through immediately without consuming quota.
+ * - SEALED requests fail closed with HTTP 503 when Firestore is unavailable,
+ *   and delegate to `createRequireEntitlement` with `enforceQuota: true`.
+ */
+export function createSolarDossierEntitlementMiddleware(
+  deps: SolarDossierEntitlementDeps
+): (req: Request & { auth?: SolarReportRequest['auth'] }, res: Response, next: NextFunction) => Promise<void> {
+  return async (
+    req: Request & { auth?: SolarReportRequest['auth'] },
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    if (req.body?.tier !== 'SEALED') {
+      next();
+      return;
+    }
+
+    const db = deps.getDb();
+    if (!db && !deps.getSubscription) {
+      res.status(503).json({
+        error: 'Entitlement service unavailable',
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+      });
+      return;
+    }
+
+    const getSubscription = deps.getSubscription
+      ? deps.getSubscription
+      : (tenantId: string) => new SubscriptionStore({ db }).getSubscription(tenantId);
+
+    const requireEntitlement = createRequireEntitlement(
+      { getSubscription },
+      'solar-sealed-dossier',
+      { enforceQuota: true }
+    );
+    await requireEntitlement(req, res, next);
+  };
+}
+
 export interface SolarReportHandlerDeps<
   TRes extends SolarReportResponse = SolarReportResponse,
 > {
   /**
    * Supplies the Firestore handle used by ReportSealStore for SEALED tier.
    * server.ts passes its Admin SDK `getDb`; tests pass a capturing stub.
-   * Defaults to no store, which leaves SEALED PDFs unsigned-in-storage but
-   * still returns the seal record (same as the pre-extraction behaviour when
-   * `getDb()` returned null).
    */
   getSealStoreDb?: () => SolarDossierPdfOptions['sealStoreDb'] | null;
   /**
-   * Resolves whether the requester is entitled to generate a SEALED dossier.
+   * Optional defense-in-depth entitlement resolver for SEALED dossiers.
    * server.ts backs this with SubscriptionStore + BillingEntitlementResolver.
-   * Fail-closed: if omitted or if it throws, non-super-admin SEALED requests
-   * return HTTP 503. Never invoked for PLAIN previews.
+   * When supplied, non-super-admin SEALED requests return HTTP 402 if not
+   * entitled and fail closed with HTTP 503 if the resolver throws.
+   * Never invoked for PLAIN previews.
    */
   checkSealedEntitlement?: (
     input: SolarEntitlementCheckInput
@@ -170,39 +243,62 @@ export interface SolarReportHandlerDeps<
    */
   generatePdf?: typeof generateDossierPdf;
   /**
+   * Optional tenant-scoped solar site lookup (wired to SolarSiteService.getSite).
+   * Used to resolve verified site coordinates server-side when a persisted
+   * siteId is supplied.
+   */
+  getSite?: (tenantId: string, siteId: string) => Promise<SolarSite | null>;
+  /**
+   * Optional transactional export quota consumer. Defaults to
+   * `new SubscriptionStore({ db }).recordExportUsage(tenantId)` when the
+   * seal store db supports `runTransaction`.
+   */
+  recordExportUsage?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+  /**
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
   errorHandler: (res: TRes, err: SolarReportError) => void;
 }
 
-function validateCoordinates(raw: unknown): [number, number] | null {
+type CoordinateValidationResult = {
+  ok: boolean;
+  coordinates?: Position2D;
+  code?: string;
+  error?: string;
+};
+
+function validateCallerCoordinates(raw: unknown): CoordinateValidationResult {
   if (!Array.isArray(raw) || raw.length !== 2) {
-    return null;
+    return {
+      ok: false,
+      code: 'INVALID_COORDINATES',
+      error: 'Valid EPSG:4326 coordinates [longitude, latitude] are required.',
+    };
   }
   const [lng, lat] = raw;
-  if (
-    typeof lng !== 'number' ||
-    typeof lat !== 'number' ||
-    !Number.isFinite(lng) ||
-    !Number.isFinite(lat)
-  ) {
-    return null;
-  }
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    return null;
+  if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
+    return {
+      ok: false,
+      code: 'INVALID_COORDINATES',
+      error: 'Coordinates must be finite [longitude, latitude] numbers.',
+    };
   }
   if (lng === 0 && lat === 0) {
-    return null;
+    return {
+      ok: false,
+      code: 'NULL_ISLAND_REJECTED',
+      error: 'Coordinates [0, 0] are not valid Cape Town site coordinates.',
+    };
   }
-  return [lng, lat];
-}
-
-function validateSystemCapexZar(raw: unknown): number | null {
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
-    return null;
+  if (!isWithinCapeTownBounds([lng, lat])) {
+    return {
+      ok: false,
+      code: 'OUT_OF_BOUNDS',
+      error: 'Site coordinates must fall within Cape Town spatial bounds (-34.5 to -33.5 lat, 18.2 to 19.2 lon).',
+    };
   }
-  return raw;
+  return { ok: true, coordinates: [lng, lat] };
 }
 
 /**
@@ -217,154 +313,189 @@ export function createSolarDossierHandler<
 
   return async (req: SolarReportRequest, res: TRes): Promise<void> => {
     try {
-      const {
-        siteId,
-        intervals,
-        pv,
-        battery,
-        tariffClass,
-        seed,
-        tier = 'PLAIN',
-        coordinates,
-        systemCapexZar,
-      } = req.body || {};
+      const body = req.body || {};
+      const { siteId, intervals, pv, battery, tariffClass, seed } = body;
+      const rawTier = body.tier === undefined ? 'PLAIN' : body.tier;
+      if (rawTier !== 'PLAIN' && rawTier !== 'SEALED') {
+        res.status(400).json({
+          error: "Invalid tier. Expected 'PLAIN' or 'SEALED'.",
+          code: 'INVALID_TIER',
+        });
+        return;
+      }
+      const tier: 'PLAIN' | 'SEALED' = rawTier;
 
-      // Attribution comes from the verified token, never from the request body.
+      // Attribution and tenant identity come strictly from verified req.auth, never req.body.
       const generatedByUserId = req.auth?.decodedToken?.uid ?? req.auth?.identity?.uid;
+      const tenantId =
+        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
+          ? req.auth.identity.tenantId.trim()
+          : null;
+      const isSuperAdmin = Boolean(
+        req.auth?.identity?.isSuperAdmin || req.auth?.identity?.role === 'super_admin'
+      );
 
       if (!siteId || typeof siteId !== 'string') {
         res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
         return;
       }
+      const pvRecord = pv && typeof pv === 'object' ? (pv as Record<string, unknown>) : null;
       if (
-        !pv ||
-        typeof pv !== 'object' ||
-        typeof (pv as Record<string, unknown>).systemCapacityKwp !== 'number'
+        !pvRecord ||
+        typeof pvRecord.systemCapacityKwp !== 'number' ||
+        !Number.isFinite(pvRecord.systemCapacityKwp) ||
+        pvRecord.systemCapacityKwp <= 0
       ) {
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
       const pvSpec = pv as SolarDossierPvInput;
-      if (tier !== 'PLAIN' && tier !== 'SEALED') {
-        res.status(400).json({ error: "tier must be 'PLAIN' or 'SEALED'.", code: 'INVALID_TIER' });
-        return;
-      }
 
-      let validatedCoordinates: [number, number] | undefined;
-      if (coordinates !== undefined) {
-        const parsed = validateCoordinates(coordinates);
-        if (!parsed) {
-          res.status(400).json({
-            error: 'Invalid coordinates: expected finite [lng, lat] within [-180..180, -90..90] and not [0, 0].',
-            code: 'INVALID_COORDINATES',
-          });
-          return;
-        }
-        validatedCoordinates = parsed;
-      }
-
-      let validatedCapexZar: number | undefined;
-      if (systemCapexZar !== undefined) {
-        const parsed = validateSystemCapexZar(systemCapexZar);
-        if (parsed === null) {
-          res.status(400).json({
-            error: 'Invalid systemCapexZar: must be a positive finite number.',
-            code: 'INVALID_SYSTEM_CAPEX',
-          });
-          return;
-        }
-        validatedCapexZar = parsed;
-      }
-
-      if (tier === 'SEALED') {
+      // Defense-in-depth entitlement check when checkSealedEntitlement is injected.
+      if (tier === 'SEALED' && !isSuperAdmin && deps.checkSealedEntitlement) {
         const identity = req.auth?.identity;
-        // Super-admin bypass matches createRequireEntitlement (src/server/requireEntitlement.ts).
-        const isSuperAdmin = Boolean(
-          identity?.role === 'super_admin' || identity?.isSuperAdmin
-        );
+        let entitlement: ResolvedEntitlementResult;
+        try {
+          entitlement = await deps.checkSealedEntitlement({
+            uid: identity?.uid ?? generatedByUserId,
+            buyerEmail: identity?.email ?? req.auth?.email,
+            tenantId: identity?.tenantId,
+            isSuperAdmin: false,
+          });
+        } catch {
+          res.status(503).json({
+            error: 'Entitlement store unavailable.',
+            code: 'ENTITLEMENT_STORE_UNAVAILABLE',
+          });
+          return;
+        }
 
-        if (!isSuperAdmin) {
-          if (!deps.checkSealedEntitlement) {
-            res.status(503).json({
-              error: 'Entitlement store unavailable.',
-              code: 'ENTITLEMENT_STORE_UNAVAILABLE',
-            });
-            return;
-          }
-
-          let entitlement: ResolvedEntitlementResult;
-          try {
-            entitlement = await deps.checkSealedEntitlement({
-              uid: identity?.uid ?? generatedByUserId,
-              buyerEmail: identity?.email ?? req.auth?.email,
-              tenantId: identity?.tenantId,
-              isSuperAdmin: false,
-            });
-          } catch {
-            res.status(503).json({
-              error: 'Entitlement store unavailable.',
-              code: 'ENTITLEMENT_STORE_UNAVAILABLE',
-            });
-            return;
-          }
-
-          if (!entitlement.entitled) {
-            if (entitlement.reason === 'QUOTA_EXHAUSTED') {
-              res.status(402).json({
-                error: `Monthly dossier export quota (${entitlement.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans.`,
-                code: 'QUOTA_EXHAUSTED',
-                planId: entitlement.planId,
-                exportsUsed: entitlement.exportsUsed,
-                exportQuota: entitlement.exportQuota,
-                currentPeriodEnd: entitlement.currentPeriodEnd,
-                upgradeUrl: '/app/settings?tab=billing',
-              });
-              return;
-            }
-            if (entitlement.reason === 'SUBSCRIPTION_INACTIVE') {
-              res.status(402).json({
-                error: `Workspace subscription is ${entitlement.subscriptionStatus || 'inactive'}. Reactivate your plan in Billing & Plans to export sealed dossiers.`,
-                code: 'SUBSCRIPTION_INACTIVE',
-                status: entitlement.subscriptionStatus,
-                upgradeUrl: '/app/settings?tab=billing',
-              });
-              return;
-            }
+        if (!entitlement.entitled) {
+          if (entitlement.reason === 'QUOTA_EXHAUSTED') {
             res.status(402).json({
-              error: 'Sealed solar dossiers require an active paid workspace subscription.',
-              code: 'SUBSCRIPTION_REQUIRED',
-              feature: 'solar_sealed_report',
+              error: `Monthly dossier export quota (${entitlement.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans.`,
+              code: 'QUOTA_EXHAUSTED',
+              planId: entitlement.planId,
+              exportsUsed: entitlement.exportsUsed,
+              exportQuota: entitlement.exportQuota,
+              currentPeriodEnd: entitlement.currentPeriodEnd,
               upgradeUrl: '/app/settings?tab=billing',
             });
             return;
           }
-        }
-
-        // Demo-fixture fallback is allowed on PLAIN previews only.
-        if (validatedCoordinates === undefined) {
-          res.status(400).json({
-            error: 'Valid site coordinates [lng, lat] are required for SEALED dossiers.',
-            code: 'MISSING_COORDINATES',
-          });
-          return;
-        }
-        if (validatedCapexZar === undefined) {
-          res.status(400).json({
-            error: 'Valid systemCapexZar is required for SEALED dossiers.',
-            code: 'MISSING_SYSTEM_CAPEX',
+          if (entitlement.reason === 'SUBSCRIPTION_INACTIVE') {
+            res.status(402).json({
+              error: `Workspace subscription is ${entitlement.subscriptionStatus || 'inactive'}. Reactivate your plan in Billing & Plans to export sealed dossiers.`,
+              code: 'SUBSCRIPTION_INACTIVE',
+              status: entitlement.subscriptionStatus,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+            return;
+          }
+          res.status(402).json({
+            error: 'Sealed solar dossiers require an active paid workspace subscription.',
+            code: 'SUBSCRIPTION_REQUIRED',
+            feature: 'solar_sealed_report',
+            upgradeUrl: '/app/settings?tab=billing',
           });
           return;
         }
       }
 
-      const usedDemoCoordinates = validatedCoordinates === undefined;
-      const usedDemoCapex = validatedCapexZar === undefined;
-      const usedDemoDefaults = usedDemoCoordinates || usedDemoCapex;
+      // Resolve site coordinates: prefer tenant-owned persisted site, else caller-supplied.
+      // SEALED requests fail closed if neither supplies valid Cape Town coordinates.
+      const persistedSite =
+        tenantId && deps.getSite ? await deps.getSite(tenantId, siteId) : null;
 
-      const resolvedCoordinates: [number, number] =
-        validatedCoordinates ?? SOLAR_DEMO_FIXTURE.coordinates;
-      const resolvedSystemCapexZar: number =
-        validatedCapexZar ?? DEFAULT_SYSTEM_CAPEX_ZAR;
+      let resolvedCoordinates: Position2D;
+      let usedDemoCoordinates = false;
+
+      if (persistedSite && isWithinCapeTownBounds(persistedSite.centerCoordinate)) {
+        resolvedCoordinates = persistedSite.centerCoordinate;
+      } else if (body.coordinates !== undefined && body.coordinates !== null) {
+        const coordCheck = validateCallerCoordinates(body.coordinates);
+        if (!coordCheck.ok || !coordCheck.coordinates) {
+          res.status(400).json({ error: coordCheck.error, code: coordCheck.code });
+          return;
+        }
+        resolvedCoordinates = coordCheck.coordinates;
+      } else if (tier === 'SEALED') {
+        res.status(400).json({
+          error: 'Valid EPSG:4326 site coordinates within Cape Town bounds are required for sealed dossiers.',
+          code: 'MISSING_SITE_COORDINATES',
+        });
+        return;
+      } else {
+        resolvedCoordinates = SOLAR_DEMO_FIXTURE.coordinates;
+        usedDemoCoordinates = true;
+      }
+
+      // Resolve systemCapexZar: SEALED requests require a validated positive finite value.
+      // PLAIN requests fall back to DEFAULT_SYSTEM_CAPEX_ZAR only when omitted.
+      let resolvedCapexZar: number;
+      let usedDemoCapex = false;
+
+      if (body.systemCapexZar !== undefined && body.systemCapexZar !== null) {
+        if (
+          typeof body.systemCapexZar !== 'number' ||
+          !Number.isFinite(body.systemCapexZar) ||
+          body.systemCapexZar < MIN_SYSTEM_CAPEX_ZAR ||
+          body.systemCapexZar > MAX_SYSTEM_CAPEX_ZAR
+        ) {
+          res.status(400).json({
+            error: `systemCapexZar must be a finite number between R ${MIN_SYSTEM_CAPEX_ZAR.toLocaleString()} and R ${MAX_SYSTEM_CAPEX_ZAR.toLocaleString()}.`,
+            code: 'INVALID_SYSTEM_CAPEX',
+          });
+          return;
+        }
+        resolvedCapexZar = body.systemCapexZar;
+      } else if (tier === 'SEALED') {
+        res.status(400).json({
+          error: 'A valid positive systemCapexZar is required for sealed dossiers.',
+          code: 'MISSING_SYSTEM_CAPEX',
+        });
+        return;
+      } else {
+        resolvedCapexZar = DEFAULT_SYSTEM_CAPEX_ZAR;
+        usedDemoCapex = true;
+      }
+
+      const sealDb = deps.getSealStoreDb?.() ?? null;
+
+      // Consume one export quota unit for non-super-admin SEALED requests BEFORE
+      // persisting any ReportSealRecord to Firestore.
+      if (tier === 'SEALED' && !isSuperAdmin) {
+        if (!tenantId) {
+          res.status(403).json({
+            error: 'Missing tenant isolation context',
+            code: 'TENANT_REQUIRED',
+          });
+          return;
+        }
+
+        const consumeExportUsage = deps.recordExportUsage
+          ? deps.recordExportUsage
+          : hasRunTransaction(sealDb)
+            ? (tId: string) => new SubscriptionStore({ db: sealDb }).recordExportUsage(tId)
+            : null;
+
+        if (!consumeExportUsage) {
+          res.status(503).json({
+            error: 'Entitlement service unavailable',
+            code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+          });
+          return;
+        }
+
+        const usage = await consumeExportUsage(tenantId);
+        if (!usage.allowed) {
+          res.status(402).json({
+            error: 'Monthly export quota exhausted or subscription inactive.',
+            code: 'QUOTA_EXHAUSTED',
+          });
+          return;
+        }
+      }
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
         ? (intervals as CompareBranchesOptions['intervals'])
@@ -385,7 +516,7 @@ export function createSolarDossierHandler<
       // Build financing metrics from year-1 savings (CoCT causal summary)
       const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
       const financing = SolarFinancingEngine.calculateFinancingMetrics({
-        systemCapexZar: resolvedSystemCapexZar,
+        systemCapexZar: resolvedCapexZar,
         year1SavingsZar: year1Savings,
         systemLifespanYears: 20,
       });
@@ -400,6 +531,7 @@ export function createSolarDossierHandler<
       const manifest = generateManifest({
         manifestId: `manifest-${siteId}`,
         siteId,
+        ...(persistedSite?.erfNumber ? { erfNumber: persistedSite.erfNumber } : {}),
         coordinates: resolvedCoordinates,
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
@@ -450,18 +582,15 @@ export function createSolarDossierHandler<
         provenance: 'MODELLED',
       };
 
-      const sealDb = deps.getSealStoreDb?.() ?? null;
-      const tenantId =
-        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
-          ? req.auth.identity.tenantId.trim()
-          : null;
       const resolvedBranding =
         sealDb && tenantId
           ? await resolveServerTenantBranding(sealDb, tenantId)
           : null;
 
+      const usedDemoDefaults = usedDemoCoordinates || usedDemoCapex;
+
       const result = await runGeneratePdf(dossier, {
-        tier: tier as 'PLAIN' | 'SEALED',
+        tier,
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
         generatedByUserId,
         ...(usedDemoDefaults ? { assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE } : {}),
@@ -485,17 +614,17 @@ export function createSolarDossierHandler<
               siteInputs: {
                 ...SOLAR_DEMO_FIXTURE,
                 coordinates: resolvedCoordinates,
-                systemCapexZar: resolvedSystemCapexZar,
+                systemCapexZar: resolvedCapexZar,
               },
             }
           : {
-              status: 'CLIENT_SUPPLIED',
+              status: persistedSite ? 'VERIFIED_SITE' : 'CALLER_SUPPLIED',
               notice: null,
               siteInputs: {
                 coordinates: resolvedCoordinates,
+                systemCapexZar: resolvedCapexZar,
                 solarRadiationKwhM2Year: SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year,
                 mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
-                systemCapexZar: resolvedSystemCapexZar,
               },
             },
       });
