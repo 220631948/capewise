@@ -10,7 +10,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 import { createIndustrialScorecardHandler } from './industrialScorecardRoutes';
 import {
   GRID_CAPACITY_STATUTORY_NOTICE,
@@ -30,7 +30,7 @@ function makeMockRes() {
       jsonBody = body;
       return this;
     },
-  } as unknown as Response;
+  } as unknown as ExpressResponse;
 
   return {
     res,
@@ -58,7 +58,8 @@ const UNMAPPED_GRID: GridCapacityResult = {
 };
 
 describe('GET /api/planning/parcel/:id/industrial-scorecard handler', () => {
-  const failingFetch = (async () => new Response('down', { status: 503 })) as typeof fetch;
+  const failingFetch = (async () =>
+    new globalThis.Response('down', { status: 503 })) as typeof fetch;
 
   it('returns 200 with full industrial scorecard for a valid GI2 parcel and query params', async () => {
     const handler = createIndustrialScorecardHandler({
