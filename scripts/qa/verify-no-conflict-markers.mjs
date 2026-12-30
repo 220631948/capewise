@@ -22,16 +22,19 @@
  *   - ALLOWLIST: documented exceptions only, each with a reason
  *
  * DEPENDENCIES:
- *   - git (ls-files / diff --cached --name-only)
+ *   - git (ls-files -z / diff --cached --name-only --diff-filter=ACMR -z / show :<file>)
  *   - node:fs
  *
  * DATA FLOW:
- *   Input:  tracked or staged file paths from git
+ *   Input:  tracked files on disk or staged git index blobs
  *   Output: exit code + per-offender `file:line` report on stderr
  *
  * CHANGE NOTES:
  *   - 2026-11-04: Created after the 0a781224 main->master sync shipped 13
  *     marker-bearing files to a default branch unnoticed.
+ *   - 2026-12-30: Updated `--staged` mode to include renamed (`R`) entries via
+ *     NUL-delimited `git diff --cached --name-only --diff-filter=ACMR -z` and
+ *     read staged index blobs directly via `git show :<file>` instead of disk.
  *
  * AI AGENT NOTES:
  *   - Never widen ALLOWLIST to get a green run. Fix the file instead.
@@ -45,6 +48,7 @@ import { resolve } from 'node:path';
 
 const START = /^<<<<<<< /;
 const END = /^>>>>>>> /;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /**
  * Documented exceptions: files whose *purpose* is to display conflict markers.
@@ -66,40 +70,55 @@ export function findConflictMarkers(text) {
   return hits;
 }
 
-function gitList(staged) {
+export function gitList(staged, { cwd = process.cwd() } = {}) {
   const args = staged
-    ? ['diff', '--cached', '--name-only', '--diff-filter=ACM']
-    : ['ls-files'];
-  return execFileSync('git', args, { encoding: 'utf8' })
-    .split('\n')
-    .map((s) => s.trim())
+    ? ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z']
+    : ['ls-files', '-z'];
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER })
+    .split('\0')
     .filter(Boolean);
 }
 
-function isBinary(buffer) {
+export function isBinary(buffer) {
   const probe = buffer.subarray(0, 8000);
   return probe.includes(0);
 }
 
-function main() {
-  const staged = process.argv.includes('--staged');
+function readStagedBlob(file, { cwd = process.cwd() } = {}) {
+  return execFileSync('git', ['show', `:${file}`], {
+    cwd,
+    maxBuffer: GIT_MAX_BUFFER,
+  });
+}
+
+export function runConflictMarkerCheck({ staged = false, cwd = process.cwd() } = {}) {
   let files;
   try {
-    files = gitList(staged);
+    files = gitList(staged, { cwd });
   } catch (err) {
     console.error(`BLOCKED: cannot list files via git: ${err.message}`);
-    process.exit(2);
+    return 2;
   }
 
   const offenders = [];
   for (const file of files) {
     if (ALLOWLIST.has(file)) continue;
     let buffer;
-    try {
-      if (!statSync(file).isFile()) continue;
-      buffer = readFileSync(file);
-    } catch {
-      continue; // deleted-in-index or unreadable; nothing to certify
+    if (staged) {
+      try {
+        buffer = readStagedBlob(file, { cwd });
+      } catch (err) {
+        console.error(`BLOCKED: cannot read staged blob ${file} via git: ${err.message}`);
+        return 2;
+      }
+    } else {
+      try {
+        const absPath = resolve(cwd, file);
+        if (!statSync(absPath).isFile()) continue;
+        buffer = readFileSync(absPath);
+      } catch {
+        continue; // deleted-in-index or unreadable; nothing to certify
+      }
     }
     if (isBinary(buffer)) continue;
     const hits = findConflictMarkers(buffer.toString('utf8'));
@@ -108,13 +127,19 @@ function main() {
 
   if (offenders.length === 0) {
     console.log(`conflict markers: none in ${files.length} ${staged ? 'staged' : 'tracked'} files`);
-    return;
+    return 0;
   }
 
   console.error(`FAIL: ${offenders.length} conflict marker(s) in ${new Set(offenders.map((o) => o.file)).size} file(s)`);
   for (const o of offenders) console.error(`  ${o.file}:${o.line}  ${o.text}`);
   console.error('\nResolve the merge and delete the markers before committing.');
-  process.exit(1);
+  return 1;
+}
+
+function main() {
+  const staged = process.argv.includes('--staged');
+  const exitCode = runConflictMarkerCheck({ staged });
+  if (exitCode !== 0) process.exit(exitCode);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

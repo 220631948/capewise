@@ -58,6 +58,9 @@
  *     baseline enforcement (`--update-baseline`), validated all heading cites
  *     per line using `m[1]` as the adapter, hardened `selfTest()` to exercise
  *     `trackedHits()`, and exported helpers for unit tests.
+ *   - 2026-12-30: Added `--staged` mode so pre-commit Stage 6 inspects staged
+ *     git index blobs (`git grep --cached -nE` and `git show :<path>`) while
+ *     preserving default full-tree behavior for CI and `npm run gates`.
  *
  * AI AGENT NOTES:
  *   - A hit means the CITE is wrong, not the adapter. Resolve by naming the
@@ -77,11 +80,12 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..', '..');
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 export const BASELINE_PATH = resolve(REPO_ROOT, 'scripts/qa/citation-drift-baseline.json');
 
@@ -129,18 +133,36 @@ export const ALLOWLIST = new Map([
   ],
 ]);
 
+/** Read a repo-relative text file from the git index (`staged: true`) or disk. */
+function readRepoFile(relPath, { repoRoot = REPO_ROOT, staged = false, env = process.env } = {}) {
+  if (staged) {
+    const normalized = relPath.replace(/\\/g, '/');
+    return execFileSync('git', ['show', `:${normalized}`], {
+      cwd: repoRoot,
+      env,
+      encoding: 'utf8',
+      maxBuffer: GIT_MAX_BUFFER,
+    });
+  }
+  return readFileSync(resolve(repoRoot, relPath), 'utf8');
+}
+
 /**
- * Tracked files only. `git grep` skips binary content by default, which is
- * what we want: a numeric § inside an image or a lockfile is not a citation.
+ * Tracked files only (or staged index blobs when `staged: true`). `git grep`
+ * skips binary content by default, which is what we want: a numeric § inside
+ * an image or a lockfile is not a citation.
  */
-export function trackedHits(pattern, { cwd = REPO_ROOT, env = process.env } = {}) {
+export function trackedHits(pattern, { cwd = REPO_ROOT, env = process.env, staged = false } = {}) {
   let raw;
+  const args = staged
+    ? ['grep', '--cached', '-nE', '-e', pattern, '--']
+    : ['grep', '-nE', '-e', pattern, '--'];
   try {
-    raw = execFileSync('git', ['grep', '-nE', '-e', pattern, '--'], {
+    raw = execFileSync('git', args, {
       cwd,
       env,
       encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: GIT_MAX_BUFFER,
     });
   } catch (err) {
     // exit 1 = no matches, which is the clean case
@@ -159,10 +181,10 @@ export function trackedHits(pattern, { cwd = REPO_ROOT, env = process.env } = {}
 }
 
 /** Real headings of an adapter, normalised: strip backticks and trailing hashes. */
-export function headingsOf(adapter, repoRoot = REPO_ROOT) {
+export function headingsOf(adapter, repoRoot = REPO_ROOT, { staged = false, env = process.env } = {}) {
   let text;
   try {
-    text = readFileSync(resolve(repoRoot, adapter), 'utf8');
+    text = readRepoFile(adapter, { repoRoot, staged, env });
   } catch {
     return null; // adapter missing - reported separately, not a heading miss
   }
@@ -217,9 +239,25 @@ export function evaluateBaseline(counts, baselineCounts) {
   return { added, stale };
 }
 
-export function loadBaseline(baselinePath = BASELINE_PATH) {
-  if (!existsSync(baselinePath)) return {};
-  const parsed = JSON.parse(readFileSync(baselinePath, 'utf8'));
+export function loadBaseline(
+  baselinePath = BASELINE_PATH,
+  { staged = false, repoRoot = REPO_ROOT, env = process.env } = {},
+) {
+  let raw;
+  if (staged) {
+    const relPath = relative(repoRoot, baselinePath).replace(/\\/g, '/');
+    const indexed = execFileSync('git', ['ls-files', '--cached', '--', relPath], {
+      cwd: repoRoot,
+      env,
+      encoding: 'utf8',
+    }).trim();
+    if (!indexed) return {};
+    raw = readRepoFile(relPath, { repoRoot, staged: true, env });
+  } else {
+    if (!existsSync(baselinePath)) return {};
+    raw = readFileSync(baselinePath, 'utf8');
+  }
+  const parsed = JSON.parse(raw);
   return parsed && typeof parsed.counts === 'object' && parsed.counts !== null ? parsed.counts : {};
 }
 
@@ -236,7 +274,10 @@ export function writeBaseline(counts, baselinePath = BASELINE_PATH) {
 }
 
 /** Validate every heading-name citation across all matched lines. */
-export function checkHeadingHits(headingHits, { repoRoot = REPO_ROOT, allowlist = ALLOWLIST } = {}) {
+export function checkHeadingHits(
+  headingHits,
+  { repoRoot = REPO_ROOT, allowlist = ALLOWLIST, staged = false, env = process.env } = {},
+) {
   const headingCache = new Map();
   const deadHeadings = [];
   let totalCites = 0;
@@ -246,7 +287,7 @@ export function checkHeadingHits(headingHits, { repoRoot = REPO_ROOT, allowlist 
     const cites = extractHeadingCites(hit.text);
     for (const { adapter, cited } of cites) {
       totalCites += 1;
-      if (!headingCache.has(adapter)) headingCache.set(adapter, headingsOf(adapter, repoRoot));
+      if (!headingCache.has(adapter)) headingCache.set(adapter, headingsOf(adapter, repoRoot, { staged, env }));
       const real = headingCache.get(adapter);
       if (real === null) continue;
       if (!real.has(cited.replace(/`/g, '').trim())) {
@@ -271,8 +312,8 @@ function report(title, hits, formatter) {
  * resolve, and `trackedHits()` must match the allowlisted numbered-cite
  * fixture as well as arrow (`→`) heading cites containing the letter `n`.
  */
-export function selfTest({ repoRoot = REPO_ROOT, env = process.env } = {}) {
-  const ag = headingsOf('AGENTS.md', repoRoot);
+export function selfTest({ repoRoot = REPO_ROOT, env = process.env, staged = false } = {}) {
+  const ag = headingsOf('AGENTS.md', repoRoot, { staged, env });
   if (ag === null) {
     console.log('SELF-TEST - SKIPPED (AGENTS.md unreadable)\n');
     return true;
@@ -288,12 +329,12 @@ export function selfTest({ repoRoot = REPO_ROOT, env = process.env } = {}) {
   const liveOk = live !== null && ag.has(live);
   const deadOk = dead !== null && !ag.has(dead);
 
-  const numberedFixtureHits = trackedHits(NUMBERED_CITE_ERE, { cwd: repoRoot, env }).filter(
+  const numberedFixtureHits = trackedHits(NUMBERED_CITE_ERE, { cwd: repoRoot, env, staged }).filter(
     (h) => h.file === FIXTURE_PATH,
   );
   const numberedScannerOk = numberedFixtureHits.length > 0;
 
-  const arrowHeadingWithNOk = trackedHits(HEADING_CITE_ERE, { cwd: repoRoot, env }).some((h) =>
+  const arrowHeadingWithNOk = trackedHits(HEADING_CITE_ERE, { cwd: repoRoot, env, staged }).some((h) =>
     h.text.includes('→') &&
     extractHeadingCites(h.text).some((c) => c.cited.includes('n')),
   );
@@ -316,9 +357,10 @@ export function runCitationGate({
   env = process.env,
 } = {}) {
   const updateBaseline = argv.includes('--update-baseline');
+  const staged = argv.includes('--staged');
 
   // ---------------------------------------------------------------- check 1
-  const allNumberedHits = trackedHits(NUMBERED_CITE_ERE, { cwd: repoRoot, env });
+  const allNumberedHits = trackedHits(NUMBERED_CITE_ERE, { cwd: repoRoot, env, staged });
   const numbered = [];
   const allowlisted = [];
   for (const hit of allNumberedHits) {
@@ -336,13 +378,13 @@ export function runCitationGate({
     return 0;
   }
 
-  const baseline = loadBaseline(baselinePath);
+  const baseline = loadBaseline(baselinePath, { staged, repoRoot, env });
   const { added, stale } = evaluateBaseline(counts, baseline);
   const fileCount = Object.keys(counts).length;
 
   let failed = false;
 
-  console.log(`Check 1/3 - dead numbered cites across tracked files (ratchet baseline)`);
+  console.log(`Check 1/3 - dead numbered cites across ${staged ? 'staged' : 'tracked'} files (ratchet baseline)`);
   console.log(
     `  ${numbered.length} legacy in ${fileCount} file(s), ${allowlisted.length} allowlisted by design, ${added.length} regressed file(s), ${stale.length} stale baseline entry/entries\n`,
   );
@@ -370,8 +412,8 @@ export function runCitationGate({
   }
 
   // ---------------------------------------------------------------- check 2
-  const headingHits = trackedHits(HEADING_CITE_ERE, { cwd: repoRoot, env });
-  const { totalCites, deadHeadings } = checkHeadingHits(headingHits, { repoRoot });
+  const headingHits = trackedHits(HEADING_CITE_ERE, { cwd: repoRoot, env, staged });
+  const { totalCites, deadHeadings } = checkHeadingHits(headingHits, { repoRoot, staged, env });
   console.log(`Check 2/3 - dead heading-name cites`);
   console.log(`  ${totalCites} heading cite(s) across ${headingHits.length} line(s), ${deadHeadings.length} resolve to no heading\n`);
   if (deadHeadings.length > 0) {
@@ -380,7 +422,7 @@ export function runCitationGate({
     console.log('\n  Either restore the heading or cite one that exists. A renamed heading is a dead cite.\n');
   }
 
-  if (!selfTest({ repoRoot, env })) {
+  if (!selfTest({ repoRoot, env, staged })) {
     failed = true;
     console.log('  The citation gate cannot detect dead citations - do not ship a blind gate.\n');
   }
@@ -393,7 +435,7 @@ export function runCitationGate({
   console.log(`Check 3/3 - gate alias is real (not phantom)`);
   let pkg;
   try {
-    pkg = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8'));
+    pkg = JSON.parse(readRepoFile('package.json', { repoRoot, staged, env }));
   } catch {
     console.log('FAIL - package.json unreadable\n');
     return 1;

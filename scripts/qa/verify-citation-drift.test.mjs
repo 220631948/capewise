@@ -33,24 +33,29 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created alongside the POSIX ERE scanner fix and ratchet baseline.
+ *   - 2026-12-30: Added `--staged` git-index integration tests covering `trackedHits()`,
+ *     `headingsOf()`, `loadBaseline()`, `selfTest()`, and `runCitationGate()`.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   NUMBERED_CITE_ERE,
   HEADING_CITE_ERE,
   trackedHits,
+  headingsOf,
+  loadBaseline,
   extractHeadingCites,
   countHitsByFile,
   evaluateBaseline,
   checkHeadingHits,
   selfTest,
+  runCitationGate,
 } from './verify-citation-drift.mjs';
 
 // Construct adapter filenames dynamically so the live citation gate scanning
@@ -66,7 +71,9 @@ function withTempGitRepo(files, fn) {
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir });
     for (const [name, content] of Object.entries(files)) {
-      writeFileSync(join(dir, name), content, 'utf8');
+      const fullPath = join(dir, name);
+      mkdirSync(dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, content, 'utf8');
     }
     execFileSync('git', ['add', '.'], { cwd: dir });
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir });
@@ -193,4 +200,112 @@ test('countHitsByFile aggregates hits per file with deterministic lexicographic 
 test('selfTest passes against the real repository under default and C locales', () => {
   assert.equal(selfTest(), true);
   assert.equal(selfTest({ env: { ...process.env, LC_ALL: 'C' } }), true);
+  assert.equal(selfTest({ staged: true }), true);
+});
+
+function buildMinimalGateFiles() {
+  return {
+    [AGENTS]: '# Agents\n\n## Git workflow\n\n## Quality gates\n\n## Non-negotiable constraints\n',
+    'docs/guide.md': `Follow ${AGENTS} → "Non-negotiable constraints" and ${AGENTS}, "Quality gates".\n`,
+    'scripts/qa/verify-user-facing-governance-leaks.mjs': `// fixture: ${AGENTS} §18.10\n`,
+    'scripts/qa/citation-drift-baseline.json': `${JSON.stringify({ note: 'test baseline', counts: {} }, null, 2)}\n`,
+    'package.json': `${JSON.stringify({ scripts: { 'citations:gate': 'node scripts/qa/verify-citation-drift.mjs' } }, null, 2)}\n`,
+  };
+}
+
+test('--staged fails when a dead numbered citation is staged even after fixing the working tree', () => {
+  withTempGitRepo(buildMinimalGateFiles(), (dir) => {
+    writeFileSync(join(dir, 'docs/guide.md'), `Follow ${AGENTS} §11 and ${AGENTS} → "Non-negotiable constraints".\n`, 'utf8');
+    execFileSync('git', ['add', 'docs/guide.md'], { cwd: dir });
+    // Fix only working tree on disk; staged blob still contains the dead numbered cite.
+    writeFileSync(join(dir, 'docs/guide.md'), `Follow ${AGENTS} → "Non-negotiable constraints".\n`, 'utf8');
+
+    const rc = runCitationGate({
+      argv: ['--staged'],
+      repoRoot: dir,
+      baselinePath: join(dir, 'scripts/qa/citation-drift-baseline.json'),
+    });
+    assert.equal(rc, 1);
+  });
+});
+
+test('--staged fails when a dead heading citation is staged even after fixing the working tree', () => {
+  withTempGitRepo(buildMinimalGateFiles(), (dir) => {
+    writeFileSync(
+      join(dir, 'docs/guide.md'),
+      `Follow ${AGENTS} → "Non-negotiable constraints" and ${AGENTS}, "Missing staged heading".\n`,
+      'utf8',
+    );
+    execFileSync('git', ['add', 'docs/guide.md'], { cwd: dir });
+    // Fix only working tree on disk; staged blob still contains the dead heading cite.
+    writeFileSync(join(dir, 'docs/guide.md'), `Follow ${AGENTS} → "Non-negotiable constraints".\n`, 'utf8');
+
+    const rc = runCitationGate({
+      argv: ['--staged'],
+      repoRoot: dir,
+      baselinePath: join(dir, 'scripts/qa/citation-drift-baseline.json'),
+    });
+    assert.equal(rc, 1);
+  });
+});
+
+test('--staged passes when staged Markdown/adapter is clean despite unstaged dead citations on disk', () => {
+  withTempGitRepo(buildMinimalGateFiles(), (dir) => {
+    writeFileSync(join(dir, 'docs/guide.md'), `Follow ${AGENTS} → "Non-negotiable constraints".\n`, 'utf8');
+    execFileSync('git', ['add', 'docs/guide.md'], { cwd: dir });
+    // Introduce unstaged dead numbered and heading citations on disk only.
+    writeFileSync(
+      join(dir, 'docs/guide.md'),
+      `Follow ${AGENTS} §99 and ${AGENTS}, "Unstaged dead heading".\n`,
+      'utf8',
+    );
+    // Also corrupt package.json and baseline only on disk (unstaged).
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: {} }), 'utf8');
+    writeFileSync(
+      join(dir, 'scripts/qa/citation-drift-baseline.json'),
+      JSON.stringify({ counts: { 'docs/guide.md': 5 } }),
+      'utf8',
+    );
+
+    const rc = runCitationGate({
+      argv: ['--staged'],
+      repoRoot: dir,
+      baselinePath: join(dir, 'scripts/qa/citation-drift-baseline.json'),
+    });
+    assert.equal(rc, 0);
+  });
+});
+
+test('--staged reads adapter headings, baseline, and package.json from the git index', () => {
+  withTempGitRepo(buildMinimalGateFiles(), (dir) => {
+    // Stage removal of "Quality gates" from AGENTS.md, then restore it only on disk.
+    writeFileSync(join(dir, AGENTS), '# Agents\n\n## Git workflow\n\n## Non-negotiable constraints\n', 'utf8');
+    execFileSync('git', ['add', AGENTS], { cwd: dir });
+    writeFileSync(
+      join(dir, AGENTS),
+      '# Agents\n\n## Git workflow\n\n## Quality gates\n\n## Non-negotiable constraints\n',
+      'utf8',
+    );
+
+    const stagedHeadings = headingsOf(AGENTS, dir, { staged: true });
+    assert.equal(stagedHeadings.has('Quality gates'), false);
+    const diskHeadings = headingsOf(AGENTS, dir, { staged: false });
+    assert.equal(diskHeadings.has('Quality gates'), true);
+
+    const rc = runCitationGate({
+      argv: ['--staged'],
+      repoRoot: dir,
+      baselinePath: join(dir, 'scripts/qa/citation-drift-baseline.json'),
+    });
+    assert.equal(rc, 1);
+
+    // Stage a baseline change, then revert on disk: loadBaseline({ staged: true }) reads index.
+    const baselinePath = join(dir, 'scripts/qa/citation-drift-baseline.json');
+    writeFileSync(baselinePath, JSON.stringify({ counts: { 'legacy.md': 2 } }), 'utf8');
+    execFileSync('git', ['add', 'scripts/qa/citation-drift-baseline.json'], { cwd: dir });
+    writeFileSync(baselinePath, JSON.stringify({ counts: {} }), 'utf8');
+
+    assert.deepEqual(loadBaseline(baselinePath, { staged: true, repoRoot: dir }), { 'legacy.md': 2 });
+    assert.deepEqual(loadBaseline(baselinePath, { staged: false, repoRoot: dir }), {});
+  });
 });
