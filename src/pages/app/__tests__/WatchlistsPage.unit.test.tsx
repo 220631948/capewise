@@ -79,6 +79,7 @@ interface DomHarness {
     options?: {
       suburbFetcher?: () => Promise<string[]>;
       onMapNavigate?: (url: string) => void;
+      monitorRunner?: (watchlistId: string) => Promise<{ checkedWatchlists: number; createdMatchLogs: number }>;
     }
   ) => Promise<void>;
   unmount: () => Promise<void>;
@@ -192,6 +193,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
                     watchlistsHook: hook,
                     deleteDelayMs,
                     suburbFetcher: options?.suburbFetcher,
+                    monitorRunner: options?.monitorRunner,
                   }),
                 }),
                 ReactMod.createElement(Route, {
@@ -684,6 +686,152 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
 
       const dots = h.doc.querySelectorAll('.h-2.w-2.rounded-full');
       assert.equal(dots.length, 0, 'Expected zero color-only 8px status dots in match alert cards');
+    });
+  });
+
+  it('creates a watchlist with a radius AOI, monitored registers, and daily cadence, and rejects [0, 0] coordinates before persistence', async () => {
+    const createdCalls: Array<{
+      name: string;
+      filters: Watchlist['filters'];
+      alertsEnabled: boolean;
+      monitoringOptions?: unknown;
+    }> = [];
+
+    const hook = (() => ({
+      watchlists: [],
+      matchLogs: [],
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async (
+        name: string,
+        filters: Watchlist['filters'],
+        alertsEnabled = false,
+        monitoringOptions?: unknown
+      ) => {
+        createdCalls.push({ name, filters, alertsEnabled, monitoringOptions });
+        return 'wl-new-spatial';
+      },
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async () => {},
+    })) as unknown as typeof useWatchlists;
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80);
+
+      await h.click(h.findButtonByText('New Watchlist'));
+
+      const nameInput = h.doc.querySelector('#watchlist-name') as HTMLInputElement;
+      const aoiModeSelect = h.doc.querySelector('#watchlist-aoi-mode') as HTMLSelectElement;
+      const cadenceSelect = h.doc.querySelector('#watchlist-cadence') as HTMLSelectElement;
+
+      await h.setInputValue(nameInput, 'Camps Bay Corridor Agent');
+      await h.setInputValue(aoiModeSelect, 'radius');
+      await h.setInputValue(cadenceSelect, 'daily');
+
+      const lngInput = h.doc.querySelector('#watchlist-aoi-lng') as HTMLInputElement;
+      const latInput = h.doc.querySelector('#watchlist-aoi-lat') as HTMLInputElement;
+      const radiusInput = h.doc.querySelector('#watchlist-aoi-radius') as HTMLInputElement;
+
+      // Attempt to save with [0, 0] Null Island -> must be rejected before persistence
+      await h.setInputValue(lngInput, '0');
+      await h.setInputValue(latInput, '0');
+      await h.setInputValue(radiusInput, '600');
+      await h.click(h.findButtonByText('Save Watchlist'));
+
+      assert.equal(createdCalls.length, 0, 'Invalid [0, 0] AOI must be rejected before persistence');
+      const alertEl = h.doc.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'Expected inline validation alert for invalid [0, 0] coordinates');
+
+      // Enter valid Cape Town WGS84 coordinates and select registers
+      await h.setInputValue(lngInput, '18.378');
+      await h.setInputValue(latInput, '-33.952');
+      await h.setInputValue(radiusInput, '750');
+
+      const bpCheckbox = h.doc.querySelector('#watchlist-register-building_plans') as HTMLInputElement;
+      const hpozCheckbox = h.doc.querySelector('#watchlist-register-hpoz_gazette') as HTMLInputElement;
+      await h.click(bpCheckbox);
+      await h.click(hpozCheckbox);
+
+      await h.click(h.findButtonByText('Save Watchlist'));
+
+      assert.equal(createdCalls.length, 1);
+      assert.equal(createdCalls[0].name, 'Camps Bay Corridor Agent');
+      assert.deepEqual(createdCalls[0].filters.spatialAoi, {
+        type: 'radius',
+        center: [18.378, -33.952],
+        radiusMeters: 750,
+      });
+      assert.deepEqual(createdCalls[0].filters.monitoredRegisters, ['building_plans', 'hpoz_gazette']);
+      assert.equal(createdCalls[0].filters.monitoringCadence, 'daily');
+    });
+  });
+
+  it('saves a watchlist with a valid EPSG:4326 bbox, rejects Null-Island bbox, and triggers manual Check Now', async () => {
+    const createdCalls: Array<{ name: string; filters: Record<string, unknown>; alertsEnabled: boolean }> = [];
+    const checkedWatchlistIds: string[] = [];
+
+    const hook = (() => ({
+      watchlists: SAMPLE_WATCHLISTS,
+      matchLogs: [],
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async (name: string, filters: Record<string, unknown>, alertsEnabled = false) => {
+        createdCalls.push({ name, filters, alertsEnabled });
+        return 'wl-new';
+      },
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async () => {},
+    })) as unknown as typeof useWatchlists;
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        monitorRunner: async (watchlistId) => {
+          checkedWatchlistIds.push(watchlistId);
+          return { checkedWatchlists: 1, createdMatchLogs: 2 };
+        },
+      });
+
+      // Open create form
+      const newBtn = h.findButtonByText('New Watchlist');
+      assert.ok(newBtn, 'Expected New Watchlist button');
+      await h.click(newBtn);
+
+      await h.setInputValue(h.doc.querySelector('#watchlist-name'), 'Atlantic Seaboard AOI');
+
+      // Enter Null-Island bbox -> should show validation alert and NOT call createWatchlist
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lng'), '-0.00001');
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lat'), '-0.00001');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lng'), '0.00001');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lat'), '0.00001');
+
+      const saveBtn = h.findButtonByText('Save Watchlist');
+      assert.ok(saveBtn);
+      await h.click(saveBtn);
+
+      assert.equal(createdCalls.length, 0, 'Null-Island bbox must not be saved');
+      const alertEl = h.doc.querySelector('[role="alert"]');
+      assert.ok(alertEl?.textContent?.includes('Null-Island'), 'Expected Null-Island validation error');
+
+      // Enter valid Cape Town bbox -> saves with bbox tuple and externalRegisters
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lng'), '18.36');
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lat'), '-33.97');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lng'), '18.40');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lat'), '-33.93');
+      await h.click(saveBtn);
+
+      assert.equal(createdCalls.length, 1, 'Valid bbox watchlist should be saved');
+      assert.deepEqual(createdCalls[0].filters.bbox, [18.36, -33.97, 18.4, -33.93]);
+      assert.deepEqual(createdCalls[0].filters.externalRegisters, ['building_plans', 'zoning']);
+
+      // Trigger manual Check Now on first watchlist
+      const checkBtn = h.doc.querySelector('button[aria-label="Check Camps Bay Luxury now"]');
+      assert.ok(checkBtn, 'Expected Check Now button on watchlist card');
+      await h.click(checkBtn);
+      assert.deepEqual(checkedWatchlistIds, ['wl-1']);
     });
   });
 });

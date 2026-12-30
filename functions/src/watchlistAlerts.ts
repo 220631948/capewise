@@ -48,6 +48,9 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Extended `matchesPropertyFilters` with EPSG:4326 `filters.bbox`
+ *     spatial matching against parcel centroids (with WGS84 bounds and Null-Island
+ *     rejection) and added centroid/coordinate fields to `WATCHED_PROPERTY_FIELDS`.
  *   - 2026-12-24: Exported `matchesPropertyFilters` and extended filter evaluation
  *     to support `allotmentAreas`, `zonings`, `municipalities`, and `propertyTypes`
  *     arrays alongside legacy `allotmentArea`, `zoning`, and price checks.
@@ -93,6 +96,14 @@ export const WATCHED_PROPERTY_FIELDS = [
   'landValue',
   'tenantId',
   'erfNumber',
+  'centroid',
+  'center',
+  'location',
+  'coordinates',
+  'lng',
+  'lat',
+  'longitude',
+  'latitude',
 ] as const;
 
 export const FIRESTORE_IN_QUERY_LIMIT = 30;
@@ -111,6 +122,20 @@ export interface WatchlistUserDoc {
   data: () => Record<string, any> | undefined;
 }
 
+export interface MatchLogEntry {
+  watchlistId: string;
+  ownerUid: string;
+  tenantId?: string;
+  erfNumber: string;
+  allotmentArea: string;
+  matchedAt: string;
+  read: boolean;
+  sourceRegister?: string;
+  changeSummary?: string;
+  changeHash?: string;
+  retrievedAt?: string;
+}
+
 export interface WatchlistDbAdapter {
   getWatchlists: () => Promise<WatchlistFirestoreDoc[]>;
   getTenantOwnerUids?: (tenantId: string) => Promise<string[]>;
@@ -118,6 +143,7 @@ export interface WatchlistDbAdapter {
   getUserDoc: (uid: string) => Promise<WatchlistUserDoc>;
   getUserDocs?: (uids: string[]) => Promise<Map<string, WatchlistUserDoc>>;
   hasExistingMatchLog: (watchlistId: string, erfNumber: string) => Promise<boolean>;
+  hasExistingMatchLogByChangeHash?: (watchlistId: string, changeHash: string) => Promise<boolean>;
   getExistingMatchLogWatchlistIds?: (erfNumber: string) => Promise<Set<string>>;
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
 }
@@ -243,6 +269,15 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
         .get();
       return !existingMatch.empty;
     },
+    hasExistingMatchLogByChangeHash: async (watchlistId: string, changeHash: string) => {
+      const existingMatch = await db
+        .collection('match_logs')
+        .where('watchlistId', '==', watchlistId)
+        .where('changeHash', '==', changeHash)
+        .limit(1)
+        .get();
+      return !existingMatch.empty;
+    },
     getExistingMatchLogWatchlistIds: async (erfNumber: string) => {
       const snap = await db
         .collection('match_logs')
@@ -306,11 +341,126 @@ function normalizeFilterValues(single?: unknown, list?: unknown): string[] {
   return Array.from(new Set(values));
 }
 
+const NULL_ISLAND_EPSILON = 1e-4;
+
+function isValidWgs84Coord(lng: unknown, lat: unknown): boolean {
+  return (
+    typeof lng === 'number' &&
+    typeof lat === 'number' &&
+    Number.isFinite(lng) &&
+    Number.isFinite(lat) &&
+    lng >= -180 &&
+    lng <= 180 &&
+    lat >= -90 &&
+    lat <= 90
+  );
+}
+
+function isNullIslandCoord(lng: number, lat: number): boolean {
+  return Math.abs(lng) < NULL_ISLAND_EPSILON && Math.abs(lat) < NULL_ISLAND_EPSILON;
+}
+
+function parseValidBbox(raw: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(raw) || raw.length !== 4) {
+    return null;
+  }
+  const [minLng, minLat, maxLng, maxLat] = raw;
+  if (!isValidWgs84Coord(minLng, minLat) || !isValidWgs84Coord(maxLng, maxLat)) {
+    return null;
+  }
+  if (minLng >= maxLng || minLat >= maxLat) {
+    return null;
+  }
+  const centerLng = (minLng + maxLng) / 2;
+  const centerLat = (minLat + maxLat) / 2;
+  if (
+    isNullIslandCoord(minLng, minLat) ||
+    isNullIslandCoord(maxLng, maxLat) ||
+    isNullIslandCoord(centerLng, centerLat)
+  ) {
+    return null;
+  }
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+function parseLngLatCandidate(candidate: unknown): [number, number] | null {
+  if (!candidate) {
+    return null;
+  }
+  if (Array.isArray(candidate) && candidate.length >= 2) {
+    const lng = Number(candidate[0]);
+    const lat = Number(candidate[1]);
+    if (isValidWgs84Coord(lng, lat) && !isNullIslandCoord(lng, lat)) {
+      return [lng, lat];
+    }
+    return null;
+  }
+  if (typeof candidate === 'object') {
+    const obj = candidate as Record<string, unknown>;
+    if (obj.type === 'Point' && Array.isArray(obj.coordinates)) {
+      return parseLngLatCandidate(obj.coordinates);
+    }
+    const rawLng = obj.lng ?? obj.longitude ?? obj._longitude;
+    const rawLat = obj.lat ?? obj.latitude ?? obj._latitude;
+    if (rawLng !== undefined && rawLat !== undefined) {
+      const lng = Number(rawLng);
+      const lat = Number(rawLat);
+      if (isValidWgs84Coord(lng, lat) && !isNullIslandCoord(lng, lat)) {
+        return [lng, lat];
+      }
+    }
+  }
+  return null;
+}
+
+export function extractPropertyCentroid(property: Record<string, any>): [number, number] | null {
+  const candidates: unknown[] = [
+    property.centroid,
+    property.center,
+    property.location,
+    property.coordinates,
+    property.geometry,
+  ];
+  for (const candidate of candidates) {
+    const parsed = parseLngLatCandidate(candidate);
+    if (parsed) {
+      return parsed;
+    }
+  }
+  const directLng = property.lng ?? property.longitude;
+  const directLat = property.lat ?? property.latitude;
+  if (directLng !== undefined && directLat !== undefined) {
+    const lng = Number(directLng);
+    const lat = Number(directLat);
+    if (isValidWgs84Coord(lng, lat) && !isNullIslandCoord(lng, lat)) {
+      return [lng, lat];
+    }
+  }
+  return null;
+}
+
 export function matchesPropertyFilters(
   rawFilters: Record<string, any> | undefined,
   property: Record<string, any>
 ): boolean {
   const filters = rawFilters || {};
+
+  // Check EPSG:4326 bounding box [minLng, minLat, maxLng, maxLat] when set
+  if (filters.bbox !== undefined && filters.bbox !== null) {
+    const validBbox = parseValidBbox(filters.bbox);
+    if (!validBbox) {
+      return false;
+    }
+    const centroid = extractPropertyCentroid(property);
+    if (!centroid) {
+      return false;
+    }
+    const [lng, lat] = centroid;
+    const [minLng, minLat, maxLng, maxLat] = validBbox;
+    if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) {
+      return false;
+    }
+  }
 
   // Check Allotment Area(s) (case-insensitive exact match)
   const targetAllotmentAreas = normalizeFilterValues(filters.allotmentArea, filters.allotmentAreas);
@@ -530,7 +680,7 @@ export async function checkWatchlists(
     }
 
     seenWatchlistIds.add(candidate.watchlistId);
-    const entry: Record<string, unknown> = {
+    const entry: MatchLogEntry & Record<string, unknown> = {
       watchlistId: candidate.watchlistId,
       ownerUid: candidate.ownerUid,
       erfNumber,
@@ -540,6 +690,18 @@ export async function checkWatchlists(
     };
     if (candidate.ownerTenantId) {
       entry.tenantId = candidate.ownerTenantId;
+    }
+    if (typeof property.sourceRegister === 'string' && property.sourceRegister.trim()) {
+      entry.sourceRegister = property.sourceRegister.trim();
+    }
+    if (typeof property.changeSummary === 'string' && property.changeSummary.trim()) {
+      entry.changeSummary = property.changeSummary.trim();
+    }
+    if (typeof property.changeHash === 'string' && property.changeHash.trim()) {
+      entry.changeHash = property.changeHash.trim();
+    }
+    if (typeof property.retrievedAt === 'string' && property.retrievedAt.trim()) {
+      entry.retrievedAt = property.retrievedAt.trim();
     }
     matchesToCreate.push(entry);
   }
