@@ -97,6 +97,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   onRemoveAssembledParcel,
   onClearAssembly,
   onAddCurrentFeatureToAssembly,
+  onLoadAssembledParcels,
   onToggle3dEnvelope,
   is3dEnvelopeActive,
   isAddDealOpen,
@@ -360,27 +361,16 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             )}
           </div>
 
-          {assembledParcels.length > 0 ? (
-            <Suspense fallback={<div className="p-8 text-center text-xs text-surface-400">Loading Site Assembly Studio…</div>}>
-              <SiteAssemblyStudio
-                parcels={assembledParcels}
-                onRemoveParcel={onRemoveAssembledParcel || (() => {})}
-                onClearAssembly={onClearAssembly || (() => {})}
-                onToggle3dEnvelope={onToggle3dEnvelope}
-                is3dEnvelopeActive={is3dEnvelopeActive}
-              />
-            </Suspense>
-          ) : (
-            <div className="p-8 text-center border-2 border-dashed border-border-default rounded-xl space-y-2">
-              <Layers className="h-6 w-6 text-surface-400 mx-auto" />
-              <p className="text-xs font-medium text-fg-secondary">
-                No parcels assembled yet
-              </p>
-              <p className="text-[11px] text-surface-500 max-w-xs mx-auto">
-                Click "Add Current ERF to Assembly" or select adjacent parcels on the map canvas to simulate perimeter dissolution.
-              </p>
-            </div>
-          )}
+          <Suspense fallback={<div className="p-8 text-center text-xs text-surface-400">Loading Site Assembly Studio…</div>}>
+            <SiteAssemblyStudio
+              parcels={assembledParcels}
+              onRemoveParcel={onRemoveAssembledParcel || (() => {})}
+              onClearAssembly={onClearAssembly || (() => {})}
+              onLoadParcels={onLoadAssembledParcels}
+              onToggle3dEnvelope={onToggle3dEnvelope}
+              is3dEnvelopeActive={is3dEnvelopeActive}
+            />
+          </Suspense>
         </TabsContent>
 
         {/* 4. SARS Section 13quat UDZ Tax Studio Sub-module */}
