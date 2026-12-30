@@ -873,19 +873,19 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               {/* Development Proforma Section */}
               <section
                 aria-labelledby="assembly-proforma-heading"
-                className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3"
+                className="p-4 bg-muted rounded-xl border border-border-default space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Calculator className="w-4 h-4 text-primary-500" aria-hidden="true" />
-                    <h4 id="assembly-proforma-heading" className="text-xs font-bold text-surface-800">
+                    <h4 id="assembly-proforma-heading" className="text-xs font-bold text-fg-primary">
                       Development Proforma
                     </h4>
                   </div>
                   <button
                     type="button"
                     onClick={handleResetProformaDefaults}
-                    className="inline-flex items-center gap-1 min-h-6 text-[11px] font-semibold text-surface-500 hover:text-primary-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-0.5"
+                    className="inline-flex items-center gap-1 min-h-6 text-[11px] font-semibold text-fg-secondary hover:text-primary-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-0.5"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
                     <span>Reset defaults</span>
@@ -897,7 +897,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   <div className="space-y-1">
                     <label
                       htmlFor="proforma-land-cost"
-                      className="block text-[11px] font-medium text-surface-600"
+                      className="block text-[11px] font-medium text-fg-secondary"
                     >
                       Land Acquisition (ZAR)
                     </label>
@@ -910,14 +910,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('landAcquisitionCostZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="proforma-sales-rate"
-                      className="block text-[11px] font-medium text-surface-600"
+                      className="block text-[11px] font-medium text-fg-secondary"
                     >
                       Sales Rate (ZAR/m²)
                     </label>
@@ -930,14 +930,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('salesRatePerSqmZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="proforma-construction-cost"
-                      className="block text-[11px] font-medium text-surface-600"
+                      className="block text-[11px] font-medium text-fg-secondary"
                     >
                       Construction (ZAR/m²)
                     </label>
@@ -950,14 +950,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('hardConstructionCostPerSqmZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="proforma-dev-charges"
-                      className="block text-[11px] font-medium text-surface-600"
+                      className="block text-[11px] font-medium text-fg-secondary"
                     >
                       CoCT Dev. Charges (ZAR)
                     </label>
@@ -970,14 +970,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('developmentChargesZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="proforma-prof-fees"
-                      className="block text-[11px] font-medium text-surface-600"
+                      className="block text-[11px] font-medium text-fg-secondary"
                     >
                       Professional Fees (%)
                     </label>
@@ -991,14 +991,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('professionalFeesPercent', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="proforma-contingency"
-                      className="block text-[11px] font-medium text-surface-600"
+                      className="block text-[11px] font-medium text-fg-secondary"
                     >
                       Contingency (%)
                     </label>
@@ -1012,39 +1012,39 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('contingencyPercent', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Live Proforma Output Summary */}
-                <div className="pt-2.5 border-t border-surface-200 grid grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                <div className="pt-2.5 border-t border-border-default grid grid-cols-2 gap-2">
+                  <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                       Gross Dev. Value
                     </span>
                     <p
                       data-testid="proforma-gdv"
-                      className="text-sm font-bold text-surface-900 tabular-nums mt-0.5"
+                      className="text-sm font-bold text-fg-primary tabular-nums mt-0.5"
                     >
                       {formatZar(proformaSummary.grossDevelopmentValueZar)}
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                  <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                       Total Dev. Cost
                     </span>
                     <p
                       data-testid="proforma-total-cost"
-                      className="text-sm font-bold text-surface-900 tabular-nums mt-0.5"
+                      className="text-sm font-bold text-fg-primary tabular-nums mt-0.5"
                     >
                       {formatZar(proformaSummary.totalDevelopmentCostZar)}
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                  <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                       Net Dev. Profit
                     </span>
                     <p
@@ -1059,8 +1059,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                  <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                       Residual Land Value
                     </span>
                     <p
@@ -1075,8 +1075,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                  <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                       Profit on Cost
                     </span>
                     <p
@@ -1091,8 +1091,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                  <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                       Profit on GDV
                     </span>
                     <p
@@ -1109,7 +1109,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </div>
 
                 {/* Statutory Advisory Disclaimer */}
-                <p className="text-[10px] leading-relaxed text-surface-500 bg-surface-200/50 rounded-lg p-2.5 border border-surface-200">
+                <p className="text-[10px] leading-relaxed text-fg-secondary bg-canvas rounded-lg p-2.5 border border-border-default">
                   {PROFORMA_ESTIMATE_DISCLAIMER}
                 </p>
               </section>
@@ -1117,17 +1117,17 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               {/* Workspace Scenario Save & Load Section */}
               <section
                 aria-labelledby="assembly-scenarios-heading"
-                className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3"
+                className="p-4 bg-muted rounded-xl border border-border-default space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Save className="w-4 h-4 text-primary-500" aria-hidden="true" />
-                    <h4 id="assembly-scenarios-heading" className="text-xs font-bold text-surface-800">
+                    <h4 id="assembly-scenarios-heading" className="text-xs font-bold text-fg-primary">
                       Saved Scenarios
                     </h4>
                   </div>
                   {!user && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-surface-200 text-surface-600 font-semibold">
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-canvas text-fg-secondary font-semibold">
                       Sign in to save
                     </span>
                   )}
@@ -1136,7 +1136,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <div className="space-y-2">
                   <label
                     htmlFor="assembly-scenario-title"
-                    className="block text-[11px] font-medium text-surface-600"
+                    className="block text-[11px] font-medium text-fg-secondary"
                   >
                     Scenario Name
                   </label>
@@ -1146,7 +1146,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     placeholder={`e.g. ${proposedScenario.zoningCode} Conservative Case`}
                     value={scenarioTitle}
                     onChange={(e) => setScenarioTitle(e.target.value)}
-                    className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                    className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                   />
 
                   <div className="flex items-center gap-2">
@@ -1154,7 +1154,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       type="button"
                       disabled={isSavingScenario}
                       onClick={() => handleSaveScenario(activeScenarioId ? 'update' : 'create')}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-fg-on-primary transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Save className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
@@ -1171,7 +1171,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                         type="button"
                         disabled={isSavingScenario}
                         onClick={() => handleSaveScenario('create')}
-                        className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 text-surface-800 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-lg text-xs font-semibold bg-elevated hover:bg-canvas text-fg-primary border border-border-default transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <span>Save New</span>
                       </button>
@@ -1180,14 +1180,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </div>
 
                 {user ? (
-                  <div className="pt-2 border-t border-surface-200 space-y-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-500">
+                  <div className="pt-2 border-t border-border-default space-y-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-fg-secondary">
                       Workspace Scenarios ({savedScenarios.length})
                     </p>
                     {renderSavedScenariosList()}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-surface-500">
+                  <p className="text-[11px] text-fg-secondary">
                     Sign in to save and reload scenarios across sessions. All calculations and exports work without an account.
                   </p>
                 )}
@@ -1204,8 +1204,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   }}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
                     is3dEnvelopeActive
-                      ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-sm'
-                      : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
+                      ? 'bg-primary-500 text-fg-on-primary border-primary-600 shadow-sm'
+                      : 'bg-muted text-fg-primary border-border-default hover:bg-elevated'
                   }`}
                 >
                   <Box className="w-4 h-4" />
@@ -1216,7 +1216,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   type="button"
                   onClick={handleRunAiEvaluation}
                   disabled={isAiLoading}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-fg-on-primary shadow-sm transition-colors disabled:opacity-50"
                 >
                   {isAiLoading ? (
                     <RefreshCw className="w-4 h-4 animate-spin" />
@@ -1233,19 +1233,19 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <TabsContent value="ai" className="mt-0">
             <div className="space-y-4">
               {!aiReport ? (
-                <div className="p-6 text-center bg-surface-100/60 rounded-xl border border-surface-200">
-                  <FileText className="w-8 h-8 text-surface-400 mx-auto mb-2" />
-                  <h4 className="text-xs font-bold text-surface-900 mb-1">
+                <div className="p-6 text-center bg-muted rounded-xl border border-border-default">
+                  <FileText className="w-8 h-8 text-fg-secondary mx-auto mb-2" />
+                  <h4 className="text-xs font-bold text-fg-primary mb-1">
                     AI Planning Review Not Generated
                   </h4>
-                  <p className="text-[11px] text-surface-500 mb-4">
+                  <p className="text-[11px] text-fg-secondary mb-4">
                     Run Gemini 2.5 Pro statutory analysis to evaluate CoCT Municipal Planning By-Law risks, bulk infrastructure DC levies, and optimal tenant mix.
                   </p>
                   <button
                     type="button"
                     onClick={handleRunAiEvaluation}
                     disabled={isAiLoading}
-                    className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-surface-50 hover:bg-primary-600 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-fg-on-primary hover:bg-primary-600 transition-colors disabled:opacity-50"
                   >
                     {isAiLoading ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1258,7 +1258,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               ) : (
                 <div className="space-y-3">
                   {/* Feasibility Score Card */}
-                  <div className="p-3 bg-surface-100/80 rounded-xl border border-surface-200 flex items-center justify-between">
+                  <div className="p-3 bg-muted rounded-xl border border-border-default flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
                         {aiReport.overallFeasibilityScore}
@@ -1277,32 +1277,32 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 text-xs text-surface-500">
+                    <div className="flex items-center gap-1 text-xs text-fg-secondary">
                       <Clock className="w-3.5 h-3.5" />
                       <span>~{aiReport.estimatedTimelineMonths} mo</span>
                     </div>
                   </div>
 
                   {/* Commentary */}
-                  <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 text-xs leading-relaxed text-surface-700">
+                  <div className="p-3 bg-muted rounded-xl border border-border-default text-xs leading-relaxed text-fg-secondary">
                     {aiReport.summaryCommentary}
                   </div>
 
                   {/* Recommended Development Mix */}
-                  <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
-                    <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                  <div className="p-3 bg-muted rounded-xl border border-border-default space-y-2">
+                    <h5 className="text-[11px] font-bold text-fg-secondary uppercase tracking-wider">
                       Recommended Space Allocation
                     </h5>
                     <div className="space-y-1.5">
                       {aiReport.recommendedMix.map((mix, idx) => (
                         <div key={idx} className="space-y-1">
                           <div className="flex justify-between text-xs">
-                            <span className="text-surface-700">{mix.category}</span>
+                            <span className="text-fg-secondary">{mix.category}</span>
                             <span className="font-bold">
                               {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
                             </span>
                           </div>
-                          <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
+                          <div className="h-1.5 w-full bg-canvas rounded-full overflow-hidden">
                             <div
                               className="h-full bg-primary-500 rounded-full"
                               style={{ width: `${mix.percentage}%` }}
@@ -1315,13 +1315,13 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                   {/* Statutory By-Law Hurdles */}
                   <div className="space-y-2">
-                    <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                    <h5 className="text-[11px] font-bold text-fg-secondary uppercase tracking-wider">
                       Statutory & By-Law Risk Analysis
                     </h5>
                     {aiReport.statutoryHurdles.map((hurdle, idx) => (
                       <div
                         key={idx}
-                        className="p-3 bg-surface-100/70 rounded-xl border border-surface-200 space-y-1.5"
+                        className="p-3 bg-muted rounded-xl border border-border-default space-y-1.5"
                       >
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
@@ -1344,10 +1344,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                             {hurdle.severity}
                           </span>
                         </div>
-                        <p className="text-[10px] font-mono text-surface-500">
+                        <p className="text-[10px] font-mono text-fg-secondary">
                           {hurdle.byLawReference}
                         </p>
-                        <p className="text-xs text-surface-600">{hurdle.description}</p>
+                        <p className="text-xs text-fg-secondary">{hurdle.description}</p>
                         <div className="p-2 bg-primary-50 dark:bg-primary-950/40 rounded-lg text-[11px] text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-900">
                           <span className="font-semibold">Mitigation: </span>
                           {hurdle.mitigationStrategy}
@@ -1366,16 +1366,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               {parcels.map((parcel) => (
                 <div
                   key={parcel.id}
-                  className="p-3 bg-surface-100/70 rounded-xl border border-surface-200 flex items-center justify-between"
+                  className="p-3 bg-muted rounded-xl border border-border-default flex items-center justify-between"
                 >
                   <div>
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-bold">Erf {parcel.erfNumber}</span>
-                      <span className="text-[10px] px-1.5 py-0.2 bg-surface-200 rounded font-semibold">
+                      <span className="text-[10px] px-1.5 py-0.2 bg-canvas rounded font-semibold">
                         {parcel.currentZoning}
                       </span>
                     </div>
-                    <p className="text-[11px] text-surface-500">
+                    <p className="text-[11px] text-fg-secondary">
                       {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R
                       {(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
                     </p>
@@ -1388,7 +1388,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     label={`Remove Erf ${parcel.erfNumber} from assembly`}
                     title="Remove Parcel"
                     onClick={() => onRemoveParcel(parcel.id)}
-                    className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                    className="text-fg-secondary hover:text-state-error hover:bg-elevated"
                   />
                 </div>
               ))}
@@ -1398,12 +1398,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       </Tabs>
 
       {/* Studio Footer Action Bar */}
-      <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">
+      <div className="p-3 border-t border-border-default bg-muted flex items-center gap-2">
         <button
           type="button"
           onClick={handleExportGeoJson}
           disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-elevated hover:bg-canvas text-fg-primary border border-border-default transition-colors disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Export GeoJSON</span>
@@ -1413,7 +1413,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           type="button"
           onClick={handleExportCsv}
           disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-elevated hover:bg-canvas text-fg-primary border border-border-default transition-colors disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Export CSV</span>
@@ -1423,7 +1423,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           type="button"
           onClick={handleExportPdf}
           disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-fg-on-primary transition-colors shadow-sm disabled:opacity-50"
         >
           {isExportingPdf ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
