@@ -74,6 +74,28 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import {
+  retrieveBylawsAndNotes,
+  type LexicalRagQuery,
+  type LexicalRagResponse,
+} from '../rag/lexicalRagService.ts';
+import type { RequesterScope } from '../../db/operations.ts';
+
+export interface GeminiRagContextPayload {
+  enabled?: boolean;
+  query?: string;
+  erfNumber?: string;
+  suburb?: string;
+  currentZoning?: string;
+  proposedZoning?: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  center?: [number, number];
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -81,6 +103,19 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  retrieveBylawsAndNotes?: (
+    input: LexicalRagQuery,
+    scope: RequesterScope
+  ) => Promise<LexicalRagResponse>;
+  createAiClient?: (apiKey: string) => Promise<{
+    models: {
+      generateContent: (args: {
+        model: string;
+        contents: unknown;
+        config?: unknown;
+      }) => Promise<{ text?: string }>;
+    };
+  }>;
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -143,6 +178,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     // mirror the areaSummary token-gate pattern. Runs AFTER input validation
     // above and BEFORE any model call below. parseQuery stays public
     // (cheap model + limiter + validation).
+    let verifiedChatIdentity: { uid: string; tenantId: string; isSuperAdmin: boolean } | null = null;
     if (action === 'chat' || action === 'insights') {
       const idToken = req.headers.authorization?.split('Bearer ')[1];
       if (!idToken) {
@@ -150,7 +186,21 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       }
       try {
         if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
-        await adminAuth.verifyIdToken(idToken);
+        const decoded = (await adminAuth.verifyIdToken(idToken)) as {
+          uid?: string;
+          tenantId?: string;
+          role?: string;
+          isSuperAdmin?: boolean;
+        };
+        const uid = typeof decoded?.uid === 'string' ? decoded.uid : '';
+        if (!uid) {
+          return res.status(401).json({ error: 'Invalid or expired ID token.' });
+        }
+        verifiedChatIdentity = {
+          uid,
+          tenantId: typeof decoded.tenantId === 'string' && decoded.tenantId.trim() ? decoded.tenantId.trim() : uid,
+          isSuperAdmin: decoded.role === 'super_admin' || decoded.isSuperAdmin === true,
+        };
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -177,15 +227,19 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
+      const ai = deps.createAiClient
+        ? await deps.createAiClient(apiKey)
+        : await (async () => {
+            const { GoogleGenAI } = await import("@google/genai");
+            return new GoogleGenAI({
+              apiKey,
+              httpOptions: {
+                headers: {
+                  'User-Agent': 'aistudio-build',
+                }
+              }
+            });
+          })();
 
       if (action === 'parseQuery') {
         const result = await ai.models.generateContent({
@@ -226,13 +280,97 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
+        let outboundContents: unknown = payload.prompt ?? payload.message ?? '';
+        let groundingCitations: Array<{
+          type: 'bylaw' | 'workspace';
+          id: string;
+          source: string;
+          title: string;
+        }> | undefined;
+
+        const ragCtx = payload?.ragContext as GeminiRagContextPayload | undefined;
+        if (ragCtx && typeof ragCtx === 'object' && ragCtx.enabled !== false && verifiedChatIdentity) {
+          const zoningSet = new Set<string>();
+          for (const z of [
+            ...(Array.isArray(ragCtx.zoningCodes) ? ragCtx.zoningCodes : []),
+            ragCtx.currentZoning,
+            ragCtx.proposedZoning,
+          ]) {
+            if (typeof z === 'string' && z.trim()) {
+              zoningSet.add(z.trim().toUpperCase());
+            }
+          }
+
+          const ragQueryText =
+            typeof ragCtx.query === 'string' && ragCtx.query.trim()
+              ? ragCtx.query.trim()
+              : typeof outboundContents === 'string'
+                ? outboundContents.slice(0, 500)
+                : '';
+
+          const ragQuery: LexicalRagQuery = {
+            query: ragQueryText,
+            zoningCodes: Array.from(zoningSet),
+            sectionRef: typeof ragCtx.sectionRef === 'string' ? ragCtx.sectionRef.slice(0, 80) : undefined,
+            erfNumber: typeof ragCtx.erfNumber === 'string' ? ragCtx.erfNumber.slice(0, 64) : undefined,
+            suburb: typeof ragCtx.suburb === 'string' ? ragCtx.suburb.slice(0, 80) : undefined,
+            center: Array.isArray(ragCtx.center) && ragCtx.center.length === 2 ? ragCtx.center : undefined,
+            radiusMeters: typeof ragCtx.radiusMeters === 'number' ? ragCtx.radiusMeters : undefined,
+            includeBylaws: ragCtx.includeBylaws !== false,
+            includeWorkspaceNotes: ragCtx.includeWorkspaceNotes !== false,
+            limit: typeof ragCtx.limit === 'number' ? ragCtx.limit : 6,
+          };
+
+          const scope: RequesterScope = {
+            uid: verifiedChatIdentity.uid,
+            tenantId: verifiedChatIdentity.tenantId,
+            isSuperAdmin: verifiedChatIdentity.isSuperAdmin,
+          };
+
+          try {
+            const ragResult = deps.retrieveBylawsAndNotes
+              ? await deps.retrieveBylawsAndNotes(ragQuery, scope)
+              : await retrieveBylawsAndNotes(ragQuery, scope, {
+                  firestoreDb: resolveDb(),
+                });
+
+            // Re-scrub retrieved payload defensively before injecting into prompt
+            scrubObject(ragResult);
+
+            if (ragResult.groundingText) {
+              outboundContents = `${String(outboundContents)}\n\n---\n${ragResult.groundingText}\n---`;
+            }
+
+            groundingCitations = [
+              ...ragResult.clauses.map((c) => ({
+                type: 'bylaw' as const,
+                id: c.clauseCode,
+                source: `${c.instrument} ${c.sectionNumber}`,
+                title: c.title,
+              })),
+              ...ragResult.workspaceRecords.map((w) => ({
+                type: 'workspace' as const,
+                id: w.id,
+                source: `workspace:${w.recordType}:erf-${w.propertyId}`,
+                title: w.title,
+              })),
+            ];
+          } catch (ragErr) {
+            console.warn('[RAG-WARN] Grounding retrieval failed; proceeding without RAG excerpts:', ragErr instanceof Error ? ragErr.message : ragErr);
+          }
+        }
+
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents: outboundContents,
           config,
         });
 
-        return res.json({ text: result.text });
+        return res.json(
+          groundingCitations !== undefined
+            ? { text: result.text, groundingCitations }
+            : { text: result.text }
+        );
       } else if (action === 'areaSummary') {
         // Phase 3: server-derive evidence pack + token gate + citation validator + cache + quota
         const { center, erfNumber, parcelRef, include } = payload?.references ?? {};
