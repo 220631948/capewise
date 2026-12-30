@@ -43,7 +43,7 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Bookmark as BookmarkIcon,
   Check,
@@ -61,6 +61,7 @@ import type { Bookmark } from '@/hooks/useBookmarks';
 import type { SavedMap } from '@/hooks/useSavedMaps';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export interface RailBookmarksPanelProps {
   bookmarks: Bookmark[];
@@ -106,6 +107,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState<EditingTarget | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const addBookmarkButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -131,6 +133,29 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
       return title.includes(normalizedQuery) || desc.includes(normalizedQuery);
     });
   }, [savedMaps, normalizedQuery]);
+
+  const filteredBookmarkIds = useMemo(
+    () => filteredBookmarks.map((b) => b.id),
+    [filteredBookmarks],
+  );
+  const filteredSavedMapIds = useMemo(
+    () => filteredSavedMaps.map((m) => m.id),
+    [filteredSavedMaps],
+  );
+  const {
+    registerItemRef: registerBookmarkRef,
+    focusAfterDelete: focusAfterBookmarkDelete,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: filteredBookmarkIds,
+    fallbackRef: addBookmarkButtonRef,
+  });
+  const {
+    registerItemRef: registerSavedMapRef,
+    focusAfterDelete: focusAfterSavedMapDelete,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: filteredSavedMapIds,
+    fallbackRef: addBookmarkButtonRef,
+  });
 
   const handleSaveRename = async () => {
     if (!editing) return;
@@ -160,8 +185,10 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
     try {
       if (kind === 'bookmark') {
         await onDeleteBookmark(id);
+        focusAfterBookmarkDelete(id);
       } else {
         await onDeleteSavedMap(id);
+        focusAfterSavedMapDelete(id);
       }
       if (editing && editing.kind === kind && editing.id === id) {
         setEditing(null);
@@ -180,6 +207,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
       {/* Header action + Search */}
       <div className="space-y-2.5">
         <Button
+          ref={addBookmarkButtonRef}
           type="button"
           variant="outline"
           size="sm"
@@ -365,6 +393,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                       </button>
 
                       <button
+                        ref={registerBookmarkRef(bookmark.id)}
                         type="button"
                         onClick={() => void handleDelete('bookmark', bookmark.id)}
                         disabled={isBusy}
@@ -495,6 +524,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                       </button>
 
                       <button
+                        ref={registerSavedMapRef(savedMap.id)}
                         type="button"
                         onClick={() => void handleDelete('saved-map', savedMap.id)}
                         disabled={isBusy}

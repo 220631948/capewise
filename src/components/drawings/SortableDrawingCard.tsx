@@ -53,6 +53,7 @@ interface SortableDrawingCardProps {
   canMoveNext?: boolean;
   onMovePrev?: () => void;
   onMoveNext?: () => void;
+  deleteButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 export const SortableDrawingCard: React.FC<SortableDrawingCardProps> = (props) => {
