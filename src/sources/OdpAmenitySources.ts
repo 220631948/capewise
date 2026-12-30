@@ -82,28 +82,21 @@
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
+import { COCT_ODP_LAYERS } from '../registry/gisEndpoints';
 
-// Verified-live public ODP FeatureServer layer roots (EPSG:4326).
-export const ODP_PARKING_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/6';
-export const ODP_RAILWAY_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/5';
-export const ODP_ROAD_CENTERLINE_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/8';
+// Verified-live public ODP FeatureServer layer roots (EPSG:4326), sourced from src/registry/gisEndpoints.ts.
+export const ODP_PARKING_FEATURE_URL = COCT_ODP_LAYERS.parkingPt1.url;
+export const ODP_RAILWAY_FEATURE_URL = COCT_ODP_LAYERS.railway.url;
+export const ODP_ROAD_CENTERLINE_FEATURE_URL = COCT_ODP_LAYERS.roadCenterline.url;
 // Phase-2 amenity overlays (all verified live 2026-09-04 with curl:
 // query?where=1=1&resultRecordCount=1&outSR=4326 returns HTTP 200 + 1
 // feature in EPSG:4326 [lng,lat] CoCT extent; TCT Road Centerline
 // ODP_SPLIT_6/8 excluded - 110k features need vector tiles, not proxy).
-export const ODP_SPLIT_ZONING_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1';
-export const ODP_LIBRARIES_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15';
-export const ODP_HEALTH_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13';
-export const ODP_MYCITI_STOPS_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10';
-export const ODP_PARKS_FEATURE_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3';
+export const ODP_SPLIT_ZONING_FEATURE_URL = COCT_ODP_LAYERS.splitZoning.url;
+export const ODP_LIBRARIES_FEATURE_URL = COCT_ODP_LAYERS.libraries.url;
+export const ODP_HEALTH_FEATURE_URL = COCT_ODP_LAYERS.health.url;
+export const ODP_MYCITI_STOPS_FEATURE_URL = COCT_ODP_LAYERS.mycitiStops.url;
+export const ODP_PARKS_FEATURE_URL = COCT_ODP_LAYERS.parks.url;
 
 export const OdpParkingSource: MapSourceContract = {
   id: 'odp_parking_pt1',

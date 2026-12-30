@@ -1089,11 +1089,12 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'hybrid' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
                      title="Satellite imagery with labels"
                    >
-                     <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
+                     <div className="aspect-video bg-overlay-scrim flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
-                       <Eye className="h-4 w-4 text-surface-300 relative z-status" />
+                       <Eye className="h-4 w-4 text-overlay-fg/80 relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
+                     <div className="absolute inset-x-0 bottom-0 bg-overlay-scrim/90 text-overlay-fg text-[10px] font-medium py-1 px-1 border-t border-overlay-fg/15">
+                       Hybrid
                      </div>
                    </button>
                    <button
@@ -1103,11 +1104,11 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'satellite' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
                      title="Satellite imagery (no labels)"
                    >
-                     <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
+                     <div className="aspect-video bg-overlay-scrim flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
-                       <EyeOff className="h-4 w-4 text-surface-400 relative z-status" />
+                       <EyeOff className="h-4 w-4 text-overlay-fg/75 relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                     <div className="absolute inset-x-0 bottom-0 bg-overlay-scrim/90 text-overlay-fg text-[10px] font-medium py-1 px-1 border-t border-overlay-fg/15">
                        Satellite
                      </div>
                    </button>
@@ -1211,9 +1212,9 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           if (searchTerm && filteredCustomSources.length === 0) return null;
 
           return (
-            <section className="border-b border-surface-100 pb-3" aria-label="External URL Layers">
+            <section className="border-b border-border-subtle pb-3" aria-label="External URL Layers">
               <div className="flex items-center justify-between gap-2 mb-2">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-surface-500 flex items-center gap-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-fg-secondary flex items-center gap-1.5">
                   <Globe className="h-3.5 w-3.5 text-primary-500 shrink-0" />
                   <span>External URL Layers</span>
                   {customSources.length > 0 && (
@@ -1249,8 +1250,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         className={cn(
                           "flex items-center gap-2 p-1.5 rounded-md transition-colors border border-transparent",
                           isActive
-                            ? "bg-surface-50 text-surface-900 border-surface-200/50"
-                            : "hover:bg-surface-50 text-surface-700",
+                            ? "bg-muted text-fg-primary border-border-subtle"
+                            : "hover:bg-muted text-fg-secondary",
                           isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
                         )}
                       >
@@ -1262,7 +1263,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                           aria-pressed={isActive}
                           className={cn(
                             "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            isActive ? "text-primary-500" : "text-surface-400 hover:text-surface-600"
+                            isActive ? "text-primary-500" : "text-fg-muted hover:text-fg-primary"
                           )}
                         >
                           {isActive ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
@@ -1313,7 +1314,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                           }}
                           title={`Remove ${displayName}`}
                           aria-label={`Remove ${displayName}`}
-                          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-surface-400 hover:text-state-error hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-fg-muted hover:text-state-error hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>

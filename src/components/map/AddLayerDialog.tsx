@@ -218,7 +218,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
 
             <div className="space-y-1.5">
-               <label htmlFor="add-layer-url" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
+               <label htmlFor="add-layer-url" className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Source Connection</label>
                <Input 
                  id="add-layer-url"
                  value={url} 
@@ -233,7 +233,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url.trim()} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+              <Button onClick={handleDetect} disabled={isDetecting || !url.trim()} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-fg-on-primary">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
@@ -246,7 +246,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    <div className="space-y-1.5">
                      <label
                        htmlFor="add-layer-sublayer-select"
-                       className="block text-[10px] font-bold uppercase tracking-widest text-surface-600"
+                       className="block text-[10px] font-bold uppercase tracking-widest text-fg-secondary"
                      >
                        Select Sub-Layer ({detectedService.layers.length} available)
                      </label>
@@ -275,7 +275,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                      Layer: {detectedService.layers[0]}
                    </p>
                  )}
-                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-surface-50 rounded-lg">
+                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-fg-on-primary rounded-lg">
                     Confirm Pipeline Integration
                  </Button>
               </div>
