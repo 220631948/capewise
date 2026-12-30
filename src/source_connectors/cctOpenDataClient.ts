@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Gated Tier-2 short-circuits in `searchCCTParcels` and
+ *     `getLiveErfRecord` behind `isSyntheticSeedHydrationAllowed()`, keyed their
+ *     LRU entries by demo/live mode, and tagged demo `searchCCTParcels` features
+ *     with `recordProvenance: SYNTHETIC_SEED` and `dataProvenance: DEMO_FIXTURE_CADASTRE`.
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -102,6 +106,8 @@ import { getApiBaseUrl } from '../utils/apiConfig';
 import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
+  isSyntheticSeedHydrationAllowed,
+  OfflineCadastreRecordProvenance,
 } from '../services/offlineCadastreService';
 
 function writeThroughLiveFeatures(features: unknown[], shardKey: string): void {
@@ -1290,30 +1296,35 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
   // REST WHERE string literal (classic WHERE-clause injection).
   const escapedTerm = cleanTerm.replace(/'/g, "''");
-  const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
+  const allowSynthetic = isSyntheticSeedHydrationAllowed();
+  const cacheKey = `search_parcels_${allowSynthetic ? 'demo' : 'live'}_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const tier2Hit = findTier2ParcelByQuery(cleanTerm);
-  if (tier2Hit) {
-    const res = {
-      type: "FeatureCollection",
-      features: [{
-        type: "Feature",
-        id: tier2Hit.objectId,
-        geometry: { type: "Polygon", coordinates: tier2Hit.coordinates },
-        properties: {
-          OBJECTID: tier2Hit.objectId,
-          TAG_VALUE: tier2Hit.erfNumber,
-          Town_name: tier2Hit.suburb,
-          MUNICNAME: tier2Hit.municipality,
-          ZONING: tier2Hit.zoningDescription,
-          ADRS_STRT_NAME: tier2Hit.address
-        }
-      }]
-    };
-    geoJsonQueryCache.set(cacheKey, res);
-    return res;
+  if (allowSynthetic) {
+    const tier2Hit = findTier2ParcelByQuery(cleanTerm);
+    if (tier2Hit) {
+      const res = {
+        type: "FeatureCollection",
+        features: [{
+          type: "Feature",
+          id: tier2Hit.objectId,
+          geometry: { type: "Polygon", coordinates: tier2Hit.coordinates },
+          properties: {
+            OBJECTID: tier2Hit.objectId,
+            TAG_VALUE: tier2Hit.erfNumber,
+            Town_name: tier2Hit.suburb,
+            MUNICNAME: tier2Hit.municipality,
+            ZONING: tier2Hit.zoningDescription,
+            ADRS_STRT_NAME: tier2Hit.address,
+            recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+            dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+          }
+        }]
+      };
+      geoJsonQueryCache.set(cacheKey, res);
+      return res;
+    }
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
@@ -1794,15 +1805,18 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
     [queryLng, queryLat] = reprojected;
   }
 
-  const cacheKey = `live_erf_coords_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;
+  const allowSynthetic = isSyntheticSeedHydrationAllowed();
+  const cacheKey = `live_erf_coords_${allowSynthetic ? 'demo' : 'live'}_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;
   const cached = erfRecordCache.get(cacheKey);
   if (cached) return cached;
 
-  const tier2Hit = findTier2ParcelByCoords(queryLng, queryLat);
-  if (tier2Hit) {
-    const record = buildRecordFromCadastreRecord(tier2Hit);
-    erfRecordCache.set(cacheKey, record);
-    return record;
+  if (allowSynthetic) {
+    const tier2Hit = findTier2ParcelByCoords(queryLng, queryLat);
+    if (tier2Hit) {
+      const record = buildRecordFromCadastreRecord(tier2Hit);
+      erfRecordCache.set(cacheKey, record);
+      return record;
+    }
   }
 
   try {
