@@ -40,6 +40,8 @@ export interface InteractionHUDProps {
   mode: InteractionMode;
   onTakeFlight: () => void;
   onResumeFilm: () => void;
+  /** Hide the standard telemetry bar (e.g. when commercial sections are in view) while keeping Resume Film visible during exploration. */
+  hideStandardHud?: boolean;
   hudRef?: React.RefObject<HTMLDivElement | null>;
   className?: string;
 }
@@ -51,10 +53,12 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
   mode,
   onTakeFlight,
   onResumeFilm,
+  hideStandardHud = false,
   hudRef,
   className = '',
 }) => {
   const isExploring = mode === 'USER_EXPLORING';
+  const showStandardHud = !isExploring && !hideStandardHud;
 
   return (
     <ViewportHudSlot
@@ -95,7 +99,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
               Resume Film
             </button>
           </m.div>
-        ) : (
+        ) : showStandardHud ? (
           /* ── Standard Cinematic HUD Bar ────────────────────────────── */
           <m.div
             ref={hudRef}
@@ -143,7 +147,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
               <span>Take Flight</span>
             </button>
           </m.div>
-        )}
+        ) : null}
       </AnimatePresence>
     </ViewportHudSlot>
   );
