@@ -590,7 +590,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <h4 className="text-sm font-semibold text-surface-900 mb-1">
             No Parcels in Assembly
           </h4>
-          <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs">
+          <p className="text-xs text-fg-secondary max-w-xs">
             Select parcels on the map canvas and click <span className="font-semibold text-primary-500">"Add to Assembly"</span> or Shift-Click to merge adjacent cadastral erven.
           </p>
         </div>
@@ -623,7 +623,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
               <div>
                 <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
-                <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                <p className="text-[11px] text-fg-secondary">
                   {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
                 </p>
               </div>
@@ -664,7 +664,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-[11px] leading-snug">
                 <p className="font-bold">Non-Contiguous Parcel Selection</p>
-                <p className="text-surface-700 dark:text-surface-300 mt-0.5">
+                <p className="text-fg-secondary mt-0.5">
                   Selected erven do not share a merged boundary. Consolidation and unified bulk rights require adjacent parcels.
                 </p>
               </div>

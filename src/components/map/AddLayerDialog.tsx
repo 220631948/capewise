@@ -202,7 +202,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                       Manifest contains {detectedService.layers.length} sub-layers
                     </p>
                  )}
-                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-white rounded-lg">
+                 <Button variant="primary" onClick={handleAddUrl} className="w-full h-10 font-bold rounded-lg">
                     Confirm Pipeline Integration
                  </Button>
               </div>

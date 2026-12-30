@@ -220,7 +220,7 @@ export const SourcesPage = () => {
             <button
               type="button"
               onClick={() => setIsOpenDataModalOpen(true)}
-              className="min-h-[44px] px-5 py-2.5 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer shadow-lg hover:shadow-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] px-5 py-2.5 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer shadow-lg hover:shadow-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Sparkles className="w-4 h-4" />
               <span>Launch Open Data Explorer</span>

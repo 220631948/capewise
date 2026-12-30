@@ -302,7 +302,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
               <button
                 type="button"
                 onClick={onShowInTable}
-                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-bold text-white shadow-md hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1"
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-fill px-4 py-2.5 text-sm font-bold text-fg-on-primary shadow-md hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1"
               >
                 <TableIcon className="h-4 w-4" aria-hidden />
                 Show in attribute table

@@ -588,7 +588,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             <h2 className="text-sm font-bold text-surface-900 leading-tight">
               Unified Intelligence Rail
             </h2>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400">
+            <p className="text-[11px] text-fg-secondary">
               Autonomous Spatial GIS & Evidence Guardian
             </p>
           </div>
@@ -729,7 +729,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-0.5">
+                      <p className="text-[11px] text-fg-secondary mt-0.5">
                         {step.rationale}
                       </p>
                       {step.error && (
@@ -881,7 +881,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               <h3 className="text-sm font-semibold text-surface-900">
                 Ready for Spatial Inquiry
               </h3>
-              <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs mx-auto mt-1">
+              <p className="text-xs text-fg-secondary max-w-xs mx-auto mt-1">
                 Enter an urban planning question, buffer inquiry, or vegetation index query to stream autonomous analysis.
               </p>
             </div>

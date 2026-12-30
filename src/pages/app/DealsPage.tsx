@@ -761,7 +761,7 @@ export default function DealsPage() {
               <button type="button" onClick={() => setViewMode('table')} aria-label="Switch to Tabular Grid View" aria-pressed={viewMode==='table'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'table' ? 'bg-primary-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-900')}><TableIcon className="h-3.5 w-3.5" aria-hidden /> Tabular Grid</button>
             </div>
             <Button variant="outline" onClick={() => fetchDeals()} className="border-surface-300 bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isLoading && 'animate-spin')} aria-hidden /> Sync</Button>
-            <Button onClick={() => setShowAddModal(true)} className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs min-h-[44px] px-3.5 rounded-xl shadow-lg shadow-primary-600/25 cursor-pointer border-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Plus className="h-4 w-4" aria-hidden /> + New Deal</Button>
+            <Button variant="primary" onClick={() => setShowAddModal(true)} className="font-bold text-xs min-h-[44px] px-3.5 rounded-xl shadow-lg shadow-primary-600/25 cursor-pointer border-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Plus className="h-4 w-4" aria-hidden /> + New Deal</Button>
           </div>
         </div>
 
@@ -841,10 +841,10 @@ export default function DealsPage() {
               type="button"
               onClick={() => setIsExportOpen(true)}
               aria-describedby={`${dealsIdPrefix}-export-desc`}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs px-3.5 py-2 shadow-md shadow-primary-600/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold text-xs px-3.5 py-2 shadow-md shadow-primary-600/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
-              <span className="hidden sm:inline font-mono text-[11px] font-normal text-primary-100">· {filteredDeals.length}/{enrichedDeals.length}</span>
+              <span className="hidden sm:inline font-mono text-[11px] font-normal text-fg-on-primary/80">· {filteredDeals.length}/{enrichedDeals.length}</span>
             </button>
             <span id={`${dealsIdPrefix}-export-desc`} className="sr-only">
               {`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}

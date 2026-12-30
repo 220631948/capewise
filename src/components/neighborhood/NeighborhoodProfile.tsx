@@ -72,6 +72,7 @@ import {
   extractRepresentativePoint,
 } from '../../services/neighborhoodProfile';
 import { AccessibilitySummary } from './AccessibilitySummary';
+import { Button } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { AmenityCategoryCard } from './AmenityCategory';
@@ -283,7 +284,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 onClick={() => setSelectedRadius(rad)}
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
-                    ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
+                    ? 'border-primary-fill bg-primary-fill text-fg-on-primary shadow-sm'
                     : 'border-border-default bg-muted text-fg-secondary hover:border-surface-300'
                 }`}
               >
@@ -294,11 +295,12 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
         </div>
 
         {/* Generate / Refresh Trigger Button */}
-        <button
+        <Button
           type="button"
+          variant="primary"
           onClick={handleFetchProfile}
           disabled={isLoading || !centerCoord}
-          className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-primary-500 hover:bg-primary-600 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition-all"
+          className="w-full py-2 px-4 text-xs font-semibold shadow-sm"
         >
           {isLoading ? (
             <>
@@ -311,7 +313,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               <span>{profileResult ? 'Refresh Neighborhood Profile' : 'Generate Neighborhood Profile'}</span>
             </>
           )}
-        </button>
+        </Button>
       </div>
 
       {/* Error / Provider Unavailable Feedback */}
@@ -381,7 +383,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 onClick={() => setSelectedCategoryFilter('all')}
                 className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
-                    ? 'bg-primary-500 text-white border-primary-500'
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-fill'
                     : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
                 }`}
               >
@@ -395,7 +397,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   onClick={() => setSelectedCategoryFilter(cat.category)}
                   className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
-                      ? 'bg-primary-500 text-white border-primary-500'
+                      ? 'bg-primary-fill text-fg-on-primary border-primary-fill'
                       : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
                   }`}
                 >

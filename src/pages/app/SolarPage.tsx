@@ -79,7 +79,7 @@ export function SolarPage() {
             </TabsTrigger>
             <TabsTrigger value="sites" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-primary-500 text-white flex items-center justify-center text-[10px]">S</span>
+                <span className="h-3 w-3 rounded-full bg-primary-fill text-fg-on-primary flex items-center justify-center text-[10px]">S</span>
                 Sites
               </span>
             </TabsTrigger>

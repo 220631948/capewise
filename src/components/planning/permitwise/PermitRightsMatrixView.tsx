@@ -455,7 +455,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               onClick={() => setSelectedFilter(cat)}
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
-                  ? 'bg-primary-500 text-white border-primary-500'
+                  ? 'bg-primary-fill text-fg-on-primary border-primary-fill'
                   : 'bg-muted text-fg-secondary border-border-default hover:border-border-default'
               }`}
             >

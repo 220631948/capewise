@@ -268,7 +268,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <h4 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">
               Environmental & Spatial Context
             </h4>
-            <p className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5">
+            <p className="text-[10px] text-fg-secondary mt-0.5">
               Live atmospheric, wildfire, seismic & transit feeds
             </p>
           </div>
@@ -423,7 +423,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               {eo.canopyHealthDescription}
             </p>
 
-            <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200">
+            <div className="flex flex-wrap items-center justify-between text-[10px] text-fg-secondary pt-1 border-t border-surface-200">
               <span>
                 Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} · {eo.cloudCoverPercent.toFixed(1)}% cloud
               </span>
@@ -472,7 +472,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <p className="font-semibold text-surface-800">
                 {weather.conditionDescription}
               </p>
-              <div className="grid grid-cols-2 gap-1 text-[10px] text-surface-500 dark:text-surface-400 pt-0.5">
+              <div className="grid grid-cols-2 gap-1 text-[10px] text-fg-secondary pt-0.5">
                 <span className="flex items-center gap-1">
                   <Waves className="w-3 h-3 text-state-info" />
                   Rain: {weather.precipitationMm} mm
@@ -519,7 +519,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   ? `${fireRisk.nearestFireDistanceKm.toFixed(1)} km to thermal hotspot`
                   : 'No active hotspots within 25km'}
               </p>
-              <div className="text-[10px] text-surface-500 dark:text-surface-400">
+              <div className="text-[10px] text-fg-secondary">
                 {fireRisk.activeFireCountRegional} regional detections · {fireRisk.seasonalContext.slice(0, 32)}…
               </div>
             </div>
@@ -551,7 +551,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <p className="text-surface-800 font-medium">
                 ~{seismicRisk.nearestFaultDistanceEstimateKm} km to {seismicRisk.nearestFaultZone}
               </p>
-              <div className="text-[10px] text-surface-500 dark:text-surface-400">
+              <div className="text-[10px] text-fg-secondary">
                 {seismicRisk.regionalEventCount30d} tremors recorded (30d) · Stable basement
               </div>
             </div>
@@ -583,7 +583,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <p className="text-surface-800 font-medium truncate" title={transit.nearestTransitStop?.name || 'Local Stop'}>
                 Nearest: {transit.nearestTransitStop?.name || 'Stop within corridor'} ({transit.nearestTransitStop?.distanceMeters ?? '<500'}m)
               </p>
-              <div className="text-[10px] text-surface-500 dark:text-surface-400">
+              <div className="text-[10px] text-fg-secondary">
                 {transit.busStopsCount500m} stops (&lt;500m) · {transit.walkabilityAssessment.replace('_', ' ')}
               </div>
             </div>
@@ -628,11 +628,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                 <span className="font-semibold text-surface-800">
                   {eo.canopyHealthRating ?? 'UNMEASURED'} Canopy · {eo.urbanHeatResilienceIndex ?? 'UNMEASURED'} Heat Resilience · {eo.burnScarRiskTier ?? 'UNMEASURED'} Burn Risk
                 </span>
-                <span className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
+                <span className="text-[10px] font-mono text-fg-secondary">
                   {new Date(eo.acquisitionDate).toLocaleDateString()} ({eo.cloudCoverPercent.toFixed(1)}% cloud)
                 </span>
               </div>
-              <p className="text-[10px] text-surface-600 dark:text-surface-400 leading-relaxed font-light">
+              <p className="text-[10px] text-fg-secondary leading-relaxed font-light">
                 {eo.canopyHealthDescription} {eo.urbanHeatResilienceDescription}
               </p>
               {eo.fallbackApplied && (

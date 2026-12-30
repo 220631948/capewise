@@ -6288,7 +6288,7 @@ export const MapPage = () => {
                       <button
                         type="button"
                         onClick={retryMapViewportLoad}
-                        className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="min-h-[44px] rounded-xl border border-primary-fill bg-primary-fill px-5 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         Retry loading map
                       </button>

@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Extended DARK_DOUBLE_INVERTED_TEXT_RE to include dark:text-surface-300/400,
+ *     added fail-closed AST check for unoverridden bg-primary-500 paired with text-white across
+ *     authenticated and public-editorial files, and added CSS contrast assertions for
+ *     --fg-on-primary on --bg-primary/--bg-primary-hover and --bg-primary on --bg-canvas/--bg-elevated.
  *   - 2026-12-28: Added CSS shadow contract assertion verifying @theme --shadow-2xs..2xl
  *     and --shadow-elevation-1/2/3 resolve through :root and .dark custom properties
  *     and flagging raw hardcoded box-shadow: declarations in src/index.css.
@@ -256,6 +260,10 @@ const pairs = [
   ['Light Mode: Placeholder text on elevated (fg-placeholder on bg-elevated)', rootTokens['fg-placeholder'], rootTokens['bg-elevated'], 4.5],
   ['Light Mode: Placeholder text on muted (fg-placeholder on bg-muted)', rootTokens['fg-placeholder'], rootTokens['bg-muted'], 4.5],
   ['Light Mode: Overlay scrim foreground (overlay-fg on overlay-scrim)', rootTokens['overlay-fg'], rootTokens['overlay-scrim'], 4.5],
+  ['Light Mode: Primary button text (fg-on-primary on bg-primary)', rootTokens['fg-on-primary'], rootTokens['bg-primary'], 4.5],
+  ['Light Mode: Primary button hover text (fg-on-primary on bg-primary-hover)', rootTokens['fg-on-primary'], rootTokens['bg-primary-hover'], 4.5],
+  ['Light Mode: Primary button boundary on canvas (bg-primary on bg-canvas)', rootTokens['bg-primary'], rootTokens['bg-canvas'], 3.0],
+  ['Light Mode: Primary button boundary on elevated (bg-primary on bg-elevated)', rootTokens['bg-primary'], rootTokens['bg-elevated'], 3.0],
   ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
   ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
   ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
@@ -287,6 +295,10 @@ const pairs = [
   ['Dark Mode: Placeholder text on elevated (fg-placeholder on bg-elevated)', darkTokens['fg-placeholder'], darkTokens['bg-elevated'], 4.5],
   ['Dark Mode: Placeholder text on muted (fg-placeholder on bg-muted)', darkTokens['fg-placeholder'], darkTokens['bg-muted'], 4.5],
   ['Dark Mode: Overlay scrim foreground (overlay-fg on overlay-scrim)', darkTokens['overlay-fg'], darkTokens['overlay-scrim'], 4.5],
+  ['Dark Mode: Primary button text (fg-on-primary on bg-primary)', darkTokens['fg-on-primary'], darkTokens['bg-primary'], 4.5],
+  ['Dark Mode: Primary button hover text (fg-on-primary on bg-primary-hover)', darkTokens['fg-on-primary'], darkTokens['bg-primary-hover'], 4.5],
+  ['Dark Mode: Primary button boundary on canvas (bg-primary on bg-canvas)', darkTokens['bg-primary'], darkTokens['bg-canvas'], 3.0],
+  ['Dark Mode: Primary button boundary on elevated (bg-primary on bg-elevated)', darkTokens['bg-primary'], darkTokens['bg-elevated'], 3.0],
   ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Inline prose link G183 (--link-prose vs color-surface-200 prose)', editorialTokens['link-prose'], editorialTokens['color-surface-200'], 3.0],
@@ -306,6 +318,10 @@ const pairs = [
   ['Public Editorial: Placeholder text on elevated (fg-placeholder on bg-elevated)', editorialTokens['fg-placeholder'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Overlay scrim foreground (overlay-fg on overlay-scrim)', editorialTokens['overlay-fg'], editorialTokens['overlay-scrim'], 4.5],
+  ['Public Editorial: Primary button text (fg-on-primary on bg-primary)', editorialTokens['fg-on-primary'], editorialTokens['bg-primary'], 4.5],
+  ['Public Editorial: Primary button hover text (fg-on-primary on bg-primary-hover)', editorialTokens['fg-on-primary'], editorialTokens['bg-primary-hover'], 4.5],
+  ['Public Editorial: Primary button boundary on canvas (bg-primary on bg-canvas)', editorialTokens['bg-primary'], editorialTokens['bg-canvas'], 3.0],
+  ['Public Editorial: Primary button boundary on elevated (bg-primary on bg-elevated)', editorialTokens['bg-primary'], editorialTokens['bg-elevated'], 3.0],
   ...semanticRolePairs,
 ];
 
@@ -497,7 +513,7 @@ const DEPRECATED_TAILWIND_V3_RE =
 const DARK_DOUBLE_INVERTED_BG_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*(?:bg|from|via|to)-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
-  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200|300|400)(?:\/\d{1,3})?\b/g;
 const LEGACY_SURFACE_REF_RE = /\bsurface-\d{2,3}\b/g;
 const UNBACKED_ANIMATION_RE =
   /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
@@ -524,6 +540,7 @@ const findings = {
   samePolaritySurfacePairing: [],
   invertedDarkSurfaceLightText: [],
   textWhiteOnLightSurface: [],
+  primary500WhiteText: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -614,6 +631,12 @@ const NON_INVERTING_LIGHT_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-(?:white|fg-primary|fg-inverse|primary-(?:50|100|200|300|400))(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const TEXT_WHITE_RE =
   /(?<![a-zA-Z0-9_:-])text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const OPAQUE_PRIMARY_500_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-primary-500(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const STATE_OR_REST_TEXT_WHITE_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const DARK_FG_OR_BG_OVERRIDE_RE =
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*(?:text-|bg-)/;
 const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
@@ -739,7 +762,7 @@ function getUnconditionalBgSurfacePolarity(initializer) {
   return null;
 }
 
-function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
+function scanAst(rel, raw, filePath, isAuthenticatedAppFile, isTest = false) {
   const sourceFile = ts.createSourceFile(
     rel,
     raw,
@@ -806,6 +829,19 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
         const hasOnSolidText = STATE_ON_SOLID_TEXT_RE.test(variantText);
         if (badFgMatch || (hasTextChildren && !hasOnSolidText)) {
           findings.stateOpacityContrast.push(`${rel}:${line} (${solidMatch} + ${badFgMatch ?? 'text children'})`);
+          break;
+        }
+      }
+    }
+
+    if (!isTest) {
+      for (const variantText of variants) {
+        const primary500BgMatch = variantText.match(OPAQUE_PRIMARY_500_BG_RE)?.[0];
+        const whiteTextMatch = variantText.match(STATE_OR_REST_TEXT_WHITE_RE)?.[0];
+        if (primary500BgMatch && whiteTextMatch && !DARK_FG_OR_BG_OVERRIDE_RE.test(variantText)) {
+          findings.primary500WhiteText.push(
+            `${rel}:${line} (${primary500BgMatch} + ${whiteTextMatch})`
+          );
           break;
         }
       }
@@ -1033,7 +1069,7 @@ for (const filePath of files) {
     }
   }
 
-  scanAst(rel, raw, filePath, isAuthenticatedAppFile);
+  scanAst(rel, raw, filePath, isAuthenticatedAppFile, isTestFile(srcRel));
 }
 
 let failClassCount = 0;
@@ -1063,10 +1099,11 @@ gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element 
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
-gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
+gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200/300/400)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
+gatesFailed += report('Unoverridden bg-primary-500 paired with text-white (use bg-primary-fill + text-fg-on-primary + hover:bg-primary-fill-hover)', findings.primary500WhiteText, { show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });

@@ -170,7 +170,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           <button
             type="button"
             onClick={onNavigateToDossier}
-            className="flex-1 min-h-[40px] px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+            className="flex-1 min-h-[40px] px-3 py-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
           >
             <span>Generate Dossier</span>
             <ArrowUpRight className="w-3.5 h-3.5" />

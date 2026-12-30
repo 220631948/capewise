@@ -1349,7 +1349,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                       <button
                         onClick={() => handleExecuteAiQuery()}
                         disabled={isAiProcessing}
-                        className="px-3 py-1 bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        className="px-3 py-1 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         title="Execute Query: Natural Language Spatial Synthesis"
                         aria-label="Execute Query: Natural Language Spatial Synthesis"
                       >

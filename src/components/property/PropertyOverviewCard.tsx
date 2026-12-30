@@ -681,7 +681,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={onAddDeal}
             aria-describedby={`${idPrefix}-deal-desc`}
-            className="min-h-[44px] px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>+ Add to Deals</span>

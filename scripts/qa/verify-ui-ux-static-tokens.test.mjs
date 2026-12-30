@@ -728,4 +728,89 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
     });
   });
+
+  test('fails on dark:text-surface-300/400 and unoverridden bg-primary-500 + text-white across authenticated and public-editorial files, and verifies primary button CSS contrast pairs', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const landingDir = path.join(srcDir, 'components', 'landing');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(landingDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryAndDarkTextBad.tsx'),
+        [
+          'export const DimDarkText = () => (',
+          '  <div>',
+          '    <p className="text-surface-700 dark:text-surface-300">Notice</p>',
+          '    <span className="text-surface-600 dark:text-surface-400">Meta</span>',
+          '  </div>',
+          ');',
+          'export const UnoverriddenPrimaryButtons = () => (',
+          '  <div>',
+          '    <button type="button" className="bg-primary-500 text-white px-4 py-2">Submit</button>',
+          '    <button type="button" className="bg-primary-600 hover:bg-primary-500 text-white px-4 py-2">Save</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'HeroCtaBad.tsx'),
+        [
+          'export const HeroCtaBad = () => (',
+          '  <a href="/app" className="bg-primary-600 hover:bg-primary-500 text-white px-6 py-3">Explore</a>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for dark:text-surface-300/400 and bg-primary-500 + text-white');
+      assert.match(failRes.stdout, /PASS Light Mode: Primary button text \(fg-on-primary on bg-primary\)/);
+      assert.match(failRes.stdout, /PASS Light Mode: Primary button hover text \(fg-on-primary on bg-primary-hover\)/);
+      assert.match(failRes.stdout, /PASS Light Mode: Primary button boundary on canvas \(bg-primary on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Light Mode: Primary button boundary on elevated \(bg-primary on bg-elevated\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Primary button text \(fg-on-primary on bg-primary\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Primary button hover text \(fg-on-primary on bg-primary-hover\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Primary button boundary on canvas \(bg-primary on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Primary button boundary on elevated \(bg-primary on bg-elevated\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Primary button text \(fg-on-primary on bg-primary\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Primary button hover text \(fg-on-primary on bg-primary-hover\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Primary button boundary on canvas \(bg-primary on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Primary button boundary on elevated \(bg-primary on bg-elevated\)/);
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface text .*:\s*2/);
+      assert.match(failRes.stdout, /Unoverridden bg-primary-500 paired with text-white .*:\s*3/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryAndDarkTextBad.tsx'),
+        [
+          'export const SemanticDarkText = () => (',
+          '  <div>',
+          '    <p className="text-fg-primary">Notice</p>',
+          '    <span className="text-fg-secondary">Meta</span>',
+          '  </div>',
+          ');',
+          'export const SemanticPrimaryButtons = () => (',
+          '  <div>',
+          '    <button type="button" className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover px-4 py-2">Submit</button>',
+          '    <button type="button" className="bg-primary-500 text-white dark:text-fg-on-primary px-4 py-2">Overridden</button>',
+          '    <button type="button" className="bg-primary-500/20 text-white px-4 py-2">Tint</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'HeroCtaBad.tsx'),
+        [
+          'export const HeroCtaGood = () => (',
+          '  <a href="/app" className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover px-6 py-3">Explore</a>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic primary-fill and fg-secondary replacements to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
+      assert.match(passRes.stdout, /Unoverridden bg-primary-500 paired with text-white .*:\s*0/);
+    });
+  });
 });
