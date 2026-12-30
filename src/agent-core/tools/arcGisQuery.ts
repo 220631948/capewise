@@ -37,6 +37,9 @@
  *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional AbortSignal to FeatureQueryParams and composed
+ *     caller cancellation with the 8-second default timeout via AbortSignal.any
+ *     (with an AbortController + setTimeout fallback).
  *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
  *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
  *     /api/proxy contract, which is not yet documented for agent use.
@@ -105,6 +108,87 @@ export interface FeatureQueryParams {
   outFields?: string[];
   maxFeatures?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+function createTimeoutError(timeoutMs: number): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException(
+      `FeatureServer query timed out after ${timeoutMs}ms`,
+      'TimeoutError'
+    );
+  }
+  const err = new Error(`FeatureServer query timed out after ${timeoutMs}ms`);
+  err.name = 'TimeoutError';
+  return err;
+}
+
+function composeFeatureQuerySignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal
+): { signal?: AbortSignal; cleanup: () => void } {
+  const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
+
+  if (!hasTimeout) {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  if (!callerSignal) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return { signal: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+    }
+    if (typeof AbortController === 'undefined') {
+      return { cleanup: () => {} };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(createTimeoutError(timeoutMs));
+    }, timeoutMs);
+    return {
+      signal: controller.signal,
+      cleanup: () => clearTimeout(timer),
+    };
+  }
+
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function' &&
+    typeof AbortSignal.any === 'function'
+  ) {
+    return {
+      signal: AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]),
+      cleanup: () => {},
+    };
+  }
+
+  if (typeof AbortController === 'undefined') {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  const controller = new AbortController();
+  if (callerSignal.aborted) {
+    controller.abort(callerSignal.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+
+  const onCallerAbort = () => {
+    clearTimeout(timer);
+    controller.abort(callerSignal.reason);
+  };
+  const timer = setTimeout(() => {
+    callerSignal.removeEventListener('abort', onCallerAbort);
+    controller.abort(createTimeoutError(timeoutMs));
+  }, timeoutMs);
+
+  callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    },
+  };
 }
 
 export async function queryFeatureServer(
@@ -146,20 +230,23 @@ export async function queryFeatureServer(
   }
 
   const timeoutMs = params.timeoutMs ?? DEFAULT_FEATURE_QUERY_TIMEOUT_MS;
+  const { signal, cleanup } = composeFeatureQuerySignal(timeoutMs, params.signal);
   const fetchInit: RequestInit = {
     headers: { Accept: 'application/geo+json, application/json' },
+    ...(signal ? { signal } : {}),
   };
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
-    fetchInit.signal = AbortSignal.timeout(timeoutMs);
-  }
 
-  const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
-  if (!response.ok) {
-    throw new Error(
-      `FeatureServer query failed (${response.status}): ${response.statusText}`
-    );
+  try {
+    const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
+    if (!response.ok) {
+      throw new Error(
+        `FeatureServer query failed (${response.status}): ${response.statusText}`
+      );
+    }
+    return (await response.json()) as FeatureCollection;
+  } finally {
+    cleanup();
   }
-  return (await response.json()) as FeatureCollection;
 }
 
 export { assertValidCenter };
