@@ -227,6 +227,7 @@ export interface AssemblyEvaluationResult {
   totalAssembledAreaSqm: number;
   internalCommonBoundaryLengthMeters: number;
   minimumClusterDistanceMeters?: number;
+  /** Normalized parcel summaries evaluated in this assemblage (enables assemblyEvaluation-only consolidation calls). */
   parcels?: AssemblyParcelSummary[];
   adjoiningPairs?: AssemblyAdjoiningPair[];
   advisories: AssemblyAdvisoryNotice[];

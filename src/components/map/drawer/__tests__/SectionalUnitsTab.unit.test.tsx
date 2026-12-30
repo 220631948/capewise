@@ -21,7 +21,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import { SectionalUnitsTab } from '../SectionalUnitsTab';
+import type { DrawerTabComponentProps } from '../types';
+import {
+  clearPendingSectionalUnitSelection,
+  setPendingSectionalUnitSelection,
+} from '../../sectionalUnitSelection';
 import type { ParcelRecord } from '@/types/domain';
+
+type AuthContextValue = React.ContextType<typeof AuthContext>;
 
 const scheme = {
   id: 'scheme-1',
@@ -349,6 +356,193 @@ describe('SectionalUnitsTab', () => {
     }
   });
 
+  it('Pro tier: receives bubbling capewise:unit-selected dispatched from map container', async () => {
+    const dom = new JSDOM(
+      '<!doctype html><html><body><div id="map-container"></div><div id="app"></div></body></html>',
+      { url: 'http://localhost/app/map' },
+    );
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    clearPendingSectionalUnitSelection();
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const mapContainer = dom.window.document.getElementById('map-container')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureWithScheme(),
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'must start on the roster view',
+      );
+
+      // Simulate SectionalUnitsLayer dispatching a bubbling CustomEvent on mapInstance.getContainer()
+      await act(async () => {
+        mapContainer.dispatchEvent(
+          new dom.window.CustomEvent('capewise:unit-selected', {
+            bubbles: true,
+            detail: { unit: { id: 'sec-1' }, parentErfId: 'erf-1029' },
+          }),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Back to roster'),
+        'bubbling capewise:unit-selected from map container must open unit detail view',
+      );
+      assert.ok(
+        container.textContent?.includes('Section 1'),
+        'must display the clicked section detail card',
+      );
+    } finally {
+      clearPendingSectionalUnitSelection();
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('Pro tier: consumes pending selection on lazy mount and ignores stale selection from another erf', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const schemeB = {
+      ...scheme,
+      id: 'scheme-2',
+      schemeNumber: 'SS 456/2021',
+      name: 'Camps Bay Terraces',
+      parentErfId: '2048',
+      sections: [
+        {
+          ...scheme.sections[0],
+          id: 'sec-b1',
+          schemeId: 'scheme-2',
+          sectionNumber: 9,
+          doorNumber: '901',
+        },
+      ],
+    };
+
+    const featureB = {
+      ...featureWithScheme(),
+      id: 'erf-2048',
+      erfNumber: '2048',
+      sectionalScheme: schemeB,
+    } as unknown as ParcelRecord;
+
+    try {
+      // Simulate first-click before SectionalUnitsTab mounts lazily
+      setPendingSectionalUnitSelection({ parentErfId: 'erf-1029', unitId: 'sec-2' });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureWithScheme(),
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Back to roster') &&
+          container.textContent?.includes('Section 2'),
+        'must open Section 2 detail card immediately on lazy mount from pending selection',
+      );
+
+      // Record a pending selection for erf-1029, then switch to erf-2048
+      setPendingSectionalUnitSelection({ parentErfId: 'erf-1029', unitId: 'sec-1' });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureB,
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'must not apply stale pending selection from previous erf after switching parcels',
+      );
+      assert.ok(
+        container.textContent?.includes('Camps Bay Terraces'),
+        'must render roster for the new parcel',
+      );
+
+      // Live event targeting the previous erf must also be ignored
+      await act(async () => {
+        dom.window.dispatchEvent(
+          new dom.window.CustomEvent('capewise:unit-selected', {
+            bubbles: true,
+            detail: { unit: { id: 'sec-b1' }, parentErfId: 'erf-1029' },
+          }),
+        );
+      });
+
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'must ignore capewise:unit-selected events targeting a different parentErfId',
+      );
+    } finally {
+      clearPendingSectionalUnitSelection();
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
   it('Pro tier: opens unit detail directly on first mount from selectedSectionalUnitId, updates on prop change, and clears on back/parcel switch', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
       url: 'http://localhost/app/map',
@@ -363,6 +557,7 @@ describe('SectionalUnitsTab', () => {
     (globalThis as Record<string, unknown>).document = dom.window.document;
     (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    clearPendingSectionalUnitSelection();
 
     const { createRoot } = await import('react-dom/client');
     const container = dom.window.document.getElementById('app')!;
@@ -404,12 +599,12 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
             React.createElement(SectionalUnitsTab, {
               feature: featureA,
               selectedSectionalUnitId: 'sec-1',
               onClearSelectedSectionalUnit,
-            } as any),
+            } as unknown as DrawerTabComponentProps),
           ),
         );
       });
@@ -429,12 +624,12 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
             React.createElement(SectionalUnitsTab, {
               feature: featureA,
               selectedSectionalUnitId: 'sec-2',
               onClearSelectedSectionalUnit,
-            } as any),
+            } as unknown as DrawerTabComponentProps),
           ),
         );
       });
@@ -464,12 +659,12 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
             React.createElement(SectionalUnitsTab, {
               feature: featureA,
               selectedSectionalUnitId: 'sec-1',
               onClearSelectedSectionalUnit,
-            } as any),
+            } as unknown as DrawerTabComponentProps),
           ),
         );
       });
@@ -479,12 +674,12 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
             React.createElement(SectionalUnitsTab, {
               feature: featureB,
               selectedSectionalUnitId: 'sec-1',
               onClearSelectedSectionalUnit,
-            } as any),
+            } as unknown as DrawerTabComponentProps),
           ),
         );
       });
@@ -499,6 +694,7 @@ describe('SectionalUnitsTab', () => {
         'switching parent erf must show new scheme roster',
       );
     } finally {
+      clearPendingSectionalUnitSelection();
       await act(async () => {
         root.unmount();
       });
