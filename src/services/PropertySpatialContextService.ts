@@ -46,8 +46,13 @@
  *   - Enforces Number.isFinite coordinate bounds validation rejecting NaN / non-finite inputs
  *   - Incorporates low-lying Cape Flats catchment baseline (Cafda / Retreat / Lotus River) for flood index
  *   - Generates risk flags for car-dependent transit access constraints (transitScore < 40)
+ *   - 2026-12-28: Map wildfire and seismic provenance confidence strictly from
+ *     DataLifecycleState (LIVE/CACHED -> CONFIRMED, STALE -> PROBABLE, UNAVAILABLE -> INFERRED).
  *   - 2026-09-10: Integrated Sentinel-2 Earth Observation (NDVI, canopy vigor, heat resilience)
  *     and statutory Copernicus/ESA open access license into dossier provenance.
+ *   - 2026-12-29: Made parcel identity and statutory planning fields nullable so missing
+ *     parcel data stays null, coctFY2025 runs only with valuation + zoning, flood catchment
+ *     baseline requires a non-null suburb, and unresolved cadastre provenance reports UNVERIFIED.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -134,21 +139,21 @@ export interface DossierProvenanceItem {
   attribution: string;
   lifecycleState: DataLifecycleState;
   retrievedAt: string;
-  confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED';
+  confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED' | 'UNVERIFIED';
   verificationTier: VerificationTier;
 }
 
 export interface PropertySpatialDossier {
   propertyIdentity: {
-    erfNumber: string;
-    suburb: string;
-    address: string;
+    erfNumber: string | null;
+    suburb: string | null;
+    address: string | null;
     coordinates: [number, number]; // [lon, lat]
     assembledAt: string;
   };
   statutoryPlanning: {
-    zoningCode: string;
-    zoningDescription: string;
+    zoningCode: string | null;
+    zoningDescription: string | null;
     municipalValuationZar: number | null;
     estimatedMonthlyRatesZar: number | null;
     applicableRebateZar: number | null;
@@ -187,12 +192,22 @@ export interface AssembleDossierOptions {
 }
 
 export interface AssembleDossierParams {
-  erfNumber: string;
+  erfNumber?: string | null;
   coordinates: [number, number]; // [longitude, latitude]
-  address?: string;
-  suburb?: string;
-  zoningCode?: string;
+  address?: string | null;
+  suburb?: string | null;
+  zoningCode?: string | null;
   marketValuationZar?: number | null;
+}
+
+function resolveHazardConfidence(state: DataLifecycleState): DossierProvenanceItem['confidence'] {
+  if (state === 'LIVE' || state === 'CACHED') {
+    return 'CONFIRMED';
+  }
+  if (state === 'STALE') {
+    return 'PROBABLE';
+  }
+  return 'INFERRED';
 }
 
 const COCT_SUBURB_VALUATIONS_FEATURESERVER =
@@ -609,9 +624,16 @@ export class PropertySpatialContextService {
       throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
     }
 
-    const erf = params.erfNumber || 'UNKNOWN_ERF';
-    const suburbInput = params.suburb && params.suburb.trim() !== '' ? params.suburb.trim() : null;
-    const zoning = params.zoningCode || 'SR1';
+    const normalizeOptionalString = (value?: string | null): string | null => {
+      if (typeof value !== 'string') return null;
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    };
+
+    const erf = normalizeOptionalString(params.erfNumber);
+    const suburbInput = normalizeOptionalString(params.suburb);
+    const addressInput = normalizeOptionalString(params.address);
+    const zoning = normalizeOptionalString(params.zoningCode);
     const verifiedValuation =
       typeof params.marketValuationZar === 'number' &&
       Number.isFinite(params.marketValuationZar) &&
@@ -619,8 +641,8 @@ export class PropertySpatialContextService {
         ? params.marketValuationZar
         : null;
 
-    // 1. Statutory municipal calculations via canonical coctFY2025() ONLY when verified parcel valuation exists
-    const ratesResult = verifiedValuation !== null ? coctFY2025(verifiedValuation, zoning) : null;
+    // 1. Statutory municipal calculations via canonical coctFY2025() ONLY when both verified parcel valuation and zoning exist
+    const ratesResult = verifiedValuation !== null && zoning !== null ? coctFY2025(verifiedValuation, zoning) : null;
 
     // 2. Parallel fetch across CoCT Open Data and external environmental providers with fail-soft guarantees
     const weatherProvider = this.registry.getWeatherProvider();
@@ -683,8 +705,8 @@ export class PropertySpatialContextService {
             retrievedAt: nowIso,
           };
 
-    const suburb = suburbInput || suburbBenchmark?.suburb || 'City of Cape Town';
-    const address = params.address || `Erf ${erf}, ${suburb}`;
+    const suburb = suburbInput ?? suburbBenchmark?.suburb ?? null;
+    const address = addressInput ?? (erf !== null && suburb !== null ? `Erf ${erf}, ${suburb}` : null);
 
     // 3. Per-field statutory provenance envelopes
     const valuationProvenance: FieldProvenanceEnvelope =
@@ -844,7 +866,7 @@ export class PropertySpatialContextService {
     } else if (transportData && transportData.transitScore < 40) {
       riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
     }
-    if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
+    if (zoning && (zoning.startsWith('GB') || zoning.startsWith('MU'))) {
       opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
     }
     if (ratesResult && ratesResult.exemptValueZar > 0) {
@@ -902,7 +924,19 @@ export class PropertySpatialContextService {
     };
 
     // 7. Build Provenance Trail (never stamp CONFIRMED on unverified statutory fields)
+    const hasResolvedCadastre = erf !== null;
     const provenanceTrail: DossierProvenanceItem[] = [
+      {
+        layer: 'Statutory Municipal Cadastre & Valuation',
+        source: 'City of Cape Town Municipal Cadastre & Zoning Roll',
+        datasetId: 'coct-cadastral-parcel-identity',
+        license: 'OGL-CCT Open Government Licence',
+        attribution: 'City of Cape Town Open Data Portal',
+        lifecycleState: hasResolvedCadastre ? 'STATIC' : 'UNAVAILABLE',
+        retrievedAt: nowIso,
+        confidence: hasResolvedCadastre ? 'CONFIRMED' : 'UNVERIFIED',
+        verificationTier: hasResolvedCadastre ? 'STATUTORY_VERIFIED' : 'UNVERIFIED',
+      },
       {
         layer: 'Statutory Municipal Parcel Valuation & Rates',
         source: valuationProvenance.source,
@@ -911,7 +945,7 @@ export class PropertySpatialContextService {
         attribution: 'City of Cape Town Municipal Valuations Directorate',
         lifecycleState: verifiedValuation !== null ? 'LIVE' : 'UNAVAILABLE',
         retrievedAt: nowIso,
-        confidence: verifiedValuation !== null ? 'CONFIRMED' : 'INFERRED',
+        confidence: verifiedValuation !== null ? 'CONFIRMED' : 'UNVERIFIED',
         verificationTier: valuationProvenance.verificationTier,
       },
       {
@@ -933,7 +967,7 @@ export class PropertySpatialContextService {
         attribution: 'City of Cape Town — Biodiversity Management & Catchment Management',
         lifecycleState: officialFloodlineResult.reachable || wetlandResult.reachable ? 'LIVE' : 'UNAVAILABLE',
         retrievedAt: floodlineProvenance.retrievedAt,
-        confidence: floodlineProvenance.verificationTier === 'STATUTORY_VERIFIED' ? 'CONFIRMED' : 'INFERRED',
+        confidence: floodlineProvenance.verificationTier === 'STATUTORY_VERIFIED' ? 'CONFIRMED' : 'UNVERIFIED',
         verificationTier: floodlineProvenance.verificationTier,
       },
       {
@@ -966,7 +1000,7 @@ export class PropertySpatialContextService {
         attribution: 'NASA FIRMS (EOSDIS) / CSIR Western Cape Fire Watch',
         lifecycleState: fireState,
         retrievedAt: nowIso,
-        confidence: fireData ? 'CONFIRMED' : 'PROBABLE',
+        confidence: resolveHazardConfidence(fireState),
         verificationTier: fireData ? 'INDICATIVE_MODEL' : 'UNVERIFIED',
       },
       {
@@ -977,7 +1011,7 @@ export class PropertySpatialContextService {
         attribution: 'Data courtesy of U.S. Geological Survey / Council for Geoscience',
         lifecycleState: seismicState,
         retrievedAt: nowIso,
-        confidence: seismicData ? 'CONFIRMED' : 'PROBABLE',
+        confidence: resolveHazardConfidence(seismicState),
         verificationTier: seismicData ? 'INDICATIVE_MODEL' : 'UNVERIFIED',
       },
       {
@@ -1015,7 +1049,7 @@ export class PropertySpatialContextService {
       },
       statutoryPlanning: {
         zoningCode: zoning,
-        zoningDescription: ratesResult?.band?.name || 'Single Residential / General',
+        zoningDescription: ratesResult ? (ratesResult.band?.name || 'Single Residential / General') : null,
         municipalValuationZar: verifiedValuation,
         estimatedMonthlyRatesZar: ratesResult ? ratesResult.monthlyPropertyRatesZar : null,
         applicableRebateZar: ratesResult ? ratesResult.exemptValueZar : null,
