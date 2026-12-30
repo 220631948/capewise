@@ -50,21 +50,21 @@ export function SolarPage() {
 
   return (
     <div
-      className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors"
+      className="min-h-screen w-full bg-canvas text-fg-primary p-4 sm:p-6 lg:p-8 transition-colors"
     >
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Page Header */}
-        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-surface-200">
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-border-default">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
                 <Sun className="h-5 w-5" aria-hidden="true" />
               </span>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg-primary">
                 Solar Analysis
               </h1>
             </div>
-            <p className="text-sm text-surface-600">
+            <p className="text-sm text-fg-secondary">
               Suburb solar screening, tenant-scoped rooftop capture, and two-branch
               City of Cape Town and Eskom feasibility analysis with provenance-badged figures.
             </p>
@@ -74,7 +74,7 @@ export function SolarPage() {
             <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
               Authenticated Workspace
             </Badge>
-            <Badge variant="outline" className="text-xs bg-surface-100 text-surface-700 border-surface-200">
+            <Badge variant="outline" className="text-xs bg-muted text-fg-secondary border-border-default">
               Pre-Computed Screening
             </Badge>
             <Badge variant="outline" className="text-xs bg-state-warning-bg text-state-warning border-state-warning-border">
@@ -89,7 +89,7 @@ export function SolarPage() {
           onValueChange={(value) => setActiveTab(value as SolarWorkbenchTab)}
           className="w-full"
         >
-          <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
+          <TabsList className="grid w-full grid-cols-3 bg-muted rounded-xl p-1 border border-border-default">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
                 <span className="h-3 w-3 rounded-full bg-state-warning-solid text-state-warning-on-solid flex items-center justify-center text-[10px]">S</span>
@@ -113,8 +113,8 @@ export function SolarPage() {
           <TabsContent value="screen" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Cape Town Suburb Solar Screening</CardTitle>
-                <CardDescription className="text-xs text-surface-500">
+                <CardTitle className="text-sm text-fg-primary font-bold">Cape Town Suburb Solar Screening</CardTitle>
+                <CardDescription className="text-xs text-fg-secondary">
                   Compare pre-computed suburb ROI, capacity, payback period, and CO₂ offset
                   derived from PVGIS TMY v6 irradiance and City of Cape Town tariff schedules.
                 </CardDescription>
@@ -128,8 +128,8 @@ export function SolarPage() {
           <TabsContent value="sites" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Sites — Roof Capture</CardTitle>
-                <CardDescription className="text-xs text-surface-500">
+                <CardTitle className="text-sm text-fg-primary font-bold">Solar Sites — Roof Capture</CardTitle>
+                <CardDescription className="text-xs text-fg-secondary">
                   Tenant-scoped rooftop site creation, Cape Town bounds validation,
                   and metric roof area calculation in UTM Zone 34S with user-authored provenance.
                 </CardDescription>
@@ -146,8 +146,8 @@ export function SolarPage() {
 
           <TabsContent value="insights" className="mt-4">
             <Suspense fallback={
-              <Card className="bg-surface-100 border-surface-200 shadow-sm">
-                <CardContent className="p-8 flex flex-col items-center justify-center text-surface-500 text-sm">
+              <Card className="bg-elevated border-border-default shadow-sm">
+                <CardContent className="p-8 flex flex-col items-center justify-center text-fg-secondary text-sm">
                   <div className="h-6 w-6 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-2" />
                   <span>Loading Insights workbench…</span>
                 </CardContent>
@@ -155,8 +155,8 @@ export function SolarPage() {
             }>
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-surface-900 font-bold">Solar Insights Workbench</CardTitle>
-                  <CardDescription className="text-xs text-surface-500">
+                  <CardTitle className="text-sm text-fg-primary font-bold">Solar Insights Workbench</CardTitle>
+                  <CardDescription className="text-xs text-fg-secondary">
                     Two-branch City of Cape Town and Eskom dispatch comparison, multi-year
                     financial modelling, and downloadable PDF feasibility dossiers.
                   </CardDescription>

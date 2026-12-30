@@ -205,7 +205,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-surface-100 text-surface-900 rounded-xl p-6 shadow-2xl flex flex-col gap-4"
+        className="bg-elevated text-fg-primary rounded-xl p-6 shadow-2xl flex flex-col gap-4"
       >
         <div className="flex items-center justify-between">
           <DialogTitle className="text-lg">Capture Roof Site</DialogTitle>
@@ -214,10 +214,10 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
           </Button>
         </div>
 
-        <DialogDescription className="text-xs text-surface-600">
+        <DialogDescription className="text-xs text-fg-secondary">
           Enter Cape Town parcel metadata and rooftop exterior ring vertices in EPSG:4326
           ([longitude, latitude]). Geometry is validated against Cape Town bounds and projected
-          in UTM Zone 34S with <span className="font-semibold text-surface-900">USER_AUTHORED</span> provenance.
+          in UTM Zone 34S with <span className="font-semibold text-fg-primary">USER_AUTHORED</span> provenance.
         </DialogDescription>
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -230,7 +230,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor="solar-site-name" className="text-xs font-semibold text-surface-700">
+              <label htmlFor="solar-site-name" className="text-xs font-semibold text-fg-secondary">
                 Site Name *
               </label>
               <input
@@ -240,12 +240,12 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={siteName}
                 onChange={(e) => setSiteName(e.target.value)}
                 placeholder="e.g. Kloof Street Commercial Roof"
-                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="solar-site-erf" className="text-xs font-semibold text-surface-700">
+              <label htmlFor="solar-site-erf" className="text-xs font-semibold text-fg-secondary">
                 ERF Number
               </label>
               <input
@@ -254,14 +254,14 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={erfNumber}
                 onChange={(e) => setErfNumber(e.target.value)}
                 placeholder="e.g. ERF 8921"
-                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor="solar-site-address" className="text-xs font-semibold text-surface-700">
+              <label htmlFor="solar-site-address" className="text-xs font-semibold text-fg-secondary">
                 Street Address
               </label>
               <input
@@ -270,12 +270,12 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. 142 Bree Street, Cape Town"
-                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="solar-plane-name" className="text-xs font-semibold text-surface-700">
+              <label htmlFor="solar-plane-name" className="text-xs font-semibold text-fg-secondary">
                 Roof Plane Label
               </label>
               <input
@@ -283,14 +283,14 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 type="text"
                 value={planeName}
                 onChange={(e) => setPlaneName(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor="solar-plane-pitch" className="text-xs font-semibold text-surface-700">
+              <label htmlFor="solar-plane-pitch" className="text-xs font-semibold text-fg-secondary">
                 Pitch (°)
               </label>
               <input
@@ -300,12 +300,12 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={90}
                 value={pitchDegrees}
                 onChange={(e) => setPitchDegrees(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="solar-plane-azimuth" className="text-xs font-semibold text-surface-700">
+              <label htmlFor="solar-plane-azimuth" className="text-xs font-semibold text-fg-secondary">
                 Azimuth (°, 0 = North)
               </label>
               <input
@@ -315,13 +315,13 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={360}
                 value={azimuthDegrees}
                 onChange={(e) => setAzimuthDegrees(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="solar-polygon-vertices" className="text-xs font-semibold text-surface-700">
+            <label htmlFor="solar-polygon-vertices" className="text-xs font-semibold text-fg-secondary">
               Roof Polygon Vertices (one &quot;longitude, latitude&quot; per line; auto-closed)
             </label>
             <textarea
@@ -329,7 +329,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
               rows={4}
               value={verticesText}
               onChange={(e) => setVerticesText(e.target.value)}
-              className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-xs font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-xs font-mono text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -444,30 +444,30 @@ export const SitesTab: React.FC<SitesTabProps> = ({
   return (
     <div className="flex flex-col gap-6 h-full">
       {/* Site Header */}
-      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-surface-200">
+      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-border-default">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
               <Sun className="h-5 w-5" aria-hidden="true" />
             </span>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-fg-primary">
               Solar Sites &amp; Rooftop Digitizer
             </h2>
             <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
               Tenant-Scoped
             </Badge>
           </div>
-          <p className="text-sm text-surface-600">
+          <p className="text-sm text-fg-secondary">
             Authenticated site creation, rooftop polygon capture, and metric area projection in UTM Zone 34S.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-100 border border-surface-200 text-xs font-medium text-surface-700">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted border border-border-default text-xs font-medium text-fg-secondary">
             <Layers className="h-4 w-4 text-primary-600" aria-hidden="true" />
             <span>CRS:</span>
-            <span className="font-semibold text-surface-900">{selectedSite?.primaryCrs ?? 'EPSG:32734'}</span>
-            <span className="text-[10px] text-surface-500">(UTM Zone 34S)</span>
+            <span className="font-semibold text-fg-primary">{selectedSite?.primaryCrs ?? 'EPSG:32734'}</span>
+            <span className="text-[10px] text-fg-secondary">(UTM Zone 34S)</span>
           </div>
 
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-state-success/10 border border-state-success/20 text-xs font-semibold text-state-success">
@@ -483,16 +483,16 @@ export const SitesTab: React.FC<SitesTabProps> = ({
       </header>
 
       {loading ? (
-        <div className="p-10 flex flex-col items-center justify-center gap-2 bg-surface-50 rounded-xl border border-surface-200" role="status" aria-live="polite">
+        <div className="p-10 flex flex-col items-center justify-center gap-2 bg-muted rounded-xl border border-border-default" role="status" aria-live="polite">
           <Loader2 className="h-6 w-6 text-primary-600 animate-spin" aria-hidden="true" />
-          <span className="text-xs text-surface-500">Loading workspace solar sites…</span>
+          <span className="text-xs text-fg-secondary">Loading workspace solar sites…</span>
         </div>
       ) : error ? (
-        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-surface-50 rounded-xl border border-surface-200" role="alert">
+        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-muted rounded-xl border border-border-default" role="alert">
           <AlertCircle className="h-8 w-8 text-state-error" aria-hidden="true" />
           <div className="space-y-1 max-w-md">
-            <p className="text-sm font-semibold text-surface-900">Unable to load solar sites</p>
-            <p className="text-xs text-surface-600">{error}</p>
+            <p className="text-sm font-semibold text-fg-primary">Unable to load solar sites</p>
+            <p className="text-xs text-fg-secondary">{error}</p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => void loadSites()} className="gap-1.5">
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -500,11 +500,11 @@ export const SitesTab: React.FC<SitesTabProps> = ({
           </Button>
         </div>
       ) : !selectedSite ? (
-        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-surface-50 rounded-xl border border-surface-200">
+        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-muted rounded-xl border border-border-default">
           <Sun className="h-8 w-8 text-state-warning" aria-hidden="true" />
           <div className="space-y-1 max-w-md">
-            <p className="text-sm font-semibold text-surface-900">No saved solar sites yet</p>
-            <p className="text-xs text-surface-600">
+            <p className="text-sm font-semibold text-fg-primary">No saved solar sites yet</p>
+            <p className="text-xs text-fg-secondary">
               Capture your first Cape Town rooftop polygon to calculate its UTM Zone 34S metric area and save it to your workspace.
             </p>
           </div>
@@ -518,7 +518,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
           {/* Site selector when multiple tenant sites exist */}
           {sites.length > 1 && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Saved Sites:</span>
+              <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">Saved Sites:</span>
               {sites.map((site) => (
                 <Button
                   key={site.id}
@@ -539,16 +539,16 @@ export const SitesTab: React.FC<SitesTabProps> = ({
 
           {/* Site Metadata */}
           <section>
-            <Card className="bg-surface-100 border-surface-200 shadow-sm">
+            <Card className="bg-elevated border-border-default shadow-sm">
               <CardHeader className="pb-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <CardTitle className="text-lg text-surface-900 font-bold">
+                    <CardTitle className="text-lg text-fg-primary font-bold">
                       {selectedSite.name}
                     </CardTitle>
-                    <CardDescription className="text-xs text-surface-600 flex items-center gap-2 mt-1">
+                    <CardDescription className="text-xs text-fg-secondary flex items-center gap-2 mt-1">
                       <span className="flex items-center gap-1">
-                        <MapPinIcon className="h-3.5 w-3.5 text-surface-500" aria-hidden="true" />
+                        <MapPinIcon className="h-3.5 w-3.5 text-fg-secondary" aria-hidden="true" />
                         {selectedSite.address || 'Address Unspecified'}
                       </span>
                       <span>•</span>
@@ -557,8 +557,8 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-4 sm:justify-end">
                     <div className="text-right">
-                      <div className="text-xs text-surface-500">Cumulative Roof Area</div>
-                      <div className="text-xl font-extrabold text-surface-900">
+                      <div className="text-xs text-fg-secondary">Cumulative Roof Area</div>
+                      <div className="text-xl font-extrabold text-fg-primary">
                         {selectedSite.totalRoofAreaM2.toLocaleString()} m²
                       </div>
                     </div>
@@ -583,14 +583,14 @@ export const SitesTab: React.FC<SitesTabProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
             <aside className="lg:col-span-1 space-y-3 min-h-0 flex flex-col">
               <div className="flex items-center justify-between shrink-0">
-                <h3 className="text-sm font-semibold text-surface-800 uppercase tracking-wider">
+                <h3 className="text-sm font-semibold text-fg-primary uppercase tracking-wider">
                   Roof Planes ({selectedSite.roofCaptures.length})
                 </h3>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs gap-1 border-surface-300"
+                  className="h-7 text-xs gap-1 border-border-default"
                   onClick={() => setCaptureDialogOpen(true)}
                 >
                   <Plus className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" />
@@ -608,17 +608,17 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                       onClick={() => setActiveRoofId(capture.id)}
                       className={`w-full text-left p-3 rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         isSelected
-                          ? 'bg-surface-100 border-primary-500 shadow-sm ring-1 ring-primary-500'
-                          : 'bg-surface-100 border-surface-200 hover:border-surface-300'
+                          ? 'bg-elevated border-primary-500 shadow-sm ring-1 ring-primary-500'
+                          : 'bg-elevated border-border-default hover:border-border-control'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-surface-900">{capture.name || 'Rooftop Plane'}</span>
-                        <Badge variant="outline" className="text-[10px] bg-surface-200 text-surface-700">
+                        <span className="text-sm font-medium text-fg-primary">{capture.name || 'Rooftop Plane'}</span>
+                        <Badge variant="outline" className="text-[10px] bg-muted text-fg-secondary">
                           {capture.crs}
                         </Badge>
                       </div>
-                      <div className="mt-2 flex items-center justify-between text-xs text-surface-600">
+                      <div className="mt-2 flex items-center justify-between text-xs text-fg-secondary">
                         <span>Area: {capture.estimatedAreaM2} m²</span>
                         <span>Pitch: {capture.pitchDegrees}°</span>
                       </div>
@@ -631,14 +631,14 @@ export const SitesTab: React.FC<SitesTabProps> = ({
             {/* Capture Details */}
             <section className="lg:col-span-2 space-y-4 min-h-0 flex flex-col" aria-labelledby="capture-details-heading">
               {activeRoof ? (
-                <Card className="bg-surface-100 border-surface-200 shadow-sm flex-1 min-h-0">
+                <Card className="bg-elevated border-border-default shadow-sm flex-1 min-h-0">
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <div>
-                        <CardTitle id="capture-details-heading" className="text-base text-surface-900">
+                        <CardTitle id="capture-details-heading" className="text-base text-fg-primary">
                           {activeRoof.name || 'Rooftop Plane'}
                         </CardTitle>
-                        <CardDescription className="text-xs text-surface-500">
+                        <CardDescription className="text-xs text-fg-secondary">
                           Capture ID: {activeRoof.id}
                         </CardDescription>
                       </div>
@@ -650,56 +650,56 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                   <CardContent className="space-y-5 flex-1 min-h-0 overflow-y-auto">
                     {/* Metric Diagnostics Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
-                      <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                      <div className="p-3 rounded-lg bg-muted border border-border-default">
+                        <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <Maximize2 className="h-3 w-3" aria-hidden="true" />
                           Area (Metric)
                         </div>
-                        <div className="text-base font-bold text-surface-900 mt-1">
+                        <div className="text-base font-bold text-fg-primary mt-1">
                           {activeRoof.estimatedAreaM2} m²
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                      <div className="p-3 rounded-lg bg-muted border border-border-default">
+                        <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <Sun className="h-3 w-3" aria-hidden="true" />
                           Pitch Angle
                         </div>
-                        <div className="text-base font-bold text-surface-900 mt-1">
+                        <div className="text-base font-bold text-fg-primary mt-1">
                           {activeRoof.pitchDegrees}°
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                      <div className="p-3 rounded-lg bg-muted border border-border-default">
+                        <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <Compass className="h-3 w-3" aria-hidden="true" />
                           Azimuth
                         </div>
-                        <div className="text-base font-bold text-surface-900 mt-1">
+                        <div className="text-base font-bold text-fg-primary mt-1">
                           {activeRoof.azimuthDegrees}° ({activeRoof.azimuthDegrees === 0 ? 'North' : 'Angled'})
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                      <div className="p-3 rounded-lg bg-muted border border-border-default">
+                        <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <FileBadge className="h-3 w-3" aria-hidden="true" />
                           Linear Rings
                         </div>
-                        <div className="text-base font-bold text-surface-900 mt-1">
+                        <div className="text-base font-bold text-fg-primary mt-1">
                           {activeRoof.coordinates.length} Ring(s)
                         </div>
                       </div>
                     </div>
 
                     {/* Polygon Ring Coordinate Inspector */}
-                    <div className="p-4 rounded-lg bg-surface-900 text-surface-100 font-mono text-xs space-y-2 flex-1 min-h-0 overflow-y-auto">
-                      <div className="flex items-center justify-between text-surface-400 text-[11px] shrink-0">
+                    <div className="p-4 rounded-lg bg-inverse text-fg-inverse font-mono text-xs space-y-2 flex-1 min-h-0 overflow-y-auto">
+                      <div className="flex items-center justify-between text-fg-inverse/70 text-[11px] shrink-0">
                         <span>GeoJSON Polygon Exterior Ring Coordinates [lng, lat]</span>
                         <span className="text-state-success font-semibold">Closed &amp; Valid</span>
                       </div>
                       <div className="max-h-32 overflow-y-auto space-y-1">
                         {activeRoof.coordinates[0]?.map((pt, idx) => (
-                          <div key={idx} className="flex justify-between text-surface-300">
+                          <div key={idx} className="flex justify-between text-fg-inverse/90">
                             <span>Point {idx + 1}:</span>
                             <span>[{pt[0].toFixed(6)}, {pt[1].toFixed(6)}]</span>
                           </div>
@@ -709,7 +709,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                   </CardContent>
                 </Card>
               ) : (
-                <div className="p-8 flex flex-col items-center justify-center bg-surface-100 rounded-lg border border-surface-200 text-surface-500 text-sm flex-1">
+                <div className="p-8 flex flex-col items-center justify-center bg-elevated rounded-lg border border-border-default text-fg-secondary text-sm flex-1">
                   No rooftop capture selected.
                 </div>
               )}
