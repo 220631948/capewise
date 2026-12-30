@@ -20,7 +20,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
- *   - express + node:http (real server on an ephemeral port)
+ *   - express, express-rate-limit, node:http (real server on an ephemeral port)
  *   - ./planningDossierRoutes.ts, ../text/sanitizeAgentText.ts,
  *     ../../services/SpatialComputationService.ts
  *
@@ -31,6 +31,8 @@
  * CHANGE NOTES:
  *   - 2026-11-17: Created with the S3 extraction, following contextRoutes.test.ts.
  *   - The ledger is injected because the verify routes in server.ts share it.
+ *   - 2026-12-30: Mounted express-rate-limit before requireAuth on the permitwise
+ *     dossier compile test route to mirror server.ts and satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Never assert a hardcoded rate: call coctFY2025() in the expectation.
@@ -42,6 +44,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
@@ -753,8 +756,17 @@ test('permitwise dossier compile rejects unauthenticated requests with 401 struc
     { structuredErrors: true }
   );
 
+  const compileTestLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
   authedApp.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
+    compileTestLimiter,
     requireAuth,
     createPermitwiseDossierCompileHandler({
       planningError: (res, err) => {
