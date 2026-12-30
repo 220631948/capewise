@@ -114,7 +114,7 @@ export const PilotInterestPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [intent, setIntent] = useState<string>(() => resolveInitialIntent(searchParams.get('intent')));
   const [erfNumber, setErfNumber] = useState<string>(() => (searchParams.get('erf') ?? '').trim());
-  const [suburb, setSuburb] = useState('');
+  const [suburb, setSuburb] = useState<string>(() => (searchParams.get('suburb') ?? '').trim());
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [referenceId, setReferenceId] = useState('');
