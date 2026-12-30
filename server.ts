@@ -2902,14 +2902,14 @@ async function startServer() {
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), forcePasswordResetHandler);
 
   const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({
     getDb,
     accessibilityService: accessibilityScorecardService,
   });
-  app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
+  app.post('/api/property/context/enrich', mapsLimiter, requireAuth(), (req, res, next) =>
     enrichPropertyContextHandler(req, res, next)
   );
 
