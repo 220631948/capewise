@@ -50,6 +50,8 @@ import type {
   EvidenceItem,
   ToolResult,
 } from "../types";
+import { validateBbox } from "../planner/spatialValidation";
+import { buildCombinedSignal, readBoundedJson } from "./boundedFetch";
 
 export interface StacSentinelNdviInput {
   bbox: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
@@ -75,18 +77,13 @@ export interface StacSentinelNdviOutput {
 }
 
 const STAC_TIMEOUT_MS = 8_000;
+const MIN_DAYS_LOOKBACK = 1;
+const MAX_DAYS_LOOKBACK = 365;
+const DEFAULT_DAYS_LOOKBACK = 30;
 const STAC_ENDPOINTS: readonly string[] = [
   "https://earth-search.aws.element84.com/v1/search",
   "https://planetarycomputer.microsoft.com/api/stac/v1/search",
 ];
-
-function buildBoundedSignal(parentSignal?: AbortSignal): AbortSignal {
-  const timeoutSignal = AbortSignal.timeout(STAC_TIMEOUT_MS);
-  if (!parentSignal) {
-    return timeoutSignal;
-  }
-  return AbortSignal.any([parentSignal, timeoutSignal]);
-}
 
 export function createStacSentinelNdviTool(
   deps?: Partial<Pick<AgentEngineDeps, "fetch" | "now">>
@@ -110,8 +107,10 @@ export function createStacSentinelNdviTool(
         },
         daysLookback: {
           type: "number",
-          default: 30,
-          description: "Days to look back for cloud-free scene (default 30)",
+          default: DEFAULT_DAYS_LOOKBACK,
+          minimum: MIN_DAYS_LOOKBACK,
+          maximum: MAX_DAYS_LOOKBACK,
+          description: "Days to look back for cloud-free scene (1-365, default 30)",
         },
       },
       required: ["bbox"],
@@ -121,22 +120,30 @@ export function createStacSentinelNdviTool(
     requiresAuth: true,
     egress: ["earth-search.aws.element84.com", "planetarycomputer.microsoft.com"],
     handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
+      const bboxError = validateBbox(input?.bbox);
+      if (bboxError) {
+        throw new Error(bboxError);
+      }
+
       const [minLng, minLat, maxLng, maxLat] = input.bbox;
 
-      const centerLng = (minLng + maxLng) / 2;
-      const centerLat = (minLat + maxLat) / 2;
-      if (
-        (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0) ||
-        (Math.abs(centerLng) < 0.01 && Math.abs(centerLat) < 0.01)
-      ) {
-        throw new Error("Null-Island guardrail: refusing to query satellite data for [0,0]");
+      let days = DEFAULT_DAYS_LOOKBACK;
+      if (input.daysLookback !== undefined) {
+        if (typeof input.daysLookback !== "number" || !Number.isFinite(input.daysLookback)) {
+          throw new Error("stac_sentinel_ndvi daysLookback must be a finite number");
+        }
+        days = Math.min(
+          MAX_DAYS_LOOKBACK,
+          Math.max(MIN_DAYS_LOOKBACK, Math.floor(input.daysLookback))
+        );
       }
 
-      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-        throw new Error("Bounding box coordinates out of valid WGS84 range");
+      if (ctx.signal?.aborted) {
+        const abortErr = new Error("STAC Sentinel-2 search aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
       }
 
-      const days = input.daysLookback ?? 30;
       const now = nowFn();
       const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
       const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
@@ -158,12 +165,17 @@ export function createStacSentinelNdviTool(
       const errors: string[] = [];
 
       for (const endpoint of STAC_ENDPOINTS) {
+        if (ctx.signal?.aborted) {
+          const abortErr = new Error("STAC Sentinel-2 search aborted");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
         try {
           const res = await fetcher(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
-            signal: buildBoundedSignal(ctx.signal),
+            signal: buildCombinedSignal(STAC_TIMEOUT_MS, ctx.signal),
           });
 
           if (!res.ok) {
@@ -171,7 +183,9 @@ export function createStacSentinelNdviTool(
             continue;
           }
 
-          const data = await res.json();
+          const data = await readBoundedJson<{ features?: any[] }>(res, {
+            label: "STAC Sentinel-2 response",
+          });
           succeeded = true;
           resolvedEndpoint = endpoint;
           if (data.features && data.features.length > 0) {
@@ -179,6 +193,9 @@ export function createStacSentinelNdviTool(
           }
           break;
         } catch (err) {
+          if (ctx.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+            throw err;
+          }
           const detail = err instanceof Error ? err.message : String(err);
           errors.push(`${endpoint}: ${detail}`);
         }
