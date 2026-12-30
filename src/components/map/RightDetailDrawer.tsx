@@ -53,7 +53,8 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useCallback, useRef, Suspense, lazy } from 'react';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useNavigate } from 'react-router';
 import {
   X,
@@ -183,6 +184,7 @@ export interface RightDetailDrawerProps {
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
+  onLoadAssembledParcels?: (parcels: AssembledParcel[]) => void;
   onLaunchSiteAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
@@ -222,6 +224,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onRemoveAssembledParcel,
   onClearAssembly,
   onAddCurrentFeatureToAssembly,
+  onLoadAssembledParcels,
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
@@ -306,6 +309,19 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     (a) => a.targetId === String(feature?.id) && !isPendingDelete(`annotation:${a.id}`)
   );
 
+  const newNoteButtonRef = useRef<HTMLButtonElement>(null);
+  const featureAnnotationIds = useMemo(
+    () => featureAnnotations.map((a) => a.id),
+    [featureAnnotations],
+  );
+  const {
+    registerItemRef: registerAnnotationRef,
+    focusAfterDelete: focusAfterAnnotationDelete,
+  } = useListDeletionFocus({
+    itemKeys: featureAnnotationIds,
+    fallbackRef: newNoteButtonRef,
+  });
+
   const handleDeleteAnnotation = useCallback(
     (id: string) => {
       const target = annotations.find((a) => a.id === id);
@@ -317,10 +333,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         undoAltText: 'Undo annotation deletion',
         errorTitle: 'Failed to delete annotation',
         errorDescriptionFallback: 'Failed to delete annotation.',
+        onFocusAfterHide: () => focusAfterAnnotationDelete(id),
         onCommit: () => deleteAnnotation(id),
       });
     },
-    [annotations, deferDelete, deleteAnnotation],
+    [annotations, deferDelete, deleteAnnotation, focusAfterAnnotationDelete],
   );
 
   const memoizedValuationTrends = useMemo(() => {
@@ -736,6 +753,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     onRemoveAssembledParcel,
     onClearAssembly,
     onAddCurrentFeatureToAssembly,
+    onLoadAssembledParcels,
     onToggle3dEnvelope,
     is3dEnvelopeActive,
     compRadiusKm,
@@ -981,6 +999,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         Linked Annotations
                       </h4>
                       <Button
+                        ref={newNoteButtonRef}
                         size="sm"
                         variant="outline"
                         className="min-h-[44px] text-[10px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -1000,6 +1019,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                               annotation={note}
                               onEdit={startEditNote}
                               onDelete={handleDeleteAnnotation}
+                              deleteButtonRef={registerAnnotationRef(note.id)}
                               onView={(a) => {
                                 window.dispatchEvent(
                                   new CustomEvent('map:center-on-feature', {

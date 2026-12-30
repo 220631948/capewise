@@ -39,6 +39,9 @@
  *     pendingDeleteKeys state, undo toasts, ConfirmDialog modal, backend commits
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added onFocusAfterHide to DeferredDeleteOptions for post-hide
+ *     keyboard focus handoff and forwarded onCloseAutoFocus/fallbackFocusRef to
+ *     the shared ConfirmDialog.
  *   - 2026-12-25: Removed uncoordinated setTimeout on deferred Undo deletes;
  *     default DEFAULT_UNDO_DELAY_MS to Infinity (persistent/user-dismissible)
  *     and bind permanent deletion commit to the Radix Toast onOpenChange(false)
@@ -85,6 +88,8 @@ export interface DeferredDeleteOptions {
   delayMs?: number;
   /** Optional immediate side effect when optimistically hiding the item */
   onOptimisticHide?: () => void;
+  /** Optional post-hide focus handoff callback invoked right after hiding the item */
+  onFocusAfterHide?: () => void;
   /** Optional restore side effect when the user clicks Undo */
   onUndo?: () => void;
   /** Backend delete mutation executed after the undo window expires */
@@ -104,6 +109,8 @@ export interface ConfirmDestructiveOptions {
   errorTitle?: string;
   onConfirm: () => Promise<void> | void;
   onCancel?: () => void;
+  onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof ConfirmDialog>['onCloseAutoFocus'];
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 export interface DestructiveActionContextValue {
@@ -137,6 +144,7 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 const FALLBACK_CONTEXT_VALUE: DestructiveActionContextValue = {
   deferDelete: (options) => {
     options.onOptimisticHide?.();
+    options.onFocusAfterHide?.();
     const delay = options.delayMs ?? DEFAULT_UNDO_DELAY_MS;
     let settled = false;
     const handle = imperativeToast({
@@ -278,6 +286,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
       });
 
       options.onOptimisticHide?.();
+      options.onFocusAfterHide?.();
 
       const delay = options.delayMs ?? defaultDelayMs;
 
@@ -362,15 +371,15 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
     const result = opts.onConfirm();
     if (result && typeof (result as Promise<void>).then === 'function') {
       setConfirmState((prev) => ({ ...prev, isLoading: true }));
-      void (result as Promise<void>)
+      return (result as Promise<void>)
         .then(() => {
           if (isMountedRef.current) {
-            setConfirmState({ open: false, isLoading: false, options: null });
+            setConfirmState((prev) => ({ ...prev, open: false, isLoading: false }));
           }
         })
         .catch((err: unknown) => {
           if (isMountedRef.current) {
-            setConfirmState({ open: false, isLoading: false, options: null });
+            setConfirmState((prev) => ({ ...prev, open: false, isLoading: false }));
           }
           const msg = err instanceof Error ? err.message : 'Action failed.';
           toast({
@@ -380,7 +389,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
           });
         });
     } else {
-      setConfirmState({ open: false, isLoading: false, options: null });
+      setConfirmState((prev) => ({ ...prev, open: false, isLoading: false }));
     }
   }, [confirmState.options, toast]);
 
@@ -421,6 +430,8 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
         isLoading={confirmState.isLoading}
         onConfirm={handleConfirm}
         onCancel={confirmState.options?.onCancel}
+        onCloseAutoFocus={confirmState.options?.onCloseAutoFocus}
+        fallbackFocusRef={confirmState.options?.fallbackFocusRef}
       />
     </DestructiveActionContext.Provider>
   );

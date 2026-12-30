@@ -68,7 +68,7 @@
  *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
 import {
   useWatchlists,
@@ -99,6 +99,7 @@ import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
@@ -816,6 +817,15 @@ export const WatchlistsPage = ({
     navigate('/app/map', { state: buildErfLookupHandoff({ erfNumber }) });
   };
 
+  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
+  const watchlistsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const visibleWatchlistIds = useMemo(() => visibleWatchlists.map((wl) => wl.id), [visibleWatchlists]);
+  const { registerItemRef: registerWatchlistRef, focusAfterDelete: focusAfterWatchlistDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: visibleWatchlistIds,
+      fallbackRef: watchlistsHeadingRef,
+    });
+
   const handleDeleteWatchlist = (wl: { id: string; name: string }) => {
     deferDelete({
       key: `watchlist:${wl.id}`,
@@ -825,30 +835,29 @@ export const WatchlistsPage = ({
       errorTitle: 'Failed to delete watchlist',
       errorDescriptionFallback: 'Failed to delete watchlist.',
       delayMs: deleteDelayMs,
+      onFocusAfterHide: () => focusAfterWatchlistDelete(wl.id),
       onCommit: () => deleteWatchlist(wl.id),
     });
   };
 
-  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
-
   const loadingFallback = (
     <div className="flex items-center justify-center py-16" role="status" aria-label="Loading watchlists">
-      <div className="flex items-center gap-2 text-surface-500">
+      <div className="flex items-center gap-2 text-fg-secondary">
         <Activity className="h-5 w-5 animate-pulse" /> Loading Watchlists...
       </div>
     </div>
   );
 
   return (
-    <div className="flex-1 overflow-auto bg-surface-50 z-canvas p-8 h-full">
+    <div className="flex-1 overflow-auto bg-elevated z-canvas p-8 h-full">
       <div className="max-w-4xl mx-auto space-y-8">
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-fg-primary flex items-center gap-2">
                <Bell className="h-6 w-6 text-state-error" /> Watchlists & Alerts
             </h1>
-            <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
+            <p className="text-sm text-fg-secondary mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
           </div>
           <Button
             onClick={() => {
@@ -864,12 +873,12 @@ export const WatchlistsPage = ({
 
         {isCreating && (
           <Card className="p-6 border-state-error-border shadow-sm motion-enter-fade">
-            <h2 className="text-sm font-semibold text-surface-900 mb-4">
+            <h2 className="text-sm font-semibold text-fg-primary mb-4">
               {editingWatchlist ? 'Edit Watchlist' : 'Create New Watchlist'}
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="watchlist-name" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Watchlist Name</label>
+                  <label htmlFor="watchlist-name" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Watchlist Name</label>
                   <Input 
                     id="watchlist-name"
                     name="watchlistName"
@@ -880,7 +889,7 @@ export const WatchlistsPage = ({
                   />
                </div>
                <div>
-                  <label htmlFor="watchlist-area" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Allotment Area</label>
+                  <label htmlFor="watchlist-area" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Allotment Area</label>
                   <Input 
                     id="watchlist-area"
                     name="watchlistArea"
@@ -897,7 +906,7 @@ export const WatchlistsPage = ({
                   </datalist>
                </div>
                <div>
-                  <label htmlFor="watchlist-min-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Price (R)</label>
+                  <label htmlFor="watchlist-min-price" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Min Price (R)</label>
                   <Input 
                     id="watchlist-min-price"
                     name="watchlistMinPrice"
@@ -909,7 +918,7 @@ export const WatchlistsPage = ({
                   />
                </div>
                <div>
-                  <label htmlFor="watchlist-max-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Max Price (R)</label>
+                  <label htmlFor="watchlist-max-price" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Max Price (R)</label>
                   <Input 
                     id="watchlist-max-price"
                     name="watchlistMaxPrice"
@@ -947,14 +956,14 @@ export const WatchlistsPage = ({
                   />
                </div>
                <div>
-                  <label htmlFor="watchlist-zoning" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Zoning</label>
+                  <label htmlFor="watchlist-zoning" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Zoning</label>
                   <select
                     id="watchlist-zoning"
                     name="watchlistZoning"
                     value={newWatchlist.zoning}
                     aria-label="Zoning"
                     onChange={(e) => setNewWatchlist({...newWatchlist, zoning: e.target.value})}
-                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex h-10 w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">Any zoning</option>
                     {customZoningValue && (
@@ -969,20 +978,20 @@ export const WatchlistsPage = ({
                </div>
                <div className="flex items-center pt-8">
                  <Switch checked={newWatchlist.alertsEnabled} onCheckedChange={checked => setNewWatchlist({...newWatchlist, alertsEnabled: checked})} />
-                 <span className="ml-2 text-sm text-surface-600">Enable alerts for this watchlist</span>
+                 <span className="ml-2 text-sm text-fg-secondary">Enable alerts for this watchlist</span>
                </div>
-               <div className="md:col-span-2 pt-2 border-t border-surface-200 space-y-3">
+               <div className="md:col-span-2 pt-2 border-t border-border-subtle space-y-3">
                  <div>
-                   <p className="text-xs font-semibold text-surface-700 uppercase tracking-wider">
+                   <p className="text-xs font-semibold text-fg-primary uppercase tracking-wider">
                      Map Area Bounding Box (Optional, WGS84)
                    </p>
-                   <p className="text-xs text-surface-500 mt-0.5">
+                   <p className="text-xs text-fg-secondary mt-0.5">
                      Enter longitude and latitude bounds to monitor City of Cape Town building plans and zoning changes inside this extent.
                    </p>
                  </div>
                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                    <div>
-                     <label htmlFor="watchlist-min-lng" className="text-xs font-medium text-surface-600 mb-1 block">West Lon</label>
+                     <label htmlFor="watchlist-min-lng" className="text-xs font-medium text-fg-secondary mb-1 block">West Lon</label>
                      <Input
                        id="watchlist-min-lng"
                        name="watchlistMinLng"
@@ -998,7 +1007,7 @@ export const WatchlistsPage = ({
                      />
                    </div>
                    <div>
-                     <label htmlFor="watchlist-min-lat" className="text-xs font-medium text-surface-600 mb-1 block">South Lat</label>
+                     <label htmlFor="watchlist-min-lat" className="text-xs font-medium text-fg-secondary mb-1 block">South Lat</label>
                      <Input
                        id="watchlist-min-lat"
                        name="watchlistMinLat"
@@ -1014,7 +1023,7 @@ export const WatchlistsPage = ({
                      />
                    </div>
                    <div>
-                     <label htmlFor="watchlist-max-lng" className="text-xs font-medium text-surface-600 mb-1 block">East Lon</label>
+                     <label htmlFor="watchlist-max-lng" className="text-xs font-medium text-fg-secondary mb-1 block">East Lon</label>
                      <Input
                        id="watchlist-max-lng"
                        name="watchlistMaxLng"
@@ -1030,7 +1039,7 @@ export const WatchlistsPage = ({
                      />
                    </div>
                    <div>
-                     <label htmlFor="watchlist-max-lat" className="text-xs font-medium text-surface-600 mb-1 block">North Lat</label>
+                     <label htmlFor="watchlist-max-lat" className="text-xs font-medium text-fg-secondary mb-1 block">North Lat</label>
                      <Input
                        id="watchlist-max-lat"
                        name="watchlistMaxLat"
@@ -1052,14 +1061,14 @@ export const WatchlistsPage = ({
                    </p>
                  )}
                  <div className="flex flex-wrap items-center gap-4 pt-1">
-                   <span className="text-xs font-medium text-surface-600">Registers to monitor:</span>
+                   <span className="text-xs font-medium text-fg-secondary">Registers to monitor:</span>
                    {(['building_plans', 'zoning'] as const).map((reg) => {
                      const checkboxId = `watchlist-ext-register-${reg}`;
                      return (
                        <label
                          key={reg}
                          htmlFor={checkboxId}
-                         className="inline-flex min-h-[44px] items-center gap-2 text-xs text-surface-700 cursor-pointer"
+                         className="inline-flex min-h-[44px] items-center gap-2 text-xs text-fg-primary cursor-pointer"
                        >
                          <input
                            id={checkboxId}
@@ -1156,19 +1165,19 @@ export const WatchlistsPage = ({
             </div>
 
             {/* Autonomous Spatial Monitoring Configuration */}
-            <div className="mt-6 pt-5 border-t border-surface-200 space-y-4">
+            <div className="mt-6 pt-5 border-t border-border-subtle space-y-4">
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-surface-700">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-primary">
                   Scheduled Spatial Monitoring
                 </h3>
-                <p className="text-xs text-surface-500 mt-0.5">
+                <p className="text-xs text-fg-secondary mt-0.5">
                   Monitor municipal registers automatically for a geographic area of interest in WGS84 coordinates (longitude, latitude).
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="watchlist-aoi-mode" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                  <label htmlFor="watchlist-aoi-mode" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                     Area of Interest Geometry
                   </label>
                   <select
@@ -1180,7 +1189,7 @@ export const WatchlistsPage = ({
                       setAoiError(null);
                       setNewWatchlist({ ...newWatchlist, aoiMode: e.target.value as AoiMode });
                     }}
-                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="flex h-10 w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <option value="none">No spatial boundary (attribute filters only)</option>
                     <option value="radius">Center point &amp; radius (meters)</option>
@@ -1189,7 +1198,7 @@ export const WatchlistsPage = ({
                 </div>
 
                 <div>
-                  <label htmlFor="watchlist-cadence" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                  <label htmlFor="watchlist-cadence" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                     Monitoring Schedule
                   </label>
                   <select
@@ -1203,7 +1212,7 @@ export const WatchlistsPage = ({
                         monitoringCadence: e.target.value as MonitoringCadence,
                       })
                     }
-                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="flex h-10 w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <option value="paused">Paused</option>
                     <option value="daily">Daily</option>
@@ -1215,7 +1224,7 @@ export const WatchlistsPage = ({
               {newWatchlist.aoiMode === 'radius' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label htmlFor="watchlist-aoi-lng" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    <label htmlFor="watchlist-aoi-lng" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                       Center Longitude
                     </label>
                     <Input
@@ -1233,7 +1242,7 @@ export const WatchlistsPage = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="watchlist-aoi-lat" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    <label htmlFor="watchlist-aoi-lat" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                       Center Latitude
                     </label>
                     <Input
@@ -1251,7 +1260,7 @@ export const WatchlistsPage = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="watchlist-aoi-radius" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    <label htmlFor="watchlist-aoi-radius" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                       Radius (m)
                     </label>
                     <Input
@@ -1274,7 +1283,7 @@ export const WatchlistsPage = ({
 
               {newWatchlist.aoiMode === 'polygon' && (
                 <div>
-                  <label htmlFor="watchlist-aoi-polygon" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                  <label htmlFor="watchlist-aoi-polygon" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                     Polygon Coordinates (one longitude, latitude pair per line)
                   </label>
                   <textarea
@@ -1288,7 +1297,7 @@ export const WatchlistsPage = ({
                       setAoiError(null);
                       setNewWatchlist({ ...newWatchlist, aoiPolygonCoords: e.target.value });
                     }}
-                    className="w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm font-mono text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
               )}
@@ -1300,7 +1309,7 @@ export const WatchlistsPage = ({
               )}
 
               <fieldset className="space-y-2">
-                <legend className="text-xs font-semibold text-surface-500 uppercase tracking-wider">
+                <legend className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                   Monitored Municipal Registers
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1310,7 +1319,7 @@ export const WatchlistsPage = ({
                       <label
                         key={register}
                         htmlFor={`watchlist-register-${register}`}
-                        className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-md border border-surface-200 bg-surface-50 hover:bg-surface-100 cursor-pointer text-xs text-surface-800"
+                        className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-md border border-border-subtle bg-elevated hover:bg-muted cursor-pointer text-xs text-fg-primary"
                       >
                         <input
                           id={`watchlist-register-${register}`}
@@ -1346,7 +1355,13 @@ export const WatchlistsPage = ({
         >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
-             <h2 className="text-lg font-semibold text-fg-primary border-b border-border-subtle pb-2">Your Watchlists</h2>
+             <h2
+               ref={watchlistsHeadingRef}
+               tabIndex={-1}
+               className="text-lg font-semibold text-fg-primary border-b border-border-subtle pb-2 focus:outline-none"
+             >
+               Your Watchlists
+             </h2>
              {visibleWatchlists.length === 0 ? (
                <div className="text-center py-6 px-4 bg-elevated border border-border-subtle rounded-lg space-y-4">
                   <div>
@@ -1368,13 +1383,13 @@ export const WatchlistsPage = ({
                           setNewWatchlist({ ...EMPTY_WATCHLIST_FORM, ...template.values });
                           setIsCreating(true);
                         }}
-                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-border-subtle bg-elevated hover:bg-muted px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
                           <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
                           {template.label}
                         </span>
-                        <span className="text-xs text-surface-600">
+                        <span className="text-xs text-fg-secondary">
                           {template.description}
                         </span>
                       </button>
@@ -1384,10 +1399,10 @@ export const WatchlistsPage = ({
              ) : (
                <div className="space-y-4">
                  {visibleWatchlists.map(wl => (
-                   <div key={wl.id} className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2">
+                   <div key={wl.id} className="p-4 bg-elevated border border-border-subtle rounded-lg shadow-sm space-y-2">
                      <div className="flex justify-between items-start">
                        <div className="flex items-center gap-2">
-                         <h3 className="font-semibold text-surface-900">{wl.name}</h3>
+                         <h3 className="font-semibold text-fg-primary">{wl.name}</h3>
                          {wl.alertsEnabled && (
                            <span className="text-xs bg-state-success-bg text-state-success px-2 py-0.5 rounded border border-state-success-border">ALERTS ON</span>
                          )}
@@ -1399,7 +1414,7 @@ export const WatchlistsPage = ({
                            icon={Pencil}
                            label={`Edit watchlist ${wl.name}`}
                            onClick={() => handleStartEdit(wl)}
-                           className="text-surface-400 hover:text-primary-600 rounded"
+                           className="text-fg-secondary hover:text-primary-600 rounded"
                          />
                          <IconButton
                            type="button"
@@ -1409,19 +1424,20 @@ export const WatchlistsPage = ({
                            aria-pressed={Boolean(wl.alertsEnabled)}
                            onClick={() => handleToggleAlerts(wl)}
                            iconClassName={wl.alertsEnabled ? 'text-state-error' : undefined}
-                           className="text-surface-400 hover:text-state-error rounded"
+                           className="text-fg-secondary hover:text-state-error rounded"
                          />
                          <IconButton
+                           ref={registerWatchlistRef(wl.id)}
                            type="button"
                            size="compact"
                            icon={Trash2}
                            label={`Delete watchlist ${wl.name}`}
                            onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })}
-                           className="text-surface-400 hover:text-state-error rounded"
+                           className="text-fg-secondary hover:text-state-error rounded"
                          />
                        </div>
                      </div>
-                     <div className="space-y-1 text-xs text-surface-500">
+                     <div className="space-y-1 text-xs text-fg-secondary">
                         {(wl.filters.allotmentAreas?.length ? wl.filters.allotmentAreas.join(', ') : wl.filters.allotmentArea) && (
                           <div><span className="font-medium">Area:</span> {wl.filters.allotmentAreas?.length ? wl.filters.allotmentAreas.join(', ') : wl.filters.allotmentArea}</div>
                         )}
@@ -1500,7 +1516,7 @@ export const WatchlistsPage = ({
                           </div>
                         )}
                      </div>
-                     <div className="pt-2 border-t border-surface-200/70 flex flex-col sm:flex-row gap-2">
+                     <div className="pt-2 border-t border-border-subtle/70 flex flex-col sm:flex-row gap-2">
                        <Button
                          type="button"
                          variant="outline"
@@ -1534,11 +1550,11 @@ export const WatchlistsPage = ({
           </div>
 
           <div className="space-y-6 md:col-span-2">
-             <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Recent Match Alerts</h2>
+             <h2 className="text-lg font-semibold text-fg-primary border-b border-border-subtle pb-2">Recent Match Alerts</h2>
              {matchLogs.length === 0 ? (
-               <div className="text-center py-12 bg-surface-50 border border-surface-200 rounded-lg">
-                 <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
-                 <p className="text-sm text-surface-500">No alerts yet. We'll notify you when new properties match your watchlists.</p>
+               <div className="text-center py-12 bg-elevated border border-border-subtle rounded-lg">
+                 <Search className="h-8 w-8 text-fg-secondary mx-auto mb-2" />
+                 <p className="text-sm text-fg-secondary">No alerts yet. We'll notify you when new properties match your watchlists.</p>
                </div>
              ) : (
                <div className="space-y-3">
@@ -1550,7 +1566,7 @@ export const WatchlistsPage = ({
                    return (
                      <div key={log.id} className={cn(
                        "p-4 border rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors",
-                       !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
+                       !log.read ? "bg-state-error-bg border-state-error-border" : "bg-elevated border-border-subtle"
                      )}>
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -1568,14 +1584,14 @@ export const WatchlistsPage = ({
                                  {eventOption.label}
                                </StatusBadge>
                              )}
-                             <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
+                             <span className="text-xs font-semibold text-fg-secondary uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                              {log.sourceRegister && (
                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-400 border border-primary-500/20">
                                  {getRegisterLabel(log.sourceRegister)}
                                </span>
                              )}
                           </div>
-                          <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
+                          <h3 id={itemIds.headingId} className="text-base font-semibold text-fg-primary">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                           {log.changeSummary && (
                             <p className="text-sm text-fg-primary">{log.changeSummary}</p>
                           )}

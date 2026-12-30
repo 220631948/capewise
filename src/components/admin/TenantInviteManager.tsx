@@ -38,7 +38,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   UserPlus, 
   Copy, 
@@ -53,6 +53,7 @@ import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
@@ -116,11 +117,12 @@ export const TenantInviteManager: React.FC = () => {
 
       const data = await res.json();
       setInvites(data.invites || []);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error fetching invitations');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '';
+      setErrorMessage(message || 'Error fetching invitations');
       toast({
         title: 'Error loading invites',
-        description: err.message || 'Network error fetching invitations',
+        description: message || 'Network error fetching invitations',
         variant: 'destructive',
       });
     } finally {
@@ -141,7 +143,7 @@ export const TenantInviteManager: React.FC = () => {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Authentication required');
 
-      const payload: Record<string, any> = {
+      const payload: Record<string, unknown> = {
         role,
         maxUses: Number(maxUses),
         expiresInHours: Number(expiresInHours),
@@ -180,17 +182,37 @@ export const TenantInviteManager: React.FC = () => {
       setMaxUses(1);
       setRole('standard_user');
       await fetchInvites();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to create invite');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to create invite';
+      setErrorMessage(message);
       toast({
         title: 'Invite Creation Failed',
-        description: err.message,
+        description: message,
         variant: 'destructive'
       });
     } finally {
       setSubmitting(false);
     }
   };
+
+  const invitesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const activeInviteCodes = useMemo(
+    () =>
+      invites
+        .filter((inv) => {
+          const isExpired = new Date(inv.expiresAt).getTime() <= Date.now();
+          const isRevoked = !!inv.revokedAt;
+          const isExhausted = inv.usedCount >= inv.maxUses;
+          return inv.active && !isExpired && !isRevoked && !isExhausted;
+        })
+        .map((inv) => inv.code),
+    [invites],
+  );
+  const { registerItemRef: registerInviteRef, focusAfterDelete: focusAfterInviteRevoke } =
+    useListDeletionFocus({
+      itemKeys: activeInviteCodes,
+      fallbackRef: invitesHeadingRef,
+    });
 
   const handleRevoke = async (code: string) => {
     setRevokingCode(code);
@@ -216,11 +238,12 @@ export const TenantInviteManager: React.FC = () => {
         variant: 'success'
       });
 
+      focusAfterInviteRevoke(code);
       await fetchInvites();
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: 'Revocation Failed',
-        description: err.message,
+        description: err instanceof Error ? err.message : 'Failed to revoke invite',
         variant: 'destructive'
       });
     } finally {
@@ -252,7 +275,7 @@ export const TenantInviteManager: React.FC = () => {
       {/* Top Banner / Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-4">
         <div>
-          <h2 className="text-xl font-bold text-surface-900 flex items-center gap-2">
+          <h2 ref={invitesHeadingRef} tabIndex={-1} className="text-xl font-bold text-surface-900 flex items-center gap-2 focus:outline-none">
             <Key className="w-5 h-5 text-primary-600" />
             Tenant Invitations & Multi-Seat Management
           </h2>
@@ -500,6 +523,7 @@ export const TenantInviteManager: React.FC = () => {
                           />
                           {isActive && (
                             <IconButton
+                              ref={registerInviteRef(inv.code)}
                               type="button"
                               size="sm"
                               variant="ghost"
