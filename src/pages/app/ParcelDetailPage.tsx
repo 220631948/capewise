@@ -40,6 +40,10 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Routed provincial farm dossier downloads through authenticated
+ *     POST /api/planning/dossier/generate via fetchWithAuthRetry with base64 PDF
+ *     decoding, registered seal short code confirmation, and 401/402 sign-in or
+ *     billing guidance.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -254,6 +258,11 @@ const ParcelDetailPageContent = () => {
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
+  const [dossierExportNotice, setDossierExportNotice] = useState<{
+    kind: 'auth' | 'billing';
+    message: string;
+    upgradeUrl: string;
+  } | null>(null);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
@@ -401,6 +410,7 @@ const ParcelDetailPageContent = () => {
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
+    setDossierExportNotice(null);
     try {
       const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
       const suburb = String(
@@ -411,41 +421,177 @@ const ParcelDetailPageContent = () => {
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      if (isProvincialFarm) {
+        const props = (parcelData?.properties ?? {}) as Record<string, unknown>;
+        const prclKey = String(props.PRCL_KEY ?? parcelData?.prclKey ?? '').trim();
+        const farmName = String(props.FARM_NAME ?? parcelData?.farmName ?? '').trim();
+        const portionNo = String(props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber).trim();
+        const rdName = String(props.RD_name ?? parcelData?.rdName ?? '').trim();
+        const district = String(props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district ?? '').trim();
+        const municipality = String(
+          props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb
+        ).trim();
+        const csgLink = String(props.CSG_link ?? parcelData?.csgLink ?? '').trim();
+        const areaM2Raw = Number(
+          props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm ?? parcelData?.extentM2 ?? NaN
+        );
+        const areaM2 = Number.isFinite(areaM2Raw) && areaM2Raw > 0 ? areaM2Raw : null;
+
+        const requestPayload: Record<string, unknown> = {
+          parcelId: parcelData?.id || parcelId || erfNumber,
+          erfNumber,
+          suburb,
+          zoningCode: parcelData?.zoning || 'Agricultural',
+          coordinates,
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+          properties: {
+            ...props,
+            erfNumber,
+            allotmentArea: suburb,
+            municipality,
+            zoning: parcelData?.zoning || 'Agricultural',
+            jurisdictionMode: 'provincial_farm',
+            isProvincialFarm: true,
+          },
+          ...(prclKey ? { PRCL_KEY: prclKey } : {}),
+          ...(farmName ? { FARM_NAME: farmName } : {}),
+          ...(portionNo ? { PORTION_NO: portionNo } : {}),
+          ...(rdName ? { RD_name: rdName } : {}),
+          ...(district ? { DISTRICT: district } : {}),
+          ...(municipality ? { MUNICNAME: municipality } : {}),
+          ...(csgLink ? { CSG_link: csgLink } : {}),
+          ...(areaM2 !== null ? { AREA_M2: areaM2, extentM2: areaM2 } : {}),
+          ...(typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
+            ? { valuationZar: officialRollValue }
+            : {}),
+        };
+
+        const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestPayload),
+        });
+
+        if (response.status === 401) {
+          const authMessage =
+            'Sign in to export a certified, ledger-verified Western Cape provincial farm dossier.';
+          setDossierExportNotice({
+            kind: 'auth',
+            message: authMessage,
+            upgradeUrl: '/sign-in',
+          });
+          toast({
+            title: 'Sign In Required',
+            description: authMessage,
+            variant: 'destructive',
+          });
+          return;
+        }
+
+        if (response.status === 402) {
+          let serverError: string | null = null;
+          let upgradeUrl = '/app/settings?tab=billing';
+          try {
+            const errJson = (await response.json()) as {
+              error?: unknown;
+              upgradeUrl?: unknown;
+            };
+            if (typeof errJson?.error === 'string' && errJson.error.trim()) {
+              serverError = errJson.error.trim();
+            }
+            if (typeof errJson?.upgradeUrl === 'string' && errJson.upgradeUrl.trim()) {
+              upgradeUrl = errJson.upgradeUrl.trim();
+            }
+          } catch {
+            // Fall back to default billing guidance if response body is not JSON
+          }
+          const billingMessage =
+            serverError ||
+            'Exporting a certified provincial farm dossier requires an active workspace plan or single-parcel unlock. Review Billing & Plans to upgrade or unlock this parcel.';
+          setDossierExportNotice({
+            kind: 'billing',
+            message: billingMessage,
+            upgradeUrl,
+          });
+          toast({
+            title: 'Workspace Plan or Parcel Unlock Required',
+            description: billingMessage,
+            variant: 'destructive',
+          });
+          return;
+        }
+
+        if (!response.ok) {
+          let serverError = 'Unable to generate certified provincial farm dossier.';
+          try {
+            const errJson = (await response.json()) as { error?: unknown };
+            if (typeof errJson?.error === 'string' && errJson.error.trim()) {
+              serverError = errJson.error.trim();
+            }
+          } catch {
+            // Keep default message when error body is not JSON
+          }
+          throw new Error(serverError);
+        }
+
+        const data = (await response.json()) as {
+          pdfBase64?: unknown;
+          filename?: unknown;
+          shortCode?: unknown;
+        };
+        if (typeof data?.pdfBase64 !== 'string' || data.pdfBase64.length === 0) {
+          throw new Error('The server did not return a PDF document for this farm.');
+        }
+
+        const binaryString = globalThis.atob(data.pdfBase64);
+        const pdfBytes = new Uint8Array(binaryString.length);
+        for (let i = 0; i < binaryString.length; i++) {
+          pdfBytes[i] = binaryString.charCodeAt(i);
+        }
+
+        const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+        const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const fallbackSlug = `provincial-farm-dossier-${safeErf}.pdf`;
+        const filename =
+          typeof data.filename === 'string' && data.filename.trim()
+            ? data.filename.trim()
+            : `capewise-${fallbackSlug}`;
+        downloadBlob(blob, filename);
+
+        const sealShortCode =
+          typeof data.shortCode === 'string' && data.shortCode.trim()
+            ? data.shortCode.trim()
+            : null;
+        const displayFarmName = farmName || erfNumber;
+        toast({
+          title: 'Provincial Farm Dossier Downloaded',
+          description: sealShortCode
+            ? `Downloaded certified Western Cape due-diligence PDF for ${displayFarmName} (Seal ${sealShortCode}).`
+            : `Downloaded certified Western Cape due-diligence PDF for ${displayFarmName}.`,
+        });
+        return;
+      }
+
       const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
 
-      const pdfBytes = isProvincialFarm
-        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
-            properties: {
-              ...(parcelData?.properties ?? {}),
-              erfNumber,
-              allotmentArea: suburb,
-              municipality: parcelData?.municipality,
-              zoning: parcelData?.zoning,
-              jurisdictionMode: 'provincial_farm',
-              isProvincialFarm: true,
-            },
-            coordinates,
-            branding: resolvedBranding,
-          })
-        : await dossierPdfModule.buildDossierPdfDocument({
-            erfNumber,
-            suburb,
-            coordinates,
-            zoningCode: parcelData?.zoning || undefined,
-            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-            marketEstimateZar: valuation?.estimatedValue ?? null,
-            branding: resolvedBranding,
-          });
+      const pdfBytes = await dossierPdfModule.buildDossierPdfDocument({
+        erfNumber,
+        suburb,
+        coordinates,
+        zoningCode: parcelData?.zoning || undefined,
+        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+        marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
+      });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const baseSlug = isProvincialFarm
-        ? `provincial-farm-dossier-${safeErf}.pdf`
-        : `feasibility-dossier-erf-${safeErf}.pdf`;
+      const baseSlug = `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
         baseSlug,
@@ -457,12 +603,8 @@ const ParcelDetailPageContent = () => {
       downloadBlob(blob, filename);
 
       toast({
-        title: isProvincialFarm
-          ? 'Provincial Farm Dossier Downloaded'
-          : 'Feasibility Dossier Downloaded',
-        description: isProvincialFarm
-          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
-          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: 'Feasibility Dossier Downloaded',
+        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -803,6 +945,47 @@ const ParcelDetailPageContent = () => {
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
                 </Link>
+              </div>
+            </div>
+          )}
+
+          {dossierExportNotice && (
+            <div
+              role="alert"
+              data-testid="dossier-export-access-notice"
+              className="rounded-lg border border-state-warning-border bg-state-warning-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="text-sm font-medium text-fg-primary">{dossierExportNotice.message}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {dossierExportNotice.kind === 'auth' ? (
+                  <Link
+                    to="/sign-in"
+                    state={signInState}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-fill px-3.5 py-2 text-sm font-semibold text-fg-inverse hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    Sign in to continue
+                  </Link>
+                ) : (
+                  <Link
+                    to={dossierExportNotice.upgradeUrl}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-fill px-3.5 py-2 text-sm font-semibold text-fg-inverse hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                    Review Billing &amp; Plans
+                  </Link>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => setDossierExportNotice(null)}
+                >
+                  Dismiss
+                </Button>
               </div>
             </div>
           )}

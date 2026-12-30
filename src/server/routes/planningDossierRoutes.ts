@@ -41,6 +41,9 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Resolved tenant branding via resolveServerTenantBranding and
+ *     hydrated missing Sentinel-2 NDVI and NASA FIRMS wildfire telemetry in
+ *     parallel with fail-soft timeouts for provincial farm dossier exports.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -82,6 +85,19 @@ import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import type {
+  ProvincialFarmNdviSnapshot,
+  ProvincialFarmWildfireSnapshot,
+} from '../../services/dossierPdfService.ts';
+import type { GovernedResponse } from '../../services/DataGovernor.ts';
+import {
+  stacSentinelProvider,
+  type PropertyEarthObservationSummary,
+} from '../../services/geospatialProviders/StacSentinelProvider.ts';
+import {
+  FirmsFireProvider,
+  type PropertyFireRiskSummary,
+} from '../../services/geospatialProviders/FirmsFireProvider.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -95,6 +111,18 @@ import {
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
+export interface ProvincialFarmTelemetryDeps {
+  getParcelObservation?: (
+    lon: number,
+    lat: number
+  ) => Promise<GovernedResponse<PropertyEarthObservationSummary>>;
+  getPropertyFireRisk?: (
+    lon: number,
+    lat: number
+  ) => Promise<GovernedResponse<PropertyFireRiskSummary>>;
+  telemetryTimeoutMs?: number;
+}
+
 export interface PlanningDossierDependencies {
   getDb: () => any;
   sanitizeAgentText: (value: string, max?: number) => string;
@@ -102,10 +130,103 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  provincialFarmTelemetry?: ProvincialFarmTelemetryDeps;
+}
+
+const DEFAULT_TELEMETRY_TIMEOUT_MS = 4000;
+const defaultFirmsFireProvider = new FirmsFireProvider();
+
+function withFailSoftTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    if (typeof timer === 'object' && typeof (timer as NodeJS.Timeout).unref === 'function') {
+      (timer as NodeJS.Timeout).unref();
+    }
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+export function mapStacObservationToNdviSnapshot(
+  governed: GovernedResponse<PropertyEarthObservationSummary> | null | undefined
+): ProvincialFarmNdviSnapshot | null {
+  if (!governed || governed.state === 'UNAVAILABLE' || !governed.data) {
+    return null;
+  }
+  const obs = governed.data;
+  if (!obs.acquisitionDate && !obs.sceneId) {
+    return null;
+  }
+  return {
+    sceneId: obs.sceneId ?? null,
+    acquisitionDate: obs.acquisitionDate ?? null,
+    cloudCoverPercent:
+      typeof obs.cloudCoverPercent === 'number' && Number.isFinite(obs.cloudCoverPercent)
+        ? obs.cloudCoverPercent
+        : null,
+    ndviScore:
+      typeof obs.ndvi === 'number' && Number.isFinite(obs.ndvi) ? obs.ndvi : null,
+    sceneCount: obs.originalScene ? 2 : 1,
+    previousAcquisitionDate: obs.originalScene?.acquisitionDate ?? null,
+    retrievedAt: obs.retrievedAt ?? new Date(governed.retrievedAt || Date.now()).toISOString(),
+  };
+}
+
+export function mapFirmsRiskToWildfireSnapshot(
+  governed: GovernedResponse<PropertyFireRiskSummary> | null | undefined
+): ProvincialFarmWildfireSnapshot | null {
+  if (!governed || governed.state === 'UNAVAILABLE' || !governed.data) {
+    return null;
+  }
+  const fire = governed.data;
+  if (!fire.wuiRiskTier) {
+    return null;
+  }
+  const nearestMeters =
+    typeof fire.nearestFireDistanceKm === 'number' && Number.isFinite(fire.nearestFireDistanceKm)
+      ? Math.round(fire.nearestFireDistanceKm * 1000)
+      : null;
+  return {
+    riskTier: fire.wuiRiskTier,
+    activeFiresWithin10km:
+      typeof fire.activeFireCountRegional === 'number' && Number.isFinite(fire.activeFireCountRegional)
+        ? fire.activeFireCountRegional
+        : null,
+    historicalFiresWithin5km: null,
+    nearestFireDistanceMeters: nearestMeters,
+    wuiDistanceMeters: null,
+    queriedAt: fire.retrievedAt ?? new Date(governed.retrievedAt || Date.now()).toISOString(),
+  };
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    resolvePlanningTenant,
+    verificationLedger,
+    provincialFarmTelemetry,
+  } = deps;
+  const fetchParcelObservation =
+    provincialFarmTelemetry?.getParcelObservation ??
+    ((lon: number, lat: number) => stacSentinelProvider.getParcelObservation(lon, lat));
+  const fetchPropertyFireRisk =
+    provincialFarmTelemetry?.getPropertyFireRisk ??
+    ((lon: number, lat: number) => defaultFirmsFireProvider.getPropertyFireRisk(lon, lat));
+  const telemetryTimeoutMs =
+    provincialFarmTelemetry?.telemetryTimeoutMs ?? DEFAULT_TELEMETRY_TIMEOUT_MS;
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -137,28 +258,67 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (isProvincialFarmRequest) {
         const timestamp = new Date().toISOString();
+        const rawProps =
+          raw.properties && typeof raw.properties === 'object'
+            ? (raw.properties as Record<string, unknown>)
+            : {};
         const farmProperties: Record<string, unknown> = {
-          ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
-          PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? raw.parcelId,
-          FARM_NAME: raw.FARM_NAME ?? raw.farmName,
-          PORTION_NO: raw.PORTION_NO ?? raw.portionNo ?? erfNumber,
-          RD_name: raw.RD_name ?? raw.rdName,
-          DISTRICT: raw.DISTRICT ?? raw.district,
-          MUNICNAME: raw.MUNICNAME ?? raw.municipality ?? raw.suburb,
-          CSG_link: raw.CSG_link ?? raw.csgLink,
-          AREA_M2: raw.AREA_M2 ?? raw.areaM2 ?? extentM2,
-          ZONING: raw.zoningCode ?? raw.zoning ?? 'Agricultural',
+          ...rawProps,
+          PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? rawProps.PRCL_KEY ?? raw.parcelId,
+          FARM_NAME: raw.FARM_NAME ?? raw.farmName ?? rawProps.FARM_NAME,
+          PORTION_NO: raw.PORTION_NO ?? raw.portionNo ?? rawProps.PORTION_NO ?? erfNumber,
+          RD_name: raw.RD_name ?? raw.rdName ?? rawProps.RD_name,
+          DISTRICT: raw.DISTRICT ?? raw.district ?? rawProps.DISTRICT,
+          MUNICNAME: raw.MUNICNAME ?? raw.municipality ?? rawProps.MUNICNAME ?? raw.suburb,
+          CSG_link: raw.CSG_link ?? raw.csgLink ?? rawProps.CSG_link,
+          AREA_M2: raw.AREA_M2 ?? raw.areaM2 ?? rawProps.AREA_M2 ?? extentM2,
+          ZONING: raw.zoningCode ?? raw.zoning ?? rawProps.ZONING ?? 'Agricultural',
           isProvincialFarm: true,
           jurisdictionMode: 'provincial_farm',
         };
+
+        const db = getDb();
+        const [resolvedBranding, ndviSettled, wildfireSettled] = await Promise.all([
+          resolveServerTenantBranding(db, tenantId),
+          raw.ndvi != null
+            ? Promise.resolve<PromiseSettledResult<ProvincialFarmNdviSnapshot | null>>({
+                status: 'fulfilled',
+                value: raw.ndvi,
+              })
+            : Promise.allSettled([
+                withFailSoftTimeout(
+                  fetchParcelObservation(coordLng, coordLat),
+                  telemetryTimeoutMs,
+                  'Sentinel-2 STAC NDVI'
+                ).then((governed) => mapStacObservationToNdviSnapshot(governed)),
+              ]).then((results) => results[0]),
+          raw.wildfire != null
+            ? Promise.resolve<PromiseSettledResult<ProvincialFarmWildfireSnapshot | null>>({
+                status: 'fulfilled',
+                value: raw.wildfire,
+              })
+            : Promise.allSettled([
+                withFailSoftTimeout(
+                  fetchPropertyFireRisk(coordLng, coordLat),
+                  telemetryTimeoutMs,
+                  'NASA FIRMS wildfire'
+                ).then((governed) => mapFirmsRiskToWildfireSnapshot(governed)),
+              ]).then((results) => results[0]),
+        ]);
+
+        const resolvedNdvi =
+          ndviSettled.status === 'fulfilled' ? ndviSettled.value : null;
+        const resolvedWildfire =
+          wildfireSettled.status === 'fulfilled' ? wildfireSettled.value : null;
 
         const sealed = await buildAndSealProvincialFarmDossier(
           {
             properties: farmProperties,
             coordinates: [coordLng, coordLat],
-            ndvi: raw.ndvi ?? null,
-            wildfire: raw.wildfire ?? null,
+            ndvi: resolvedNdvi,
+            wildfire: resolvedWildfire,
             generatedAt: timestamp,
+            branding: resolvedBranding,
           },
           {
             tenantId,
@@ -166,7 +326,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           },
         );
 
-        const db = getDb();
         if (db) {
           try {
             const sealStore = new ReportSealStore({ db });
@@ -183,7 +342,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `provincial-farm-dossier-${safeFarmSlug}.pdf`,
+          {
+            defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          }
+        );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
         verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
@@ -192,6 +357,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           canonicalPayload: sealed.sealRecord.canonicalJson,
           metadata: {
             jurisdictionMode: 'provincial_farm',
+            shortCode: sealed.sealRecord.shortCode,
             prclKey: sealed.model.farmMetadata?.prclKey ?? null,
             farmName: sealed.model.farmMetadata?.farmName ?? null,
             pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,

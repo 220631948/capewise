@@ -34,6 +34,8 @@
  *     Provincial farm metadata card, SALA + DWS WARMS checklists, and search results
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added catch error handling, inline error banner with retry
+ *     action, and empty-results search feedback to the provincial farm switcher.
  *   - 2026-12-29: Created for Western Cape rural farm due diligence.
  *
  * AI AGENT NOTES:
@@ -64,12 +66,14 @@ import { cn } from '@/lib/utils';
 export interface ProvincialFarmComplianceCardProps {
   parcel: ParcelDetailRecord;
   onSelectFarm?: (farm: ProvincialFarmRecord) => void;
+  searchFarms?: typeof searchProvincialFarms;
   className?: string;
 }
 
 export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCardProps> = ({
   parcel,
   onSelectFarm,
+  searchFarms = searchProvincialFarms,
   className,
 }) => {
   const props = (parcel.properties ?? {}) as Record<string, unknown>;
@@ -101,16 +105,32 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ProvincialFarmRecord[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [lastSearchedQuery, setLastSearchedQuery] = useState('');
 
-  const handleSearch = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
+  const executeSearch = async (searchTerm: string) => {
     setIsSearching(true);
+    setSearchError(null);
+    setLastSearchedQuery(searchTerm);
     try {
-      const matches = await searchProvincialFarms(query, 6);
+      const matches = await searchFarms(searchTerm, 6);
       setResults(matches);
+      setHasSearched(true);
+    } catch {
+      setResults([]);
+      setHasSearched(true);
+      setSearchError(
+        'Unable to look up Western Cape farms right now. Check your connection and try again.'
+      );
     } finally {
       setIsSearching(false);
     }
+  };
+
+  const handleSearch = async (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    await executeSearch(query);
   };
 
   return (
@@ -200,6 +220,43 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
                 {isSearching ? 'Searching...' : 'Find Farm'}
               </button>
             </form>
+            {searchError && (
+              <div
+                role="alert"
+                data-testid="provincial-farm-search-error"
+                className="rounded-lg border border-state-error-border bg-state-error-bg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-state-error"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="leading-relaxed">{searchError}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSearching}
+                  onClick={() => {
+                    void executeSearch(lastSearchedQuery);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-state-error-border bg-elevated text-fg-primary hover:bg-muted text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {!isSearching && !searchError && hasSearched && results.length === 0 && (
+              <div
+                role="status"
+                data-testid="provincial-farm-search-empty"
+                className="rounded-lg border border-border-default bg-muted p-3 text-xs text-fg-secondary space-y-1"
+              >
+                <p className="font-semibold text-fg-primary">
+                  No matching Western Cape farms found
+                  {lastSearchedQuery.trim() ? ` for "${lastSearchedQuery.trim()}"` : ''}.
+                </p>
+                <p className="text-fg-muted">
+                  Try searching by 21-digit parcel key, farm name, registration division, or district (for example, Beaufort West or Stellenbosch).
+                </p>
+              </div>
+            )}
             {results.length > 0 && (
               <ul className="divide-y divide-surface-200 rounded-lg border border-surface-200 bg-surface-50">
                 {results.map((farm) => (

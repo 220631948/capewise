@@ -345,12 +345,44 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(sealed.model.jurisdictionMode, 'provincial_farm');
     assert.equal(sealed.model.omitUrbanSections, true);
 
-    // Direct PDF builder matches format cleanly too
+    // Direct unsealed PDF builder prints explicit unverified draft notice and never a VERIFY URL
+    const unsealedRecords: Array<{ text?: string }> = [];
     const directBytes = await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
+      onLayoutAudit: (records) => {
+        for (const r of records) unsealedRecords.push(r as { text?: string });
+      },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const unsealedText = unsealedRecords.map((r) => r.text ?? '').join('\n');
+    assert.ok(
+      !unsealedText.includes('VERIFY:'),
+      'Unsealed provincial farm PDF must never print a VERIFY URL in the footer',
+    );
+    assert.ok(
+      !unsealedText.includes('https://capewise.io/verify/'),
+      'Unsealed provincial farm PDF must never print an unregistered verification link',
+    );
+    assert.ok(
+      unsealedText.includes('UNVERIFIED DRAFT'),
+      'Unsealed provincial farm PDF must print an explicit UNVERIFIED DRAFT notice',
+    );
+
+    // Partial seal inputs (shortCode without digestHex) also stay unverified draft
+    const partialRecords: Array<{ text?: string }> = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: 'CW-12345678',
+      onLayoutAudit: (records) => {
+        for (const r of records) partialRecords.push(r as { text?: string });
+      },
+    });
+    const partialText = partialRecords.map((r) => r.text ?? '').join('\n');
+    assert.ok(!partialText.includes('VERIFY:'), 'Partial seal inputs must not print a VERIFY URL');
+    assert.ok(partialText.includes('UNVERIFIED DRAFT'));
   });
 });

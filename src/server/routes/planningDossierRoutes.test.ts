@@ -48,6 +48,10 @@ import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
 } from './planningDossierRoutes.ts';
+import {
+  DossierVerificationLedger,
+  resolveDossierVerificationRecord,
+} from './dossierVerificationLedger.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import {
@@ -725,6 +729,254 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
     assert.equal(persistedSub.planId, 'free');
     assert.equal(persistedSub.exportsUsed, 5);
     assert.equal(persistedSub.exportQuota, 5);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier hydrates live NDVI & wildfire telemetry, applies Enterprise branding, and verifies in ledger', async () => {
+  const farmLedger = new DossierVerificationLedger();
+  const savedSeals: any[] = [];
+  const fakeDb = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        get: async () => {
+          if (name === 'subscriptions') {
+            return { exists: true, data: () => ({ planId: 'enterprise', status: 'active' }) };
+          }
+          return { exists: false, data: () => undefined };
+        },
+        set: async (record: any) => {
+          if (name === 'report_seals') savedSeals.push(record);
+        },
+        collection: (sub: string) => ({
+          doc: (subId: string) => ({
+            get: async () => {
+              if (name === 'tenants' && id === 'enterprise-farm-tenant' && sub === 'settings' && subId === 'branding') {
+                return {
+                  exists: true,
+                  data: () => ({
+                    agencyName: 'Karoo Land Advisory',
+                    primaryColorHex: '#1d4ed8',
+                    logoUrl: '',
+                    whiteLabeling: true,
+                  }),
+                };
+              }
+              return { exists: false, data: () => undefined };
+            },
+          }),
+        }),
+      }),
+    }),
+  };
+
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => fakeDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'enterprise-farm-tenant' }),
+    verificationLedger: farmLedger,
+    provincialFarmTelemetry: {
+      telemetryTimeoutMs: 1000,
+      getParcelObservation: async (lon, lat) => ({
+        state: 'LIVE',
+        retrievedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+        latencyMs: 12,
+        fromCache: false,
+        data: {
+          parcelCoordinates: [lon, lat],
+          bbox: [lon - 0.002, lat - 0.002, lon + 0.002, lat + 0.002],
+          sceneId: 'S2A_34HBH_20261215_L2A',
+          acquisitionDate: '2026-12-15T08:30:00Z',
+          cloudCoverPercent: 3.4,
+          fallbackApplied: false,
+          ndvi: 0.61,
+          reflectanceRed: 0.08,
+          reflectanceNir: 0.33,
+          indexComputed: true,
+          canopyHealthRating: 'GOOD',
+          canopyHealthDescription: 'Healthy vegetation',
+          urbanHeatResilienceIndex: 'HIGH',
+          urbanHeatResilienceDescription: 'High resilience',
+          burnScarRiskTier: 'LOW',
+          burnScarRiskDescription: 'Low burn scar risk',
+          lifecycleStatus: 'LIVE',
+          retrievedAt: '2026-12-30T10:00:00Z',
+          attribution: 'Copernicus Sentinel-2',
+        },
+      }),
+      getPropertyFireRisk: async () => ({
+        state: 'LIVE',
+        retrievedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+        latencyMs: 15,
+        fromCache: false,
+        data: {
+          activeFireCountRegional: 3,
+          nearestFireDistanceKm: 14.2,
+          wuiRiskTier: 'HIGH',
+          seasonalContext: 'Summer Dry Season',
+          retrievedAt: '2026-12-30T10:00:00Z',
+          attribution: 'NASA FIRMS',
+        },
+      }),
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'BEAUFORT WEST Farm',
+        PORTION_NO: '44/162',
+        RD_name: 'BEAUFORT WEST',
+        DISTRICT: 'Central Karoo',
+        MUNICNAME: 'Beaufort West',
+        AREA_M2: 450_000,
+        coordinates: [22.5829, -32.3567],
+      }),
+    });
+
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.jurisdictionMode, 'provincial_farm');
+    assert.match(json.sha256Digest, /^[0-9A-F]{64}$/);
+    assert.match(json.shortCode, /^CW-[0-9A-F]{8}$/);
+    assert.ok(
+      json.filename.toLowerCase().includes('karoo_land_advisory'),
+      `Expected branded filename, got: ${json.filename}`
+    );
+    assert.equal(savedSeals.length, 1, 'Seal record must be saved to ReportSealStore');
+
+    // Verify digest resolves as valid in DossierVerificationLedger (backing /api/planning/dossier/verify/:sha256)
+    const verified = await resolveDossierVerificationRecord(json.sha256Digest.toLowerCase(), {
+      ledger: farmLedger,
+      getDb: () => undefined,
+    });
+    assert.ok(verified, 'Sealed provincial farm digest must verify in ledger');
+    assert.equal(verified.dossierId, json.dossierId);
+
+    // Inspect PDF text ops for live NDVI, live FIRMS wildfire, Enterprise brand, and VERIFY footer
+    const pdfBytes = Uint8Array.from(Buffer.from(json.pdfBase64, 'base64'));
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((op) => op.text).join(' ');
+    assert.ok(allText.includes('2026-12-15'), 'PDF must contain live Sentinel-2 acquisition date');
+    assert.ok(allText.includes('3.4%'), 'PDF must contain live Sentinel-2 cloud cover');
+    assert.ok(allText.includes('0.61'), 'PDF must contain live NDVI score');
+    assert.ok(allText.includes('HIGH tier'), 'PDF must contain live NASA FIRMS wildfire risk tier');
+    assert.ok(allText.includes('14.2 km'), 'PDF must contain nearest thermal anomaly distance');
+    assert.ok(allText.includes('KAROO LAND ADVISORY'), 'PDF header must reflect Enterprise tenant branding');
+    assert.ok(
+      allText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
+      'Sealed PDF footer must include registered VERIFY URL'
+    );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier degrades fail-soft when telemetry providers time out or fail', async () => {
+  const farmLedger = new DossierVerificationLedger();
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => undefined,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'failsoft-farm-tenant' }),
+    verificationLedger: farmLedger,
+    provincialFarmTelemetry: {
+      telemetryTimeoutMs: 50,
+      // Simulate STAC hang exceeding timeout
+      getParcelObservation: () => new Promise(() => {}),
+      // Simulate FIRMS upstream rejection
+      getPropertyFireRisk: async () => {
+        throw new Error('NASA FIRMS upstream 503');
+      },
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const startedAt = Date.now();
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'BEAUFORT WEST Farm',
+        PORTION_NO: '44/162',
+        coordinates: [22.5829, -32.3567],
+      }),
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.equal(res.status, 200, 'Timeout/error in telemetry must not fail dossier sealing');
+    assert.ok(elapsedMs < 2000, `Expected bounded fail-soft timeout, took ${elapsedMs}ms`);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+
+    const verified = await resolveDossierVerificationRecord(json.sha256Digest.toLowerCase(), {
+      ledger: farmLedger,
+      getDb: () => undefined,
+    });
+    assert.ok(verified, 'Degraded provincial farm dossier must still be registered in ledger');
+
+    const pdfBytes = Uint8Array.from(Buffer.from(json.pdfBase64, 'base64'));
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((op) => op.text).join(' ');
+    assert.ok(
+      allText.includes('Unavailable'),
+      'Degraded PDF must print explicit Unavailable status for timed-out/failed telemetry feeds'
+    );
+    assert.ok(
+      allText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
+      'Degraded but sealed PDF must still include registered VERIFY URL'
+    );
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
