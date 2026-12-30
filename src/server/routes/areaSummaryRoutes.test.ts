@@ -273,6 +273,8 @@ test('passes maximumBytesBilled, useLegacySql: false, and parameterMode: NAMED t
   assert.match(body.data.bigquery, /Found 42 OpenStreetMap features/);
 
   assert.equal(capturedQueries.length, 1);
+  assert.match(capturedQueries[0].query, /STRING_AGG\(DISTINCT feature_type, ', ' LIMIT 5\) AS types/);
+  assert.doesNotMatch(capturedQueries[0].query, /string_agg\(type,/i);
   assert.equal(capturedQueries[0].maximumBytesBilled, BIGQUERY_MAX_BYTES_BILLED);
   assert.equal(capturedQueries[0].useLegacySql, false);
   assert.equal(capturedQueries[0].parameterMode, 'NAMED');
