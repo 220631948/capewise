@@ -206,7 +206,7 @@ export function createCctFeatureTools(
         'unknown';
       return {
         content: [
-          { type: 'json', data: summarize(fc) },
+          { type: 'json', data: { ...summarize(fc), zoneCode: String(zoneCode) } },
           { type: 'text', text: `Zoning code at point: ${String(zoneCode)}` },
         ],
         evidence: [
