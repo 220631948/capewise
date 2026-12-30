@@ -188,10 +188,10 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
     assert.ok(connect.has(origin), `connect-src is missing ${origin}`);
   }
 
+  // Managed Azure Blob Storage hosts MapLibre PBF glyphs; demo server is retired.
   assert.ok(
     !connect.has('https://demotiles.maplibre.org'),
-    'connect-src must not allowlist https://demotiles.maplibre.org now that map glyphs are self-hosted',
-  );
+    'connect-src must not allow https://demotiles.maplibre.org',  );
 });
 
 test('CSP keeps the hardening directives from the vulnerability report', () => {

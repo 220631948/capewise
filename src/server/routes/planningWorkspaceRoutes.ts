@@ -75,7 +75,9 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
-import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
+import {
+  buildPlanningWorkspaceOsmSummaryQuery,
+} from '../connectors/bigqueryOsmConnector.ts';
 import { CCT_UPSTREAMS } from './cctCadastreProxyRoute.ts';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import { PlanningScreeningService } from '../../services/planning/PlanningScreeningService.ts';
@@ -583,30 +585,13 @@ async function queryBigQuerySpatialSummary(
       deps.setBigQueryClient?.(client);
     }
 
-    const query = `
-      SELECT
-        COUNT(*) AS feature_count,
-        COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'amenity')) AS amenity_count
-      FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-      WHERE ST_INTERSECTS(
-        geometry,
-        ST_MAKEPOLYGON(ST_MAKELINE([
-          ST_GEOGPOINT(@minLng, @minLat),
-          ST_GEOGPOINT(@maxLng, @minLat),
-          ST_GEOGPOINT(@maxLng, @maxLat),
-          ST_GEOGPOINT(@minLng, @maxLat),
-          ST_GEOGPOINT(@minLng, @minLat)
-        ]))
-      )
-    `;
-
-    const [rows] = await client.query({
-      query,
-      params: { minLng, minLat, maxLng, maxLat },
-      parameterMode: 'NAMED',
-      useLegacySql: false,
-      maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
+    const queryOptions = buildPlanningWorkspaceOsmSummaryQuery({
+      minLng,
+      minLat,
+      maxLng,
+      maxLat,
     });
+    const [rows] = await client.query(queryOptions);
 
     const first = rows?.[0];
     return {
@@ -1346,6 +1331,10 @@ export function createPlanningWorkspaceGetHandler(
           },
         },
         agentActivities: PlanningAgentRuntime.getActivityLog(),
+        agentToolCapabilities: {
+          implemented: [...PlanningAgentRuntime.getToolCapabilities().implemented],
+          deferred: [...PlanningAgentRuntime.getToolCapabilities().deferred],
+        },
       };
 
       return res.json(payload);
