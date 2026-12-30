@@ -44,6 +44,9 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Failed closed on spatial-only building_plans monitoring
+ *     (building_plans:unsupported_spatial_filter) and switched building_plans
+ *     to explicit (erfNumber, suburb) ERF-list attribute queries.
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -57,8 +60,10 @@ import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { validateWgs84Bbox, type Wgs84Bbox } from '../../utils/coordinateGuards.ts';
 import {
-  queryBuildingPlanApprovalsInBbox,
+  normaliseBuildingPlanErfTargets,
+  queryBuildingPlanApprovalsByErfs,
   type BuildingPlanBboxRecord,
+  type BuildingPlanErfTarget,
 } from '../../services/planning/developmentPrecedentService.ts';
 import {
   COCT_FEATURE_ENDPOINTS,
@@ -98,6 +103,7 @@ export class WatchlistMonitorNotFoundError extends Error {
 export interface StoredWatchlistFilters {
   bbox?: unknown;
   externalRegisters?: unknown;
+  erfTargets?: BuildingPlanErfTarget[];
   allotmentArea?: string;
   allotmentAreas?: string[];
   zoning?: string;
@@ -110,6 +116,7 @@ export interface StoredWatchlist {
   ownerUid: string;
   name: string;
   alertsEnabled: boolean;
+  erfTargets?: BuildingPlanErfTarget[];
   filters: StoredWatchlistFilters;
 }
 
@@ -169,6 +176,7 @@ export interface UserMonitorRunRequest {
   watchlistId?: string;
   bbox?: unknown;
   externalRegisters?: unknown;
+  erfTargets?: unknown;
 }
 
 export interface UserMonitorRunSummary {
@@ -269,8 +277,7 @@ interface DetectedRegisterChange {
 }
 
 async function detectBuildingPlanChanges(
-  bbox: Wgs84Bbox,
-  filters: StoredWatchlistFilters,
+  rawErfTargets: unknown,
   previousHashes: Record<string, string>,
   deps: { fetchImpl?: typeof fetch; now: () => Date; timeoutMs: number },
 ): Promise<{
@@ -278,7 +285,16 @@ async function detectBuildingPlanChanges(
   nextHashes: Record<string, string>;
   upstreamError?: string;
 }> {
-  const result = await queryBuildingPlanApprovalsInBbox(bbox, {
+  const erfTargets = normaliseBuildingPlanErfTargets(rawErfTargets);
+  if (erfTargets.length === 0) {
+    return {
+      changes: [],
+      nextHashes: {},
+      upstreamError: 'building_plans:unsupported_spatial_filter',
+    };
+  }
+
+  const result = await queryBuildingPlanApprovalsByErfs(erfTargets, {
     fetchImpl: deps.fetchImpl,
     now: deps.now,
     timeoutMs: deps.timeoutMs,
@@ -296,9 +312,6 @@ async function detectBuildingPlanChanges(
   const nextHashes: Record<string, string> = {};
 
   for (const record of result.records) {
-    if (!matchesAllotmentFilter(filters, record.suburb)) {
-      continue;
-    }
     const key = `building_plans:${record.caseId}`;
     const hash = sha256Hex({
       caseId: record.caseId,
@@ -459,6 +472,7 @@ async function evaluateWatchlist(
   watchlist: StoredWatchlist,
   bboxOverride: unknown,
   registersOverride: unknown,
+  erfTargetsOverride: unknown,
   deps: WatchlistMonitorDeps,
 ): Promise<WatchlistCheckResult> {
   const now = deps.now ?? (() => new Date());
@@ -498,7 +512,11 @@ async function evaluateWatchlist(
   const upstreamErrors: string[] = [];
 
   if (registers.includes('building_plans')) {
-    const bpRes = await detectBuildingPlanChanges(bbox, watchlist.filters ?? {}, previousHashes, {
+    const rawErfTargets =
+      erfTargetsOverride !== undefined
+        ? erfTargetsOverride
+        : watchlist.erfTargets ?? watchlist.filters?.erfTargets;
+    const bpRes = await detectBuildingPlanChanges(rawErfTargets, previousHashes, {
       fetchImpl,
       now,
       timeoutMs,
@@ -604,7 +622,13 @@ export async function runUserWatchlistMonitor(
     if (wl.ownerUid !== ownerUid) {
       continue;
     }
-    const result = await evaluateWatchlist(wl, request.bbox, request.externalRegisters, deps);
+    const result = await evaluateWatchlist(
+      wl,
+      request.bbox,
+      request.externalRegisters,
+      request.erfTargets,
+      deps,
+    );
     results.push(result);
     createdMatchLogs += result.createdMatchLogs;
   }
@@ -636,7 +660,7 @@ export async function runBatchWatchlistMonitor(
 
   for (const wl of watchlists) {
     try {
-      const result = await evaluateWatchlist(wl, undefined, undefined, deps);
+      const result = await evaluateWatchlist(wl, undefined, undefined, undefined, deps);
       results.push(result);
       createdMatchLogs += result.createdMatchLogs;
     } catch (err) {
@@ -658,14 +682,18 @@ export async function runBatchWatchlistMonitor(
 
 function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined): StoredWatchlist {
   const raw = data ?? {};
+  const filters = (raw.filters && typeof raw.filters === 'object'
+    ? raw.filters
+    : {}) as StoredWatchlistFilters;
   return {
     id,
     ownerUid: typeof raw.ownerUid === 'string' ? raw.ownerUid.trim() : '',
     name: typeof raw.name === 'string' ? raw.name : 'Watchlist',
     alertsEnabled: Boolean(raw.alertsEnabled),
-    filters: (raw.filters && typeof raw.filters === 'object'
-      ? raw.filters
-      : {}) as StoredWatchlistFilters,
+    ...(Array.isArray(raw.erfTargets)
+      ? { erfTargets: raw.erfTargets as BuildingPlanErfTarget[] }
+      : {}),
+    filters,
   };
 }
 

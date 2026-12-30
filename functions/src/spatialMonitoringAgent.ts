@@ -52,6 +52,9 @@
  *     `changeHash`, and `retrievedAt`
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Failed closed on spatial-only building_plans polling
+ *     (building_plans:unsupported_spatial_filter) and switched pollBuildingPlans
+ *     to bounded ERF_Number IN (...) attribute queries with exact ERF-suburb binding.
  *   - 2026-12-29: Initial implementation of scheduled spatial monitoring agents.
  *
  * AI AGENT NOTES:
@@ -106,6 +109,9 @@ export const CCT_PARCEL_OUT_FIELDS = [
 ] as const;
 
 export const MAX_RESULT_RECORD_COUNT = 200;
+export const MAX_BUILDING_PLAN_ERF_TARGETS = 100;
+export const BUILDING_PLAN_ERF_CHUNK_SIZE = 25;
+export const UNSUPPORTED_SPATIAL_FILTER_ERROR = 'building_plans:unsupported_spatial_filter';
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
 export const MAX_UPSTREAM_TIMEOUT_MS = 12_000;
@@ -113,6 +119,17 @@ export const MAX_CONCURRENT_WATCHLISTS = 5;
 const FIRESTORE_BATCH_WRITE_LIMIT = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
+
+export interface BuildingPlanErfTarget {
+  erfNumber: string | number;
+  suburb: string;
+}
+
+export interface NormalisedBuildingPlanErfTarget {
+  erfNumber: string;
+  suburb: string;
+  normalisedSuburb: string;
+}
 
 export interface NormalizedRegisterRecord {
   recordKey: string;
@@ -415,70 +432,131 @@ function extractFeatureAttrs(feature: Record<string, unknown>): Record<string, u
   return {};
 }
 
+export function normaliseErfNumber(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const raw = String(value).trim();
+  if (raw.length === 0) return null;
+  const match = raw.match(/^(\d+)/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return String(parsed);
+}
+
+export function normaliseSuburbLabel(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .trim()
+    .replace(/\s*\(.*\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+}
+
+export function normaliseBuildingPlanErfTargets(
+  rawTargets: unknown,
+  maxTargets = MAX_BUILDING_PLAN_ERF_TARGETS
+): NormalisedBuildingPlanErfTarget[] {
+  if (!Array.isArray(rawTargets)) return [];
+  const cap = Math.max(1, Math.min(maxTargets, MAX_BUILDING_PLAN_ERF_TARGETS));
+  const seen = new Set<string>();
+  const targets: NormalisedBuildingPlanErfTarget[] = [];
+
+  for (const item of rawTargets) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Record<string, unknown>;
+    const erfNumber = normaliseErfNumber(candidate.erfNumber);
+    const suburb = asNonEmptyString(candidate.suburb ?? candidate.allotmentArea);
+    if (!erfNumber || !suburb) continue;
+    const normalisedSuburb = normaliseSuburbLabel(suburb);
+    if (!normalisedSuburb) continue;
+
+    const pairKey = `${erfNumber}::${normalisedSuburb}`;
+    if (seen.has(pairKey)) continue;
+    seen.add(pairKey);
+    targets.push({ erfNumber, suburb, normalisedSuburb });
+    if (targets.length >= cap) break;
+  }
+
+  return targets;
+}
+
 export async function pollBuildingPlans(
-  aoi: SpatialAoi,
+  _aoi: SpatialAoi,
   deps: {
     fetchImpl: typeof fetch;
     timeoutMs: number;
     maxRecordCount: number;
     endpoint: string;
+    erfTargets?: unknown;
   }
 ): Promise<Record<string, NormalizedRegisterRecord>> {
-  const params = new URLSearchParams({
-    where: '1=1',
-    outFields: [
-      'Case_ID',
-      'ERF_Number',
-      'Suburb',
-      'Case_Type',
-      'Type_of_Work_Description',
-      'Submission_Date',
-      'Approval_Date',
-      'Commencement_Date',
-      'Completion_Date',
-      'Building_Work_Value',
-    ].join(','),
-    geometryType: 'esriGeometryPolygon',
-    spatialRel: 'esriSpatialRelIntersects',
-    geometry: aoiToEsriPolygonGeometry(aoi),
-    inSR: '4326',
-    outSR: '4326',
-    returnGeometry: 'true',
-    resultRecordCount: String(clampRecordCount(deps.maxRecordCount)),
-    f: 'json',
-  });
+  const validTargets = normaliseBuildingPlanErfTargets(deps.erfTargets);
+  if (validTargets.length === 0) {
+    throw new Error(UNSUPPORTED_SPATIAL_FILTER_ERROR);
+  }
 
-  const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
-  const features = Array.isArray(payload.features) ? payload.features : [];
+  const allowedPairs = new Set<string>(
+    validTargets.map((t) => `${t.erfNumber}::${t.normalisedSuburb}`)
+  );
+  const uniqueErfs = Array.from(new Set(validTargets.map((t) => t.erfNumber)));
+  const outFields = [
+    'Case_ID',
+    'ERF_Number',
+    'Suburb',
+    'Case_Type',
+    'Type_of_Work_Description',
+    'Submission_Date',
+    'Approval_Date',
+    'Commencement_Date',
+    'Completion_Date',
+    'Building_Work_Value',
+  ].join(',');
+  const recordLimit = String(clampRecordCount(deps.maxRecordCount));
   const records: Record<string, NormalizedRegisterRecord> = {};
 
-  for (const rawFeature of features) {
-    if (!rawFeature || typeof rawFeature !== 'object') continue;
-    const feature = rawFeature as Record<string, unknown>;
-    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
-      continue;
-    }
-    const attrs = extractFeatureAttrs(feature);
-    const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
-    const erfNumber = asNonEmptyString(attrs.ERF_Number) ?? 'Unknown';
-    const suburb = asNonEmptyString(attrs.Suburb) ?? 'Cape Town';
-    const recordKey = caseId ? `bp:${caseId}` : `bp:${erfNumber}:${suburb}`;
+  for (let i = 0; i < uniqueErfs.length; i += BUILDING_PLAN_ERF_CHUNK_SIZE) {
+    const chunk = uniqueErfs.slice(i, i + BUILDING_PLAN_ERF_CHUNK_SIZE);
+    const params = new URLSearchParams({
+      where: `ERF_Number IN (${chunk.join(',')})`,
+      outFields,
+      returnGeometry: 'false',
+      resultRecordCount: recordLimit,
+      f: 'json',
+    });
 
-    records[recordKey] = {
-      recordKey,
-      erfNumber,
-      allotmentArea: suburb,
-      fields: {
-        caseId: caseId,
-        caseType: asNonEmptyString(attrs.Case_Type),
-        workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
-        submissionDate: formatIsoOrValue(attrs.Submission_Date),
-        approvalDate: formatIsoOrValue(attrs.Approval_Date),
-        commencementDate: formatIsoOrValue(attrs.Commencement_Date),
-        completionDate: formatIsoOrValue(attrs.Completion_Date),
-        buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
-      },
-    };
+    const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
+    const features = Array.isArray(payload.features) ? payload.features : [];
+
+    for (const rawFeature of features) {
+      if (!rawFeature || typeof rawFeature !== 'object') continue;
+      const feature = rawFeature as Record<string, unknown>;
+      const attrs = extractFeatureAttrs(feature);
+      const erfNumber = normaliseErfNumber(attrs.ERF_Number);
+      const suburb = asNonEmptyString(attrs.Suburb);
+      if (!erfNumber || !suburb) continue;
+      if (!allowedPairs.has(`${erfNumber}::${normaliseSuburbLabel(suburb)}`)) {
+        continue;
+      }
+
+      const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
+      const recordKey = caseId ? `bp:${caseId}` : `bp:${erfNumber}:${suburb}`;
+
+      records[recordKey] = {
+        recordKey,
+        erfNumber,
+        allotmentArea: suburb,
+        fields: {
+          caseId,
+          caseType: asNonEmptyString(attrs.Case_Type),
+          workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
+          submissionDate: formatIsoOrValue(attrs.Submission_Date),
+          approvalDate: formatIsoOrValue(attrs.Approval_Date),
+          commencementDate: formatIsoOrValue(attrs.Commencement_Date),
+          completionDate: formatIsoOrValue(attrs.Completion_Date),
+          buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
+        },
+      };
+    }
   }
 
   return records;
@@ -734,6 +812,7 @@ function extractWatchlistMonitoringConfig(data: Record<string, unknown>): {
   cadence: MonitoringCadence | undefined;
   rawAoi: unknown;
   registers: MonitoredRegister[];
+  erfTargets: NormalisedBuildingPlanErfTarget[];
 } {
   const filters = (data.filters && typeof data.filters === 'object'
     ? data.filters
@@ -749,6 +828,7 @@ function extractWatchlistMonitoringConfig(data: Record<string, unknown>): {
       : undefined;
 
   const rawAoi = data.spatialAoi ?? filters.spatialAoi;
+  const erfTargets = normaliseBuildingPlanErfTargets(data.erfTargets ?? filters.erfTargets);
 
   const rawRegisters = Array.isArray(data.monitoredRegisters)
     ? data.monitoredRegisters
@@ -771,7 +851,7 @@ function extractWatchlistMonitoringConfig(data: Record<string, unknown>): {
     )
   );
 
-  return { ownerUid, alertsEnabled, cadence, rawAoi, registers };
+  return { ownerUid, alertsEnabled, cadence, rawAoi, registers, erfTargets };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -943,6 +1023,7 @@ export async function runScheduledSpatialMonitoring(
             timeoutMs,
             maxRecordCount,
             endpoint: endpoints.buildingPlans,
+            erfTargets: config.erfTargets,
           });
           ownerTenantId = await resolveOwnerTenantId();
         } else if (register === 'hpoz_gazette') {

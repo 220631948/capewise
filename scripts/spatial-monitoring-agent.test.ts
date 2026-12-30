@@ -35,6 +35,9 @@
  *   Output: Verified MonitoringRunSummary, persisted snapshots, and match_logs entries
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Removed synthetic geometry from Building_Plan_Approvals fixtures,
+ *     added fail-closed unsupported_spatial_filter tests for spatial-only watchlists,
+ *     and added exact ERF-suburb matching and chunking/capping assertions.
  *   - 2026-12-29: Initial test suite for scheduled spatial monitoring agents.
  * ============================================================
  */
@@ -46,7 +49,9 @@ import {
   assertAllowedOutboundHost,
   buildSnapshotId,
   createSpatialMonitoringFirestoreAdapter,
+  pollBuildingPlans,
   runScheduledSpatialMonitoring,
+  UNSUPPORTED_SPATIAL_FILTER_ERROR,
   type MonitorSnapshotDoc,
   type SpatialMonitoringDbAdapter,
 } from '../functions/src/spatialMonitoringAgent.js';
@@ -228,19 +233,37 @@ test('detects new CoCT Building Plan Approval, HPOZ change, zoning change, and e
     requestedUrls.push(urlStr);
 
     if (urlStr.includes('Building_Plan_Approvals')) {
+      const parsed = new URL(urlStr);
+      assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+      assert.equal(parsed.searchParams.get('geometry'), null);
+      assert.equal(parsed.searchParams.get('geometryType'), null);
+      assert.equal(parsed.searchParams.get('spatialRel'), null);
+      assert.equal(parsed.searchParams.get('inSR'), null);
+      assert.equal(parsed.searchParams.get('outSR'), null);
+      assert.equal(parsed.searchParams.get('where'), 'ERF_Number IN (1234)');
+
       return new Response(
         JSON.stringify({
           features: [
             {
               attributes: {
                 Case_ID: 'BP-2026-001',
-                ERF_Number: '1234',
+                ERF_Number: 1234,
                 Suburb: 'CAMPS BAY',
                 Case_Type: 'Additions',
                 Type_of_Work_Description: 'Second dwelling',
                 Approval_Date: '2026-12-20',
               },
-              geometry: { x: 18.378, y: -33.952 },
+            },
+            {
+              attributes: {
+                Case_ID: 'BP-2026-OTHER-SUBURB',
+                ERF_Number: 1234,
+                Suburb: 'WOODSTOCK',
+                Case_Type: 'Additions',
+                Type_of_Work_Description: 'Unrelated suburb same ERF',
+                Approval_Date: '2026-12-21',
+              },
             },
           ],
         }),
@@ -330,6 +353,7 @@ test('detects new CoCT Building Plan Approval, HPOZ change, zoning change, and e
           monitoringCadence: 'daily',
           monitoredRegisters: ['building_plans', 'hpoz_gazette', 'coct_property_zoning'],
           spatialAoi: CAMPS_BAY_POLYGON_AOI,
+          erfTargets: [{ erfNumber: '1234-RE', suburb: 'Camps Bay (Cape)' }],
         },
       },
     ],
@@ -520,6 +544,7 @@ test('paused watchlists skip external polling and upstream outages preserve prio
           monitoringCadence: 'daily',
           monitoredRegisters: ['building_plans'],
           spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          erfTargets: [{ erfNumber: '1234', suburb: 'CAMPS BAY' }],
         },
       },
     ],
@@ -601,4 +626,150 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('fails closed with unsupported_spatial_filter on spatial-only watchlists while preserving baseline and running sibling spatial registers', async () => {
+  let buildingPlanFetchCalls = 0;
+  const priorBaseline: MonitorSnapshotDoc = {
+    watchlistId: 'wl-spatial-only',
+    ownerUid: 'user-1',
+    tenantId: 'tenant-a',
+    register: 'building_plans',
+    records: {
+      'bp:prior-1': {
+        recordKey: 'bp:prior-1',
+        erfNumber: '1234',
+        allotmentArea: 'CAMPS BAY',
+        fields: { caseId: 'prior-1', approvalDate: '2026-01-10' },
+      },
+    },
+    lastRunAt: '2026-12-27T06:00:00.000Z',
+    lastSuccessAt: '2026-12-27T06:00:00.000Z',
+    lastError: null,
+    status: 'ok',
+  };
+
+  const bpSnapId = buildSnapshotId('wl-spatial-only', 'building_plans');
+  const { adapter, snapshots, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-spatial-only',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans', 'hpoz_gazette', 'coct_property_zoning'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+    snapshots: { [bpSnapId]: priorBaseline },
+  });
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      buildingPlanFetchCalls += 1;
+      throw new Error('Must never call Building_Plan_Approvals for spatial-only watchlist');
+    }
+    if (urlStr.includes('ODP_SPLIT_3')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                OBJECTID: 42,
+                CNSR_AREA: 'Camps Bay Heritage Overlay',
+                GZT_NMBR: 'GZ-2026-88',
+                STTS: 'Gazetted',
+              },
+              geometry: {
+                type: 'Point',
+                coordinates: [18.378, -33.952],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                SL_LAND_PRCL_KEY: 'KEY-99',
+                PRTY_NMBR: '1234',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+                ZONING: 'SR1',
+              },
+              geometry: {
+                type: 'Point',
+                coordinates: [18.378, -33.952],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (urlStr.includes('/Zoning/FeatureServer/0')) {
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+      });
+    }
+    throw new Error(`Unexpected URL: ${urlStr}`);
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T06:00:00.000Z'),
+  });
+
+  assert.equal(buildingPlanFetchCalls, 0, 'Zero HTTP requests may hit Building_Plan_Approvals');
+  assert.equal(summary.upstreamErrors, 1);
+  assert.equal(summary.alertsWritten, 2, 'HPOZ and Property/Zoning must still succeed');
+  assert.ok(
+    matchLogs.every((l) => l.sourceRegister !== 'building_plans'),
+    'Zero building_plans alerts may be emitted for spatial-only watchlist'
+  );
+
+  const savedBpSnap = snapshots.get(bpSnapId);
+  assert.equal(savedBpSnap?.status, 'error');
+  assert.equal(savedBpSnap?.lastError, UNSUPPORTED_SPATIAL_FILTER_ERROR);
+  assert.deepEqual(savedBpSnap?.records, priorBaseline.records);
+  assert.equal(savedBpSnap?.lastSuccessAt, priorBaseline.lastSuccessAt);
+});
+
+test('pollBuildingPlans chunks ERF_Number IN (...) queries and caps at 100 targets', async () => {
+  const capturedWheres: string[] = [];
+  const targets = Array.from({ length: 110 }, (_, idx) => ({
+    erfNumber: String(1000 + idx),
+    suburb: 'CAMPS BAY',
+  }));
+
+  const records = await pollBuildingPlans(CAMPS_BAY_POLYGON_AOI, {
+    endpoint:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query',
+    timeoutMs: 8000,
+    maxRecordCount: 200,
+    erfTargets: targets,
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      const parsed = new URL(String(input));
+      capturedWheres.push(parsed.searchParams.get('where') ?? '');
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  assert.deepEqual(records, {});
+  assert.equal(capturedWheres.length, 4, '100 capped ERFs chunked by 25 must issue 4 requests');
+  assert.ok(capturedWheres[0].startsWith('ERF_Number IN (1000,'));
+  assert.ok(!capturedWheres.join(',').includes('1100'), 'Targets beyond cap of 100 must be ignored');
 });

@@ -38,6 +38,7 @@
  *           nextCursor (for batch pagination)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Forwarded optional erfTargets override for explicit ERF-list building-plan monitoring.
  *   - 2026-12-29: Initial release for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -131,6 +132,7 @@ export async function handleWatchlistMonitorRun(
         watchlistId,
         bbox: body.bbox,
         externalRegisters: body.externalRegisters,
+        erfTargets: body.erfTargets,
       },
       {
         store,

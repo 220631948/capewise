@@ -21,6 +21,7 @@
  *   Input:  none (self-contained fixtures)
  *   Output: pass/fail assertions
  * CHANGE NOTES:
+ *   - 2026-12-29: Added fail-closed bbox and explicit ERF-list building-plan query tests.
  *   - 2026-11-30: Initial release for the development-precedent vertical.
  * AI AGENT NOTES:
  *   - Every assertion here encodes a trust rule. If one fails, the product is
@@ -34,6 +35,8 @@ import assert from 'node:assert/strict';
 
 import {
   queryDevelopmentPrecedent,
+  queryBuildingPlanApprovalsInBbox,
+  queryBuildingPlanApprovalsByErfs,
   normaliseErfNumber,
   normaliseSuburbLabel,
   deriveStage,
@@ -330,4 +333,87 @@ test('the summary reports null totals when nothing was recorded', () => {
   assert.equal(summary.totalRecordedAreaM2, null);
   assert.equal(summary.totalRecordedValueZar, null);
   assert.equal(summary.earliestSubmissionDate, null);
+});
+
+test('queryBuildingPlanApprovalsInBbox fails closed with unsupported_spatial_filter and zero HTTP calls when no ERF targets are supplied', async () => {
+  let fetchCalls = 0;
+  const result = await queryBuildingPlanApprovalsInBbox([18.36, -33.97, 18.4, -33.93], {
+    endpoint: ENDPOINT,
+    fetchImpl: (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  assert.equal(fetchCalls, 0);
+  assert.equal(result.unavailableReason, 'unsupported_spatial_filter');
+  assert.deepEqual(result.records, []);
+});
+
+test('queryBuildingPlanApprovalsByErfs queries ERF_Number IN (...) with returnGeometry=false, binds exact (erf, suburb) pairs, and chunks/caps at 100 ERFs', async () => {
+  const capturedUrls: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    capturedUrls.push(urlStr);
+    const parsed = new URL(urlStr);
+    assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+    assert.equal(parsed.searchParams.get('geometry'), null);
+    assert.equal(parsed.searchParams.get('geometryType'), null);
+    assert.equal(parsed.searchParams.get('spatialRel'), null);
+    assert.equal(parsed.searchParams.get('inSR'), null);
+    assert.equal(parsed.searchParams.get('outSR'), null);
+
+    return new Response(
+      JSON.stringify({
+        features: [
+          {
+            attributes: {
+              ...ROW,
+              Case_ID: 1001,
+              ERF_Number: 20488,
+              Suburb: 'HUNTERS CREEK (CAPE)',
+            },
+          },
+          {
+            attributes: {
+              ...ROW,
+              Case_ID: 1002,
+              ERF_Number: 20488,
+              Suburb: 'WOODLANDS',
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  const result = await queryBuildingPlanApprovalsByErfs(
+    [{ erfNumber: '20488-RE', suburb: 'Hunters Creek' }],
+    { endpoint: ENDPOINT, fetchImpl },
+  );
+
+  assert.equal(result.unavailableReason, null);
+  assert.equal(capturedUrls.length, 1);
+  assert.equal(new URL(capturedUrls[0]).searchParams.get('where'), 'ERF_Number IN (20488)');
+  assert.equal(result.records.length, 1);
+  assert.equal(result.records[0].caseId, '1001');
+
+  // Verify chunking by 25 and capping at 100
+  const chunkWheres: string[] = [];
+  const manyTargets = Array.from({ length: 105 }, (_, i) => ({
+    erfNumber: String(5000 + i),
+    suburb: 'CAMPS BAY',
+  }));
+  const chunkedResult = await queryBuildingPlanApprovalsByErfs(manyTargets, {
+    endpoint: ENDPOINT,
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      chunkWheres.push(new URL(String(input)).searchParams.get('where') ?? '');
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  assert.equal(chunkedResult.unavailableReason, null);
+  assert.equal(chunkWheres.length, 4);
+  assert.ok(!chunkWheres.join(',').includes('5100'));
 });

@@ -182,6 +182,7 @@ export interface WatchlistFilters {
   monitoringCadence?: MonitoringCadence;
   bbox?: [number, number, number, number];
   externalRegisters?: WatchlistExternalRegister[];
+  erfTargets?: Array<{ erfNumber: string; suburb: string }>;
 }
 
 export interface Watchlist {
@@ -193,6 +194,7 @@ export interface Watchlist {
   spatialAoi?: SpatialAoi;
   monitoredRegisters?: MonitoredRegister[];
   monitoringCadence?: MonitoringCadence;
+  erfTargets?: Array<{ erfNumber: string; suburb: string }>;
   createdAt?: string;
   updatedAt?: string;
 }

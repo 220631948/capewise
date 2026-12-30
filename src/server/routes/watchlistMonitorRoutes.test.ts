@@ -34,6 +34,9 @@
  *   Output: Verified HTTP responses, stored monitor state, and match_logs
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated Building_Plan_Approvals tests for explicit ERF-suburb
+ *     matching, removed spatial query assertions on Building_Plan_Approvals, and
+ *     added fail-closed unsupported_spatial_filter tests for bbox-only watchlists.
  *   - 2026-12-29: Initial test suite for Express bbox watchlist monitoring.
  * ============================================================
  */
@@ -164,6 +167,18 @@ function createStubCoctFetch(capturedUrls: string[]): typeof fetch {
                 Area_of_New_Work: 280,
               },
             },
+            {
+              attributes: {
+                Case_ID: 'BP-2026-WRONG-SUBURB',
+                ERF_Number: 1234,
+                Suburb: 'WOODSTOCK',
+                Case_Type: 'Building Plan',
+                Type_of_Work_Description: 'Unrelated suburb same ERF',
+                Submission_Date: Date.UTC(2026, 4, 12),
+                Approval_Date: Date.UTC(2026, 5, 18),
+                Area_of_New_Work: 150,
+              },
+            },
           ],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -291,7 +306,7 @@ describe('Watchlist monitoring Express routes', () => {
     });
   });
 
-  it('detects building plan & zoning changes using esriGeometryEnvelope (4326), writes unread match_logs with provenance, and produces zero duplicates on rerun', async () => {
+  it('detects building plan changes via explicit ERF-suburb queries and zoning changes via esriGeometryEnvelope (4326), rejecting other suburbs and producing zero duplicates on rerun', async () => {
     const capturedUrls: string[] = [];
     const { store, matchLogs, monitorStates } = createInMemoryStore({
       watchlists: [
@@ -303,6 +318,7 @@ describe('Watchlist monitoring Express routes', () => {
           filters: {
             bbox: [18.36, -33.97, 18.40, -33.93],
             externalRegisters: ['building_plans', 'zoning'],
+            erfTargets: [{ erfNumber: '1234-RE', suburb: 'Camps Bay (Cape)' }],
           },
         },
       ],
@@ -335,9 +351,24 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(firstBody.createdMatchLogs, 2);
       assert.equal(matchLogs.length, 2);
 
-      // Verify esriGeometryEnvelope + inSR=4326 + outSR=4326 on all upstream queries
+      // Verify Building_Plan_Approvals uses ERF_Number IN (...) without spatial params,
+      // while Zoning & Property keep esriGeometryEnvelope + inSR=4326 + outSR=4326
       assert.ok(capturedUrls.length >= 2);
-      for (const u of capturedUrls) {
+      const bpUrls = capturedUrls.filter((u) => u.includes('Building_Plan_Approvals'));
+      const spatialUrls = capturedUrls.filter((u) => !u.includes('Building_Plan_Approvals'));
+      assert.equal(bpUrls.length, 1);
+      assert.ok(spatialUrls.length >= 1);
+
+      const bpParsed = new URL(bpUrls[0]);
+      assert.equal(bpParsed.searchParams.get('where'), 'ERF_Number IN (1234)');
+      assert.equal(bpParsed.searchParams.get('returnGeometry'), 'false');
+      assert.equal(bpParsed.searchParams.get('geometry'), null);
+      assert.equal(bpParsed.searchParams.get('geometryType'), null);
+      assert.equal(bpParsed.searchParams.get('spatialRel'), null);
+      assert.equal(bpParsed.searchParams.get('inSR'), null);
+      assert.equal(bpParsed.searchParams.get('outSR'), null);
+
+      for (const u of spatialUrls) {
         assert.ok(u.includes('geometryType=esriGeometryEnvelope'), `Expected esriGeometryEnvelope in ${u}`);
         assert.ok(u.includes('inSR=4326'), `Expected inSR=4326 in ${u}`);
         assert.ok(u.includes('outSR=4326'), `Expected outSR=4326 in ${u}`);
@@ -377,6 +408,76 @@ describe('Watchlist monitoring Express routes', () => {
     });
   });
 
+  it('fails closed with building_plans:unsupported_spatial_filter on bbox-only watchlists while zoning succeeds and prior hashes are preserved', async () => {
+    const capturedUrls: string[] = [];
+    const { store, matchLogs, monitorStates } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-bbox-only',
+          ownerUid: 'alice',
+          name: 'Bbox Only Watchlist',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans', 'zoning'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    await store.saveMonitorState({
+      watchlistId: 'wl-bbox-only',
+      ownerUid: 'alice',
+      lastCheckedAt: '2026-12-28T10:00:00.000Z',
+      recordHashes: {
+        'building_plans:BP-PRIOR': 'prior-hash-preserved',
+      },
+    });
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl: createStubCoctFetch(capturedUrls),
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer alice',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-bbox-only' }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        checkedWatchlists: number;
+        createdMatchLogs: number;
+        results: Array<{ upstreamErrors: string[]; createdMatchLogs: number }>;
+      };
+
+      assert.equal(body.checkedWatchlists, 1);
+      assert.equal(body.createdMatchLogs, 1, 'Only zoning should produce a match_log');
+      assert.ok(
+        body.results[0].upstreamErrors.includes('building_plans:unsupported_spatial_filter'),
+        `Expected building_plans:unsupported_spatial_filter, got ${JSON.stringify(body.results[0].upstreamErrors)}`,
+      );
+      assert.ok(
+        capturedUrls.every((u) => !u.includes('Building_Plan_Approvals')),
+        'Must issue zero HTTP requests to Building_Plan_Approvals for bbox-only watchlist',
+      );
+      assert.equal(matchLogs.length, 1);
+      assert.equal(matchLogs[0].sourceRegister, 'zoning');
+      assert.equal(
+        monitorStates.get('wl-bbox-only')?.recordHashes['building_plans:BP-PRIOR'],
+        'prior-hash-preserved',
+        'Existing building_plans hashes must be preserved on unsupported_spatial_filter',
+      );
+    });
+  });
+
   it('fails closed with 503 when scheduler secret is unset, 401 on wrong secret, and paginates bounded batches', async () => {
     const { store } = createInMemoryStore({
       watchlists: [
@@ -385,21 +486,33 @@ describe('Watchlist monitoring Express routes', () => {
           ownerUid: 'alice',
           name: 'WL 1',
           alertsEnabled: true,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans'],
+            erfTargets: [{ erfNumber: '1234', suburb: 'CAMPS BAY' }],
+          },
         },
         {
           id: 'wl-2',
           ownerUid: 'bob',
           name: 'WL 2',
           alertsEnabled: true,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans'],
+            erfTargets: [{ erfNumber: '1234', suburb: 'CAMPS BAY' }],
+          },
         },
         {
           id: 'wl-3-disabled',
           ownerUid: 'bob',
           name: 'WL 3 Disabled',
           alertsEnabled: false,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans'],
+            erfTargets: [{ erfNumber: '1234', suburb: 'CAMPS BAY' }],
+          },
         },
       ],
       userTenants: { alice: 'tenant-a', bob: 'tenant-b' },
