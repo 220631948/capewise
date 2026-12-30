@@ -6,7 +6,8 @@
  *   - n >= 200 default leaderboard floor
  *   - n < 5 suppression (Hanover Park rule)
  *   - Industrial bulk denominator quarantine
- *   - Live ArcGIS outStatistics parsing and curated baseline fallback
+ *   - Live OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL / GV2025_VAL parsing
+ *   - Fail-closed empty rows on upstream HTTP 503 or ArcGIS HTTP 200 error
  * ============================================================
  */
 
@@ -30,7 +31,7 @@ describe('suburbStressService statistical guardrails', () => {
       c3OpenCount: 15,
       waterUsageIndex: 120,
       arrearsSharePct: 30,
-      provenance: 'curated-baseline',
+      provenance: 'live-arcgis-valuation-roll',
     });
 
     assert.equal(row.suppressed, true);
@@ -52,7 +53,7 @@ describe('suburbStressService statistical guardrails', () => {
       c3OpenCount: 290,
       waterUsageIndex: 285,
       arrearsSharePct: 5.5,
-      provenance: 'curated-baseline',
+      provenance: 'live-arcgis-valuation-roll',
     });
     assert.equal(row.industrialQuarantined, true);
     assert.equal(row.stressTier, 'QUARANTINED');
@@ -61,10 +62,10 @@ describe('suburbStressService statistical guardrails', () => {
 
   it('enforces n >= 200 floor and hides industrial/suppressed rows by default', () => {
     const rows = [
-      buildSuburbStressRow({ suburb: 'SMALL SUBURB', propertyCount: 120, gv2022MedianZar: 1_000_000, gv2025MedianZar: 1_100_000, c3OpenCount: 10, waterUsageIndex: 90, arrearsSharePct: 5, provenance: 'curated-baseline' }),
-      buildSuburbStressRow({ suburb: 'TINY SUBURB', propertyCount: 2, gv2022MedianZar: 1_000_000, gv2025MedianZar: 1_100_000, c3OpenCount: 1, waterUsageIndex: 90, arrearsSharePct: 5, provenance: 'curated-baseline' }),
-      buildSuburbStressRow({ suburb: 'EPPING INDUSTRIAL', propertyCount: 600, gv2022MedianZar: 8_000_000, gv2025MedianZar: 9_000_000, c3OpenCount: 100, waterUsageIndex: 250, arrearsSharePct: 4, provenance: 'curated-baseline' }),
-      buildSuburbStressRow({ suburb: 'WOODSTOCK', propertyCount: 4120, gv2022MedianZar: 2_100_000, gv2025MedianZar: 2_480_000, c3OpenCount: 940, waterUsageIndex: 98, arrearsSharePct: 6.4, provenance: 'curated-baseline' }),
+      buildSuburbStressRow({ suburb: 'SMALL SUBURB', propertyCount: 120, gv2022MedianZar: 1_000_000, gv2025MedianZar: 1_100_000, c3OpenCount: 10, waterUsageIndex: 90, arrearsSharePct: 5, provenance: 'live-arcgis-valuation-roll' }),
+      buildSuburbStressRow({ suburb: 'TINY SUBURB', propertyCount: 2, gv2022MedianZar: 1_000_000, gv2025MedianZar: 1_100_000, c3OpenCount: 1, waterUsageIndex: 90, arrearsSharePct: 5, provenance: 'live-arcgis-valuation-roll' }),
+      buildSuburbStressRow({ suburb: 'EPPING INDUSTRIAL', propertyCount: 600, gv2022MedianZar: 8_000_000, gv2025MedianZar: 9_000_000, c3OpenCount: 100, waterUsageIndex: 250, arrearsSharePct: 4, provenance: 'live-arcgis-valuation-roll' }),
+      buildSuburbStressRow({ suburb: 'WOODSTOCK', propertyCount: 4120, gv2022MedianZar: 2_100_000, gv2025MedianZar: 2_480_000, c3OpenCount: 940, waterUsageIndex: 98, arrearsSharePct: 6.4, provenance: 'live-arcgis-valuation-roll' }),
     ];
 
     const defaultSnap = filterSuburbStressRows(rows);
@@ -77,16 +78,60 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(withIndustrial.rows.length, 4);
   });
 
-  it('falls back cleanly to curated baseline when live ArcGIS outStatistics fails', async () => {
+  it('fails closed with empty rows on upstream HTTP 503 or ArcGIS HTTP 200 error', async () => {
     resetSuburbStressCache();
-    const snap = await getSuburbStressSnapshot(
+    const snap503 = await getSuburbStressSnapshot(
       { includeIndustrial: false },
       {
         fetchImpl: async () => new Response('Service Unavailable', { status: 503 }),
       },
     );
-    assert.equal(snap.provenance, 'curated-baseline');
-    assert.ok(snap.rows.length > 0);
-    assert.ok(snap.rows.every((r) => !r.industrialQuarantined));
+    assert.equal(snap503.provenance, 'upstream-unavailable');
+    assert.equal(snap503.rows.length, 0);
+    assert.equal(snap503.unavailableReason, 'http_503');
+
+    const snapArcErr = await getSuburbStressSnapshot(
+      { includeIndustrial: false },
+      {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ error: { code: 400, message: 'Invalid field' } }), { status: 200 }),
+      },
+    );
+    assert.equal(snapArcErr.provenance, 'upstream-unavailable');
+    assert.equal(snapArcErr.unavailableReason, 'arcgis_error_400');
+  });
+
+  it('parses live OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL / GV2025_VAL records', async () => {
+    resetSuburbStressCache();
+    const snap = await getSuburbStressSnapshot(
+      {},
+      {
+        fetchImpl: async (url) => {
+          if (String(url).includes('arcgis.com/sharing/rest/content/items')) {
+            return new Response('{}', { status: 404 });
+          }
+          return new Response(
+            JSON.stringify({
+              features: [
+                {
+                  attributes: {
+                    OFFICIAL_SUBURB: 'WOODSTOCK',
+                    NUM_RES_PROP: 4120,
+                    GV2022_VAL: 2_000_000,
+                    GV2025_VAL: 2_400_000,
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+    assert.equal(snap.provenance, 'live-arcgis-valuation-roll');
+    assert.equal(snap.rows.length, 1);
+    assert.equal(snap.rows[0].suburb, 'WOODSTOCK');
+    assert.equal(snap.rows[0].propertyCount, 4120);
+    assert.equal(snap.rows[0].gvDeltaPct, 20.0);
   });
 });

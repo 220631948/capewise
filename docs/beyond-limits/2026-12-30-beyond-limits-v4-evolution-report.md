@@ -2,6 +2,9 @@
 FILE: docs/beyond-limits/2026-12-30-beyond-limits-v4-evolution-report.md
 PURPOSE: Summary of CapeWise Beyond Limits v4 delivered across the 3-PR train (#1868, #1879, PR 3).
 LAST-VERIFIED: 2026-12-30
+CHANGE NOTES:
+  - 2026-12-30: Initial authoring for Beyond Limits v4 PR train.
+  - 2026-12-30: Clarified live paginated valuation-roll schema and illustrative preview status for Acquisition Radar pending live multi-layer join.
 -->
 
 # CapeWise: Beyond Limits v4 — Evolution & Delivery Report
@@ -24,8 +27,8 @@ LAST-VERIFIED: 2026-12-30
 
 ## 3. Suburb Infrastructure Stress 360° & Acquisition Radar (PR 3)
 - Registered `DATA-034` through `DATA-041` in `docs/planning/08-licence-registry.json` under City of Cape Town Open Data Policy 27781 v3 (`2024 Household Survey microdata` explicitly excluded).
-- **Pillar 1 (`suburbStressService.ts`):** ArcGIS `outStatistics` pushdown with single-flight TTL cache, curated baseline fallback, `n >= 200` default leaderboard floor, `n < 5` suppression (Hanover Park rule), and industrial bulk denominator quarantine.
-- **Pillar 4 (`acquisitionRadarService.ts`):** Ranks GV2022→GV2025 delta, BDM/LUM momentum (`DATA-031`), SARS Section 13quad UDZ, CoCT Property Disposals (`DATA-041`), and Substation MVA (`DATA-032`) as "Paper Bulk vs Energizable Bulk" (public top-3 per suburb, authenticated full list, zero unlicensed Deeds Office claims).
+- **Pillar 1 (`suburbStressService.ts`):** Live paginated ArcGIS query over `OFFICIAL_SUBURB`, `NUM_RES_PROP`, `GV2022_VAL`, and `GV2025_VAL` (single-flight TTL cache, fail-closed `upstream-unavailable` empty state on outage — zero fabricated fallback figures), `n >= 200` default leaderboard floor, `n < 5` suppression (Hanover Park rule), and industrial bulk denominator quarantine.
+- **Pillar 4 (`acquisitionRadarService.ts`):** Deterministic scoring engine and API surface (public top-3 per suburb, authenticated full list, zero Deeds Office ownership claims) currently backed by clearly labeled `illustrative-preview` seed rows pending the live multi-layer join across `DATA-031`/`DATA-032`/`DATA-033`/`DATA-041`.
 - **Dev-only `break-ui` harness (`src/utils/breakUiFixtures.ts`):** Gated strictly behind `import.meta.env.DEV` (`?data=worst|empty|one|1000`) and verified absent from production `dist/assets/`.
 
 ## 4. Clean-Room Competitive Synthesis & Trade-offs

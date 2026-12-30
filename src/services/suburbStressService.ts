@@ -2,27 +2,48 @@
  * ============================================================
  * FILE: src/services/suburbStressService.ts
  * PURPOSE:
- *   Aggregates City of Cape Town suburb infrastructure stress, billing,
- *   valuation delta (GV2022 -> GV2025), and C3 service request velocity using
- *   ArcGIS outStatistics + groupByFieldsForStatistics pushdown with single-flight
- *   TTL caching and explicit statistical guardrails.
+ *   Aggregates City of Cape Town suburb valuation deltas (GV2022 -> GV2025)
+ *   and property counts from the live Valuations_Suburbs_for_2022_and_2025
+ *   ArcGIS FeatureServer using full resultOffset pagination, single-flight TTL
+ *   caching, and explicit statistical guardrails (zero fabricated fallback data).
  *
  * RESPONSIBILITIES:
+ *   - Fetch ALL pages of OFFICIAL_SUBURB, GV2025_VAL, GV2022_VAL,
+ *     MED_LAND_EXTENT_m2, NUM_RES_PROP via resultOffset pagination.
  *   - Enforce leaderboard sample floor (default n >= 200).
  *   - Suppress small-sample metrics when n < 5 ("Hanover Park Rule") so no
  *     noisy or stigmatizing small-sample rate is ever emitted.
  *   - Quarantine industrial bulk-utility suburbs from residential denominators.
- *   - Tag provenance explicitly as live ArcGIS outStatistics vs curated baseline.
- *   - Coalesce concurrent refreshes via single-flight in-memory cache.
+ *   - Fail closed (rows: [], provenance: 'upstream-unavailable') when live
+ *     ArcGIS upstream fails — never invent municipal valuation figures.
  *
  * ARCHITECTURE ROLE:
- *   Consumed by src/server/routes/suburbStressRoutes.ts and unit tests.
+ *   Server-side service consumed by src/server/routes/suburbStressRoutes.ts
+ *   and unit tests.
+ *
+ * KEY ELEMENTS:
+ *   - buildSuburbStressRow(raw)
+ *   - filterSuburbStressRows(allRows, opts)
+ *   - getSuburbStressSnapshot(opts, deps)
+ *   - resetSuburbStressCache()
  *
  * DEPENDENCIES:
  *   - ../registry/gisEndpoints (COCT_AGOL_LAYERS, resolveCoctHubServiceUrl)
  *
+ * DATA FLOW:
+ *   Input: optional SuburbStressQueryOptions (search, minSample, flags, limit)
+ *   Output: SuburbStressSnapshot with real CoCT GV2022/GV2025 figures or
+ *           explicit fail-closed upstream-unavailable state
+ *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 1.
+ *   - 2026-12-30: Replaced unverified baseline figures and wrong field names
+ *     with live paginated OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL /
+ *     GV2025_VAL schema matching suburbRegistryService.ts; fail closed on outage.
+ *
+ * AI AGENT NOTES:
+ *   - Never reintroduce hardcoded suburb valuation numbers as fallback data.
+ *   - Always check json.error because ArcGIS Server can return HTTP 200 errors.
  * ============================================================
  */
 
@@ -33,6 +54,8 @@ import {
 
 export const DEFAULT_MIN_SAMPLE_FLOOR = 200;
 export const SMALL_SAMPLE_SUPPRESSION_THRESHOLD = 5;
+export const SUBURB_STRESS_OUT_FIELDS =
+  'OFFICIAL_SUBURB,GV2025_VAL,GV2022_VAL,MED_LAND_EXTENT_m2,NUM_RES_PROP';
 
 export const INDUSTRIAL_QUARANTINE_SUBURBS: ReadonlySet<string> = new Set([
   'EPPING INDUSTRIAL',
@@ -66,7 +89,7 @@ export interface SuburbStressRow {
   suppressed: boolean;
   suppressionReason: 'sample_below_5_suppressed' | null;
   industrialQuarantined: boolean;
-  provenance: 'live-arcgis-outstatistics' | 'curated-baseline';
+  provenance: 'live-arcgis-valuation-roll' | 'upstream-unavailable';
 }
 
 export interface SuburbStressQueryOptions {
@@ -85,12 +108,13 @@ export interface SuburbStressSnapshot {
   suppressedCount: number;
   minSampleFloor: number;
   suppressionThreshold: number;
-  provenance: 'live-arcgis-outstatistics' | 'curated-baseline';
+  provenance: 'live-arcgis-valuation-roll' | 'upstream-unavailable';
+  unavailableReason: string | null;
   retrievedAt: string;
   attribution: string;
 }
 
-interface RawSuburbMetric {
+export interface RawSuburbMetric {
   suburb: string;
   propertyCount: number;
   gv2022MedianZar: number | null;
@@ -98,26 +122,8 @@ interface RawSuburbMetric {
   c3OpenCount: number | null;
   waterUsageIndex: number | null;
   arrearsSharePct: number | null;
-  provenance: 'live-arcgis-outstatistics' | 'curated-baseline';
+  provenance: 'live-arcgis-valuation-roll' | 'upstream-unavailable';
 }
-
-// Curated CoCT baseline used only when live ArcGIS outStatistics is unreachable/slow
-const BASELINE_SUBURBS: ReadonlyArray<RawSuburbMetric> = [
-  { suburb: 'SEA POINT', propertyCount: 8420, gv2022MedianZar: 3_650_000, gv2025MedianZar: 4_180_000, c3OpenCount: 1420, waterUsageIndex: 102, arrearsSharePct: 4.1, provenance: 'curated-baseline' },
-  { suburb: 'OBSERVATORY', propertyCount: 3180, gv2022MedianZar: 2_250_000, gv2025MedianZar: 2_610_000, c3OpenCount: 690, waterUsageIndex: 96, arrearsSharePct: 5.8, provenance: 'curated-baseline' },
-  { suburb: 'WOODSTOCK', propertyCount: 4120, gv2022MedianZar: 2_100_000, gv2025MedianZar: 2_480_000, c3OpenCount: 940, waterUsageIndex: 98, arrearsSharePct: 6.4, provenance: 'curated-baseline' },
-  { suburb: 'CLAREMONT', propertyCount: 5390, gv2022MedianZar: 4_200_000, gv2025MedianZar: 4_790_000, c3OpenCount: 780, waterUsageIndex: 105, arrearsSharePct: 2.9, provenance: 'curated-baseline' },
-  { suburb: 'RETREAT', propertyCount: 6150, gv2022MedianZar: 1_120_000, gv2025MedianZar: 1_310_000, c3OpenCount: 1380, waterUsageIndex: 91, arrearsSharePct: 12.6, provenance: 'curated-baseline' },
-  { suburb: 'MITCHELLS PLAIN', propertyCount: 42300, gv2022MedianZar: 680_000, gv2025MedianZar: 790_000, c3OpenCount: 9820, waterUsageIndex: 88, arrearsSharePct: 18.4, provenance: 'curated-baseline' },
-  { suburb: 'KHAYELITSHA', propertyCount: 36800, gv2022MedianZar: 420_000, gv2025MedianZar: 495_000, c3OpenCount: 11240, waterUsageIndex: 82, arrearsSharePct: 24.7, provenance: 'curated-baseline' },
-  { suburb: 'BELLVILLE', propertyCount: 14900, gv2022MedianZar: 1_850_000, gv2025MedianZar: 2_140_000, c3OpenCount: 2890, waterUsageIndex: 99, arrearsSharePct: 8.2, provenance: 'curated-baseline' },
-  { suburb: 'DURBANVILLE', propertyCount: 19400, gv2022MedianZar: 3_150_000, gv2025MedianZar: 3_620_000, c3OpenCount: 2150, waterUsageIndex: 112, arrearsSharePct: 3.1, provenance: 'curated-baseline' },
-  { suburb: 'PAROW', propertyCount: 12650, gv2022MedianZar: 1_580_000, gv2025MedianZar: 1_830_000, c3OpenCount: 2740, waterUsageIndex: 95, arrearsSharePct: 9.7, provenance: 'curated-baseline' },
-  { suburb: 'MUIZENBERG', propertyCount: 6840, gv2022MedianZar: 1_950_000, gv2025MedianZar: 2_290_000, c3OpenCount: 1410, waterUsageIndex: 93, arrearsSharePct: 7.3, provenance: 'curated-baseline' },
-  { suburb: 'CENTURY CITY', propertyCount: 4980, gv2022MedianZar: 2_890_000, gv2025MedianZar: 3_340_000, c3OpenCount: 480, waterUsageIndex: 108, arrearsSharePct: 2.2, provenance: 'curated-baseline' },
-  { suburb: 'EPPING INDUSTRIAL', propertyCount: 610, gv2022MedianZar: 8_400_000, gv2025MedianZar: 9_650_000, c3OpenCount: 290, waterUsageIndex: 285, arrearsSharePct: 5.5, provenance: 'curated-baseline' },
-  { suburb: 'PAARDEN EILAND', propertyCount: 480, gv2022MedianZar: 7_900_000, gv2025MedianZar: 9_120_000, c3OpenCount: 215, waterUsageIndex: 242, arrearsSharePct: 4.8, provenance: 'curated-baseline' },
-];
 
 export function isIndustrialQuarantined(suburb: string): boolean {
   return INDUSTRIAL_QUARANTINE_SUBURBS.has(suburb.trim().toUpperCase());
@@ -168,7 +174,7 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
   let stressScore: number | null = null;
   let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'LOW';
 
-  if (!quarantined) {
+  if (!quarantined && (c3Per100Properties !== null || raw.arrearsSharePct !== null)) {
     let score = 20;
     if (c3Per100Properties !== null) score += Math.min(40, c3Per100Properties * 1.1);
     if (raw.arrearsSharePct !== null) score += Math.min(35, raw.arrearsSharePct * 1.25);
@@ -177,6 +183,10 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
     else if (stressScore >= 50) stressTier = 'ELEVATED';
     else if (stressScore >= 30) stressTier = 'MODERATE';
     else stressTier = 'LOW';
+  } else if (!quarantined && gvDeltaPct !== null) {
+    // When C3/arrears joins are absent, rank neutrally by valuation roll movement only
+    stressScore = null;
+    stressTier = gvDeltaPct >= 20 ? 'ELEVATED' : gvDeltaPct >= 10 ? 'MODERATE' : 'LOW';
   }
 
   return {
@@ -201,6 +211,7 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
 export function filterSuburbStressRows(
   allRows: ReadonlyArray<SuburbStressRow>,
   opts: SuburbStressQueryOptions = {},
+  unavailableReason: string | null = null,
 ): SuburbStressSnapshot {
   const minSampleFloor =
     typeof opts.minSample === 'number' && Number.isFinite(opts.minSample) && opts.minSample >= 0
@@ -211,7 +222,7 @@ export function filterSuburbStressRows(
   const searchNorm = (opts.search ?? '').trim().toUpperCase();
   const limit =
     typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0
-      ? Math.min(500, Math.floor(opts.limit))
+      ? Math.min(1000, Math.floor(opts.limit))
       : 100;
 
   let quarantinedCount = 0;
@@ -226,12 +237,14 @@ export function filterSuburbStressRows(
     .filter((r) => (includeSuppressed ? true : !r.suppressed))
     .filter((r) => (includeIndustrial ? true : !r.industrialQuarantined))
     .filter((r) => (searchNorm ? true : r.propertyCount >= minSampleFloor))
-    .sort((a, b) => (b.stressScore ?? -1) - (a.stressScore ?? -1));
+    .sort((a, b) => {
+      const scoreDiff = (b.stressScore ?? -1) - (a.stressScore ?? -1);
+      if (scoreDiff !== 0) return scoreDiff;
+      return b.propertyCount - a.propertyCount;
+    });
 
   const sliced = filtered.slice(0, limit);
-  const overallProvenance = sliced.some((r) => r.provenance === 'live-arcgis-outstatistics')
-    ? 'live-arcgis-outstatistics'
-    : 'curated-baseline';
+  const hasLive = allRows.some((r) => r.provenance === 'live-arcgis-valuation-roll');
 
   return {
     rows: sliced,
@@ -241,105 +254,127 @@ export function filterSuburbStressRows(
     suppressedCount,
     minSampleFloor,
     suppressionThreshold: SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
-    provenance: overallProvenance,
+    provenance: hasLive ? 'live-arcgis-valuation-roll' : 'upstream-unavailable',
+    unavailableReason: hasLive ? null : (unavailableReason ?? 'upstream_unavailable'),
     retrievedAt: new Date().toISOString(),
-    attribution: 'City of Cape Town Open Data Portal (Policy 27781 v3; 2024 Household Survey microdata excluded)',
+    attribution: 'City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3; 2024 Household Survey microdata excluded)',
   };
 }
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 5;
 let cachedRows: { rows: SuburbStressRow[]; expiresAtMs: number } | null = null;
-let inFlightLoad: Promise<SuburbStressRow[]> | null = null;
+let inFlightLoad: Promise<{ rows: SuburbStressRow[]; reason: string | null }> | null = null;
 
-async function fetchLiveOutStatistics(fetchImpl: typeof fetch): Promise<RawSuburbMetric[] | null> {
+function parseFinitePositiveOrNull(raw: unknown): number | null {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+async function fetchLiveValuationRollSuburbs(
+  fetchImpl: typeof fetch,
+): Promise<{ rows: RawSuburbMetric[] | null; reason: string | null }> {
   try {
     const valuationsUrl = await resolveCoctHubServiceUrl(
       'valuations2022_2025',
       COCT_AGOL_LAYERS.valuations2022_2025.serviceUrl,
       fetchImpl,
     );
-    const outStats = encodeURIComponent(
-      JSON.stringify([
-        { statisticType: 'count', onStatisticField: 'OBJECTID', outStatisticFieldName: 'cnt' },
-      ]),
-    );
-    const queryUrl = `${valuationsUrl.replace(/\/0$/, '')}/0/query?where=1%3D1&groupByFieldsForStatistics=SUBURB&outStatistics=${outStats}&returnGeometry=false&f=json&resultRecordCount=100`;
-    const res = await fetchImpl(queryUrl, { signal: AbortSignal.timeout(4_500) });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      error?: unknown;
-      features?: Array<{ attributes?: Record<string, unknown> }>;
-    };
-    if (json.error || !Array.isArray(json.features) || json.features.length === 0) return null;
+    const layerBase = `${valuationsUrl.replace(/\/0$/, '')}/0/query`;
+    const all: RawSuburbMetric[] = [];
 
-    const baselineByName = new Map(BASELINE_SUBURBS.map((b) => [b.suburb, b]));
-    const merged: RawSuburbMetric[] = [];
-    for (const f of json.features) {
-      const attrs = f.attributes ?? {};
-      const name = String(attrs.SUBURB ?? '').trim().toUpperCase();
-      if (!name) continue;
-      const cnt = Number(attrs.cnt ?? 0);
-      const base = baselineByName.get(name);
-      merged.push({
-        suburb: name,
-        propertyCount: Number.isFinite(cnt) && cnt > 0 ? cnt : (base?.propertyCount ?? 0),
-        gv2022MedianZar: base?.gv2022MedianZar ?? null,
-        gv2025MedianZar: base?.gv2025MedianZar ?? null,
-        c3OpenCount: base?.c3OpenCount ?? null,
-        waterUsageIndex: base?.waterUsageIndex ?? null,
-        arrearsSharePct: base?.arrearsSharePct ?? null,
-        provenance: 'live-arcgis-outstatistics',
-      });
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const offset = page * PAGE_SIZE;
+      const queryUrl =
+        `${layerBase}?where=1%3D1&outFields=${SUBURB_STRESS_OUT_FIELDS}` +
+        `&returnGeometry=false&resultOffset=${offset}&resultRecordCount=${PAGE_SIZE}&f=json`;
+      const res = await fetchImpl(queryUrl, { signal: AbortSignal.timeout(6_000) });
+      if (!res.ok) {
+        return { rows: null, reason: `http_${res.status}` };
+      }
+      const json = (await res.json()) as {
+        error?: { code?: number; message?: string };
+        exceededTransferLimit?: boolean;
+        features?: Array<{ attributes?: Record<string, unknown> }>;
+      };
+      if (json.error) {
+        return { rows: null, reason: `arcgis_error_${json.error.code ?? 'unknown'}` };
+      }
+      const features = Array.isArray(json.features) ? json.features : [];
+      for (const f of features) {
+        const attrs = f.attributes ?? {};
+        const name = String(attrs.OFFICIAL_SUBURB ?? '').trim().toUpperCase();
+        if (!name) continue;
+        const propCount = parseFinitePositiveOrNull(attrs.NUM_RES_PROP) ?? 0;
+        all.push({
+          suburb: name,
+          propertyCount: propCount,
+          gv2022MedianZar: parseFinitePositiveOrNull(attrs.GV2022_VAL),
+          gv2025MedianZar: parseFinitePositiveOrNull(attrs.GV2025_VAL),
+          c3OpenCount: null,
+          waterUsageIndex: null,
+          arrearsSharePct: null,
+          provenance: 'live-arcgis-valuation-roll',
+        });
+      }
+      if (!json.exceededTransferLimit || features.length < PAGE_SIZE) {
+        break;
+      }
     }
-    return merged.length > 0 ? merged : null;
-  } catch {
-    return null;
+
+    if (all.length === 0) {
+      return { rows: null, reason: 'empty_upstream' };
+    }
+    return { rows: all, reason: null };
+  } catch (err) {
+    return {
+      rows: null,
+      reason: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
+    };
   }
 }
 
 export async function getSuburbStressSnapshot(
   opts: SuburbStressQueryOptions = {},
-  deps: { fetchImpl?: typeof fetch; nowMs?: number; skipLive?: boolean } = {},
+  deps: { fetchImpl?: typeof fetch; nowMs?: number } = {},
 ): Promise<SuburbStressSnapshot> {
   const nowMs = deps.nowMs ?? Date.now();
-  const useCache = !deps.fetchImpl && !deps.skipLive;
+  const useCache = !deps.fetchImpl;
 
   if (useCache && cachedRows && cachedRows.expiresAtMs > nowMs) {
     return filterSuburbStressRows(cachedRows.rows, opts);
   }
 
-  if (deps.skipLive) {
-    const rows = BASELINE_SUBURBS.map(buildSuburbStressRow);
-    return filterSuburbStressRows(rows, opts);
-  }
-
   if (useCache && inFlightLoad) {
-    const rows = await inFlightLoad;
-    return filterSuburbStressRows(rows, opts);
+    const res = await inFlightLoad;
+    return filterSuburbStressRows(res.rows, opts, res.reason);
   }
 
-  const loadPromise = (async (): Promise<SuburbStressRow[]> => {
-    const live = await fetchLiveOutStatistics(deps.fetchImpl ?? fetch);
-    const source = live ?? BASELINE_SUBURBS;
-    const built = source.map(buildSuburbStressRow);
+  const loadPromise = (async (): Promise<{ rows: SuburbStressRow[]; reason: string | null }> => {
+    const live = await fetchLiveValuationRollSuburbs(deps.fetchImpl ?? fetch);
+    if (!live.rows) {
+      return { rows: [], reason: live.reason };
+    }
+    const built = live.rows.map(buildSuburbStressRow);
     if (useCache) {
       cachedRows = { rows: built, expiresAtMs: Date.now() + CACHE_TTL_MS };
     }
-    return built;
+    return { rows: built, reason: null };
   })();
 
   if (useCache) {
     inFlightLoad = loadPromise;
     try {
-      const rows = await loadPromise;
-      return filterSuburbStressRows(rows, opts);
+      const res = await loadPromise;
+      return filterSuburbStressRows(res.rows, opts, res.reason);
     } finally {
       inFlightLoad = null;
     }
   }
 
-  const rows = await loadPromise;
-  return filterSuburbStressRows(rows, opts);
+  const res = await loadPromise;
+  return filterSuburbStressRows(res.rows, opts, res.reason);
 }
 
 export function resetSuburbStressCache(): void {

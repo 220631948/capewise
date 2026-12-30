@@ -39,12 +39,13 @@ export interface AcquisitionRadarResult {
   totalMatched: number;
   truncatedForPublic: boolean;
   maxPerSuburb: number | null;
+  dataStatus: 'illustrative-preview';
   disclaimer: string;
   retrievedAt: string;
 }
 
 export const ACQUISITION_RADAR_DISCLAIMER =
-  'Screening signal derived from City of Cape Town public valuation, development pipeline (DATA-031), property disposal (DATA-041), and substation capacity (DATA-032) records. No Deeds Office title or ownership data is implied.';
+  'Illustrative preview rankings — live cross-layer join against City of Cape Town valuation roll, development pipeline, property disposal, and substation capacity records is not yet active on this endpoint. No Deeds Office title or ownership data is implied.';
 
 const RADAR_SEED_ITEMS: ReadonlyArray<Omit<AcquisitionRadarItem, 'radarScore' | 'energizableStatus'>> = [
   { id: 'rad-woodstock-1', suburb: 'WOODSTOCK', label: 'Salt River / Woodstock Mixed-Use Corridor', zoningBand: 'MU2', gvDeltaPct: 18.1, pipelineCases12m: 42, substationSpareMva: 14.5, paperBulkHeadroomRatio: 2.4, udzEligible: true, disposalActive: true, provenance: 'DATA-031/032/033/041' },
@@ -112,6 +113,7 @@ export function getAcquisitionRadar(options: {
       totalMatched: scored.length,
       truncatedForPublic: scored.length > capped.length,
       maxPerSuburb: 3,
+      dataStatus: 'illustrative-preview',
       disclaimer: ACQUISITION_RADAR_DISCLAIMER,
       retrievedAt: new Date().toISOString(),
     };
@@ -127,6 +129,7 @@ export function getAcquisitionRadar(options: {
     totalMatched: scored.length,
     truncatedForPublic: false,
     maxPerSuburb: null,
+    dataStatus: 'illustrative-preview',
     disclaimer: ACQUISITION_RADAR_DISCLAIMER,
     retrievedAt: new Date().toISOString(),
   };

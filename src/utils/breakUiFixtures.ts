@@ -7,12 +7,31 @@
  *   layouts (long names, n=1 pluralization, n<5 suppressed rows, industrial
  *   quarantine, missing optional fields, and 1,000-row rendering).
  *
+ * RESPONSIBILITIES:
+ *   - Supply deterministic worst-case, empty, single-row, and 1,000-row fixtures.
+ *   - Return null outside Vite development mode.
+ *
  * ARCHITECTURE ROLE:
  *   Strictly gated behind `import.meta.env.DEV` so production bundles tree-shake
  *   all worst-case fixture data out of dist/assets/*.js.
  *
+ * KEY ELEMENTS:
+ *   - readBreakUiMode(), getBreakUiStressRows(), getBreakUiRadarItems()
+ *
+ * DEPENDENCIES:
+ *   - @/services/suburbStressService (SuburbStressRow type)
+ *   - @/services/planning/acquisitionRadarService (AcquisitionRadarItem type)
+ *
+ * DATA FLOW:
+ *   Input: URL ?data= query parameter in dev mode
+ *   Output: Synthetic worst-case fixture array or null in production
+ *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Beyond Limits v4 dev-only break-ui pass.
+ *
+ * AI AGENT NOTES:
+ *   - Always import dynamically behind `import.meta.env?.DEV` so fixtures never
+ *     enter production client bundles.
  * ============================================================
  */
 
@@ -52,7 +71,7 @@ export function getBreakUiStressRows(mode: BreakUiMode): SuburbStressRow[] | nul
         suppressed: false,
         suppressionReason: null,
         industrialQuarantined: false,
-        provenance: 'curated-baseline',
+        provenance: 'live-arcgis-valuation-roll',
       },
     ];
   }
@@ -73,7 +92,7 @@ export function getBreakUiStressRows(mode: BreakUiMode): SuburbStressRow[] | nul
         suppressed: false,
         suppressionReason: null,
         industrialQuarantined: false,
-        provenance: 'curated-baseline',
+        provenance: 'live-arcgis-valuation-roll',
       },
       {
         suburb: 'HANOVER PARK MICRO-POCKET (SUPPRESSED SAMPLE)',
@@ -90,7 +109,7 @@ export function getBreakUiStressRows(mode: BreakUiMode): SuburbStressRow[] | nul
         suppressed: true,
         suppressionReason: 'sample_below_5_suppressed',
         industrialQuarantined: false,
-        provenance: 'curated-baseline',
+        provenance: 'live-arcgis-valuation-roll',
       },
       {
         suburb: 'EPPING INDUSTRIAL',
@@ -107,7 +126,7 @@ export function getBreakUiStressRows(mode: BreakUiMode): SuburbStressRow[] | nul
         suppressed: false,
         suppressionReason: null,
         industrialQuarantined: true,
-        provenance: 'curated-baseline',
+        provenance: 'live-arcgis-valuation-roll',
       },
       {
         suburb: 'X',
@@ -124,7 +143,7 @@ export function getBreakUiStressRows(mode: BreakUiMode): SuburbStressRow[] | nul
         suppressed: false,
         suppressionReason: null,
         industrialQuarantined: false,
-        provenance: 'curated-baseline',
+        provenance: 'live-arcgis-valuation-roll',
       },
     ];
   }
@@ -143,7 +162,7 @@ export function getBreakUiStressRows(mode: BreakUiMode): SuburbStressRow[] | nul
     suppressed: false,
     suppressionReason: null,
     industrialQuarantined: false,
-    provenance: 'curated-baseline',
+    provenance: 'live-arcgis-valuation-roll',
   }));
 }
 
