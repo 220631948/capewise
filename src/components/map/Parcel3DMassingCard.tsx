@@ -119,32 +119,34 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   }, [feature]);
 
   const zoningCode = useMemo(() => {
-    return feature.zoning || 'SR1';
+    return (feature.zoning || '').trim();
   }, [feature.zoning]);
-
-  const bulkEnvelope = useMemo(() => {
-    return calculateStatutoryBulk({
-      parcelAreaM2: parcelAreaSqm,
-      zoningCode,
-      heightOption: heightMode
-    });
-  }, [parcelAreaSqm, zoningCode, heightMode]);
 
   const baseZoneParams = useMemo(() => {
     return getDmsZoningParams(zoningCode);
   }, [zoningCode]);
 
+  const bulkEnvelope = useMemo(() => {
+    if (!baseZoneParams) return null;
+    return calculateStatutoryBulk({
+      parcelAreaM2: parcelAreaSqm,
+      zoningCode: baseZoneParams.code,
+      heightOption: heightMode
+    });
+  }, [parcelAreaSqm, baseZoneParams, heightMode]);
+
   // Calculate statutory setback envelope & buildable footprint polygon
   const buildableFootprint = useMemo<BuildableFootprintResult | null>(() => {
+    if (!baseZoneParams) return null;
     const featAny = feature as unknown as Record<string, unknown>;
     const geom = featAny?.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
     if (!geom) return null;
     try {
-      return calculateBuildableFootprint(geom, zoningCode, parcelAreaSqm);
+      return calculateBuildableFootprint(geom, baseZoneParams.code, parcelAreaSqm);
     } catch {
       return null;
     }
-  }, [feature, zoningCode, parcelAreaSqm]);
+  }, [feature, baseZoneParams, parcelAreaSqm]);
 
   const handleToggleSetbacks = (apply: boolean) => {
     setInternalApplySetbacks(apply);
@@ -155,6 +157,36 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       })
     );
   };
+
+  if (!baseZoneParams || !bulkEnvelope) {
+    return (
+      <div
+        className={cn(
+          'p-4 rounded-xl border border-state-warning-border bg-elevated space-y-2',
+          className,
+        )}
+        data-testid="unmapped-zoning-massing-card"
+      >
+        <div className="flex items-center gap-2 text-state-warning">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <h3 className="font-bold text-sm">
+            3D Massing Envelope Unavailable — Unmapped Zoning
+          </h3>
+        </div>
+        <p className="text-xs text-fg-muted leading-relaxed">
+          Zoning designation{' '}
+          <span className="font-mono font-semibold text-fg-primary">
+            {zoningCode || 'Unspecified'}
+          </span>{' '}
+          is not codified in the City of Cape Town DMS 2015 schedule. Statutory bulk limits and 3D
+          extrusion geometry are withheld rather than substituting synthetic SR1 parameters.
+        </p>
+        <p className="text-[11px] text-fg-muted">
+          {DMS_STATUTORY_DISCLAIMER}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className={cn('space-y-4 text-surface-800', className)}>

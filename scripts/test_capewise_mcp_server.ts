@@ -203,10 +203,10 @@ async function runAllTests() {
   assert(env.parcelAreaM2 === 540, 'Parcel area is 540m²');
   assert(env.maxPermissibleHeightMeters === 10.0, 'SR1 max permissible height is 10.0m');
   assert(env.maxPermissibleHeightRoofMeters === 11.0, 'SR1 max height to roof is 11.0m');
-  assert(env.floorFactor === 1.0, 'SR1 floor factor is 1.0');
-  assert(env.gfaM2 === 540, 'GFA is 540m²');
-  assert(env.maxCoveragePercent === 50, 'SR1 max site coverage is 50%');
-  assert(env.maxCoverageFootprintM2 === 270, 'Max coverage footprint is 270m²');
+  assert(env.floorFactor === 0.83, 'SR1 540m² effective floor factor is 0.83 (450m² / 540m²)');
+  assert(env.gfaM2 === 450, 'GFA is 450m² (Item 22 >500-650m² band)');
+  assert(env.maxCoveragePercent === 60, 'SR1 540m² max site coverage is 60%');
+  assert(env.maxCoverageFootprintM2 === 324, 'Max coverage footprint is 324m²');
   assert(env.setbacks.streetMeters === 3.5, 'Street building line setback is 3.5m');
   assert(env.setbacks.commonBoundaryMeters === 1.5, 'Common boundary setback is 1.5m');
   assert(env.fillExtrusion.color === '#0e98d9', 'Fill extrusion color is brand cyan (#0e98d9)');

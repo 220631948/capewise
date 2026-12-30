@@ -92,11 +92,19 @@ describe('resolveExactDmsZoningParams', () => {
   });
 
   it('returns null for unmapped zoning codes instead of defaulting to SR1', () => {
-    for (const code of ['CO1', 'OS1', 'AG', 'TR1', 'N/A', '', 'Unknown']) {
+    for (const code of ['AG', 'TR1', 'RU', 'UT', 'RI', 'N/A', '', 'Unknown']) {
       assert.strictEqual(
         resolveExactDmsZoningParams(code),
         null,
         `expected ${code || '(empty)'} to return null`,
+      );
+    }
+
+    for (const code of ['CO1', 'CO2', 'OS1', 'OS2', 'OS3']) {
+      assert.strictEqual(
+        resolveExactDmsZoningParams(code)?.code,
+        code,
+        `expected canonical DMS zone ${code} to resolve`,
       );
     }
   });
@@ -130,7 +138,7 @@ describe('buildAIZoningPrompt & parseOverlayZones', () => {
     });
 
     assert.ok(prompt.length <= AI_ZONING_MAX_PROMPT_CHARS, 'prompt must stay under 8000-char server cap');
-    assert.ok(prompt.includes('General Industrial 1: Manufacturing & Logistics (GI1)'));
+    assert.ok(prompt.includes('General Industrial 1: General Industry (GI1)'));
     assert.ok(prompt.includes('Floor Factor**: 1.5'));
     assert.ok(prompt.includes('18 m wall plate'));
     assert.ok(prompt.includes('Heritage Protection Overlay (HPOZ); Scenic Drive Overlay'));
@@ -167,10 +175,10 @@ describe('buildDeterministicDmsFallback', () => {
       },
     });
 
-    assert.ok(gi1Fallback.includes('General Industrial 1: Manufacturing & Logistics (GI1)'));
+    assert.ok(gi1Fallback.includes('General Industrial 1: General Industry (GI1)'));
     assert.ok(gi1Fallback.includes('18.0 m wall plate'));
     assert.ok(gi1Fallback.includes('**Floor Factor (Bulk)**: 1.5'));
-    assert.ok(gi1Fallback.includes('Factory'));
+    assert.ok(gi1Fallback.includes('Industry'));
     assert.ok(gi1Fallback.includes('Airport Noise Contour'));
     assert.ok(
       !gi1Fallback.includes('18.0 m to 38.0 m'),
@@ -193,8 +201,8 @@ describe('buildDeterministicDmsFallback', () => {
     }
   });
 
-  it('fails closed with an explicit statutory verification notice for unmapped codes (CO1, OS1, AG, TR1)', () => {
-    for (const code of ['CO1', 'OS1', 'AG', 'TR1']) {
+  it('fails closed with an explicit statutory verification notice for unmapped codes (AG, TR1, RU, UT, RI)', () => {
+    for (const code of ['AG', 'TR1', 'RU', 'UT', 'RI']) {
       const output = buildDeterministicDmsFallback({
         zoningCode: code,
         zoningCategory: 'Special / Other',
@@ -329,7 +337,7 @@ describe('AIZoningPanel component lifecycle', () => {
     }
   });
 
-  it('renders deterministic DMS fallback on HTTP 429 quota exhaustion and fails closed for CO1', async () => {
+  it('renders deterministic DMS fallback on HTTP 429 quota exhaustion and fails closed for AG', async () => {
     const env = setupJsdom();
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(env.container);
@@ -354,17 +362,17 @@ describe('AIZoningPanel component lifecycle', () => {
       });
 
       assert.ok(
-        env.container.textContent?.includes('General Industrial 1: Manufacturing & Logistics (GI1)'),
+        env.container.textContent?.includes('General Industrial 1: General Industry (GI1)'),
         'must render GI1 statutory fallback on quota exhaustion',
       );
 
       await act(async () => {
         root.render(
           React.createElement(AIZoningPanel, {
-            zoningCode: 'CO1',
-            zoningCategory: 'Community',
-            municipality: 'Athlone',
-            parcelData: { id: 'erf-co1', erfNumber: '888', properties: { SHAPE_Area: 2000 } },
+            zoningCode: 'AG',
+            zoningCategory: 'Agricultural',
+            municipality: 'Philippi',
+            parcelData: { id: 'erf-ag', erfNumber: '888', properties: { SHAPE_Area: 2000 } },
           }),
         );
         await flushMicrotasks();
@@ -372,7 +380,7 @@ describe('AIZoningPanel component lifecycle', () => {
 
       assert.ok(
         env.container.textContent?.includes('Statutory Verification Required — Unmapped Zoning Code'),
-        'must render fail-closed unmapped notice for CO1 on quota exhaustion',
+        'must render fail-closed unmapped notice for AG on quota exhaustion',
       );
     } finally {
       geminiService.generateText = originalGenerateText;

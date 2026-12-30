@@ -819,17 +819,18 @@ async function main(): Promise<void> {
 
   // 28. DMS 2015 Statutory Development Rights Envelope calculation
   await check('zoning/dms2015-statutory-development-envelope', () => {
-    // SR1 (540m2 - Retreat Road fixture)
+    // SR1 (540m2 - Retreat Road fixture, Item 22 >500-650m² band)
     const sr1Params = getDmsZoningParams('SR1');
+    assert.ok(sr1Params, 'SR1 must resolve from canonical DMS schedule');
     const sr1Bulk = calculateStatutoryBulk({ parcelAreaM2: 540, zoningCode: 'SR1' });
-    assert.equal(sr1Bulk.floorFactor, 1.0);
+    assert.equal(sr1Bulk.floorFactor, 0.83);
     assert.equal(sr1Bulk.maxPermissibleHeightMeters, 10.0);
-    assert.equal(sr1Bulk.maxCoveragePercent, 50);
-    assert.equal(sr1Bulk.gfaM2, 540);
-    assert.equal(sr1Bulk.maxCoverageFootprintM2, 270);
+    assert.equal(sr1Bulk.maxCoveragePercent, 60);
+    assert.equal(sr1Bulk.gfaM2, 450);
+    assert.equal(sr1Bulk.maxCoverageFootprintM2, 324);
     assert.equal(sr1Params.category, 'Single Residential');
     assert.equal(sr1Params.setbacks.streetMeters, 3.5);
-    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 1.5);
+    assert.equal(sr1Bulk.setbacks.commonBoundaryMeters, 1.5);
     assert.ok(sr1Params.primaryUses.includes('Dwelling house'));
 
     // SR1 statutory 1500m² GFA cap on large parcel (2400m²)
@@ -840,6 +841,7 @@ async function main(): Promise<void> {
 
     // GB1 / General Business (1200m2)
     const gb1Params = getDmsZoningParams('GB1');
+    assert.ok(gb1Params, 'GB1 must resolve from canonical DMS schedule');
     const gb1Bulk = calculateStatutoryBulk({ parcelAreaM2: 1200, zoningCode: 'GB1' });
     assert.equal(gb1Bulk.floorFactor, 1.5);
     assert.equal(gb1Bulk.maxPermissibleHeightMeters, 15.0);
@@ -850,11 +852,12 @@ async function main(): Promise<void> {
 
     // GI1 / General Industrial (3000m2)
     const gi1Params = getDmsZoningParams('GI1');
+    assert.ok(gi1Params, 'GI1 must resolve from canonical DMS schedule');
     const gi1Bulk = calculateStatutoryBulk({ parcelAreaM2: 3000, zoningCode: 'GI1' });
     assert.equal(gi1Bulk.floorFactor, 1.5);
     assert.equal(gi1Bulk.maxPermissibleHeightMeters, 18.0);
     assert.equal(gi1Bulk.maxCoveragePercent, 75);
-    assert.ok(gi1Params.primaryUses.includes('Factory'));
+    assert.ok(gi1Params.primaryUses.includes('Industry'));
     assert.ok(gi1Params.primaryUses.includes('Warehouse'));
   });
 

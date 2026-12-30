@@ -62,6 +62,11 @@ import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import buffer from '@turf/buffer';
 import area from '@turf/area';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
+import {
+  dmsScheduleRepository,
+  DMS_SCHEDULE_VERSION,
+  type DmsZoneRules,
+} from './permitwise/DmsScheduleRepository';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -88,6 +93,19 @@ export class ZoningEnvelopeGeometryError extends Error {
   constructor(message: string = 'ZoningEnvelopeGeometryError: Invalid or corrupted parcel geometry.') {
     super(message);
     this.name = 'ZoningEnvelopeGeometryError';
+  }
+}
+
+export class UnmappedZoningCodeError extends Error {
+  readonly code: string = 'unmapped-zoning-code';
+  readonly zoningCode: string;
+  constructor(zoningCode: string, message?: string) {
+    super(
+      message ??
+        `UnmappedZoningCodeError: Zoning code "${zoningCode || 'UNSPECIFIED'}" is missing or not codified in the CoCT DMS 2015 schedule (${DMS_SCHEDULE_VERSION}).`
+    );
+    this.name = 'UnmappedZoningCodeError';
+    this.zoningCode = zoningCode;
   }
 }
 
@@ -121,6 +139,8 @@ export interface DmsBaseZoneParams {
   category: DmsZoneCategory;
   baseZone: string;
   schemeName: string;
+  bylawSection: string;
+  dmsScheduleVersion: string;
   maxPermissibleHeightMeters: number; // Wall plate / base height limit
   maxPermissibleHeightRoofMeters: number; // Top of roof / structure limit
   floorFactor: number; // Permissible floor factor (FAR)
@@ -132,6 +152,7 @@ export interface DmsBaseZoneParams {
   primaryUses: string[];
   additionalUses?: string[];
   consentUses: string[];
+  permitsResidentialDwellings: boolean;
 }
 
 export interface StatutoryBulkEnvelope {
@@ -139,6 +160,8 @@ export interface StatutoryBulkEnvelope {
   zoningName: string;
   baseZone: string;
   schemeName: string;
+  bylawSection: string;
+  dmsScheduleVersion: string;
   parcelAreaM2: number;
   maxPermissibleHeightMeters: number;
   maxPermissibleHeightRoofMeters: number;
@@ -192,555 +215,76 @@ export interface BuildableFootprintResult {
 export const DMS_STATUTORY_DISCLAIMER =
   'Statutory advisory notice: Figures are simulated in accordance with the City of Cape Town Development Management Scheme (DMS). Formal development rights, departures, and overlays must be confirmed via Section 13 zoning certificates issued by the City of Cape Town.';
 
-export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
-  // --- Single Residential Zones ---
-  SR1: {
-    code: 'SR1',
-    name: 'Single Residential 1: Conventional Housing',
-    category: 'Single Residential',
-    baseZone: 'Single Residential (SR1)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 10.0,
-    maxPermissibleHeightRoofMeters: 11.0,
-    floorFactor: 1.0,
-    maxFloorSpaceCapM2: 1500, // Statutory DMS cap: 1500 m² maximum floor space
-    maxCoveragePercent: 50,
-    setbacks: {
-      street: '3.5m (garages 5.0m)',
-      streetMeters: 3.5,
-      commonBoundary: '1.5m (0m on 1 boundary for plot < 350m²)',
-      commonBoundaryMeters: 1.5,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.3,
-    estimatedStoreys: 3,
-    primaryUses: ['Dwelling house', 'Private road', 'Home occupation', 'Open space'],
-    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home child care'],
-    consentUses: ['Crèche / Day care', 'Place of instruction', 'Guest house', 'House shop', 'Place of worship'],
-  },
-  SR2: {
-    code: 'SR2',
-    name: 'Single Residential 2: Incremental Housing',
-    category: 'Single Residential',
-    baseZone: 'Single Residential (SR2)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 8.0,
-    maxPermissibleHeightRoofMeters: 9.0,
-    floorFactor: 1.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '1.0m',
-      streetMeters: 1.0,
-      commonBoundary: '0.0m on 1 boundary, 1.0m on second',
-      commonBoundaryMeters: 1.0,
-      rear: '1.5m',
-      rearMeters: 1.5,
-    },
-    typicalStoreyHeightMeters: 3.2,
-    estimatedStoreys: 2,
-    primaryUses: ['Dwelling house', 'Shelter', 'Second dwelling', 'Home occupation'],
-    consentUses: ['Place of instruction', 'House shop', 'Place of worship', 'Community facility'],
-  },
+function mapScheduleCategory(rules: DmsZoneRules): DmsZoneCategory {
+  if (rules.code.startsWith('SR')) return 'Single Residential';
+  if (rules.code.startsWith('GR')) return 'General Residential';
+  if (rules.code.startsWith('LB')) return 'Local Business';
+  if (rules.code.startsWith('GB')) return 'General Business';
+  if (rules.code.startsWith('MU')) return 'Mixed Use';
+  if (rules.code.startsWith('GI')) return 'General Industrial';
+  if (rules.code.startsWith('CO')) return 'Community';
+  if (rules.code.startsWith('OS')) return 'Open Space';
+  return 'Other';
+}
 
-  // --- General Residential Zones ---
-  GR1: {
-    code: 'GR1',
-    name: 'General Residential 1: Group Housing',
-    category: 'General Residential',
-    baseZone: 'General Residential (GR1)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 10.0,
-    maxPermissibleHeightRoofMeters: 11.0,
-    floorFactor: 0.7,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 50,
-    setbacks: {
-      street: '3.0m',
-      streetMeters: 3.0,
-      commonBoundary: '3.0m perimeter setback',
-      commonBoundaryMeters: 3.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.3,
-    estimatedStoreys: 3,
-    primaryUses: ['Group housing', 'Dwelling houses', 'Second dwellings'],
-    consentUses: ['Boarding house', 'Day care centre', 'Place of instruction'],
-  },
-  GR2: {
-    code: 'GR2',
-    name: 'General Residential 2: Low-Density Apartments',
-    category: 'General Residential',
-    baseZone: 'General Residential (GR2)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 15.0,
-    maxPermissibleHeightRoofMeters: 15.0,
-    floorFactor: 1.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 60,
-    setbacks: {
-      street: '4.5m',
-      streetMeters: 4.5,
-      commonBoundary: '4.5m or H/2 (min 3.0m)',
-      commonBoundaryMeters: 4.5,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.3,
-    estimatedStoreys: 4,
-    primaryUses: ['Flats / Apartments', 'Group housing', 'Boarding house', 'Residential building'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Institution', 'Place of instruction', 'Medical consulting rooms'],
-  },
-  GR3: {
-    code: 'GR3',
-    name: 'General Residential 3: Medium-Density Flats',
-    category: 'General Residential',
-    baseZone: 'General Residential (GR3)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 15.0,
-    maxPermissibleHeightRoofMeters: 15.0,
-    floorFactor: 1.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 60,
-    setbacks: {
-      street: '4.5m',
-      streetMeters: 4.5,
-      commonBoundary: '4.5m',
-      commonBoundaryMeters: 4.5,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.3,
-    estimatedStoreys: 4,
-    primaryUses: ['Block of flats', 'Boarding house', 'Dwelling house'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Hotel', 'Institution', 'Place of instruction'],
-  },
-  GR4: {
-    code: 'GR4',
-    name: 'General Residential 4: High-Density Flats',
-    category: 'General Residential',
-    baseZone: 'General Residential (GR4)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 24.0,
-    maxPermissibleHeightRoofMeters: 24.0,
-    floorFactor: 1.5,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 60,
-    setbacks: {
-      street: '4.5m',
-      streetMeters: 4.5,
-      commonBoundary: '4.5m',
-      commonBoundaryMeters: 4.5,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 7,
-    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility', 'Restaurant ancillary to hotel'],
-  },
-  GR5: {
-    code: 'GR5',
-    name: 'General Residential 5: High-Rise Residential',
-    category: 'General Residential',
-    baseZone: 'General Residential (GR5)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 25.0,
-    maxPermissibleHeightRoofMeters: 30.0,
-    floorFactor: 2.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 60,
-    setbacks: {
-      street: '4.5m',
-      streetMeters: 4.5,
-      commonBoundary: '4.5m',
-      commonBoundaryMeters: 4.5,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 8,
-    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility'],
-  },
-  GR6: {
-    code: 'GR6',
-    name: 'General Residential 6: Maximum Density Flats',
-    category: 'General Residential',
-    baseZone: 'General Residential (GR6)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 35.0,
-    maxPermissibleHeightRoofMeters: 35.0,
-    floorFactor: 2.5,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 60,
-    setbacks: {
-      street: '4.5m',
-      streetMeters: 4.5,
-      commonBoundary: '4.5m',
-      commonBoundaryMeters: 4.5,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 10,
-    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility'],
-  },
+function formatSetbacks(streetM: number, commonM: number, rearM: number): DmsSetbacks {
+  return {
+    street: `${streetM.toFixed(1)}m`,
+    streetMeters: streetM,
+    commonBoundary: `${commonM.toFixed(1)}m`,
+    commonBoundaryMeters: commonM,
+    rear: `${rearM.toFixed(1)}m`,
+    rearMeters: rearM,
+  };
+}
 
-  // --- Local Business Zones ---
-  LB1: {
-    code: 'LB1',
-    name: 'Local Business 1: Intermediate Business',
-    category: 'Local Business',
-    baseZone: 'Local Business (LB1)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 10.0,
-    maxPermissibleHeightRoofMeters: 11.0,
-    floorFactor: 1.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '3.5m',
-      streetMeters: 3.5,
-      commonBoundary: '3.0m',
-      commonBoundaryMeters: 3.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.3,
-    estimatedStoreys: 3,
-    primaryUses: ['Office', 'Dwelling house', 'Boarding house', 'Flats', 'Open space'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Business premises', 'Restaurant', 'Place of instruction'],
-  },
-  LB2: {
-    code: 'LB2',
-    name: 'Local Business 2: Local Business',
-    category: 'Local Business',
-    baseZone: 'Local Business (LB2)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 12.0,
-    maxPermissibleHeightRoofMeters: 13.0,
-    floorFactor: 1.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 10m height, then 3.0m',
-      commonBoundaryMeters: 0.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 3,
-    primaryUses: ['Shop', 'Office', 'Dwelling house', 'Second dwelling', 'Boarding house', 'Flats', 'Open space'],
-    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
-    consentUses: ['Guest house', 'Restaurant', 'Place of instruction', 'Place of assembly'],
-  },
+function adaptZoneRulesToBaseParams(rules: DmsZoneRules): DmsBaseZoneParams {
+  const category = mapScheduleCategory(rules);
+  const maxHeightM = rules.maxHeightM ?? 10.0;
+  const maxHeightRoofM = Math.max(maxHeightM, rules.maxHeightRoofM ?? maxHeightM);
+  const typicalStoreyHeightM = rules.typicalStoreyHeightM ?? 3.5;
+  const streetM = rules.streetSetbackM ?? 0.0;
+  const commonM = rules.commonSetbackM ?? 0.0;
+  const rearM = rules.rearSetbackM ?? commonM;
 
-  // --- General Business Zones ---
-  GB1: {
-    code: 'GB1',
-    name: 'General Business 1: Mixed Commercial & Retail',
-    category: 'General Business',
-    baseZone: 'General Business (GB1)',
+  return Object.freeze({
+    code: rules.code,
+    name: rules.name,
+    category,
+    baseZone: `${category} (${rules.code})`,
     schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 15.0,
-    maxPermissibleHeightRoofMeters: 15.0,
-    floorFactor: 1.5,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m (active retail edge)',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 10m height, then 3.0m',
-      commonBoundaryMeters: 0.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 4,
-    primaryUses: ['Business premises', 'Retail shops', 'Offices', 'Flats above ground floor', 'Restaurant'],
-    consentUses: ['Place of entertainment', 'Service station', 'Place of assembly'],
-  },
-  GB2: {
-    code: 'GB2',
-    name: 'General Business 2: Commercial Spine',
-    category: 'General Business',
-    baseZone: 'General Business (GB2)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 15.0,
-    maxPermissibleHeightRoofMeters: 15.0,
-    floorFactor: 2.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 10m height, then 3.0m',
-      commonBoundaryMeters: 0.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 4,
-    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Flats', 'Hotel', 'Guest house'],
-    consentUses: ['Place of entertainment', 'Service station'],
-  },
-  GB3: {
-    code: 'GB3',
-    name: 'General Business 3: Commercial Hub',
-    category: 'General Business',
-    baseZone: 'General Business (GB3)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 25.0,
-    maxPermissibleHeightRoofMeters: 25.0,
-    floorFactor: 3.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 12m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 7,
-    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Hotel', 'Flats', 'Medical center'],
-    consentUses: ['Nightclub', 'Drive-through restaurant'],
-  },
-  GB4: {
-    code: 'GB4',
-    name: 'General Business 4: Regional Centre',
-    category: 'General Business',
-    baseZone: 'General Business (GB4)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 25.0,
-    maxPermissibleHeightRoofMeters: 25.0,
-    floorFactor: 4.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 12m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 7,
-    primaryUses: ['Offices', 'Business premises', 'Hotel', 'Retail centre', 'Flats'],
-    consentUses: ['Place of assembly', 'Service station'],
-  },
-  GB5: {
-    code: 'GB5',
-    name: 'General Business 5: High-Density Node',
-    category: 'General Business',
-    baseZone: 'General Business (GB5)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 38.0,
-    maxPermissibleHeightRoofMeters: 38.0,
-    floorFactor: 5.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 15m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 11,
-    primaryUses: ['Offices', 'Commercial tower', 'Hotel', 'High-density residential'],
-    consentUses: ['Place of entertainment', 'Helipad'],
-  },
-  GB6: {
-    code: 'GB6',
-    name: 'General Business 6: Central Core Corridor',
-    category: 'General Business',
-    baseZone: 'General Business (GB6)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 45.0,
-    maxPermissibleHeightRoofMeters: 45.0,
-    floorFactor: 6.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 15m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 13,
-    primaryUses: ['Commercial skyscraper', 'Corporate headquarters', 'Hotel', 'Mixed residential'],
-    consentUses: ['Helistop', 'Nightclub'],
-  },
-  GB7: {
-    code: 'GB7',
-    name: 'General Business 7: Metropolitan CBD Core',
-    category: 'General Business',
-    baseZone: 'General Business (GB7)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 60.0,
-    maxPermissibleHeightRoofMeters: 60.0,
-    floorFactor: 12.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 100,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 15m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.5,
-    estimatedStoreys: 17,
-    primaryUses: ['Major corporate high-rise', 'Department store', 'Financial exchange', 'Hotel', 'Apartments'],
-    consentUses: ['Helistop', 'Casino / gaming centre'],
-  },
+    bylawSection: rules.bylawSection ?? 'CoCT DMS 2015',
+    dmsScheduleVersion: DMS_SCHEDULE_VERSION,
+    maxPermissibleHeightMeters: maxHeightM,
+    maxPermissibleHeightRoofMeters: maxHeightRoofM,
+    floorFactor: rules.maxFloorFactor ?? 0,
+    maxFloorSpaceCapM2: rules.code === 'SR1' ? 1500 : null,
+    maxCoveragePercent: rules.maxCoveragePct ?? 0,
+    setbacks: Object.freeze(formatSetbacks(streetM, commonM, rearM)),
+    typicalStoreyHeightMeters: typicalStoreyHeightM,
+    estimatedStoreys: Math.max(1, Math.round(maxHeightM / typicalStoreyHeightM)),
+    primaryUses: Object.freeze(rules.primaryUses.map((u) => u.useName)) as string[],
+    additionalUses: Object.freeze(rules.additionalUses.map((u) => u.useName)) as string[],
+    consentUses: Object.freeze(rules.consentUses.map((u) => u.useName)) as string[],
+    permitsResidentialDwellings: Boolean(rules.permitsResidentialDwellings),
+  });
+}
 
-  // --- Mixed Use Zones ---
-  MU1: {
-    code: 'MU1',
-    name: 'Mixed Use 1: Intermediate Activity Spine',
-    category: 'Mixed Use',
-    baseZone: 'Mixed Use (MU1)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 15.0,
-    maxPermissibleHeightRoofMeters: 15.0,
-    floorFactor: 1.5,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 10m height, then 3.0m',
-      commonBoundaryMeters: 0.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 4,
-    primaryUses: ['Offices', 'Shops', 'Flats', 'Restaurants', 'Medical consulting', 'Artist studio'],
-    consentUses: ['Light industrial', 'Place of instruction', 'Service station'],
-  },
-  MU2: {
-    code: 'MU2',
-    name: 'Mixed Use 2: Main Urban Activity Corridor',
-    category: 'Mixed Use',
-    baseZone: 'Mixed Use (MU2)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 25.0,
-    maxPermissibleHeightRoofMeters: 25.0,
-    floorFactor: 2.5,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 12m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 7,
-    primaryUses: ['Offices', 'Shops', 'Flats', 'Hotel', 'Medical clinic', 'Institutions'],
-    consentUses: ['Light industrial', 'Place of assembly', 'Service station'],
-  },
-  MU3: {
-    code: 'MU3',
-    name: 'Mixed Use 3: Major Metropolitan Spine',
-    category: 'Mixed Use',
-    baseZone: 'Mixed Use (MU3)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 38.0,
-    maxPermissibleHeightRoofMeters: 38.0,
-    floorFactor: 4.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '0.0m',
-      streetMeters: 0.0,
-      commonBoundary: '0.0m up to 15m height, then 4.5m',
-      commonBoundaryMeters: 0.0,
-      rear: '4.5m',
-      rearMeters: 4.5,
-    },
-    typicalStoreyHeightMeters: 3.4,
-    estimatedStoreys: 11,
-    primaryUses: ['High-density mixed offices', 'Retail', 'Residential apartments', 'Hotel'],
-    consentUses: ['Place of entertainment', 'Helistop'],
-  },
+function buildDmsZoningDatabase(): Readonly<Record<string, DmsBaseZoneParams>> {
+  const allZones = dmsScheduleRepository.getAllZones();
+  const adapted: Record<string, DmsBaseZoneParams> = {};
+  for (const [code, rules] of Object.entries(allZones)) {
+    adapted[code] = adaptZoneRulesToBaseParams(rules);
+  }
+  return Object.freeze(adapted);
+}
 
-  // --- General Industrial Zones ---
-  GI1: {
-    code: 'GI1',
-    name: 'General Industrial 1: Manufacturing & Logistics',
-    category: 'General Industrial',
-    baseZone: 'General Industrial (GI1)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 18.0,
-    maxPermissibleHeightRoofMeters: 18.0,
-    floorFactor: 1.5,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '5.0m',
-      streetMeters: 5.0,
-      commonBoundary: '3.0m',
-      commonBoundaryMeters: 3.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 4.5,
-    estimatedStoreys: 4,
-    primaryUses: ['Factory', 'Warehouse', 'Industrial hive', 'Motor repair garage', 'Transport depot'],
-    consentUses: ['Scrap yard', 'Abattoir', 'Service station', 'Container yard'],
-  },
-  GI2: {
-    code: 'GI2',
-    name: 'General Industrial 2: Heavy Industry & Processing',
-    category: 'General Industrial',
-    baseZone: 'General Industrial (GI2)',
-    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
-    maxPermissibleHeightMeters: 25.0,
-    maxPermissibleHeightRoofMeters: 25.0,
-    floorFactor: 2.0,
-    maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 75,
-    setbacks: {
-      street: '5.0m',
-      streetMeters: 5.0,
-      commonBoundary: '3.0m',
-      commonBoundaryMeters: 3.0,
-      rear: '3.0m',
-      rearMeters: 3.0,
-    },
-    typicalStoreyHeightMeters: 4.5,
-    estimatedStoreys: 5,
-    primaryUses: ['Heavy manufacturing', 'Noxious industrial', 'Chemical processing', 'Abattoir'],
-    consentUses: ['Hazardous storage', 'Recycling plant'],
-  },
-};
+/**
+ * Authoritative 27-zone CoCT DMS 2015 base parameters projected directly
+ * from the schema-validated, frozen DmsScheduleRepository (zero hardcoded tables).
+ */
+export const DMS_ZONING_DATABASE: Readonly<Record<string, DmsBaseZoneParams>> =
+  buildDmsZoningDatabase();
 
 // ============================================================================
 // RESOLVER & ENGINE FUNCTIONS
@@ -782,20 +326,27 @@ const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; 
   { code: 'MU3', pattern: /\bMIXED[\s-]+USE\s+3\b/i },
   { code: 'GI1', pattern: /\bGENERAL\s+INDUSTRIAL\s+1\b/i },
   { code: 'GI2', pattern: /\bGENERAL\s+INDUSTRIAL\s+2\b/i },
+  { code: 'LB1', pattern: /\bLOCAL\s+BUSINESS\s+1\b/i },
+  { code: 'LB2', pattern: /\bLOCAL\s+BUSINESS\s+2\b/i },
+  { code: 'OS1', pattern: /\bOPEN\s+SPACE\s+1\b/i },
+  { code: 'OS2', pattern: /\bOPEN\s+SPACE\s+2\b/i },
+  { code: 'OS3', pattern: /\bOPEN\s+SPACE\s+3\b/i },
+  { code: 'CO1', pattern: /\bCOMMUNITY\s+1\b/i },
+  { code: 'CO2', pattern: /\bCOMMUNITY\s+2\b/i },
 ];
 
 // Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
-const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();
 const EXACT_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams | null>();
 const MAX_LOOKUP_CACHE_SIZE = 500;
 
 /**
  * Resolves statutory DMS 2015 parameters ONLY when the raw zoning code or label
- * explicitly matches a codified entry in `DMS_ZONING_DATABASE` (SR1-SR2, GR1-GR6,
- * GB1-GB7, MU1-MU3, GI1-GI2). Returns `null` for unmapped codes (e.g. CO1, OS1,
- * AG, TR1) instead of silently defaulting to SR1.
+ * explicitly matches a codified entry in the 27-zone `DmsScheduleRepository`
+ * (SR1-SR2, GR1-GR6, GB1-GB7, MU1-MU3, GI1-GI2, LB1-LB2, OS1-OS3, CO1-CO2,
+ * plus spatial aliases R1 -> SR1, R2 -> SR2). Returns `null` for missing or
+ * unmapped codes (e.g. AG, TR1, RU, UT, RI) instead of silently defaulting to SR1.
  */
-export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+export function resolveExactDmsZoningParams(zoningRaw?: string | null): DmsBaseZoneParams | null {
   if (!zoningRaw || typeof zoningRaw !== 'string') {
     return null;
   }
@@ -811,9 +362,10 @@ export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZonePara
 
   let matched: DmsBaseZoneParams | null = null;
 
-  // 1. Direct exact key lookup (e.g. "SR1", "GI1", "GR2")
-  if (DMS_ZONING_DATABASE[raw]) {
-    matched = DMS_ZONING_DATABASE[raw];
+  // 1. Direct lookup via DmsScheduleRepository (handles exact keys + spatial aliases R1/R2)
+  const directRules = dmsScheduleRepository.getZoneRules(raw);
+  if (directRules && DMS_ZONING_DATABASE[directRules.code]) {
+    matched = DMS_ZONING_DATABASE[directRules.code];
   }
 
   // 2. Standalone codified zone token inside a label (e.g. "General Industrial 1 (GI1)")
@@ -826,9 +378,9 @@ export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZonePara
     }
   }
 
-  // 3. Hyphen/space separated codified token (e.g. "SR-1", "GI 1", "GB-5")
+  // 3. Hyphen/space separated codified token (e.g. "SR-1", "GI 1", "GB-5", "CO-1", "OS 2", "LB-1")
   if (!matched) {
-    const compactMatch = raw.match(/(?:^|[^A-Z0-9])(SR|GR|GB|MU|GI)[\s-]([1-7])(?:[^A-Z0-9]|$)/);
+    const compactMatch = raw.match(/(?:^|[^A-Z0-9])(SR|GR|GB|MU|GI|LB|OS|CO)[\s-]([1-7])(?:[^A-Z0-9]|$)/);
     if (compactMatch) {
       const candidate = `${compactMatch[1]}${compactMatch[2]}`;
       if (DMS_ZONING_DATABASE[candidate]) {
@@ -837,7 +389,7 @@ export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZonePara
     }
   }
 
-  // 4. Full codified zone designation name (e.g. "Single Residential 2", "General Industrial 1")
+  // 4. Full codified zone designation name (e.g. "Single Residential 2", "Community 1", "Open Space 2")
   if (!matched) {
     for (const { code, pattern } of EXACT_ZONE_NAME_PATTERNS) {
       if (pattern.test(raw)) {
@@ -862,73 +414,24 @@ export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZonePara
  * Alias for `resolveExactDmsZoningParams` performing an exact-match lookup
  * against `DMS_ZONING_DATABASE` without falling back to SR1.
  */
-export function findExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+export function findExactDmsZoningParams(zoningRaw?: string | null): DmsBaseZoneParams | null {
   return resolveExactDmsZoningParams(zoningRaw);
 }
 
 /**
- * Resolves statutory DMS parameters from any raw zoning code or descriptive string.
- * Optimized with pre-compiled RegExps and a lookup cache (>20x throughput improvement).
+ * Resolves statutory DMS 2015 parameters from a zoning code or canonical designation
+ * via `DmsScheduleRepository`. Fails closed by returning `null` when the zoning code
+ * is missing or unrecognized (never coerces unmapped codes to SR1).
  */
-export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
-  if (!zoningRaw) {
-    return DMS_ZONING_DATABASE.SR1;
-  }
-
-  const raw = zoningRaw.toUpperCase().trim();
-
-  // 0. High-performance cache lookup
-  const cached = DYNAMIC_ZONING_LOOKUP_CACHE.get(raw);
-  if (cached) {
-    return cached;
-  }
-
-  // 1. Direct code lookup (exact key)
-  if (DMS_ZONING_DATABASE[raw]) {
-    if (DYNAMIC_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
-      const firstKey = DYNAMIC_ZONING_LOOKUP_CACHE.keys().next().value;
-      if (firstKey !== undefined) DYNAMIC_ZONING_LOOKUP_CACHE.delete(firstKey);
-    }
-    DYNAMIC_ZONING_LOOKUP_CACHE.set(raw, DMS_ZONING_DATABASE[raw]);
-    return DMS_ZONING_DATABASE[raw];
-  }
-
-  let resolvedParams: DmsBaseZoneParams | undefined;
-
-  // 2. Exact token matches or prefix matches using pre-compiled regexes
-  for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
-    if (regex.test(raw)) {
-      resolvedParams = DMS_ZONING_DATABASE[k];
-      break;
-    }
-  }
-
-  if (!resolvedParams) {
-    // 3. Fallback category keyword checks
-    if (raw.includes('BUSINESS 7') || raw.includes('GB7')) resolvedParams = DMS_ZONING_DATABASE.GB7;
-    else if (raw.includes('BUSINESS 1') || raw.includes('GB1') || raw.includes('COMMERCIAL') || raw.includes('RETAIL')) resolvedParams = DMS_ZONING_DATABASE.GB1;
-    else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
-    else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;
-    else if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) resolvedParams = DMS_ZONING_DATABASE.GR2;
-    else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) resolvedParams = DMS_ZONING_DATABASE.GI1;
-    else if (raw.includes('INCREMENTAL') || raw.includes('SR2')) resolvedParams = DMS_ZONING_DATABASE.SR2;
-    else resolvedParams = DMS_ZONING_DATABASE.SR1;
-  }
-
-  // Store in cache (maintain maximum size limit)
-  if (DYNAMIC_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
-    const firstKey = DYNAMIC_ZONING_LOOKUP_CACHE.keys().next().value;
-    if (firstKey !== undefined) {
-      DYNAMIC_ZONING_LOOKUP_CACHE.delete(firstKey);
-    }
-  }
-  DYNAMIC_ZONING_LOOKUP_CACHE.set(raw, resolvedParams);
-
-  return resolvedParams;
+export function getDmsZoningParams(zoningRaw?: string | null): DmsBaseZoneParams | null {
+  return resolveExactDmsZoningParams(zoningRaw);
 }
 
 /**
- * Calculates statutory bulk metrics for a parcel of given land area and zoning code.
+ * Calculates statutory bulk metrics for a parcel of given land area and zoning code
+ * via `DmsScheduleRepository.resolveEnvelope`, including all 27 canonical DMS 2015
+ * zones and all 7 area-tiered SR1 Item 22 bands.
+ * Throws `UnmappedZoningCodeError` when the zoning code is missing or unmapped.
  */
 export function calculateStatutoryBulk(options: {
   parcelAreaM2: number;
@@ -942,22 +445,33 @@ export function calculateStatutoryBulk(options: {
   }
 
   const params = getDmsZoningParams(zoningCode);
-  const uncappedGfa = Number((parcelAreaM2 * params.floorFactor).toFixed(2));
+  if (!params) {
+    throw new UnmappedZoningCodeError(String(zoningCode ?? ''));
+  }
 
-  // Enforce statutory caps (e.g. SR1 1500m² cap)
-  const isFloorSpaceCapped = params.maxFloorSpaceCapM2 !== null && uncappedGfa > params.maxFloorSpaceCapM2;
-  const gfaM2 = isFloorSpaceCapped && params.maxFloorSpaceCapM2 !== null
-    ? params.maxFloorSpaceCapM2
-    : uncappedGfa;
+  const envelope = dmsScheduleRepository.resolveEnvelope(params.code, parcelAreaM2);
+  if (!envelope) {
+    throw new UnmappedZoningCodeError(String(zoningCode ?? ''));
+  }
 
-  const maxCoverageFootprintM2 = Number((parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2));
+  const uncappedGfa =
+    params.code === 'SR1'
+      ? Number((parcelAreaM2 * params.floorFactor).toFixed(2))
+      : Number((parcelAreaM2 * envelope.floorFactor).toFixed(2));
+
+  const maxFloorSpaceCapM2 = envelope.maxFloorSpaceCapM2;
+  const isFloorSpaceCapped =
+    maxFloorSpaceCapM2 !== null && uncappedGfa > maxFloorSpaceCapM2;
+
+  const gfaM2 = Math.round(envelope.permissibleGfaSqm);
+  const maxCoverageFootprintM2 = Math.round(envelope.maxCoverageSqm);
   const activeHeight = heightOption === 'roof'
-    ? params.maxPermissibleHeightRoofMeters
-    : params.maxPermissibleHeightMeters;
+    ? envelope.maxHeightRoofMeters
+    : envelope.maxHeightMeters;
 
   const estimatedStoreys = Math.max(
     1,
-    Math.round(activeHeight / (params.typicalStoreyHeightMeters || 3.3))
+    Math.round(activeHeight / (envelope.typicalStoreyHeightM || params.typicalStoreyHeightMeters || 3.3))
   );
 
   return {
@@ -965,18 +479,24 @@ export function calculateStatutoryBulk(options: {
     zoningName: params.name,
     baseZone: params.baseZone,
     schemeName: params.schemeName,
+    bylawSection: envelope.bylawSection,
+    dmsScheduleVersion: envelope.scheduleVersion,
     parcelAreaM2: Math.round(parcelAreaM2),
-    maxPermissibleHeightMeters: params.maxPermissibleHeightMeters,
-    maxPermissibleHeightRoofMeters: params.maxPermissibleHeightRoofMeters,
-    floorFactor: params.floorFactor,
+    maxPermissibleHeightMeters: envelope.maxHeightMeters,
+    maxPermissibleHeightRoofMeters: envelope.maxHeightRoofMeters,
+    floorFactor: envelope.floorFactor,
     uncappedGfaM2: uncappedGfa,
-    gfaM2: Math.round(gfaM2),
+    gfaM2,
     isFloorSpaceCapped,
-    maxFloorSpaceCapM2: params.maxFloorSpaceCapM2,
-    maxCoveragePercent: params.maxCoveragePercent,
-    maxCoverageFootprintM2: Math.round(maxCoverageFootprintM2),
+    maxFloorSpaceCapM2,
+    maxCoveragePercent: envelope.coveragePct,
+    maxCoverageFootprintM2,
     estimatedStoreys,
-    setbacks: params.setbacks,
+    setbacks: formatSetbacks(
+      envelope.streetSetbackM,
+      envelope.commonSetbackM,
+      envelope.rearSetbackM,
+    ),
     statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
   };
 }
@@ -1105,7 +625,11 @@ export interface ParcelEnvelopeInput {
 export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): ZoningEnvelopeFeature {
   const cleanGeometry = assertValidGeometry(parcel.geometry);
   const areaSqm = parcel.areaSqm && parcel.areaSqm > 0 ? parcel.areaSqm : 500;
-  const zoningCode = parcel.zoning || 'SR1';
+  const zoningCode = (parcel.zoning ?? '').trim();
+
+  if (!zoningCode) {
+    throw new UnmappedZoningCodeError('');
+  }
 
   const bulk = calculateStatutoryBulk({
     parcelAreaM2: areaSqm,
@@ -1235,6 +759,17 @@ export class ZoningEnvelopeMassingService {
       coveragePermittedSqm = rights.maxCoverageSqm;
     } catch {
       const dmsParams = getDmsZoningParams(zoningCode);
+      if (!dmsParams) {
+        return {
+          buildablePolygon: null,
+          buildableAreaSqm: 0,
+          setbackMeters: { street: 0, common: 0 },
+          coveragePermittedSqm: 0,
+          isConstrained: true,
+          sterilizedAreaSqm: safeErfAreaSqm,
+          sterilizedPct: safeErfAreaSqm > 0 ? 100 : 0,
+        };
+      }
       streetSetbackM = dmsParams.setbacks.streetMeters;
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
       coveragePermittedSqm =

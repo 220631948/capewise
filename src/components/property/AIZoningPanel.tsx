@@ -159,7 +159,7 @@ export function buildAIZoningPrompt(params: {
   ];
 
   if (exactDms) {
-    const resolvedDms = getDmsZoningParams(exactDms.code);
+    const resolvedDms = getDmsZoningParams(exactDms.code) ?? exactDms;
     const rights = DevelopmentRightsService.evaluateDevelopmentRights({
       zoningCode: exactDms.code,
       erfAreaSqm,

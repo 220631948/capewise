@@ -263,19 +263,43 @@ export class ConsolidationYieldService {
     const isContiguous = assemblyEval?.isContiguous ?? false;
     const internalCommonBoundaryMeters = assemblyEval?.internalCommonBoundaryLengthMeters ?? 0;
 
-    // 1. Resolve individual baseline parcels
+    // 1. Resolve and validate individual baseline parcels (fail-closed on missing or unmapped zoning)
     const commonSetbackBySg26 = new Map<string, number>();
     const commonSetbackByZone = new Map<string, number>();
     const baselineCommonSetbacks: number[] = [];
+    const baselineParcels: BaselineParcelYield[] = [];
 
-    const baselineParcels: BaselineParcelYield[] = parcels.map((parcel, idx) => {
+    for (let idx = 0; idx < parcels.length; idx++) {
+      const parcel = parcels[idx];
       const areaSqm = resolvedAreas[idx];
-      const zoningCode = normalizeDmsZoningCode(parcel.zoningCode, { defaultToSr1: true });
+      const rawZoning = typeof parcel.zoningCode === 'string' ? parcel.zoningCode.trim() : '';
+      const label = parcel.sg26 || parcel.erfNumber || `index ${idx}`;
+
+      if (!rawZoning) {
+        return createFailureResult(
+          'UNMAPPED_ZONING_CODE',
+          `Parcel ${label} is missing a zoningCode; statutory consolidation yield cannot be calculated without verified DMS 2015 zoning.`,
+          evaluatedAt,
+          parcels.length,
+        );
+      }
+
+      const zoningCode = normalizeDmsZoningCode(rawZoning, { defaultToSr1: false });
+      const zoneRules = dmsScheduleRepository.getZoneRules(zoningCode);
       const envelope = resolveZoneEnvelope(zoningCode, areaSqm);
+
+      if (!zoneRules || !envelope) {
+        return createFailureResult(
+          'UNMAPPED_ZONING_CODE',
+          `Parcel ${label} has unmapped zoning code "${rawZoning}", which is not codified in the CoCT DMS 2015 schedule.`,
+          evaluatedAt,
+          parcels.length,
+        );
+      }
 
       const sg26Key = (parcel.sg26 || '').trim().toUpperCase();
       if (sg26Key) commonSetbackBySg26.set(sg26Key, envelope.commonSetbackM);
-      commonSetbackByZone.set(zoningCode, envelope.commonSetbackM);
+      commonSetbackByZone.set(zoneRules.code, envelope.commonSetbackM);
       baselineCommonSetbacks.push(envelope.commonSetbackM);
 
       let estimatedBuiltGfa = 0;
@@ -292,23 +316,26 @@ export class ConsolidationYieldService {
       }
 
       const unutilizedHeadroom = Math.max(0, envelope.permissibleGfaSqm - estimatedBuiltGfa);
+      const maxDwellingUnits = zoneRules.permitsResidentialDwellings
+        ? (zoneRules.code.startsWith('SR') ? 2 : 4)
+        : 0;
 
-      return {
+      baselineParcels.push({
         sg26: parcel.sg26 || `PARCEL-${idx + 1}`,
         erfNumber: parcel.erfNumber || `Erf ${idx + 1}`,
         areaSqm,
-        zoningCode,
+        zoningCode: zoneRules.code,
         permissibleGfaSqm: envelope.permissibleGfaSqm,
         floorFactor: envelope.floorFactor,
         maxCoverageSqm: envelope.maxCoverageSqm,
         coverageRatio: envelope.coverageRatio,
         maxHeightMeters: envelope.maxHeightMeters,
-        maxDwellingUnits: zoningCode.startsWith('SR') ? 2 : 4,
+        maxDwellingUnits,
         estimatedBuiltGfaSqm: estimatedBuiltGfa,
         unutilizedHeadroomSqm: unutilizedHeadroom,
         provenance,
-      };
-    });
+      });
+    }
 
     const totalBaselineArea = baselineParcels.reduce((acc, p) => acc + p.areaSqm, 0);
     const totalBaselinePermissibleGfa = baselineParcels.reduce((acc, p) => acc + p.permissibleGfaSqm, 0);
@@ -318,7 +345,7 @@ export class ConsolidationYieldService {
     // 2. Evaluate split-zoning vs uniform zoning
     const uniqueZonings = Array.from(new Set(baselineParcels.map((p) => p.zoningCode)));
     const isSplitZoned = uniqueZonings.length > 1;
-    const primaryZoningCode = uniqueZonings[0] || 'SR1';
+    const primaryZoningCode = uniqueZonings[0];
 
     // 3. Compute Consolidated Envelope
     let consolidatedPermissibleGfa = 0;
@@ -328,18 +355,23 @@ export class ConsolidationYieldService {
 
     if (!isSplitZoned) {
       // Uniform zoning: evaluate consolidated extent as a single statutory erf
-      const unifiedEnvelope = resolveZoneEnvelope(primaryZoningCode, totalBaselineArea);
+      const unifiedEnvelope = resolveZoneEnvelope(primaryZoningCode, totalBaselineArea)!;
+      const primaryZoneRules = dmsScheduleRepository.getZoneRules(primaryZoningCode)!;
       consolidatedPermissibleGfa = unifiedEnvelope.permissibleGfaSqm;
       consolidatedMaxCoverageSqm = unifiedEnvelope.maxCoverageSqm;
       consolidatedMaxHeightMeters = unifiedEnvelope.maxHeightMeters;
-      // In Cape Town MPBL §35, consolidation allows additional units / townhouses
-      consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
-        ? (totalBaselineArea >= 1000 ? 3 : 2)
-        : Math.floor(totalBaselineArea / 100);
+      // Restrict residential dwelling yield strictly to zones whose canonical rules permit dwellings
+      if (!primaryZoneRules.permitsResidentialDwellings) {
+        consolidatedMaxUnits = 0;
+      } else {
+        consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
+          ? (totalBaselineArea >= 1000 ? 3 : 2)
+          : Math.floor(totalBaselineArea / 100);
+      }
     } else {
       // Split-zoned assemblage: compute area-weighted sub-envelope sum and participating max height
       for (const p of baselineParcels) {
-        const sliceEnvelope = resolveZoneEnvelope(p.zoningCode, p.areaSqm);
+        const sliceEnvelope = resolveZoneEnvelope(p.zoningCode, p.areaSqm)!;
         consolidatedPermissibleGfa += sliceEnvelope.permissibleGfaSqm;
         consolidatedMaxCoverageSqm += sliceEnvelope.maxCoverageSqm;
         consolidatedMaxHeightMeters = Math.max(
@@ -361,12 +393,14 @@ export class ConsolidationYieldService {
         for (const pair of assemblyEval.adjoiningPairs) {
           const setbackA =
             commonSetbackBySg26.get(pair.sg26A.trim().toUpperCase()) ??
-            commonSetbackByZone.get(normalizeDmsZoningCode(pair.zoningCodeA, { defaultToSr1: true })) ??
-            resolveZoneEnvelope(pair.zoningCodeA, totalBaselineArea / parcels.length).commonSetbackM;
+            commonSetbackByZone.get(normalizeDmsZoningCode(pair.zoningCodeA, { defaultToSr1: false })) ??
+            resolveZoneEnvelope(pair.zoningCodeA, totalBaselineArea / parcels.length)?.commonSetbackM ??
+            0;
           const setbackB =
             commonSetbackBySg26.get(pair.sg26B.trim().toUpperCase()) ??
-            commonSetbackByZone.get(normalizeDmsZoningCode(pair.zoningCodeB, { defaultToSr1: true })) ??
-            resolveZoneEnvelope(pair.zoningCodeB, totalBaselineArea / parcels.length).commonSetbackM;
+            commonSetbackByZone.get(normalizeDmsZoningCode(pair.zoningCodeB, { defaultToSr1: false })) ??
+            resolveZoneEnvelope(pair.zoningCodeB, totalBaselineArea / parcels.length)?.commonSetbackM ??
+            0;
           totalExpansion += pair.sharedLengthMeters * (setbackA + setbackB);
         }
         buildableFootprintExpansionSqm = Math.round(totalExpansion * 100) / 100;

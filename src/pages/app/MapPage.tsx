@@ -2168,7 +2168,7 @@ export const MapPage = () => {
           id: selectedErf.id,
           erfNumber: selectedErf.erfNumber,
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
+          zoning: selectedErf.zoning,
           geometry: selectedErf.geometry,
           applySetbacks: is3dSetbacksActive
         });
@@ -2189,7 +2189,7 @@ export const MapPage = () => {
           const envelopeFeat = createZoningEnvelopeFeature({
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
+            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning,
             geometry: mergedGeometry.geometry,
             applySetbacks: is3dSetbacksActive
           });

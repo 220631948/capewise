@@ -804,7 +804,11 @@ export function createCapewiseMcpServerWithDeps(
         };
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
+        if (
+          msg.includes('SpatialThresholdFailure') ||
+          msg.includes('SpatialBoundaryFailure') ||
+          msg.includes('UnmappedZoningCodeError')
+        ) {
           throw new McpError(ErrorCode.InvalidParams, msg);
         }
         throw new McpError(ErrorCode.InternalError, `Failed computing zoning envelope: ${msg}`);

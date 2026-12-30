@@ -47,7 +47,7 @@ export interface DossierZoningRights {
 export interface MappedDmsZoningRights {
   zoningResolved: boolean;
   zoning: DossierZoningRights;
-  baseParams: DmsBaseZoneParams;
+  baseParams: DmsBaseZoneParams | null;
 }
 
 /**
@@ -61,17 +61,18 @@ export function mapDmsZoningRights(zoningCode: string): MappedDmsZoningRights {
 
   // An unresolved zone (absent code, or a code the DMS matrix does not carry)
   // must fail closed: `category === 'OTHER'` is the matrix's unrecognised marker.
-  const zoningResolved = normalizedCode.length > 0 && rules.category !== 'OTHER';
+  const zoningResolved =
+    normalizedCode.length > 0 && rules.category !== 'OTHER' && baseParams !== null;
 
   return {
     zoningResolved,
     baseParams,
     zoning: {
-      code: zoningResolved ? normalizedCode : 'UNAVAILABLE',
+      code: zoningResolved ? rules.code : 'UNAVAILABLE',
       schemeName: zoningResolved
         ? rules.name
         : 'Not confirmed against the CoCT DMS 2015 scheme map',
-      category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
+      category: zoningResolved ? rules.category || baseParams?.category || 'UNAVAILABLE' : 'UNAVAILABLE',
       primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
       consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
       prohibitedUses: zoningResolved

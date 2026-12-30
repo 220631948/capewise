@@ -49,9 +49,41 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
     return raw > 0 ? raw : 540;
   }, [feature]);
 
-  const zoningCode = feature.zoning || 'SR1';
+  const zoningCode = (feature.zoning || '').trim();
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
-  const statutoryBulk = useMemo(() => calculateStatutoryBulk({ parcelAreaM2, zoningCode }), [parcelAreaM2, zoningCode]);
+  const statutoryBulk = useMemo(
+    () => (baseParams ? calculateStatutoryBulk({ parcelAreaM2, zoningCode: baseParams.code }) : null),
+    [parcelAreaM2, baseParams],
+  );
+
+  if (!baseParams || !statutoryBulk) {
+    return (
+      <div className="space-y-4">
+        <div
+          className="bg-elevated border border-state-warning-border rounded-xl p-4 space-y-2"
+          data-testid="unmapped-zoning-3d-notice"
+        >
+          <div className="flex items-center gap-2 text-state-warning">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <h4 className="text-xs font-bold uppercase tracking-wider">
+              3D Building Envelope Unavailable — Unmapped Zoning
+            </h4>
+          </div>
+          <p className="text-xs text-fg-muted leading-relaxed">
+            Zoning code{' '}
+            <span className="font-mono font-semibold text-fg-primary">
+              {zoningCode || 'Unspecified'}
+            </span>{' '}
+            for Erf {feature.erfNumber || feature.id} is not codified in the City of Cape Town DMS 2015 schedule.
+            CapeWise withholds 3D massing geometry rather than substituting synthetic SR1 bulk limits.
+          </p>
+          <p className="text-[11px] text-fg-muted">
+            Verify official zoning rights via a formal Section 13 Zoning Certificate from the City of Cape Town.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const hasHeightDeparture = proposedHeightM !== undefined && proposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
   const heightDelta = hasHeightDeparture ? (proposedHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';
@@ -145,7 +177,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
           <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Building Setbacks</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
-            {baseParams.setbacks.streetMeters}m / {baseParams.setbacks.commonBoundaryMeters}m
+            {statutoryBulk.setbacks.streetMeters}m / {statutoryBulk.setbacks.commonBoundaryMeters}m
           </span>
           <span className="text-[10px] text-surface-500 block">
             Street / Common lines

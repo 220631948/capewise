@@ -288,15 +288,18 @@ export class FeasibilityDossierService {
       payload.statutoryEnvelope = zoningResolved
         ? (() => {
             const baseParams = getDmsZoningParams(zoningCode);
-            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+            if (!baseParams) {
+              return undefined;
+            }
+            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode: baseParams.code });
             return {
               permissibleHeightM: bulk.maxPermissibleHeightMeters,
               permissibleGfaM2: bulk.gfaM2,
               floorFactor: bulk.floorFactor,
               maxCoveragePercent: bulk.maxCoveragePercent,
               maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
-              streetSetbackM: baseParams.setbacks.streetMeters,
-              commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+              streetSetbackM: bulk.setbacks.streetMeters,
+              commonSetbackM: bulk.setbacks.commonBoundaryMeters,
               isFloorSpaceCapped: bulk.isFloorSpaceCapped,
             };
           })()

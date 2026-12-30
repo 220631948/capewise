@@ -63,8 +63,8 @@ async function runFeasibilityDossierTests() {
   assert(dossierSR1.zoning.code === 'SR1', 'Zoning code is SR1');
   assert(dossierSR1.zoning.primaryRights.includes('Dwelling house'), 'SR1 primary rights include Dwelling house');
   assert(dossierSR1.statutoryEnvelope.permissibleHeightM === 10.0, 'SR1 permissible height is 10.0m');
-  assert(dossierSR1.statutoryEnvelope.permissibleGfaM2 === 540, 'SR1 permissible GFA is 540m²');
-  assert(dossierSR1.statutoryEnvelope.isFloorSpaceCapped === false, 'SR1 540m² is not floor-space capped');
+  assert(dossierSR1.statutoryEnvelope.permissibleGfaM2 === 450, 'SR1 540m² permissible GFA is 450m² (Item 22 >500-650m² band)');
+  assert(dossierSR1.statutoryEnvelope.isFloorSpaceCapped === true, 'SR1 540m² is floor-space capped at 450m² under Item 22');
   assert(dossierSR1.opportunityScoring.score === 82, 'Opportunity score is 82');
   assert(dossierSR1.opportunityScoring.tier.includes('Tier 1'), 'Score 82 qualifies as Tier 1');
   assert(dossierSR1.departures.hasDepartures === false, 'No departures required');

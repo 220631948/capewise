@@ -39,22 +39,22 @@ export interface MassingSimulatorProps {
 
 export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   parcelAreaM2 = 540,
-  zoningCode = 'SR1',
+  zoningCode = '',
   erfNumber = '1029',
   className,
 }) => {
   // Baseline DMS 2015 params
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
   const baseBulk = useMemo(
-    () => calculateStatutoryBulk({ parcelAreaM2, zoningCode }),
-    [parcelAreaM2, zoningCode]
+    () => (baseParams ? calculateStatutoryBulk({ parcelAreaM2, zoningCode: baseParams.code }) : null),
+    [parcelAreaM2, baseParams]
   );
 
   // User simulation overrides
-  const [simHeight, setSimHeight] = useState<number>(baseBulk.maxPermissibleHeightMeters);
-  const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
-  const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
-  const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
+  const [simHeight, setSimHeight] = useState<number>(baseBulk?.maxPermissibleHeightMeters ?? 0);
+  const [simCoverage, setSimCoverage] = useState<number>(baseBulk?.maxCoveragePercent ?? 0);
+  const [streetSetback, setStreetSetback] = useState<number>(baseBulk?.setbacks.streetMeters ?? 0);
+  const [commonSetback, setCommonSetback] = useState<number>(baseBulk?.setbacks.commonBoundaryMeters ?? 0);
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
   const [solarMonth, setSolarMonth] = useState<number>(6); // 6 = June (Winter solstice, longest shadow)
 
@@ -105,11 +105,31 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
     };
   }, [solarHour, solarMonth]);
 
+  if (!baseParams || !baseBulk) {
+    return (
+      <div
+        className={cn(
+          'w-full flex flex-col gap-2 p-4 bg-elevated border border-state-warning-border rounded-xl text-fg-primary',
+          className
+        )}
+        data-testid="unmapped-zoning-simulator-notice"
+      >
+        <div className="flex items-center gap-2 text-state-warning">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <h3 className="font-semibold text-sm">3D Massing Simulator Unavailable — Unmapped Zoning</h3>
+        </div>
+        <p className="text-xs text-fg-muted leading-relaxed">
+          Zoning code <span className="font-mono font-semibold text-fg-primary">{zoningCode || 'Unspecified'}</span> is not codified in the CoCT DMS 2015 schedule. Massing geometry is withheld rather than substituting SR1 limits.
+        </p>
+      </div>
+    );
+  }
+
   const handleReset = () => {
     setSimHeight(baseBulk.maxPermissibleHeightMeters);
     setSimCoverage(baseBulk.maxCoveragePercent);
-    setStreetSetback(baseParams.setbacks.streetMeters);
-    setCommonSetback(baseParams.setbacks.commonBoundaryMeters);
+    setStreetSetback(baseBulk.setbacks.streetMeters);
+    setCommonSetback(baseBulk.setbacks.commonBoundaryMeters);
     setSolarHour(12);
     setSolarMonth(6);
   };

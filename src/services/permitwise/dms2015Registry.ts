@@ -293,9 +293,21 @@ export function resolveSr1Envelope(areaSqm: number): DmsResolvedEnvelope {
 /**
  * Resolves the full statutory development envelope for any DMS 2015 zoning code
  * and parcel area via `DmsScheduleRepository`.
+ * Returns `null` when the zoning code is missing or unmapped (fail-closed).
  */
-export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsResolvedEnvelope {
-  const normZone = normalizeDmsZoningCode(zoningCode, { defaultToSr1: true });
+export function resolveZoneEnvelope(
+  zoningCode: string | null | undefined,
+  areaSqm: number,
+): DmsResolvedEnvelope | null {
+  if (!zoningCode || typeof zoningCode !== 'string' || zoningCode.trim().length === 0) {
+    return null;
+  }
+
+  const normZone = normalizeDmsZoningCode(zoningCode, { defaultToSr1: false });
+  if (!normZone || normZone === 'UNKNOWN') {
+    return null;
+  }
+
   const safeArea = Number.isFinite(areaSqm) && areaSqm > 0 ? areaSqm : 0;
 
   if (normZone === 'SR1') {
@@ -303,31 +315,19 @@ export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsRes
   }
 
   const resolved = dmsScheduleRepository.resolveEnvelope(normZone, safeArea);
-  if (resolved) {
-    return {
-      permissibleGfaSqm: resolved.permissibleGfaSqm,
-      floorFactor: resolved.floorFactor,
-      coveragePct: resolved.coveragePct,
-      coverageRatio: resolved.coverageRatio,
-      maxCoverageSqm: resolved.maxCoverageSqm,
-      maxHeightMeters: resolved.maxHeightMeters,
-      streetSetbackM: resolved.streetSetbackM,
-      commonSetbackM: resolved.commonSetbackM,
-    };
+  if (!resolved) {
+    return null;
   }
 
-  const floorFactor = 1.0;
-  const coveragePct = 50;
-  const coverageRatio = coveragePct / 100;
   return {
-    permissibleGfaSqm: Math.round(safeArea * floorFactor * 100) / 100,
-    floorFactor,
-    coveragePct,
-    coverageRatio,
-    maxCoverageSqm: Math.round(safeArea * coverageRatio * 100) / 100,
-    maxHeightMeters: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 3.0,
+    permissibleGfaSqm: resolved.permissibleGfaSqm,
+    floorFactor: resolved.floorFactor,
+    coveragePct: resolved.coveragePct,
+    coverageRatio: resolved.coverageRatio,
+    maxCoverageSqm: resolved.maxCoverageSqm,
+    maxHeightMeters: resolved.maxHeightMeters,
+    streetSetbackM: resolved.streetSetbackM,
+    commonSetbackM: resolved.commonSetbackM,
   };
 }
 
