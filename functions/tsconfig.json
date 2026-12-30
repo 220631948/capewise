@@ -5,6 +5,10 @@
     "noUnusedLocals": true,
     "rootDir": "..",
     "outDir": "lib",
+    "baseUrl": ".",
+    "paths": {
+      "@google/genai": ["./node_modules/@google/genai"]
+    },
     "sourceMap": true,
     "strict": true,
     "target": "es2022",
