@@ -60,6 +60,7 @@
  *
  * CHANGE NOTES:
  * - Initial creation: suburb-level valuation services page
+ * - 2026-12-30: Guard zero-approvals notice on available years and add Retry button for partial trend outages
  *
  * AI AGENT NOTES:
  * - Authenticated route: registered behind RequireAuth ('auth' guard)
@@ -244,7 +245,7 @@ function ValuationBandsPanel({
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
           <h3 className="text-sm font-medium text-state-error">Failed to load valuation-roll data</h3>
-          <p className="text-sm text-fg-secondary mt-1">{error}</p>
+          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">{error}</p>
           <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
             Retry
           </Button>
@@ -374,7 +375,9 @@ function BuildingPlanApprovalsTrendPanel({
  const unavailableYears = (trend ?? [])
     .filter((t) => !t.available)
     .map((t) => t.year);
+ const hasUnavailableYears = unavailableYears.length > 0;
  const total = available.reduce((sum, t) => sum + (t.approvalCount ?? 0), 0);
+ const hasZeroRecordedApprovals = available.length > 0 && total === 0 && !hasUnavailableYears;
  const peak = available.reduce(
     (best, t) => (t.approvalCount ?? 0) > (best?.approvalCount ?? -1) ? t : best,
  null as CctBuildingPlanYearCount | null,
@@ -411,7 +414,7 @@ function BuildingPlanApprovalsTrendPanel({
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
           <h3 className="text-sm font-medium text-state-error">Failed to load approvals trend</h3>
-          <p className="text-sm text-fg-secondary mt-1">{error}</p>
+          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">{error}</p>
           <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
             Retry
           </Button>
@@ -442,8 +445,10 @@ function BuildingPlanApprovalsTrendPanel({
  total > 0
               ? `${total} building-plan approvals on record from ${firstYear} to ${lastYear}${
  peak ? `; peak year ${peak.year} (${formatNumberZa(peak.approvalCount)} approvals)` : ''
-                }.${unavailableYears.length > 0 ? ` Years unavailable: ${unavailableYears.join(', ')}.` : ''}`
- : 'No approvals on record.'
+                }.${hasUnavailableYears ? ` Years unavailable: ${unavailableYears.join(', ')}.` : ''}`
+ : hasZeroRecordedApprovals
+ ? 'No approvals on record.'
+ : `Building-plan approvals unavailable for ${unavailableYears.length} year(s): ${unavailableYears.join(', ')}.`
           }
  tableData={{
  caption: 'Building-plan approvals per calendar year since 2014',
@@ -489,15 +494,27 @@ function BuildingPlanApprovalsTrendPanel({
           </ResponsiveContainer>
         </AccessibleChartContainer>
       </div>
-      {(unavailableYears.length > 0 || total === 0) && (
+      {(hasUnavailableYears || hasZeroRecordedApprovals) && (
         <CardFooter className="border-t border-border-default bg-canvas p-4">
-          <div className="flex items-start gap-3 text-sm text-fg-secondary">
-            <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="leading-relaxed">
-              {total === 0
-                ? 'No building-plan approvals are recorded by the source since 2014.'
- : `Register unavailable for ${unavailableYears.length} year(s) since 2014 (${unavailableYears.join(', ')}). Unavailable years are excluded from the trend — no interpolation.`}
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full text-sm text-fg-secondary">
+            <div className="flex items-start gap-3">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed">
+                {hasUnavailableYears
+                  ? `Register unavailable for ${unavailableYears.length} year(s) since 2014 (${unavailableYears.join(', ')}). Unavailable years are excluded from the trend — no interpolation.`
+                  : 'No building-plan approvals are recorded by the source since 2014.'}
+              </p>
+            </div>
+            {hasUnavailableYears && (
+              <Button
+                variant="outline"
+                className="min-h-[44px] shrink-0 self-start sm:self-center"
+                onClick={onRetry}
+                disabled={isLoading}
+              >
+                Retry
+              </Button>
+            )}
           </div>
         </CardFooter>
       )}
