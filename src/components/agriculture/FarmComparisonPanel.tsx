@@ -47,27 +47,27 @@ export function FarmComparisonPanel({
   return (
     <section
       aria-labelledby="agri-compare-heading"
-      className="rounded-2xl border border-surface-200 bg-surface-50 p-5"
+      className="rounded-2xl border border-border-default bg-elevated p-5"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2
           id="agri-compare-heading"
-          className="flex items-center gap-2 text-base font-semibold text-surface-900"
+          className="flex items-center gap-2 text-base font-semibold text-fg-primary"
         >
           <GitCompareArrows className="h-4 w-4 text-primary-600" aria-hidden="true" />
           Multi-Farm Candidate Comparison ({rows.length}/4)
         </h2>
-        <span className="text-xs text-surface-600">
+        <span className="text-xs text-fg-secondary">
           Compare soil capability, NDVI vigor, WUI distance, and water stress side-by-side
         </span>
       </div>
 
       {isLoading ? (
-        <div role="status" className="py-6 text-center text-sm text-surface-600">
+        <div role="status" className="py-6 text-center text-sm text-fg-secondary">
           Computing multi-farm agro-climatic comparison...
         </div>
       ) : rows.length === 0 ? (
-        <p className="rounded-xl border border-surface-200 bg-surface-100 p-4 text-sm text-surface-600">
+        <p className="rounded-xl border border-border-default bg-muted p-4 text-sm text-fg-secondary">
           Add up to 4 candidate farms from the search list to compare soil capability, 3-year NDVI
           vigor, CapeNature wildfire buffer distance, and DWS catchment risk.
         </p>
@@ -78,7 +78,7 @@ export function FarmComparisonPanel({
               Side-by-side comparison of candidate Western Cape farms
             </caption>
             <thead>
-              <tr className="border-b border-surface-200 text-surface-600">
+              <tr className="border-b border-border-default text-fg-secondary">
                 <th scope="col" className="py-2.5 pr-3 font-semibold">
                   Farm / Portion
                 </th>
@@ -105,9 +105,9 @@ export function FarmComparisonPanel({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-200">
+            <tbody className="divide-y divide-border-default">
               {rows.map((row) => (
-                <tr key={row.prclKey} className="text-surface-800">
+                <tr key={row.prclKey} className="text-fg-primary">
                   <td className="py-2.5 pr-3">
                     <button
                       type="button"
@@ -116,7 +116,7 @@ export function FarmComparisonPanel({
                     >
                       {row.farmName}
                     </button>
-                    <div className="font-mono text-[11px] text-surface-600">
+                    <div className="font-mono text-[11px] text-fg-secondary">
                       {row.portionNo} • {row.rdName}
                     </div>
                   </td>
@@ -127,7 +127,7 @@ export function FarmComparisonPanel({
                       {row.quaternaryCode ?? 'Unmapped'}
                     </span>
                     {row.waterStressTier ? (
-                      <span className="ml-1.5 text-surface-600">({row.waterStressTier})</span>
+                      <span className="ml-1.5 text-fg-secondary">({row.waterStressTier})</span>
                     ) : null}
                   </td>
                   <td className="py-2.5 pr-3 font-mono">
@@ -140,7 +140,7 @@ export function FarmComparisonPanel({
                   </td>
                   <td className="py-2.5 pr-3">
                     <div>SALA: {formatStatus(row.salaStatus)}</div>
-                    <div className="text-surface-600">
+                    <div className="text-fg-secondary">
                       WARMS: {formatStatus(row.warmsStatus)} ({row.evidenceCount} files)
                     </div>
                   </td>
@@ -149,7 +149,7 @@ export function FarmComparisonPanel({
                       type="button"
                       onClick={() => onRemoveFarm(row.prclKey)}
                       aria-label={`Remove ${row.farmName} from comparison`}
-                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-surface-300 bg-surface-100 text-surface-700 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border-control bg-muted text-fg-secondary hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>

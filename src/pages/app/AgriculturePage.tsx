@@ -390,16 +390,16 @@ export function AgriculturePage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       {/* Header Banner */}
-      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-surface-200 bg-surface-50 p-6">
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-border-default bg-elevated p-6">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-primary-300 bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800">
             <Sprout className="h-3.5 w-3.5" aria-hidden="true" />
             Western Cape Rural &amp; Agricultural Intelligence
           </div>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-fg-primary">
             Agricultural Workbench
           </h1>
-          <p className="mt-1 max-w-2xl text-sm text-surface-600">
+          <p className="mt-1 max-w-2xl text-sm text-fg-secondary">
             Screen Western Cape farm portions by Surveyor-General 21-digit PRCL_KEY or Registration
             Division with agro-climatic soil capability, DWS quaternary catchments, CapeNature
             wildfire buffers, 3-year Sentinel-2 NDVI, and SALA / WARMS due diligence.
@@ -412,7 +412,7 @@ export function AgriculturePage() {
               type="button"
               onClick={handleSyncFeeds}
               disabled={isSyncingFeeds}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-surface-300 bg-surface-100 px-4 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-200 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-canvas disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw
                 className={`h-4 w-4 ${isSyncingFeeds ? 'animate-spin' : ''}`}
@@ -435,7 +435,7 @@ export function AgriculturePage() {
                 type="button"
                 onClick={handleExportDossier}
                 disabled={isExportingDossier}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-fill px-4 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 {isExportingDossier ? 'Sealing PDF Dossier...' : 'Export Sealed PDF Dossier'}
@@ -453,10 +453,10 @@ export function AgriculturePage() {
         {feeds.map((feed) => (
           <div
             key={feed.feedId}
-            className="rounded-xl border border-surface-200 bg-surface-50 p-3.5"
+            className="rounded-xl border border-border-default bg-elevated p-3.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-surface-900">{feed.label}</span>
+              <span className="text-xs font-semibold text-fg-primary">{feed.label}</span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                   feed.status === 'live'
@@ -469,7 +469,7 @@ export function AgriculturePage() {
                 {feed.status.replace(/_/g, ' ')}
               </span>
             </div>
-            <p className="mt-1 font-mono text-[11px] text-surface-600">
+            <p className="mt-1 font-mono text-[11px] text-fg-secondary">
               {feed.recordCount} polygons • {feed.fetchedAt ? feed.fetchedAt.slice(0, 10) : 'Offline'}
             </p>
           </div>
@@ -479,7 +479,7 @@ export function AgriculturePage() {
       {errorMessage ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-state-error/40 bg-state-error/10 p-4 text-sm text-surface-900"
+          className="flex items-start gap-2.5 rounded-xl border border-state-error/40 bg-state-error/10 p-4 text-sm text-fg-primary"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-state-error" aria-hidden="true" />
           <span>{errorMessage}</span>
@@ -489,7 +489,7 @@ export function AgriculturePage() {
       {lastSeal ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-state-success/40 bg-state-success/10 p-4 text-sm text-surface-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-state-success/40 bg-state-success/10 p-4 text-sm text-fg-primary"
         >
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-state-success" aria-hidden="true" />
@@ -514,9 +514,9 @@ export function AgriculturePage() {
         <aside className="space-y-4 lg:col-span-4">
           <section
             aria-labelledby="agri-search-heading"
-            className="rounded-2xl border border-surface-200 bg-surface-50 p-4"
+            className="rounded-2xl border border-border-default bg-elevated p-4"
           >
-            <h2 id="agri-search-heading" className="text-sm font-semibold text-surface-900">
+            <h2 id="agri-search-heading" className="text-sm font-semibold text-fg-primary">
               Provincial Farm Cadastre Search
             </h2>
 
@@ -526,7 +526,7 @@ export function AgriculturePage() {
                   Search by SG 21-digit PRCL_KEY, Farm Name, or Registration Division
                 </label>
                 <Search
-                  className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-surface-500"
+                  className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-fg-secondary"
                   aria-hidden="true"
                 />
                 <input
@@ -535,7 +535,7 @@ export function AgriculturePage() {
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="PRCL_KEY, Farm Name, or RD..."
-                  className="min-h-11 w-full rounded-xl border border-border-control bg-surface-100 pl-9 pr-3 text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-11 w-full rounded-xl border border-border-control bg-muted pl-9 pr-3 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
 
@@ -547,7 +547,7 @@ export function AgriculturePage() {
                   id="rd-filter-select"
                   value={selectedRd}
                   onChange={(e) => setSelectedRd(e.target.value)}
-                  className="min-h-11 w-full rounded-xl border border-border-control bg-surface-100 px-3 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-11 w-full rounded-xl border border-border-control bg-muted px-3 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <option value="">All Registration Divisions</option>
                   {registrationDivisions.map((rd) => (
@@ -561,11 +561,11 @@ export function AgriculturePage() {
 
             <div className="mt-4 max-h-[540px] space-y-2 overflow-y-auto pr-1">
               {isLoadingList ? (
-                <p role="status" className="py-6 text-center text-xs text-surface-600">
+                <p role="status" className="py-6 text-center text-xs text-fg-secondary">
                   Querying mirrored Western Cape farm cadastre...
                 </p>
               ) : farms.length === 0 ? (
-                <p className="rounded-xl border border-surface-200 bg-surface-100 p-4 text-xs text-surface-600">
+                <p className="rounded-xl border border-border-default bg-muted p-4 text-xs text-fg-secondary">
                   No matching Western Cape farm portions found. Try searching by Stellenbosch,
                   Paarl, or a 21-digit PRCL_KEY.
                 </p>
@@ -579,7 +579,7 @@ export function AgriculturePage() {
                       className={`rounded-xl border p-3 transition-colors ${
                         isSelected
                           ? 'border-primary-500 bg-primary-50'
-                          : 'border-surface-200 bg-surface-100 hover:border-surface-300'
+                          : 'border-border-default bg-muted hover:border-border-control'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -588,13 +588,13 @@ export function AgriculturePage() {
                           onClick={() => setSelectedPrclKey(farm.prclKey)}
                           className="min-h-11 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
-                          <div className="text-sm font-semibold text-surface-900">
+                          <div className="text-sm font-semibold text-fg-primary">
                             {farm.farmName}
                           </div>
-                          <div className="mt-0.5 font-mono text-[11px] text-surface-600">
+                          <div className="mt-0.5 font-mono text-[11px] text-fg-secondary">
                             {farm.prclKey}
                           </div>
-                          <div className="mt-1 text-xs text-surface-700">
+                          <div className="mt-1 text-xs text-fg-secondary">
                             Portion {farm.portionNo} • {farm.rdName} • {farm.areaHa.toFixed(2)} ha
                           </div>
                         </button>
@@ -610,8 +610,8 @@ export function AgriculturePage() {
                           }
                           className={`inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             isCompared
-                              ? 'border-primary-500 bg-primary-600 text-surface-50'
-                              : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200'
+                              ? 'border-primary-500 bg-primary-fill text-fg-on-primary'
+                              : 'border-border-control bg-elevated text-fg-secondary hover:bg-canvas'
                           }`}
                         >
                           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -630,12 +630,12 @@ export function AgriculturePage() {
           {isLoadingDetail ? (
             <div
               role="status"
-              className="rounded-2xl border border-surface-200 bg-surface-50 p-8 text-center text-sm text-surface-600"
+              className="rounded-2xl border border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary"
             >
               Computing agro-climatic soil, DWS catchment, CapeNature WUI, and 3-year NDVI...
             </div>
           ) : !bundle ? (
-            <div className="rounded-2xl border border-surface-200 bg-surface-50 p-8 text-center text-sm text-surface-600">
+            <div className="rounded-2xl border border-border-default bg-elevated p-8 text-center text-sm text-fg-secondary">
               Select a Western Cape farm portion from the left panel to inspect agro-climatic
               intelligence.
             </div>
@@ -650,66 +650,66 @@ export function AgriculturePage() {
                   Agro-Climatic, Catchment, and Wildfire Interface Summary
                 </h2>
 
-                <div className="rounded-2xl border border-surface-200 bg-surface-50 p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-surface-600">
+                <div className="rounded-2xl border border-border-default bg-elevated p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-fg-secondary">
                     <Layers className="h-4 w-4 text-primary-600" aria-hidden="true" />
                     Agro-Climatic Soil Capability
                   </div>
-                  <p className="mt-2 text-lg font-bold text-surface-900">
+                  <p className="mt-2 text-lg font-bold text-fg-primary">
                     {bundle.soil?.capabilityClass ?? 'Unverified'}
                   </p>
-                  <p className="mt-1 text-xs text-surface-700">
+                  <p className="mt-1 text-xs text-fg-secondary">
                     {bundle.soil?.soilAssociation ?? 'Outside mapped WCG soil zone'}
                   </p>
                   {bundle.soil ? (
-                    <p className="mt-1 font-mono text-[11px] text-surface-600">
+                    <p className="mt-1 font-mono text-[11px] text-fg-secondary">
                       {bundle.soil.annualRainfallMm} mm/yr • {bundle.soil.chillUnits} chill units
                     </p>
                   ) : null}
                 </div>
 
-                <div className="rounded-2xl border border-surface-200 bg-surface-50 p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-surface-600">
+                <div className="rounded-2xl border border-border-default bg-elevated p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-fg-secondary">
                     <Droplets className="h-4 w-4 text-primary-600" aria-hidden="true" />
                     DWS Quaternary Catchment
                   </div>
-                  <p className="mt-2 font-mono text-lg font-bold text-surface-900">
+                  <p className="mt-2 font-mono text-lg font-bold text-fg-primary">
                     {bundle.catchment?.quaternaryCode ?? 'Unmapped'}
                   </p>
-                  <p className="mt-1 text-xs text-surface-700">
+                  <p className="mt-1 text-xs text-fg-secondary">
                     {bundle.catchment
                       ? `${bundle.catchment.riverBasin} (${bundle.catchment.waterStressTier} stress)`
                       : 'Outside mirrored DWS catchment polygons'}
                   </p>
                   {bundle.catchment ? (
-                    <p className="mt-1 font-mono text-[11px] text-surface-600">
+                    <p className="mt-1 font-mono text-[11px] text-fg-secondary">
                       Yield: {bundle.catchment.groundwaterYieldLps} L/s • {bundle.catchment.waterManagementArea}
                     </p>
                   ) : null}
                 </div>
 
-                <div className="rounded-2xl border border-surface-200 bg-surface-50 p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-surface-600">
+                <div className="rounded-2xl border border-border-default bg-elevated p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-fg-secondary">
                     <Flame className="h-4 w-4 text-state-warning" aria-hidden="true" />
                     CapeNature WUI Buffer
                   </div>
-                  <p className="mt-2 font-mono text-lg font-bold text-surface-900">
+                  <p className="mt-2 font-mono text-lg font-bold text-fg-primary">
                     {bundle.wui.wuiDistanceMeters !== null
                       ? `${bundle.wui.wuiDistanceMeters.toLocaleString('en-ZA')} m`
                       : 'Unavailable'}
                   </p>
-                  <p className="mt-1 text-xs text-surface-700">
+                  <p className="mt-1 text-xs text-fg-secondary">
                     {bundle.wui.nearestProtectedAreaName ?? 'Protected-area boundary unavailable'}
                   </p>
-                  <p className="mt-1 font-mono text-[11px] text-surface-600">
+                  <p className="mt-1 font-mono text-[11px] text-fg-secondary">
                     Exposure: {bundle.wui.exposureTier}
                   </p>
                 </div>
               </section>
 
               {/* Rural Municipal Rates Honest Notice */}
-              <div className="rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 text-xs text-surface-800">
-                <strong className="font-semibold text-surface-900">
+              <div className="rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 text-xs text-fg-primary">
+                <strong className="font-semibold text-fg-primary">
                   Rural Municipal Rates ({bundle.ruralRates.municipality}): Unverified.
                 </strong>{' '}
                 {bundle.ruralRates.notice}

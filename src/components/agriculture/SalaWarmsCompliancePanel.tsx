@@ -127,36 +127,36 @@ export function SalaWarmsCompliancePanel({
   return (
     <section
       aria-labelledby="agri-compliance-heading"
-      className="rounded-2xl border border-surface-200 bg-surface-50 p-5"
+      className="rounded-2xl border border-border-default bg-elevated p-5"
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2
             id="agri-compliance-heading"
-            className="flex items-center gap-2 text-base font-semibold text-surface-900"
+            className="flex items-center gap-2 text-base font-semibold text-fg-primary"
           >
             <ShieldCheck className="h-4 w-4 text-primary-600" aria-hidden="true" />
             SALA Act 70 of 1970 &amp; DWS WARMS Section 21 Compliance
           </h2>
-          <p className="mt-1 text-xs text-surface-600">{AGRI_SALA_WARMS_ADVISORY}</p>
+          <p className="mt-1 text-xs text-fg-secondary">{AGRI_SALA_WARMS_ADVISORY}</p>
         </div>
       </div>
 
       <form onSubmit={handleSave} className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="space-y-3 rounded-xl border border-surface-200 bg-surface-100 p-4">
-          <h3 className="text-sm font-semibold text-surface-900">
+        <div className="space-y-3 rounded-xl border border-border-default bg-muted p-4">
+          <h3 className="text-sm font-semibold text-fg-primary">
             Subdivision of Agricultural Land Act 70 of 1970 (SALA)
           </h3>
 
           <div>
-            <label htmlFor="sala-status-select" className="block text-xs font-medium text-surface-700">
+            <label htmlFor="sala-status-select" className="block text-xs font-medium text-fg-secondary">
               SALA Screening Status
             </label>
             <select
               id="sala-status-select"
               value={salaStatus}
               onChange={(e) => setSalaStatus(e.target.value as SalaStatus)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="screening_required">Screening Required</option>
               <option value="consent_required">Ministerial Consent Required</option>
@@ -165,18 +165,18 @@ export function SalaWarmsCompliancePanel({
             </select>
           </div>
 
-          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-surface-800">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-fg-primary">
             <input
               type="checkbox"
               checked={salaSubdivisionProposed}
               onChange={(e) => setSalaSubdivisionProposed(e.target.checked)}
-              className="h-4 w-4 rounded border-surface-400 text-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
             Subdivision, long-term lease (&gt;10 yr), or undivided share proposed
           </label>
 
           <div>
-            <label htmlFor="sala-consent-input" className="block text-xs font-medium text-surface-700">
+            <label htmlFor="sala-consent-input" className="block text-xs font-medium text-fg-secondary">
               DALRRD Consent Reference Number
             </label>
             <input
@@ -185,26 +185,26 @@ export function SalaWarmsCompliancePanel({
               value={salaConsentNumber}
               onChange={(e) => setSalaConsentNumber(e.target.value)}
               placeholder="e.g. DALRRD-WC-70/1970-2026-0412"
-              className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
         </div>
 
-        <div className="space-y-3 rounded-xl border border-surface-200 bg-surface-100 p-4">
-          <h3 className="text-sm font-semibold text-surface-900">
+        <div className="space-y-3 rounded-xl border border-border-default bg-muted p-4">
+          <h3 className="text-sm font-semibold text-fg-primary">
             DWS WARMS &amp; National Water Act Section 21
           </h3>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="warms-status-select" className="block text-xs font-medium text-surface-700">
+              <label htmlFor="warms-status-select" className="block text-xs font-medium text-fg-secondary">
                 WARMS Registration Status
               </label>
               <select
                 id="warms-status-select"
                 value={warmsStatus}
                 onChange={(e) => setWarmsStatus(e.target.value as WarmsStatus)}
-                className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <option value="unverified">Unverified</option>
                 <option value="registered_elu">Existing Lawful Use (ELU)</option>
@@ -215,7 +215,7 @@ export function SalaWarmsCompliancePanel({
             </div>
 
             <div>
-              <label htmlFor="warms-reg-input" className="block text-xs font-medium text-surface-700">
+              <label htmlFor="warms-reg-input" className="block text-xs font-medium text-fg-secondary">
                 WARMS Account / Ref No.
               </label>
               <input
@@ -224,13 +224,13 @@ export function SalaWarmsCompliancePanel({
                 value={warmsRegistrationNumber}
                 onChange={(e) => setWarmsRegistrationNumber(e.target.value)}
                 placeholder="e.g. 22104892"
-                className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="warms-volume-input" className="block text-xs font-medium text-surface-700">
+            <label htmlFor="warms-volume-input" className="block text-xs font-medium text-fg-secondary">
               Registered Annual Allocation (m³/year)
             </label>
             <input
@@ -241,24 +241,24 @@ export function SalaWarmsCompliancePanel({
               value={warmsVolume}
               onChange={(e) => setWarmsVolume(e.target.value)}
               placeholder="e.g. 45000"
-              className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="mt-1 min-h-11 w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
           <fieldset className="space-y-1.5">
-            <legend className="text-xs font-medium text-surface-700">
+            <legend className="text-xs font-medium text-fg-secondary">
               Applicable Section 21 Water Uses
             </legend>
             {SECTION_21_OPTIONS.map((useLabel) => (
               <label
                 key={useLabel}
-                className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-surface-800"
+                className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-fg-primary"
               >
                 <input
                   type="checkbox"
                   checked={selectedUses.includes(useLabel)}
                   onChange={() => toggleUse(useLabel)}
-                  className="h-4 w-4 rounded border-surface-400 text-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 {useLabel}
               </label>
@@ -273,7 +273,7 @@ export function SalaWarmsCompliancePanel({
               {statusMessage}
             </p>
           ) : (
-            <span className="text-xs text-surface-600">
+            <span className="text-xs text-fg-secondary">
               Changes are tenant-isolated and embedded in sealed due-diligence exports.
             </span>
           )}
@@ -281,21 +281,21 @@ export function SalaWarmsCompliancePanel({
           <button
             type="submit"
             disabled={isSaving}
-            className="min-h-11 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-surface-50 hover:bg-primary-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="min-h-11 rounded-xl bg-primary-fill px-5 py-2.5 text-sm font-semibold text-fg-on-primary hover:bg-primary-fill-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             {isSaving ? 'Saving Checklist...' : 'Save Compliance Checklist'}
           </button>
         </div>
       </form>
 
-      <div className="mt-5 border-t border-surface-200 pt-4">
+      <div className="mt-5 border-t border-border-default pt-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-surface-900">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
               <FileCheck2 className="h-4 w-4 text-primary-600" aria-hidden="true" />
               Tenant-Isolated Evidence Files ({compliance.evidenceDocuments.length})
             </h3>
-            <p className="mt-0.5 text-xs text-surface-600">
+            <p className="mt-0.5 text-xs text-fg-secondary">
               Upload SALA consent letters, WARMS certificates, title deeds, or soil laboratory reports.
             </p>
           </div>
@@ -310,7 +310,7 @@ export function SalaWarmsCompliancePanel({
               onChange={(e) =>
                 setUploadCategory(e.target.value as AgriculturalEvidenceDocument['category'])
               }
-              className="min-h-11 rounded-lg border border-border-control bg-surface-100 px-3 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-11 rounded-lg border border-border-control bg-muted px-3 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="sala_consent">SALA Consent Certificate</option>
               <option value="warms_certificate">DWS WARMS Certificate</option>
@@ -334,19 +334,19 @@ export function SalaWarmsCompliancePanel({
         </div>
 
         {compliance.evidenceDocuments.length > 0 ? (
-          <ul className="mt-3 divide-y divide-surface-200 rounded-xl border border-surface-200 bg-surface-100">
+          <ul className="mt-3 divide-y divide-border-default rounded-xl border border-border-default bg-muted">
             {compliance.evidenceDocuments.map((doc) => (
               <li
                 key={doc.id}
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
               >
                 <div>
-                  <span className="font-semibold text-surface-900">{doc.fileName}</span>
-                  <span className="ml-2 rounded-full bg-surface-200 px-2 py-0.5 text-[11px] text-surface-700">
+                  <span className="font-semibold text-fg-primary">{doc.fileName}</span>
+                  <span className="ml-2 rounded-full bg-elevated px-2 py-0.5 text-[11px] text-fg-secondary">
                     {doc.category.replace(/_/g, ' ')}
                   </span>
                 </div>
-                <div className="flex items-center gap-3 font-mono text-[11px] text-surface-600">
+                <div className="flex items-center gap-3 font-mono text-[11px] text-fg-secondary">
                   <span>Status: {doc.status}</span>
                   <span>{doc.uploadedAt.slice(0, 10)}</span>
                 </div>
@@ -354,7 +354,7 @@ export function SalaWarmsCompliancePanel({
             ))}
           </ul>
         ) : (
-          <p className="mt-3 text-xs text-surface-600">
+          <p className="mt-3 text-xs text-fg-secondary">
             No SALA or WARMS evidence files attached yet for this farm portion.
           </p>
         )}

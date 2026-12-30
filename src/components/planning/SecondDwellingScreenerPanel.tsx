@@ -477,25 +477,25 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 1. Optional SG26 Guest Parcel Prefill */}
       <section
         aria-labelledby="parcel-prefill-heading"
-        className="rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6 space-y-4"
+        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h2
               id="parcel-prefill-heading"
-              className="text-base font-bold text-surface-50 flex items-center gap-2"
+              className="text-base font-bold text-fg-primary flex items-center gap-2"
             >
               <Search className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
               Optional Guest Parcel Prefill (SG26 Lookup)
             </h2>
-            <p className="text-xs text-surface-300 leading-relaxed">
+            <p className="text-xs text-fg-secondary leading-relaxed">
               Have a Cape Town 21- or 26-character SG26 parcel code? Look it up without signing in
               to hydrate its DMS 2015 zoning, erf extent, and bounded Second dwelling preview.
             </p>
           </div>
           <Link
             to="/app/map"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-2 text-xs font-semibold text-surface-100 hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Find parcel on Live Map
@@ -520,13 +520,13 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               onChange={(e) => setSg26Input(e.target.value)}
               placeholder="e.g. C01600070000102900000"
               autoComplete="off"
-              className="w-full min-h-[44px] rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-2 text-sm font-mono text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
           </div>
           <button
             type="submit"
             disabled={isLookingUp}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 disabled:opacity-60 px-5 py-2 text-sm font-semibold text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {isLookingUp ? (
               <>
@@ -545,24 +545,24 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         {lookupError && (
           <div
             role="alert"
-            className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3.5 text-xs text-surface-100 flex items-start justify-between gap-3"
+            className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3.5 text-xs text-fg-primary flex items-start justify-between gap-3"
           >
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <p className="font-semibold text-surface-50">
+                <p className="font-semibold text-fg-primary">
                   {lookupMissingZoning
                     ? 'Parcel zoning code not available'
                     : 'Parcel lookup notice'}
                 </p>
-                <p className="text-surface-200 leading-relaxed">{lookupError}</p>
+                <p className="text-fg-secondary leading-relaxed">{lookupError}</p>
               </div>
             </div>
             {!lookupMissingZoning && (
               <button
                 type="button"
                 onClick={() => void handleParcelLookup()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-700 bg-surface-800 px-3 py-1.5 text-xs font-semibold text-surface-100 hover:border-primary-500 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 Retry
@@ -574,28 +574,28 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         {guestPreview && (
           <div
             role="status"
-            className="rounded-lg border border-primary-500/30 bg-surface-800/80 p-4 space-y-3"
+            className="rounded-lg border border-primary-500/30 bg-muted/80 p-4 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary-600/20 border border-primary-500/40 px-2.5 py-0.5 font-mono font-bold text-primary-400">
                   {guestPreview.zoningCode}
                 </span>
-                <span className="font-semibold text-surface-50">{guestPreview.zoningName}</span>
+                <span className="font-semibold text-fg-primary">{guestPreview.zoningName}</span>
                 {guestPreview.erfNumber !== undefined && (
-                  <span className="text-surface-300 font-mono">
+                  <span className="text-fg-secondary font-mono">
                     · Erf {guestPreview.erfNumber}
                   </span>
                 )}
                 {guestPreview.allotmentArea && (
-                  <span className="text-surface-300">· {guestPreview.allotmentArea}</span>
+                  <span className="text-fg-secondary">· {guestPreview.allotmentArea}</span>
                 )}
               </div>
-              <span className="text-xs font-mono text-surface-300">{guestPreview.sg26}</span>
+              <span className="text-xs font-mono text-fg-secondary">{guestPreview.sg26}</span>
             </div>
 
             {secondDwellingGuestEntry && (
-              <div className="rounded-lg border border-surface-700 bg-surface-900 p-3 text-xs space-y-1">
+              <div className="rounded-lg border border-border-default bg-elevated p-3 text-xs space-y-1">
                 <div className="flex items-center gap-2 font-semibold text-state-success">
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>
@@ -604,13 +604,13 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                   </span>
                 </div>
                 {secondDwellingGuestEntry.description && (
-                  <p className="text-surface-300">{secondDwellingGuestEntry.description}</p>
+                  <p className="text-fg-secondary">{secondDwellingGuestEntry.description}</p>
                 )}
               </div>
             )}
 
             {guestPreview.requiresAuthForFullMatrix && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-surface-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-fg-secondary">
                 <span className="inline-flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                   {guestPreview.signUpCtaMessage ||
@@ -631,14 +631,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 2. Manual Erf & Zoning Inputs */}
       <section
         aria-labelledby="screener-inputs-heading"
-        className="rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6 space-y-5"
+        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 id="screener-inputs-heading" className="text-base font-bold text-surface-50">
+            <h2 id="screener-inputs-heading" className="text-base font-bold text-fg-primary">
               Erf Dimensions &amp; Zoning Inputs
             </h2>
-            <p className="text-xs text-surface-300 mt-0.5">
+            <p className="text-xs text-fg-secondary mt-0.5">
               Adjust zoning, erf size, existing main dwelling floor area, and PT parking zone for
               instant indicative MPBL §35 limits.
             </p>
@@ -646,7 +646,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="button"
             onClick={() => void handleCopyShareLink()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-2 text-xs font-semibold text-surface-100 hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {copyStatus === 'copied'
@@ -661,7 +661,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <div className="space-y-1.5">
             <label
               htmlFor="screener-zone-select"
-              className="block text-xs font-semibold uppercase tracking-wider text-surface-200"
+              className="block text-xs font-semibold uppercase tracking-wider text-fg-secondary"
             >
               DMS 2015 Zoning Code
             </label>
@@ -669,7 +669,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               id="screener-zone-select"
               value={lookupMissingZoning ? '' : zoningCode}
               onChange={(e) => handleManualZoneChange(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-2 text-sm text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               {lookupMissingZoning && (
                 <option value="">Unzoned / missing parcel zoning</option>
@@ -685,7 +685,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <div className="space-y-1.5">
             <label
               htmlFor="screener-area-input"
-              className="block text-xs font-semibold uppercase tracking-wider text-surface-200"
+              className="block text-xs font-semibold uppercase tracking-wider text-fg-secondary"
             >
               Erf Area (m²)
             </label>
@@ -697,9 +697,9 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               step={10}
               value={erfAreaInput}
               onChange={(e) => setErfAreaInput(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-2 text-sm font-mono text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm font-mono text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
-            <p className="text-xs text-surface-400">
+            <p className="text-xs text-fg-secondary">
               Coverage &amp; setbacks follow 5 erf bands (&lt;200, 200–350, 350–500, 500–1000, &gt;1000m²).
             </p>
           </div>
@@ -707,7 +707,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <div className="space-y-1.5">
             <label
               htmlFor="screener-gfa-input"
-              className="block text-xs font-semibold uppercase tracking-wider text-surface-200"
+              className="block text-xs font-semibold uppercase tracking-wider text-fg-secondary"
             >
               Existing Main Dwelling GFA (m², optional)
             </label>
@@ -720,15 +720,15 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               placeholder="Leave blank for 120m² statutory ceiling"
               value={existingGfaInput}
               onChange={(e) => setExistingGfaInput(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-2 text-sm font-mono text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
-            <p className="text-xs text-surface-400">
+            <p className="text-xs text-fg-secondary">
               Capped at 120m² or 50% of the existing main dwelling GFA, whichever is lower.
             </p>
           </div>
 
           <fieldset className="space-y-1.5">
-            <legend className="block text-xs font-semibold uppercase tracking-wider text-surface-200">
+            <legend className="block text-xs font-semibold uppercase tracking-wider text-fg-secondary">
               Public Transport Parking Zone
             </legend>
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Parking Zone">
@@ -743,12 +743,12 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     onClick={() => setParkingZone(opt.value)}
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
-                        ? 'border-primary-500 bg-primary-600/20 text-surface-50'
-                        : 'border-surface-700 bg-surface-800 text-surface-300 hover:border-surface-600'
+                        ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
+                        : 'border-border-control bg-muted text-fg-secondary hover:border-primary-500/60'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>
-                    <span className="block text-xs text-surface-300 truncate">{opt.label}</span>
+                    <span className="block text-xs text-fg-secondary truncate">{opt.label}</span>
                   </button>
                 );
               })}
@@ -762,7 +762,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         <section
           aria-labelledby="non-sr-heading"
           role="status"
-          className="rounded-xl border border-state-warning/40 bg-surface-900 text-surface-100 p-5 sm:p-6 space-y-4"
+          className="rounded-xl border border-state-warning/40 bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
         >
           <div className="flex items-start gap-3">
             <AlertTriangle
@@ -770,10 +770,10 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               aria-hidden="true"
             />
             <div className="space-y-1.5">
-              <h2 id="non-sr-heading" className="text-lg font-bold text-surface-50">
+              <h2 id="non-sr-heading" className="text-lg font-bold text-fg-primary">
                 MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only
               </h2>
-              <p className="text-sm text-surface-200 leading-relaxed">
+              <p className="text-sm text-fg-secondary leading-relaxed">
                 {lookupMissingZoning
                   ? 'This parcel does not have an indexed zoning code, so CapeWise will not assume SR1 or fabricate second-dwelling rights.'
                   : `The selected zoning (${zoningCode}) is outside Single Residential 1 (SR1) and Single Residential 2 (SR2). Automatic MPBL §35 second-dwelling rights do not apply to commercial, industrial, general residential, or unzoned parcels.`}
@@ -784,14 +784,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to="/app/map"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-4 py-2 text-sm font-semibold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
               Inspect parcel on Live Map
             </Link>
             <Link
               to="/sign-in"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 py-2 text-sm font-semibold text-surface-100 hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
               Sign in for full statutory matrix
@@ -801,7 +801,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       ) : evaluation && evaluation.secondaryDwelling ? (
         <section
           aria-labelledby="screening-results-heading"
-          className="rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6 space-y-6"
+          className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-6"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
@@ -811,13 +811,13 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               </div>
               <h2
                 id="screening-results-heading"
-                className="text-xl font-extrabold text-surface-50 pt-1"
+                className="text-xl font-extrabold text-fg-primary pt-1"
               >
                 Indicative Second-Dwelling Envelope ({evaluation.zoningCode} ·{' '}
                 {evaluation.erfAreaSqm.toLocaleString('en-ZA')}m² Erf)
               </h2>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-surface-700 bg-surface-800 px-3 py-1.5 text-xs font-mono text-surface-200">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs font-mono text-fg-secondary">
               <Home className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
               {evaluation.zoningCode === 'SR2'
                 ? 'Primary Right (Item 26(a))'
@@ -827,58 +827,58 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
           {/* Core Metric Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-lg border border-surface-800 bg-surface-800/60 p-4 space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-300">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Maximize2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Max Second-Dwelling Floor Space
               </div>
-              <p className="text-2xl font-extrabold font-mono text-surface-50">
+              <p className="text-2xl font-extrabold font-mono text-fg-primary">
                 {evaluation.secondaryDwelling.maxFootprintSqm}m²
               </p>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 {parsedExistingGfa
                   ? `Capped at 50% of ${parsedExistingGfa}m² main dwelling (max 120m²)`
                   : '120m² statutory ceiling (enter main GFA to check 50% rule)'}
               </p>
             </div>
 
-            <div className="rounded-lg border border-surface-800 bg-surface-800/60 p-4 space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-300">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Building2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Site Coverage Ceiling
               </div>
-              <p className="text-2xl font-extrabold font-mono text-surface-50">
+              <p className="text-2xl font-extrabold font-mono text-fg-primary">
                 {evaluation.coveragePct}%
               </p>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 Max {evaluation.maxCoverageSqm.toLocaleString('en-ZA')}m² combined footprint
               </p>
             </div>
 
-            <div className="rounded-lg border border-surface-800 bg-surface-800/60 p-4 space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-300">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Ruler className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Height Limits
               </div>
-              <p className="text-2xl font-extrabold font-mono text-surface-50">
+              <p className="text-2xl font-extrabold font-mono text-fg-primary">
                 {evaluation.secondaryDwelling.maxHeightWallPlateM.toFixed(1)}m /{' '}
                 {evaluation.secondaryDwelling.maxHeightRoofM.toFixed(1)}m
               </p>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 6.0m wall plate · 8.0m top of roof
               </p>
             </div>
 
-            <div className="rounded-lg border border-surface-800 bg-surface-800/60 p-4 space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-300">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Car className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Parking ({evaluation.parkingStandard.zone})
               </div>
-              <p className="text-2xl font-extrabold font-mono text-surface-50">
+              <p className="text-2xl font-extrabold font-mono text-fg-primary">
                 {evaluation.parkingStandard.secondaryDwellingBays}{' '}
                 {evaluation.parkingStandard.secondaryDwellingBays === 1 ? 'bay' : 'bays'}
               </p>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 {evaluation.parkingStandard.zone === 'PT2'
                   ? 'PT2 zero-bay parking relief applies (0 total bays)'
                   : `${evaluation.parkingStandard.totalBaysRequired} total bays for main + second dwelling`}
@@ -887,26 +887,26 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           </div>
 
           {/* Building Line Setbacks */}
-          <div className="rounded-lg border border-surface-800 bg-surface-800/40 p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-surface-200">
+          <div className="rounded-lg border border-border-default bg-muted/40 p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
               Statutory Building Line Setbacks (5-Tier Erf Band)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-              <div className="flex items-center justify-between rounded-lg border border-surface-800 bg-surface-900 px-3.5 py-2.5">
-                <span className="text-xs text-surface-300">Street boundary</span>
-                <span className="font-mono font-bold text-surface-50">
+              <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
+                <span className="text-xs text-fg-secondary">Street boundary</span>
+                <span className="font-mono font-bold text-fg-primary">
                   {evaluation.setbacks.streetSetbackM.toFixed(1)}m
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-surface-800 bg-surface-900 px-3.5 py-2.5">
-                <span className="text-xs text-surface-300">Common boundary</span>
-                <span className="font-mono font-bold text-surface-50">
+              <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
+                <span className="text-xs text-fg-secondary">Common boundary</span>
+                <span className="font-mono font-bold text-fg-primary">
                   {evaluation.setbacks.commonSetbackM.toFixed(1)}m
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-surface-800 bg-surface-900 px-3.5 py-2.5">
-                <span className="text-xs text-surface-300">Rear boundary</span>
-                <span className="font-mono font-bold text-surface-50">
+              <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
+                <span className="text-xs text-fg-secondary">Rear boundary</span>
+                <span className="font-mono font-bold text-fg-primary">
                   {evaluation.setbacks.rearSetbackM.toFixed(1)}m
                 </span>
               </div>
@@ -915,14 +915,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
           {/* Key Statutory Conditions */}
           <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-surface-200">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
               Key MPBL §35 Conditions
             </h3>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-surface-200">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-fg-secondary">
               {evaluation.secondaryDwelling.conditions.map((cond) => (
                 <li
                   key={cond}
-                  className="flex items-start gap-2 rounded-lg border border-surface-800 bg-surface-800/40 px-3 py-2"
+                  className="flex items-start gap-2 rounded-lg border border-border-default bg-muted/40 px-3 py-2"
                 >
                   <CheckCircle2
                     className="w-3.5 h-3.5 text-primary-400 shrink-0 mt-0.5"
@@ -937,7 +937,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       ) : (
         <section
           role="status"
-          className="rounded-xl border border-surface-800 bg-surface-900 text-surface-200 p-5 text-sm"
+          className="rounded-xl border border-border-default bg-elevated text-fg-secondary p-5 text-sm"
         >
           Enter a positive erf area in square metres to calculate indicative MPBL §35 limits.
         </section>
@@ -946,15 +946,15 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 4. MPBL Item 139 Development Charges Advisory */}
       <section
         aria-labelledby="dc-advisory-heading"
-        className="rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6 space-y-4"
+        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-start gap-3">
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
-            <h2 id="dc-advisory-heading" className="text-base font-bold text-surface-50">
+            <h2 id="dc-advisory-heading" className="text-base font-bold text-fg-primary">
               MPBL Item 139 Development Charges Advisory
             </h2>
-            <p className="text-xs text-surface-300 leading-relaxed">
+            <p className="text-xs text-fg-secondary leading-relaxed">
               Adding a self-contained second dwelling can trigger municipal Development Charges
               (DCs) under City of Cape Town Municipal Planning By-Law Item 139 across five civil
               engineering sectors:
@@ -966,15 +966,15 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           {MPBL_ITEM_139_ENGINEERING_SECTORS.map((sector) => (
             <li
               key={sector.code}
-              className="rounded-lg border border-surface-800 bg-surface-800/50 p-3 space-y-0.5"
+              className="rounded-lg border border-border-default bg-muted/50 p-3 space-y-0.5"
             >
-              <span className="block text-xs font-bold text-surface-100">{sector.label}</span>
-              <span className="block text-xs text-surface-300">{sector.detail}</span>
+              <span className="block text-xs font-bold text-fg-primary">{sector.label}</span>
+              <span className="block text-xs text-fg-secondary">{sector.detail}</span>
             </li>
           ))}
         </ul>
 
-        <p className="text-xs text-surface-300 leading-relaxed border-t border-surface-800 pt-3">
+        <p className="text-xs text-fg-secondary leading-relaxed border-t border-border-default pt-3">
           Development Charges (DCs) are statutory engineering capital contributions levied by the
           City of Cape Town under MPBL Item 139. Actual monetary liability is determined by
           municipal civil engineering calculations during building plan approval and is not a
@@ -985,7 +985,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 5. Eddy-Style Legal Rental Unit Conversion Panel (Tier 2 R450) */}
       <section
         aria-labelledby="tier2-conversion-heading"
-        className="rounded-xl border border-primary-500/40 bg-surface-900 text-surface-100 p-5 sm:p-6 space-y-5"
+        className="rounded-xl border border-primary-500/40 bg-elevated text-fg-primary p-5 sm:p-6 space-y-5"
       >
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
@@ -995,29 +995,29 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </div>
             <h2
               id="tier2-conversion-heading"
-              className="text-xl font-extrabold text-surface-50"
+              className="text-xl font-extrabold text-fg-primary"
             >
               {tier2.title}
             </h2>
-            <p className="text-sm text-surface-200 leading-relaxed">
+            <p className="text-sm text-fg-secondary leading-relaxed">
               Confirm whether your rental cottage or backyard unit clears environmental overlays,
               heritage protection zones, and Section 42 departure thresholds before committing
               architectural fees. {tier2.summary}
             </p>
           </div>
 
-          <div className="rounded-xl border border-surface-700 bg-surface-800 p-4 text-left md:text-right shrink-0 space-y-1">
-            <span className="block text-xs font-mono uppercase tracking-wider text-surface-300">
+          <div className="rounded-xl border border-border-control bg-muted p-4 text-left md:text-right shrink-0 space-y-1">
+            <span className="block text-xs font-mono uppercase tracking-wider text-fg-secondary">
               One-time parcel pack
             </span>
-            <span className="block text-3xl font-extrabold font-mono text-surface-50">
+            <span className="block text-3xl font-extrabold font-mono text-fg-primary">
               R{tier2.priceZar}
             </span>
-            <span className="block text-xs text-surface-300">{tier2.statutoryBasis}</span>
+            <span className="block text-xs text-fg-secondary">{tier2.statutoryBasis}</span>
           </div>
         </div>
 
-        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-surface-200">
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-fg-secondary">
           <li className="flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
             <span>Buildable floor-area envelope, setbacks, and site coverage checks</span>
@@ -1040,7 +1040,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="button"
             onClick={() => setCheckoutOpen(true)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-5 py-2.5 text-sm font-bold text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Get {tier2.shortLabel} PermitWise Pack
             <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1049,7 +1049,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             href={SAMPLE_SEA_POINT_PDF_HREF}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 py-2.5 text-xs font-semibold text-surface-100 hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
             View Sample PDF (Sea Point)
@@ -1057,7 +1057,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         </div>
 
         {/* POPIA & Advisory Statutory Notice */}
-        <div className="rounded-lg border border-surface-800 bg-surface-800/50 p-3.5 text-xs text-surface-300 space-y-2">
+        <div className="rounded-lg border border-border-default bg-muted/50 p-3.5 text-xs text-fg-secondary space-y-2">
           <p className="flex items-start gap-2">
             <Shield className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{popiaNotice}</span>

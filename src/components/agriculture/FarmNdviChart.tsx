@@ -59,24 +59,24 @@ export function FarmNdviChart({ ndvi, farmName }: FarmNdviChartProps) {
   return (
     <section
       aria-labelledby="agri-ndvi-heading"
-      className="rounded-2xl border border-surface-200 bg-surface-50 p-5"
+      className="rounded-2xl border border-border-default bg-elevated p-5"
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2
             id="agri-ndvi-heading"
-            className="flex items-center gap-2 text-base font-semibold text-surface-900"
+            className="flex items-center gap-2 text-base font-semibold text-fg-primary"
           >
             <Satellite className="h-4 w-4 text-primary-600" aria-hidden="true" />
             3-Year Seasonal Sentinel-2 NDVI Crop Vigor
           </h2>
-          <p className="mt-1 text-xs text-surface-600">
+          <p className="mt-1 text-xs text-fg-secondary">
             {ndvi.provenance.attribution} • Collection: {ndvi.provenance.collection}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-full border border-surface-300 bg-surface-100 px-3 py-1 font-mono text-surface-800">
+          <span className="rounded-full border border-border-default bg-muted px-3 py-1 font-mono text-fg-primary">
             Mean NDVI:{' '}
             {ndvi.averageNdvi !== null ? ndvi.averageNdvi.toFixed(3) : 'Unavailable'}
           </span>
@@ -89,7 +89,7 @@ export function FarmNdviChart({ ndvi, farmName }: FarmNdviChartProps) {
       {!hasAnyValues ? (
         <div
           role="status"
-          className="rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-surface-800"
+          className="rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-fg-primary"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle
@@ -97,10 +97,10 @@ export function FarmNdviChart({ ndvi, farmName }: FarmNdviChartProps) {
               aria-hidden="true"
             />
             <div>
-              <p className="font-semibold text-surface-900">
+              <p className="font-semibold text-fg-primary">
                 Multi-Season Satellite NDVI Temporarily Unavailable
               </p>
-              <p className="mt-1 text-xs text-surface-700">
+              <p className="mt-1 text-xs text-fg-secondary">
                 {ndvi.unavailableReason ??
                   'Live Sentinel-2 COG statistics are currently unavailable for this polygon. CapeWise keeps satellite metrics blank rather than substituting estimated values.'}
               </p>
@@ -143,7 +143,7 @@ export function FarmNdviChart({ ndvi, farmName }: FarmNdviChartProps) {
             Three-year seasonal Sentinel-2 NDVI readings for {farmName}
           </caption>
           <thead>
-            <tr className="border-b border-surface-200 text-surface-600">
+            <tr className="border-b border-border-default text-fg-secondary">
               <th scope="col" className="py-2 pr-3 font-semibold">
                 Season
               </th>
@@ -158,9 +158,9 @@ export function FarmNdviChart({ ndvi, farmName }: FarmNdviChartProps) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-surface-200">
+          <tbody className="divide-y divide-border-default">
             {ndvi.points.slice(-6).map((pt) => (
-              <tr key={pt.seasonLabel} className="text-surface-800">
+              <tr key={pt.seasonLabel} className="text-fg-primary">
                 <td className="py-1.5 pr-3 font-medium">{pt.seasonLabel}</td>
                 <td className="py-1.5 pr-3 font-mono">
                   {pt.meanNdvi !== null ? pt.meanNdvi.toFixed(3) : '—'}
