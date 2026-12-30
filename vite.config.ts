@@ -179,12 +179,15 @@ function manualChunks(id: string): string | undefined {
   }
   // ── UI primitives, animations & icons (split out of legacy vendor-ui) ──────
   // Keep @radix-ui/react-slot, @radix-ui/react-compose-refs (tiny ~1.5 KiB
-  // primitives used by Button on `/`), and tslib in vendor-react so Rolldown
-  // does not absorb them into vendor-radix and force `/` to preload Dialog/Select/Tabs.
+  // primitives used by Button on `/`), tslib, and Vite's internal preload
+  // helper in vendor-react so Rolldown does not absorb them into vendor-radix
+  // or vendor-motion and force `/` to eagerly preload deferred chunks.
   if (
     id.includes('/@radix-ui/react-slot/') ||
     id.includes('/@radix-ui/react-compose-refs/') ||
-    id.includes('/node_modules/tslib/')
+    id.includes('/node_modules/tslib/') ||
+    id.includes('vite/preload-helper') ||
+    id.includes('vite/modulepreload-polyfill')
   ) {
     return 'vendor-react';
   }
@@ -258,12 +261,12 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {
-                // Pin React core, tiny root UI leaves, and Vite's virtual
-                // `\0vite/preload-helper.js` into vendor-react so Rolldown
-                // never absorbs the preload helper into vendor-motion or other
-                // lazy vendor chunks and leaks a static import into index.
+                // Pin Vite's virtual preload-helper alongside vendor-react so
+                // Rolldown cannot place it inside lazy vendor chunks (e.g.
+                // vendor-motion), which would force index-*.js to statically
+                // import that lazy chunk on every route.
                 name: 'vendor-react',
-                test: /(?:\0?vite\/preload-helper(?:\.js)?$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
+                test: /(?:\0?vite\/preload-helper(?:\.js)?$|vite\/modulepreload-polyfill|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
                 priority: 20,
               },
               {

@@ -283,24 +283,29 @@ export class AgentEngine {
         });
 
         try {
-          const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
 
-          // Pre-flight authentication verification (before input validation so
-          // unauthenticated callers fail closed without leaking schema details)
+          // Runtime auth contract enforcement: gate requiresAuth tools before
+          // resolving inputs, validating schemas, reserving budget, or invoking
+          // tool.handler (so unauthenticated callers fail closed without leaking
+          // schema or step-resolution details).
           if (tool.requiresAuth) {
             const normalizedUserId =
               typeof ctx.userId === 'string' ? ctx.userId.trim() : '';
+            const normalizedTenantId =
+              typeof ctx.tenantId === 'string' ? ctx.tenantId.trim() : '';
             if (
               !normalizedUserId ||
-              normalizedUserId.toLowerCase() === 'anonymous'
+              normalizedUserId.toLowerCase() === 'anonymous' ||
+              !normalizedTenantId
             ) {
               throw new Error(
-                `Authentication required for tool "${tool.name}": an authenticated userId is required`
+                `AUTH_REQUIRED: Authentication required for tool "${tool.name}": an authenticated userId and tenantId are required`
               );
             }
           }
 
+          const resolvedInput = this.resolveInput(step, stepResults);
           validateToolInput(tool, resolvedInput);
 
           // Pre-flight budget verification
