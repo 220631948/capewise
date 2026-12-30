@@ -653,10 +653,20 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           continue;
         }
 
-        const json = await res.json();
-        const features = (json.features as Record<string, any>[]) || [];
+        interface RawStacScene {
+          id: string;
+          properties?: Record<string, unknown> & {
+            datetime?: string;
+            start_datetime?: string;
+            'eo:cloud_cover'?: number;
+          };
+          assets?: Record<string, { href?: string } | undefined>;
+        }
 
-        return features.map((scene: any) => ({
+        const json = (await res.json()) as { features?: RawStacScene[] };
+        const features = json.features || [];
+
+        return features.map((scene) => ({
           id: scene.id,
           datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
           cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
