@@ -334,7 +334,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
         console.error('[VIEW_AS_START_ERROR]', err);
         clearLocalSession();
 
-        const errorMsg = err instanceof Error ? err.message : 'An unexpected View-As error occurred.';
+        const errorMsg = err instanceof Error && err.message ? err.message : 'An unexpected View-As error occurred.';
         setError(errorMsg);
         setToast({ message: errorMsg, type: 'error' });
         throw err;
@@ -379,7 +379,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
       console.error('[VIEW_AS_STOP_ERROR]', err);
       // Always clear local read-only View-As state even if the session had
       // already expired or been revoked server-side.
-      const errorMsg = err instanceof Error ? err.message : 'View-As session ended locally.';
+      const errorMsg = err instanceof Error && err.message ? err.message : 'View-As session ended locally.';
       setError(errorMsg);
       setToast({ message: errorMsg, type: 'error' });
     } finally {
@@ -427,7 +427,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
       {toast && (
         <InlineAlert
           id="impersonation-toast"
-          variant="error"
+          variant={toast.type === 'error' ? 'error' : 'success'}
           emphasis="solid"
           icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0" aria-hidden="true" />}
           onDismiss={() => setToast(null)}
