@@ -2,44 +2,47 @@
  * ============================================================
  * FILE: src/agent-core/tools/stacSentinelNdvi.ts
  * PURPOSE:
- *   Agent tool resolving Sentinel-2 L2A scene metadata and NDVI band asset
- *   URLs for parcels, suburbs, and bounding boxes across Cape Town via STAC.
- *   Enforces EPSG:4326 invariants and cloud-cover filtering and emits a
- *   Tier 1 EvidenceItem with full satellite acquisition provenance.
+ *   Agent tool sampling real Copernicus Sentinel-2 L2A Cloud Optimized GeoTIFF
+ *   (COG) pixels via Element84 Earth Search STAC and pure-Node HTTP byte-range
+ *   reads (NDVI, NDWI, NBR + SCL cloud/shadow masking). Fails closed when clear
+ *   pixels or upstream imagery are unavailable.
  *
  * RESPONSIBILITIES:
- *   - Validate bounding box against WGS84 coordinates and reject Null-Island
- *   - Query Element84 Earth Search STAC API for clearest scene in past 30 days
- *   - Return scene metadata and B04/B08 asset URLs; never compute an index
- *   - Attach [cloud-degraded] badge if scene cloud cover is between 15% and 25%
+ *   - Accept either { bbox } or { center, bufferMeters } in EPSG:4326.
+ *   - Validate coordinates via validateSpectralSampleQuery() (rejects [0, 0]).
+ *   - Delegate pixel sampling to server-only searchAndSampleSentinelCog().
+ *   - Emit Tier-1 EvidenceItem ONLY when measured pixels were sampled.
+ *   - Fail closed (indexComputed: false, evidence: []) on occlusion or outage.
  *
  * ARCHITECTURE ROLE:
- *   Registered in tools/registry as "stac_sentinel_ndvi"; consumed by the agent
- *   planner for environmental queries, urban greening, and canopy due diligence.
+ *   Registered in tools/registry.ts as "stac_sentinel_ndvi". Server-only
+ *   execution surface (never imported by client React components).
  *
  * KEY ELEMENTS:
  *   - StacSentinelNdviInput / StacSentinelNdviOutput
- *   - stacSentinelNdviTool: CapeWiseTool implementation
+ *   - createStacSentinelNdviTool(deps?)
+ *   - stacSentinelNdviTool (back-compat default instance)
  *
  * DEPENDENCIES:
- *   - ../types (CapeWiseTool, ToolResult, AgentToolContext, EvidenceItem)
+ *   - ../types
+ *   - ../../services/earthObservation/ndviService (validateSpectralSampleQuery)
+ *   - ../../services/earthObservation/sentinelCogSampler (searchAndSampleSentinelCog)
  *
  * DATA FLOW:
- *   Input:
- *     bbox: [minLng, minLat, maxLng, maxLat], targetDate?: string
- *   Output:
- *     ToolResult with satellite scene metadata, band asset URLs, and a Tier-1 EvidenceItem
+ *   Input:  { bbox? | center+bufferMeters?, daysLookback?, maxCloudCover? }
+ *   Output: ToolResult with real measured NDVI/NDWI/NBR stats or fail-closed status
  *
  * CHANGE NOTES:
- *   - 2026-09-07: Created as part of the Geospatial Intelligence Expansion (D11).
- *   - 2026-11-07 (PBI-054): removed the sun-elevation/cloud-cover "mean NDVI"
- *     approximation; the tool reports indexComputed: false instead of presenting
- *     an unmeasured number as a Tier-1 observation.
+ *   - 2026-09-07: Initial metadata tool.
+ *   - 2026-11-07: Removed heuristic NDVI approximation.
+ *   - 2026-12-26 (Beyond Limits Cycle 3): Upgraded to real zero-cost Sentinel-2
+ *     L2A COG pixel sampling (NDVI, NDWI, NBR + SCL cloud masking), added
+ *     createStacSentinelNdviTool(deps) factory and optional center/bufferMeters.
  *
  * AI AGENT NOTES:
- *   - Never synthesize fake NDVI values (Zero-Mock Policy).
- *   - Do not reintroduce a derived index without pixel sampling and provenance.
- *   - Upstream host must be allowlisted in server.ts (/api/proxy).
+ *   - Never synthesize NDVI/NDWI/NBR numbers when validPixels === 0 or reads fail.
+ *   - Keep direct COG hosts declared in tool.egress and inventoried in
+ *     docs/engineering/domains/agent-core.md (do NOT add to /api/proxy allowlist).
  * ============================================================
  */
 
@@ -48,232 +51,190 @@ import type {
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
+  LngLat,
   ToolResult,
-} from "../types";
-import { validateBbox } from "../planner/spatialValidation";
-import { buildCombinedSignal, readBoundedJson } from "./boundedFetch";
+} from '../types';
+import type { SclQualitySummary, SpectralIndexStats } from '../../types/earthObservation';
+import { validateSpectralSampleQuery } from '../../services/earthObservation/ndviService';
+import { searchAndSampleSentinelCog } from '../../services/earthObservation/sentinelCogSampler';
+import { MAX_RESPONSE_BYTES } from './boundedFetch';
 
 export interface StacSentinelNdviInput {
-  bbox: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
+  bbox?: [number, number, number, number];
+  center?: LngLat;
+  bufferMeters?: number;
   daysLookback?: number;
+  maxCloudCover?: number;
 }
 
 export interface StacSentinelNdviOutput {
+  status: 'measured' | 'cloud_masked' | 'no_clear_scene' | 'upstream_unavailable';
   sceneId: string;
   acquisitionDate: string;
   cloudCoverPercent: number;
-  /**
-   * Always false. NDVI needs B04/B08 pixel sampling; this tool only resolves
-   * scene metadata and band asset URLs. Callers compute or render the index
-   * downstream once a raster backend is configured.
-   */
-  indexComputed: false;
-  indexUnavailableReason: string;
+  indexComputed: boolean;
+  indexUnavailableReason?: string;
+  ndvi: SpectralIndexStats | null;
+  ndwi: SpectralIndexStats | null;
+  nbr: SpectralIndexStats | null;
+  scl: SclQualitySummary | null;
+  radiometricOffsetApplied?: number;
+  projEpsg?: number;
   assetUrls: {
-    visualThumbnail?: string;
     redBand?: string;
     nirBand?: string;
+    greenBand?: string;
+    swir22Band?: string;
+    sclBand?: string;
   };
 }
 
-const STAC_TIMEOUT_MS = 8_000;
-const MIN_DAYS_LOOKBACK = 1;
-const MAX_DAYS_LOOKBACK = 365;
-const DEFAULT_DAYS_LOOKBACK = 30;
-const STAC_ENDPOINTS: readonly string[] = [
-  "https://earth-search.aws.element84.com/v1/search",
-  "https://planetarycomputer.microsoft.com/api/stac/v1/search",
-];
-
 export function createStacSentinelNdviTool(
-  deps?: Partial<Pick<AgentEngineDeps, "fetch" | "now">>
+  deps?: Partial<AgentEngineDeps>,
 ): CapeWiseTool<StacSentinelNdviInput> {
-  const fetcher: typeof fetch = deps?.fetch ?? fetch;
-  const nowFn: () => Date = deps?.now ?? (() => new Date());
-
   return {
-    name: "stac_sentinel_ndvi",
+    name: 'stac_sentinel_ndvi',
     description:
-      "Retrieve Sentinel-2 L2A scene metadata and NDVI band asset URLs over a Cape Town bounding box. The vegetation index is not computed by this tool.",
+      'Sample real Sentinel-2 L2A Cloud Optimized GeoTIFF pixels via Element84 STAC to compute measured NDVI, NDWI, and NBR with SCL cloud/shadow masking over a bbox or center + bufferMeters.',
     inputSchema: {
-      type: "object",
+      type: 'object',
       properties: {
         bbox: {
-          type: "array",
-          items: { type: "number" },
+          type: 'array',
+          items: { type: 'number' },
           minItems: 4,
           maxItems: 4,
-          description: "[minLng, minLat, maxLng, maxLat] in EPSG:4326",
+          description: 'Optional [minLng, minLat, maxLng, maxLat] in EPSG:4326',
+        },
+        center: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 2,
+          maxItems: 2,
+          description: 'Optional [lng, lat] center when bbox is omitted',
+        },
+        bufferMeters: {
+          type: 'number',
+          default: 40,
+          description: 'Sampling buffer radius around center in meters (15-250, default 40)',
         },
         daysLookback: {
-          type: "number",
-          default: DEFAULT_DAYS_LOOKBACK,
-          minimum: MIN_DAYS_LOOKBACK,
-          maximum: MAX_DAYS_LOOKBACK,
-          description: "Days to look back for cloud-free scene (1-365, default 30)",
+          type: 'number',
+          default: 60,
+          description: 'Days to look back for clear Sentinel-2 scenes (default 60)',
+        },
+        maxCloudCover: {
+          type: 'number',
+          default: 25,
+          description: 'Maximum scene cloud cover percent (0-100, default 25)',
         },
       },
-      required: ["bbox"],
     },
-    tier: "spatial",
+    tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ["earth-search.aws.element84.com", "planetarycomputer.microsoft.com"],
+    egress: [
+      'earth-search.aws.element84.com',
+      'planetarycomputer.microsoft.com',
+      'sentinel-cogs.s3.us-west-2.amazonaws.com',
+      'ai4edataeuwest.blob.core.windows.net',
+    ],
     handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
-      const bboxError = validateBbox(input?.bbox);
-      if (bboxError) {
-        throw new Error(bboxError);
+      const rawDaysLookback = input.daysLookback ?? 60;
+      if (typeof rawDaysLookback !== 'number' || !Number.isFinite(rawDaysLookback)) {
+        throw new Error('daysLookback must be a finite number');
+      }
+      const clampedDaysLookback = Math.min(365, Math.max(1, Math.floor(rawDaysLookback)));
+      const queryInput: Record<string, unknown> = {
+        daysLookback: clampedDaysLookback,
+        maxCloudCover: input.maxCloudCover ?? 25,
+      };
+      if (input.bbox && input.bbox.length === 4) {
+        queryInput.bbox = input.bbox;
+      } else if (input.center && input.center.length === 2) {
+        queryInput.lng = input.center[0];
+        queryInput.lat = input.center[1];
+        queryInput.bufferMeters = input.bufferMeters ?? 40;
+      } else {
+        throw new Error('Provide either bbox [minLng,minLat,maxLng,maxLat] or center [lng,lat]');
       }
 
-      const [minLng, minLat, maxLng, maxLat] = input.bbox;
+      const validated = validateSpectralSampleQuery(queryInput);
+      const sampled = await searchAndSampleSentinelCog(validated, {
+        fetchImpl: deps?.fetch,
+        now: deps?.now,
+        signal: ctx.signal,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        singleWindowOnly: true,
+        throwOnStacError: true,
+      });
 
-      let days = DEFAULT_DAYS_LOOKBACK;
-      if (input.daysLookback !== undefined) {
-        if (typeof input.daysLookback !== "number" || !Number.isFinite(input.daysLookback)) {
-          throw new Error("stac_sentinel_ndvi daysLookback must be a finite number");
-        }
-        days = Math.min(
-          MAX_DAYS_LOOKBACK,
-          Math.max(MIN_DAYS_LOOKBACK, Math.floor(input.daysLookback))
-        );
-      }
-
-      if (ctx.signal?.aborted) {
-        const abortErr = new Error("STAC Sentinel-2 search aborted");
-        abortErr.name = "AbortError";
-        throw abortErr;
-      }
-
-      const now = nowFn();
-      const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-      const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
-
-      const body = {
-        collections: ["sentinel-2-l2a"],
-        bbox: [minLng, minLat, maxLng, maxLat],
-        datetime,
-        query: {
-          "eo:cloud_cover": { lt: 25 },
+      const output: StacSentinelNdviOutput = {
+        status: sampled.status,
+        sceneId: sampled.sceneId ?? '',
+        acquisitionDate: sampled.acquisitionDate ?? '',
+        cloudCoverPercent: sampled.cloudCoverPercent ?? 0,
+        indexComputed: sampled.indexComputed,
+        indexUnavailableReason: sampled.indexUnavailableReason,
+        ndvi: sampled.ndvi,
+        ndwi: sampled.ndwi,
+        nbr: sampled.nbr,
+        scl: sampled.scl,
+        radiometricOffsetApplied: sampled.radiometricOffsetApplied,
+        projEpsg: sampled.projEpsg,
+        assetUrls: {
+          redBand: sampled.provenance.assetUrls.red,
+          nirBand: sampled.provenance.assetUrls.nir,
+          greenBand: sampled.provenance.assetUrls.green,
+          swir22Band: sampled.provenance.assetUrls.swir22,
+          sclBand: sampled.provenance.assetUrls.scl,
         },
-        sortby: [{ field: "properties.eo:cloud_cover", direction: "asc" }],
-        limit: 1,
       };
 
-      let scene: {
-        id: string;
-        properties: { "eo:cloud_cover"?: number; datetime: string };
-        assets?: Record<string, { href?: string } | undefined>;
-      } | null = null;
-      let resolvedEndpoint = STAC_ENDPOINTS[0];
-      let succeeded = false;
-      const errors: string[] = [];
-
-      for (const endpoint of STAC_ENDPOINTS) {
-        if (ctx.signal?.aborted) {
-          const abortErr = new Error("STAC Sentinel-2 search aborted");
-          abortErr.name = "AbortError";
-          throw abortErr;
-        }
-        try {
-          const res = await fetcher(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            signal: buildCombinedSignal(STAC_TIMEOUT_MS, ctx.signal),
-          });
-
-          if (!res.ok) {
-            errors.push(`${endpoint}: HTTP ${res.status}`);
-            continue;
-          }
-
-          const data = await readBoundedJson<{ features?: any[] }>(res, {
-            label: "STAC Sentinel-2 response",
-          });
-          succeeded = true;
-          resolvedEndpoint = endpoint;
-          if (data.features && data.features.length > 0) {
-            scene = data.features[0];
-          }
-          break;
-        } catch (err) {
-          if (ctx.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
-            throw err;
-          }
-          const detail = err instanceof Error ? err.message : String(err);
-          errors.push(`${endpoint}: ${detail}`);
-        }
-      }
-
-      if (!succeeded) {
-        throw new Error(
-          `STAC Sentinel-2 search failed across all endpoints (${errors.join("; ")})`
-        );
-      }
-
-      if (!scene) {
+      if (!sampled.indexComputed || !sampled.ndvi) {
         return {
           content: [
+            { type: 'json', data: output },
             {
-              type: "text",
-              text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(", ")}].`,
+              type: 'text',
+              text: sampled.indexUnavailableReason ?? 'Measured Sentinel-2 spectral indices are unavailable for this area.',
             },
           ],
           evidence: [],
         };
       }
 
-      const cloudCover = scene.properties["eo:cloud_cover"] ?? 0;
-      const isMarginalCloud = cloudCover > 15;
+      const ndviStr = `${sampled.ndvi.mean >= 0 ? '+' : ''}${sampled.ndvi.mean.toFixed(3)}`;
+      const ndwiStr = sampled.ndwi ? `${sampled.ndwi.mean >= 0 ? '+' : ''}${sampled.ndwi.mean.toFixed(3)}` : 'n/a';
+      const nbrStr = sampled.nbr ? `${sampled.nbr.mean >= 0 ? '+' : ''}${sampled.nbr.mean.toFixed(3)}` : 'n/a';
+      const validRatio = sampled.scl ? `${sampled.scl.validPixels}/${sampled.scl.totalPixels}` : `${sampled.ndvi.validPixels}`;
+      const isMarginalCloud = (sampled.cloudCoverPercent ?? 0) > 15;
 
-      // The previous implementation derived a "mean NDVI" from sun elevation and
-      // cloud cover and emitted it as a Tier-1 observation. That is a modelled
-      // guess, not 10m pixel sampling. The tool now returns scene metadata and the
-      // B04/B08 asset URLs and leaves index computation to the raster backend.
-      const output: StacSentinelNdviOutput = {
-        sceneId: scene.id,
-        acquisitionDate: scene.properties.datetime,
-        cloudCoverPercent: cloudCover,
-        indexComputed: false,
-        indexUnavailableReason:
-          "NDVI requires B04/B08 pixel sampling through the raster backend; this tool returns scene metadata and band asset URLs only.",
-        assetUrls: {
-          visualThumbnail: scene.assets?.thumbnail?.href,
-          redBand: scene.assets?.red?.href || scene.assets?.B04?.href,
-          nirBand: scene.assets?.nir?.href || scene.assets?.B08?.href,
-        },
-      };
+      const summary =
+        `Sentinel-2 L2A (${sampled.sceneId}, ${(sampled.acquisitionDate ?? '').slice(0, 10)}, cloud ${(sampled.cloudCoverPercent ?? 0).toFixed(1)}%): ` +
+        `measured NDVI=${ndviStr}, NDWI=${ndwiStr}, NBR=${nbrStr} (${validRatio} clear SCL pixels).`;
 
-      const assertions = [
-        `Sentinel-2 L2A scene ${scene.id} acquired on ${new Date(scene.properties.datetime).toLocaleDateString("en-ZA")}`,
-        `NDVI index not computed: B04/B08 band asset URLs returned without pixel sampling`,
-      ];
+      const assertions = [summary];
       if (isMarginalCloud) {
-        assertions.push("[cloud-degraded] Marginal cloud cover (>15%) over observation sector");
+        assertions.push('[cloud-degraded] Marginal scene cloud cover (>15%) over observation sector');
       }
 
-      const sourceOrigin = resolvedEndpoint.replace(/\/search$/, "");
       const evidence: EvidenceItem = {
-        id: `${ctx.traceId}:sentinel2:${scene.id}`,
-        source: "stac-sentinel2",
-        sourceUrl: sourceOrigin,
-        toolName: "stac_sentinel_ndvi",
-        capturedAt: now.toISOString(),
-        geometryType: "polygon",
-        confidence: isMarginalCloud ? "medium" : "high",
+        id: `${ctx.traceId}:sentinel2:${sampled.sceneId}`,
+        source: 'stac-sentinel2',
+        sourceUrl: 'https://earth-search.aws.element84.com/v1',
+        toolName: 'stac_sentinel_ndvi',
+        capturedAt: sampled.provenance.retrievedAt,
+        geometryType: 'polygon',
+        confidence: isMarginalCloud ? 'medium' : 'high',
         tier: 1,
         assertions,
       };
 
       return {
         content: [
-          { type: "json", data: output },
-          {
-            type: "text",
-            text: `Sentinel-2 scene ${scene.id} for area. Acquisition: ${new Date(
-              scene.properties.datetime
-            ).toLocaleDateString("en-ZA")} (Cloud cover: ${cloudCover.toFixed(1)}%). NDVI was not computed: B04/B08 pixel sampling requires the raster backend, and the band asset URLs are returned for downstream computation.`,
-          },
+          { type: 'json', data: output },
+          { type: 'text', text: summary },
         ],
         evidence: [evidence],
       };
@@ -281,5 +242,4 @@ export function createStacSentinelNdviTool(
   };
 }
 
-export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> =
-  createStacSentinelNdviTool();
+export const stacSentinelNdviTool = createStacSentinelNdviTool();
