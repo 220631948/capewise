@@ -87,6 +87,8 @@ import {
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
 import { draftDealExecutiveSummary } from '@/components/deals/dossier/dealExecutiveSummaryDrafter';
+import type { GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
@@ -138,11 +140,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
   const [executiveSummary, setExecutiveSummary] = useState('');
+  const [summaryCitations, setSummaryCitations] = useState<GroundingCitation[]>([]);
+  const [summarySource, setSummarySource] = useState<'gemini' | 'fallback' | 'error-fallback' | null>(null);
   const [isDraftingSummary, setIsDraftingSummary] = useState(false);
   const executiveSummaryId = useId();
 
   useEffect(() => {
     setExecutiveSummary('');
+    setSummaryCitations([]);
+    setSummarySource(null);
   }, [deal?.id]);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
@@ -220,6 +226,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       };
       const result = await draftDealExecutiveSummary(deal, ratesData, zoningInfo, ddSummary);
       setExecutiveSummary(result.text);
+      setSummaryCitations(result.groundingCitations ?? []);
+      setSummarySource(result.source);
       if (result.source === 'gemini') {
         toast({
           title: 'Executive Summary Drafted (Gemini AI)',
@@ -582,6 +590,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   onChange={(e) => setExecutiveSummary(e.target.value)}
                   placeholder="Click Draft Executive Summary to generate an editable underwriting overview and risk list before exporting the IC Memo PDF..."
                   className="w-full rounded-lg border border-border-control bg-elevated p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+                <GroundingCitationsBar
+                  citations={summaryCitations}
+                  isFallback={summarySource === 'fallback' || summarySource === 'error-fallback'}
+                  fallbackLabel="Deterministic IC Underwriting Fallback Mode — Generated from rule-based template"
                 />
               </div>
 

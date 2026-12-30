@@ -43,7 +43,8 @@ import {
   calculateStatutoryBulk,
   type StatutoryBulkEnvelope,
 } from '@/services/ZoningEnvelopeMassingService';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
 import { useProjects } from '@/hooks/useProjects';
@@ -158,6 +159,8 @@ export const RezoningWizard: React.FC = () => {
     urlProjectId || workspace?.activeProject?.id || 'proj-default-workspace'
   );
   const [savedDossierId, setSavedDossierId] = useState<string | null>(urlDossierId || null);
+  const [motivationCitations, setMotivationCitations] = useState<GroundingCitation[]>([]);
+  const [motivationSource, setMotivationSource] = useState<'gemini' | 'fallback' | null>(null);
   const [savedVersion, setSavedVersion] = useState<number>(1);
   const [savedDrafts, setSavedDrafts] = useState<StatutoryDossierRecord<WizardState>[]>([]);
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -483,6 +486,7 @@ SPLUMA Section 7 alignment:
 
 Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include explicit disclaimers that CapeWise is a decision-support engine, not a statutory authority or SACPLAN planner.`;
 
+      let capturedCitations: GroundingCitation[] = [];
       const aiResult = await geminiService.generateText(prompt, undefined, undefined, {
         ragContext: {
           enabled: true,
@@ -497,15 +501,22 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           includeWorkspaceNotes: true,
           limit: 6,
         },
+        onGroundingCitations: (citations) => {
+          capturedCitations = citations;
+        },
       });
       if (aiResult && aiResult.trim().length > 50) {
         setState((prev) => ({ ...prev, aiDraftedMotivation: aiResult }));
+        setMotivationCitations(capturedCitations);
+        setMotivationSource('gemini');
         toast({
           title: 'Planning Motivation Drafted (Gemini AI)',
           description: 'Server-mediated draft generated with DMS 2015 and SPLUMA citations.',
         });
       } else {
         setState((prev) => ({ ...prev, aiDraftedMotivation: deterministicTemplate }));
+        setMotivationCitations([]);
+        setMotivationSource('fallback');
         toast({
           title: 'Planning Motivation Drafted (Deterministic Fallback)',
           description: 'Generated using rule-based statutory template (AI unavailable or unauthenticated).',
@@ -513,6 +524,8 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       }
     } catch {
       setState((prev) => ({ ...prev, aiDraftedMotivation: deterministicTemplate }));
+      setMotivationCitations([]);
+      setMotivationSource('fallback');
       toast({
         title: 'Planning Motivation Drafted (Fallback)',
         description: 'Generated using rule-based statutory template.',
@@ -936,6 +949,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div className="p-4 rounded-xl border border-border-default bg-muted font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-fg-primary">
                 {state.aiDraftedMotivation}
               </div>
+              <GroundingCitationsBar
+                citations={motivationCitations}
+                isFallback={motivationSource === 'fallback'}
+                fallbackLabel="Deterministic MPBL & SPLUMA Fallback Mode — Generated from rule-based template"
+              />
               <div className="flex justify-end gap-2">
                 <Button
                   type="button"

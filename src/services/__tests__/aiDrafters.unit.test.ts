@@ -469,4 +469,54 @@ describe('Targeted AI Drafters — MPRA Section 49 & IC Memo Executive Summary',
       'PDF without executiveSummary option must not render summary block'
     );
   });
+
+  test('7. MPRA and IC Memo drafters pass structured ragContext and surface groundingCitations', async () => {
+    const analysis = ValuationAppealService.analyzeParcelValuationAnomaly(
+      SAMPLE_PARCEL,
+      1_450_000,
+      1_760_000
+    );
+    const ratesData = deriveDealRatesData(SAMPLE_UNVERIFIED_DEAL);
+    const zoningInfo = deriveDealZoningInfo(SAMPLE_UNVERIFIED_DEAL);
+    const ddSummary = deriveDueDiligenceSummary(SAMPLE_UNVERIFIED_DEAL.evidenceDossier);
+
+    const origGenerate = geminiService.generateText;
+    const capturedRagContexts: Array<Record<string, unknown> | undefined> = [];
+
+    geminiService.generateText = (async (_prompt, _sys, _signal, options) => {
+      capturedRagContexts.push(options?.ragContext as Record<string, unknown> | undefined);
+      options?.onGroundingCitations?.([
+        {
+          type: 'bylaw',
+          id: 'MPBL-2015-S99-1',
+          source: 'MPBL 2015 Section 99(1)',
+          title: 'Minimum Threshold Requirements for Decision-Making',
+        },
+      ]);
+      return 'Grounded statutory draft exceeding fifty characters with full municipal valuation and zoning analysis.';
+    }) as typeof geminiService.generateText;
+
+    try {
+      const mpraRes = await ValuationAppealService.draftMpraObjectionMotivation(analysis);
+      assert.equal(mpraRes.source, 'gemini');
+      assert.equal(mpraRes.groundingCitations?.length, 1);
+      assert.equal(mpraRes.groundingCitations?.[0].id, 'MPBL-2015-S99-1');
+      assert.equal(capturedRagContexts[0]?.enabled, true);
+      assert.equal(capturedRagContexts[0]?.erfNumber, analysis.erfNumber);
+
+      const dealRes = await draftDealExecutiveSummary(
+        SAMPLE_UNVERIFIED_DEAL,
+        ratesData,
+        zoningInfo,
+        ddSummary
+      );
+      assert.equal(dealRes.source, 'gemini');
+      assert.equal(dealRes.groundingCitations?.length, 1);
+      assert.equal(dealRes.groundingCitations?.[0].id, 'MPBL-2015-S99-1');
+      assert.equal(capturedRagContexts[1]?.enabled, true);
+      assert.equal(capturedRagContexts[1]?.currentZoning, undefined, 'unverified deal zoning must not be fabricated in ragContext');
+    } finally {
+      geminiService.generateText = origGenerate;
+    }
+  });
 });

@@ -309,4 +309,42 @@ describe('AIComparisonSummary staleness detection and request cancellation', () 
       }
     });
   });
+
+  it('passes structured ragContext across compared parcels and renders verified citation badges', async () => {
+    await withDom(async ({ container, render }) => {
+      const originalGenerateText = geminiService.generateText;
+      let capturedRagContext: Record<string, unknown> | undefined;
+
+      geminiService.generateText = (async (_prompt, _sys, _signal, options) => {
+        capturedRagContext = options?.ragContext as Record<string, unknown> | undefined;
+        options?.onGroundingCitations?.([
+          {
+            type: 'bylaw',
+            id: 'DMS-2015-SR1',
+            source: 'DMS 2015 Item 21',
+            title: 'Single Residential 1 Development Rules',
+          },
+        ]);
+        return 'Comparison grounded in DMS 2015 Item 21.';
+      }) as typeof geminiService.generateText;
+
+      try {
+        const items = [makeItem('cct-101', 3_000_000, 600), makeItem('cct-202', 4_500_000, 900)];
+        const dossier = makeDossier(items, { extent: 4, affordability: 3, evidence: 3 });
+
+        await render(React.createElement(AIComparisonSummary, { items, dossier }));
+
+        await act(async () => {
+          container.querySelector('button')!.click();
+        });
+
+        assert.equal(capturedRagContext?.enabled, true);
+        assert.deepEqual(capturedRagContext?.zoningCodes, ['SR1']);
+        assert.ok(container.textContent?.includes('DMS 2015 Item 21'));
+        assert.ok(container.querySelector('[data-testid="grounding-citations-list"]'));
+      } finally {
+        geminiService.generateText = originalGenerateText;
+      }
+    });
+  });
 });

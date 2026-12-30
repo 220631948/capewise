@@ -143,6 +143,18 @@ export interface GenerateTextRagContext {
   limit?: number;
 }
 
+export interface GroundingCitation {
+  type: 'bylaw' | 'workspace';
+  id: string;
+  source: string;
+  title: string;
+}
+
+export interface GenerateTextWithCitationsResult {
+  text: string;
+  groundingCitations: GroundingCitation[];
+}
+
 export interface GenerateTextOptions {
   onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
   onHttpStatus?: (
@@ -150,6 +162,32 @@ export interface GenerateTextOptions {
     data?: { isQuotaExceeded?: boolean; error?: string } | null
   ) => void;
   ragContext?: GenerateTextRagContext;
+  onGroundingCitations?: (citations: GroundingCitation[]) => void;
+}
+
+/**
+ * Validates and defensively scrubs `groundingCitations` returned by `POST /api/gemini`
+ * so only typed statutory and workspace citation metadata reaches UI panels.
+ */
+export function sanitizeGroundingCitations(raw: unknown): GroundingCitation[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GroundingCitation[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const scrubbed = geminiService.scrubParcelData(item as Record<string, unknown>) as Record<string, unknown>;
+    const type = scrubbed.type === 'bylaw' || scrubbed.type === 'workspace' ? scrubbed.type : null;
+    const id = typeof scrubbed.id === 'string' ? scrubbed.id.trim() : '';
+    const source = typeof scrubbed.source === 'string' ? scrubbed.source.trim() : '';
+    const title = typeof scrubbed.title === 'string' ? scrubbed.title.trim() : '';
+    if (!type || !id || !source) continue;
+    out.push({
+      type,
+      id,
+      source,
+      title: title || source,
+    });
+  }
+  return out;
 }
 
 export interface SpatialQueryFilters {
@@ -726,6 +764,9 @@ export const geminiService = {
         options?.onErrorStatus?.('unavailable', response.status);
         return null;
       }
+      if (options?.onGroundingCitations) {
+        options.onGroundingCitations(sanitizeGroundingCitations(data.groundingCitations));
+      }
       return data.text;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
@@ -736,6 +777,29 @@ export const geminiService = {
       options?.onErrorStatus?.('unavailable');
       return null;
     }
+  },
+
+  /**
+   * Generates text via `POST /api/gemini` and returns both the drafted text
+   * and any verified statutory/workspace `groundingCitations`.
+   * Delegates to `generateText` so existing callers and test mocks stay compatible.
+   */
+  async generateTextWithCitations(
+    prompt: string,
+    systemInstruction: string = SYSTEM_INSTRUCTION,
+    signal?: AbortSignal,
+    options?: GenerateTextOptions
+  ): Promise<GenerateTextWithCitationsResult | null> {
+    let groundingCitations: GroundingCitation[] = [];
+    const text = await this.generateText(prompt, systemInstruction, signal, {
+      ...options,
+      onGroundingCitations: (citations) => {
+        groundingCitations = citations;
+        options?.onGroundingCitations?.(citations);
+      },
+    });
+    if (!text) return null;
+    return { text, groundingCitations };
   },
 
   async generateAdvancedReport(prompt: string, enableThinking: boolean = true, enableSearch: boolean = true): Promise<string | null> {

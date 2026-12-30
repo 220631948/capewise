@@ -55,7 +55,8 @@ import ReactMarkdown from 'react-markdown';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import {
   DMS_STATUTORY_DISCLAIMER,
   getDmsZoningParams,
@@ -320,6 +321,12 @@ ${overlayBlock}
 *${DMS_STATUTORY_DISCLAIMER}*`;
 }
 
+interface AIZoningResult {
+  text: string;
+  groundingCitations: GroundingCitation[];
+  isFallback: boolean;
+}
+
 export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   zoningCode,
   zoningCategory,
@@ -336,11 +343,11 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   const hasZoningCode = Boolean(zoningCode && zoningCode.trim());
 
   const {
-    data: insight,
+    data: result,
     isLoading,
     error: fetchError,
     refetch,
-  } = useParcelAsyncFetch<string>({
+  } = useParcelAsyncFetch<AIZoningResult>({
     parcelKey,
     enabled: hasZoningCode,
     deps: [zoningCode, zoningCategory, municipality, erfAreaSqm, overlaySignature],
@@ -358,12 +365,32 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
 
       let httpStatus: number | null = null;
       let isQuotaExceeded = false;
+      let capturedCitations: GroundingCitation[] = [];
+
+      const resolvedDms = resolveExactDmsZoningParams(zoningCode);
+      const normalizedCode = resolvedDms?.code ?? zoningCode.trim().toUpperCase();
+      const erfNumber = String(parcelData?.erfNumber ?? parcelData?.id ?? '').trim() || undefined;
+      const suburb = String(parcelData?.suburb ?? municipality ?? '').trim() || undefined;
 
       const liveText = await geminiService.generateText(
         prompt,
         AI_ZONING_SYSTEM_INSTRUCTION,
         signal,
         {
+          ragContext: {
+            enabled: true,
+            erfNumber,
+            suburb,
+            currentZoning: normalizedCode,
+            zoningCodes: normalizedCode ? [normalizedCode] : undefined,
+            query: `DMS 2015 zoning ${normalizedCode} ${zoningCategory || ''} development rules height coverage floor factor setbacks parking ${overlays.join(' ')}`.trim(),
+            includeBylaws: true,
+            includeWorkspaceNotes: true,
+            limit: 6,
+          },
+          onGroundingCitations: (citations) => {
+            capturedCitations = citations;
+          },
           onHttpStatus: (status, data) => {
             httpStatus = status;
             if (status === 429 || data?.isQuotaExceeded) {
@@ -392,15 +419,23 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
       }
 
       if (liveText && !isQuotaExceeded && httpStatus !== 429) {
-        return liveText;
+        return {
+          text: liveText,
+          groundingCitations: capturedCitations,
+          isFallback: false,
+        };
       }
 
-      return buildDeterministicDmsFallback({
-        zoningCode,
-        zoningCategory,
-        municipality,
-        parcelData,
-      });
+      return {
+        text: buildDeterministicDmsFallback({
+          zoningCode,
+          zoningCategory,
+          municipality,
+          parcelData,
+        }),
+        groundingCitations: [],
+        isFallback: true,
+      };
     },
     onSettled: ({ requestId, signal }) => {
       if (signal.aborted || requestId !== activeRequestIdRef.current) {
@@ -409,6 +444,9 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
     },
   });
 
+  const insight = result?.text ?? null;
+  const groundingCitations = result?.groundingCitations ?? [];
+  const isFallback = result?.isFallback ?? false;
   const error = fetchError?.message ?? null;
 
   const handleCopy = () => {
@@ -487,8 +525,15 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             </div>
           </div>
         ) : insight ? (
-          <div className="prose prose-sm max-w-none text-surface-700 prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
-            <ReactMarkdown>{insight}</ReactMarkdown>
+          <div className="space-y-4">
+            <div className="prose prose-sm max-w-none text-surface-700 prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
+              <ReactMarkdown>{insight}</ReactMarkdown>
+            </div>
+            <GroundingCitationsBar
+              citations={groundingCitations}
+              isFallback={isFallback}
+              fallbackLabel="Deterministic DMS 2015 Fallback Mode — Live AI quota or service unavailable"
+            />
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center text-center py-6">
