@@ -29,7 +29,9 @@
     "AppLayout": {
       "path": "src/layouts/AppLayout.tsx",
       "purpose": "Authenticated application shell with manifest-driven sidebar, header, workspace drawer, OmniSearch, CompareTray",
-      "wraps": ["/app/*"]
+      "wraps": [
+        "/app/*"
+      ]
     }
   },
   "guards": {
@@ -40,25 +42,139 @@
   },
   "routes": {
     "public": [
-      {"path": "/", "element": "LandingPage", "layout": "PublicLayout", "protection": "public", "lazy": false},
-      {"path": "/sign-in", "element": "SignInPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/signin", "element": "Navigate(/sign-in, replace)", "layout": "PublicLayout", "protection": "redirect", "lazy": true},
-      {"path": "/login", "element": "Navigate(/sign-in, replace)", "layout": "PublicLayout", "protection": "redirect", "lazy": true},
-      {"path": "/sign-up", "element": "SignUpPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/signup", "element": "Navigate(/sign-up, replace)", "layout": "PublicLayout", "protection": "redirect", "lazy": true},
-      {"path": "/register-tenant", "element": "RegisterTenantPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/sources", "element": "SourcesPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/sources/:sourceId", "element": "SourceDetailPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/verify", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/verify/:sealId", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/rates", "element": "RatesCalculatorPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/str-screener", "element": "StrScreenerPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/privacy", "element": "PrivacyPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/paia", "element": "PaiaPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/terms", "element": "TermsPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/support", "element": "SupportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "/pilot", "element": "PilotInterestPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
-      {"path": "*", "element": "NotFoundPage", "layout": "PublicLayout", "protection": "catch-all", "lazy": true}
+      {
+        "path": "/",
+        "element": "LandingPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": false
+      },
+      {
+        "path": "/sign-in",
+        "element": "SignInPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/signin",
+        "element": "Navigate(/sign-in, replace)",
+        "layout": "PublicLayout",
+        "protection": "redirect",
+        "lazy": true
+      },
+      {
+        "path": "/login",
+        "element": "Navigate(/sign-in, replace)",
+        "layout": "PublicLayout",
+        "protection": "redirect",
+        "lazy": true
+      },
+      {
+        "path": "/sign-up",
+        "element": "SignUpPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/signup",
+        "element": "Navigate(/sign-up, replace)",
+        "layout": "PublicLayout",
+        "protection": "redirect",
+        "lazy": true
+      },
+      {
+        "path": "/register-tenant",
+        "element": "RegisterTenantPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/sources",
+        "element": "SourcesPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/sources/:sourceId",
+        "element": "SourceDetailPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/verify",
+        "element": "VerifyReportPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/verify/:sealId",
+        "element": "VerifyReportPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/rates",
+        "element": "RatesCalculatorPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/str-screener",
+        "element": "StrScreenerPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/privacy",
+        "element": "PrivacyPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/paia",
+        "element": "PaiaPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/terms",
+        "element": "TermsPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/support",
+        "element": "SupportPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/pilot",
+        "element": "PilotInterestPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "*",
+        "element": "NotFoundPage",
+        "layout": "PublicLayout",
+        "protection": "catch-all",
+        "lazy": true
+      }
     ],
     "app": [
       {
@@ -68,77 +184,464 @@
         "protection": "shell",
         "lazy": true,
         "children": [
-          {"path": "/app/", "element": "IndexRedirect", "protection": "context-based", "index": true},
-          {"path": "/app/map", "element": "MapPage", "protection": "public-first", "disposition": "nav", "lazy": true},
-          {"path": "/app/map3d", "element": "Map3DPage", "protection": "public-first", "disposition": "nav", "lazy": true},
-          {"path": "/app/suburbs", "element": "SuburbIndexPage", "protection": "public-first", "disposition": "nav", "lazy": true},
-          {"path": "/app/parcel/:parcelId", "element": "ParcelDetailPage", "protection": "public-first", "disposition": "subroute", "lazy": true},
-          {"path": "/app/areas/:areaId", "element": "AreaDetailPage", "protection": "public-first", "disposition": "subroute", "lazy": true},
-          {"path": "/app/areas", "element": "Navigate(/app/suburbs, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/suburbs"},
-          {"path": "/app/heritage", "element": "HeritagePage", "protection": "public-first", "disposition": "nav", "lazy": true},
-          {"path": "/app/* (protected subtree)", "element": "TenantAuthGuard > Outlet", "protection": "tenant-guard"}
+          {
+            "path": "/app/",
+            "element": "IndexRedirect",
+            "protection": "context-based",
+            "index": true
+          },
+          {
+            "path": "/app/map",
+            "element": "MapPage",
+            "protection": "public-first",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/map3d",
+            "element": "Map3DPage",
+            "protection": "public-first",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/suburbs",
+            "element": "SuburbIndexPage",
+            "protection": "public-first",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/parcel/:parcelId",
+            "element": "ParcelDetailPage",
+            "protection": "public-first",
+            "disposition": "subroute",
+            "lazy": true
+          },
+          {
+            "path": "/app/areas/:areaId",
+            "element": "AreaDetailPage",
+            "protection": "public-first",
+            "disposition": "subroute",
+            "lazy": true
+          },
+          {
+            "path": "/app/areas",
+            "element": "Navigate(/app/suburbs, replace)",
+            "protection": "redirect",
+            "disposition": "redirect",
+            "redirectTo": "/app/suburbs"
+          },
+          {
+            "path": "/app/heritage",
+            "element": "HeritagePage",
+            "protection": "public-first",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/services/billing",
+            "element": "BillingExplorerPage",
+            "protection": "public",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/services/arrears",
+            "element": "ArrearsPrepaidPage",
+            "protection": "public",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/services/valuations",
+            "element": "ServicesValuationsPage",
+            "protection": "public",
+            "disposition": "nav",
+            "lazy": true
+          },
+          {
+            "path": "/app/* (protected subtree)",
+            "element": "TenantAuthGuard > Outlet",
+            "protection": "tenant-guard"
+          }
         ]
       }
     ],
     "app_protected": [
-      {"path": "/app/planning", "element": "PlanningPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/planning/wizard", "element": "RezoningWizard", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/solar", "element": "SolarPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/appeals", "element": "ValuationAppealsPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/dashboard", "element": "DashboardPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/deals", "element": "DealsPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/projects", "element": "ProjectsPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/tasks", "element": "TasksPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/compare", "element": "ComparePage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/analytics", "element": "AnalyticsPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/library", "element": "LibraryPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/import", "element": "ImportPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/data-status", "element": "DataStatusDashboard", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/verification", "element": "FeatureVerificationPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/tenant-dashboard", "element": "TenantDashboard", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/workspaces", "element": "WorkspacesPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/team", "element": "TenantUsersPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/roles", "element": "TenantRolesPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/permissions", "element": "TenantPermissionsPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/settings", "element": "TenantSettingsPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/admin-dashboard", "element": "SuperAdminDashboard", "protection": "RequireAuth+RequireRole", "roles": ["super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/admin-tenants", "element": "TenantsPage", "protection": "RequireAuth+RequireRole", "roles": ["super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/admin-users", "element": "SuperAdminUsersPage", "protection": "RequireAuth+RequireRole", "roles": ["super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/admin-roles", "element": "SuperAdminRolesPage", "protection": "RequireAuth+RequireRole", "roles": ["super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/admin-impersonation-logs", "element": "ImpersonationLogsPage", "protection": "RequireAuth+RequireRole", "roles": ["super_admin"], "disposition": "nav", "lazy": true},
-      {"path": "/app/profile", "element": "ProfilePage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/drawings", "element": "DrawingsPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/annotations", "element": "AnnotationsPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/bookmarks", "element": "BookmarksPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/watchlists", "element": "WatchlistsPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/saved-maps", "element": "SavedMapsPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/team/invite", "element": "TenantAddUserPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
-      {"path": "/app/roles/new", "element": "TenantRoleEditPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
-      {"path": "/app/projects/:projectId", "element": "ProjectDetailPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
-      {"path": "/app/team/:uid/edit", "element": "TenantUserRolePage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
-      {"path": "/app/roles/:roleId/edit", "element": "TenantRoleEditPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
-      {"path": "/app/workspace", "element": "Navigate(/app/projects, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/projects"},
-      {"path": "/app/feature-verification", "element": "Navigate(/app/verification, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/verification"},
-      {"path": "/app/rezoning-wizard", "element": "Navigate(/app/planning/wizard, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/planning/wizard"},
-      {"path": "/app/admin-workspaces", "element": "Navigate(/app/workspaces, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/workspaces"}
+      {
+        "path": "/app/planning",
+        "element": "PlanningPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/planning/wizard",
+        "element": "RezoningWizard",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/solar",
+        "element": "SolarPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/appeals",
+        "element": "ValuationAppealsPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/dashboard",
+        "element": "DashboardPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/deals",
+        "element": "DealsPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/projects",
+        "element": "ProjectsPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/tasks",
+        "element": "TasksPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/compare",
+        "element": "ComparePage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/analytics",
+        "element": "AnalyticsPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/library",
+        "element": "LibraryPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/import",
+        "element": "ImportPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/data-status",
+        "element": "DataStatusDashboard",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/verification",
+        "element": "FeatureVerificationPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/tenant-dashboard",
+        "element": "TenantDashboard",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/workspaces",
+        "element": "WorkspacesPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/team",
+        "element": "TenantUsersPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/roles",
+        "element": "TenantRolesPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/permissions",
+        "element": "TenantPermissionsPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/settings",
+        "element": "TenantSettingsPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/admin-dashboard",
+        "element": "SuperAdminDashboard",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/admin-tenants",
+        "element": "TenantsPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/admin-users",
+        "element": "SuperAdminUsersPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/admin-roles",
+        "element": "SuperAdminRolesPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/admin-impersonation-logs",
+        "element": "ImpersonationLogsPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "super_admin"
+        ],
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/profile",
+        "element": "ProfilePage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/drawings",
+        "element": "DrawingsPage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/annotations",
+        "element": "AnnotationsPage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/bookmarks",
+        "element": "BookmarksPage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/watchlists",
+        "element": "WatchlistsPage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/saved-maps",
+        "element": "SavedMapsPage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/team/invite",
+        "element": "TenantAddUserPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/roles/new",
+        "element": "TenantRoleEditPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/projects/:projectId",
+        "element": "ProjectDetailPage",
+        "protection": "RequireAuth",
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/team/:uid/edit",
+        "element": "TenantUserRolePage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/roles/:roleId/edit",
+        "element": "TenantRoleEditPage",
+        "protection": "RequireAuth+RequireRole",
+        "roles": [
+          "tenant_admin",
+          "super_admin"
+        ],
+        "disposition": "subroute",
+        "lazy": true
+      },
+      {
+        "path": "/app/workspace",
+        "element": "Navigate(/app/projects, replace)",
+        "protection": "redirect",
+        "disposition": "redirect",
+        "redirectTo": "/app/projects"
+      },
+      {
+        "path": "/app/feature-verification",
+        "element": "Navigate(/app/verification, replace)",
+        "protection": "redirect",
+        "disposition": "redirect",
+        "redirectTo": "/app/verification"
+      },
+      {
+        "path": "/app/rezoning-wizard",
+        "element": "Navigate(/app/planning/wizard, replace)",
+        "protection": "redirect",
+        "disposition": "redirect",
+        "redirectTo": "/app/planning/wizard"
+      },
+      {
+        "path": "/app/admin-workspaces",
+        "element": "Navigate(/app/workspaces, replace)",
+        "protection": "redirect",
+        "disposition": "redirect",
+        "redirectTo": "/app/workspaces"
+      }
     ],
     "aliases": [
-      {"path": "/admin-dashboard", "element": "Navigate(/app/admin-dashboard, replace)", "protection": "redirect"},
-      {"path": "/admin-tenants", "element": "Navigate(/app/admin-tenants, replace)", "protection": "redirect"},
-      {"path": "/admin-users", "element": "Navigate(/app/admin-users, replace)", "protection": "redirect"},
-      {"path": "/admin-roles", "element": "Navigate(/app/admin-roles, replace)", "protection": "redirect"},
-      {"path": "/admin-impersonation-logs", "element": "Navigate(/app/admin-impersonation-logs, replace)", "protection": "redirect"}
+      {
+        "path": "/admin-dashboard",
+        "element": "Navigate(/app/admin-dashboard, replace)",
+        "protection": "redirect"
+      },
+      {
+        "path": "/admin-tenants",
+        "element": "Navigate(/app/admin-tenants, replace)",
+        "protection": "redirect"
+      },
+      {
+        "path": "/admin-users",
+        "element": "Navigate(/app/admin-users, replace)",
+        "protection": "redirect"
+      },
+      {
+        "path": "/admin-roles",
+        "element": "Navigate(/app/admin-roles, replace)",
+        "protection": "redirect"
+      },
+      {
+        "path": "/admin-impersonation-logs",
+        "element": "Navigate(/app/admin-impersonation-logs, replace)",
+        "protection": "redirect"
+      }
     ]
   },
   "summary": {
     "public_routes": 18,
     "app_shell": 9,
-    "app_manifest_total": 47,
-    "app_public": 7,
+    "app_manifest_total": 50,
+    "app_public": 10,
     "app_protected": 40,
     "aliases": 5,
     "lazy_loaded": true,
     "map_public_first": true,
-    "guards": ["RequireAuth", "RequireRole", "TenantAuthGuard"]
+    "guards": [
+      "RequireAuth",
+      "RequireRole",
+      "TenantAuthGuard"
+    ]
   }
 }

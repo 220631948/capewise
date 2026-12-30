@@ -675,6 +675,8 @@ import {
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
+import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
+import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -5625,6 +5627,9 @@ async function startServer() {
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  app.use(createDevelopmentPipelineRouter(requireAuth()));
+  app.use('/api/infrastructure/grid-capacity', mapsLimiter);
+  app.use(createGridCapacityRouter(requireAuth()));
   app.use(
     createWatchlistMonitorRouter({
       getStore: () => {
