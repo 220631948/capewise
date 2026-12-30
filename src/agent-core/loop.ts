@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import { planHybrid, planSync } from './planner';
+import { planHybrid, planSync, validateBbox } from './planner';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
 import type {
@@ -74,6 +74,134 @@ import type {
   EvidenceItem,
   RunRequest,
 } from './types';
+
+export function validateToolInput(tool: CapeWiseTool, input: unknown): void {
+  const schema = tool.inputSchema as {
+    type?: string;
+    required?: unknown;
+    properties?: Record<
+      string,
+      {
+        type?: string;
+        items?: { type?: string };
+        minItems?: number;
+        maxItems?: number;
+      }
+    >;
+  };
+  if (!schema || schema.type !== 'object') {
+    return;
+  }
+
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error(`Invalid input for tool "${tool.name}": expected object`);
+  }
+
+  const record = input as Record<string, unknown>;
+
+  if (Array.isArray(schema.required)) {
+    for (const reqKey of schema.required) {
+      if (typeof reqKey !== 'string') continue;
+      if (!(reqKey in record) || record[reqKey] === undefined || record[reqKey] === null) {
+        throw new Error(
+          `Invalid input for tool "${tool.name}": missing required field "${reqKey}"`
+        );
+      }
+    }
+  }
+
+  if (schema.properties && typeof schema.properties === 'object') {
+    for (const [key, propSchema] of Object.entries(schema.properties)) {
+      if (!(key in record) || record[key] === undefined) continue;
+      const val = record[key];
+      const expectedType = propSchema?.type;
+
+      if (expectedType === 'string' && typeof val !== 'string') {
+        throw new Error(
+          `Invalid input for tool "${tool.name}": field "${key}" expected string`
+        );
+      }
+      if (
+        expectedType === 'number' &&
+        (typeof val !== 'number' || !Number.isFinite(val))
+      ) {
+        throw new Error(
+          `Invalid input for tool "${tool.name}": field "${key}" expected finite number`
+        );
+      }
+      if (
+        expectedType === 'integer' &&
+        (typeof val !== 'number' || !Number.isInteger(val))
+      ) {
+        throw new Error(
+          `Invalid input for tool "${tool.name}": field "${key}" expected integer`
+        );
+      }
+      if (expectedType === 'boolean' && typeof val !== 'boolean') {
+        throw new Error(
+          `Invalid input for tool "${tool.name}": field "${key}" expected boolean`
+        );
+      }
+      if (expectedType === 'object') {
+        if (val === null || typeof val !== 'object' || Array.isArray(val)) {
+          throw new Error(
+            `Invalid input for tool "${tool.name}": field "${key}" expected object`
+          );
+        }
+      }
+      if (expectedType === 'array') {
+        if (!Array.isArray(val)) {
+          throw new Error(
+            `Invalid input for tool "${tool.name}": field "${key}" expected array`
+          );
+        }
+        if (typeof propSchema.minItems === 'number' && val.length < propSchema.minItems) {
+          throw new Error(
+            `Invalid input for tool "${tool.name}": field "${key}" requires at least ${propSchema.minItems} item(s)`
+          );
+        }
+        if (typeof propSchema.maxItems === 'number' && val.length > propSchema.maxItems) {
+          throw new Error(
+            `Invalid input for tool "${tool.name}": field "${key}" exceeds maximum of ${propSchema.maxItems} item(s)`
+          );
+        }
+        const itemType = propSchema.items?.type;
+        if (itemType === 'number') {
+          for (const item of val) {
+            if (typeof item !== 'number' || !Number.isFinite(item)) {
+              throw new Error(
+                `Invalid input for tool "${tool.name}": field "${key}" items must be finite numbers`
+              );
+            }
+          }
+        } else if (itemType === 'string') {
+          for (const item of val) {
+            if (typeof item !== 'string') {
+              throw new Error(
+                `Invalid input for tool "${tool.name}": field "${key}" items must be strings`
+              );
+            }
+          }
+        } else if (itemType === 'boolean') {
+          for (const item of val) {
+            if (typeof item !== 'boolean') {
+              throw new Error(
+                `Invalid input for tool "${tool.name}": field "${key}" items must be booleans`
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if ('bbox' in record && record.bbox !== undefined) {
+    const bboxError = validateBbox(record.bbox);
+    if (bboxError) {
+      throw new Error(`Invalid input for tool "${tool.name}": ${bboxError}`);
+    }
+  }
+}
 
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
@@ -158,7 +286,8 @@ export class AgentEngine {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
 
-          // Pre-flight authentication verification
+          // Pre-flight authentication verification (before input validation so
+          // unauthenticated callers fail closed without leaking schema details)
           if (tool.requiresAuth) {
             const normalizedUserId =
               typeof ctx.userId === 'string' ? ctx.userId.trim() : '';
@@ -171,6 +300,8 @@ export class AgentEngine {
               );
             }
           }
+
+          validateToolInput(tool, resolvedInput);
 
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);

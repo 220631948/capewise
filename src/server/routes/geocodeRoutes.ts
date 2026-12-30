@@ -38,7 +38,8 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Fixed Nominatim single-object reverse normalization, unified
  *     OpenCage/Nominatim confidence to [0, 1], persisted reverse cache writes,
- *     and made Nominatim User-Agent contact configurable via environment.
+ *     made Nominatim User-Agent contact configurable via environment, and
+ *     replaced explicit `any` annotations with `unknown` + typed response narrowing.
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
  *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
  *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
@@ -128,27 +129,50 @@ export function getNominatimUserAgent(): string {
 }
 
 const clampConfidence = (value: unknown): number | undefined => {
-  if (value == null) return undefined;
+  if (value == null || value === '') return undefined;
   const num = Number(value);
   if (!Number.isFinite(num)) return undefined;
   return Math.min(1, Math.max(0, num));
 };
 
-const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getErrorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err);
+
+interface OpenCageResultItem {
+  geometry?: { lat?: number; lng?: number };
+  formatted?: string;
+  address?: string;
+  confidence?: unknown;
+}
+
+interface NominatimResultItem {
+  lat?: unknown;
+  lon?: unknown;
+  display_name?: string;
+  address?: { formatted?: string };
+  importance?: unknown;
+}
+
+const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<unknown> => {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   const text = await response.text();
   if (!response.ok) {
     throw new Error(`Upstream status ${response.status}`);
   }
-  return JSON.parse(text);
+  return JSON.parse(text) as unknown;
 };
 
-const normalizeOpenCage = (data: any): GeocodeResult[] => {
+const normalizeOpenCage = (data: unknown): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const components = data?.results ?? [];
-  for (const r of components.slice(0, MAX_RESULTS)) {
-    const lat = r?.geometry?.lat;
-    const lng = r?.geometry?.lng;
+  const components = isRecord(data) && Array.isArray(data.results) ? data.results : [];
+  for (const item of components.slice(0, MAX_RESULTS)) {
+    const r = (isRecord(item) ? item : {}) as OpenCageResultItem;
+    const lat = r.geometry?.lat;
+    const lng = r.geometry?.lng;
+    if (typeof lat !== 'number' || typeof lng !== 'number') continue;
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     results.push({
       address: r.formatted || r.address || '',
@@ -161,18 +185,19 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
   return results;
 };
 
-const normalizeNominatim = (data: any): GeocodeResult[] => {
+const normalizeNominatim = (data: unknown): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const items = Array.isArray(data)
+  const items: unknown[] = Array.isArray(data)
     ? data
-    : Array.isArray(data?.results)
+    : isRecord(data) && Array.isArray(data.results)
       ? data.results
-      : data && typeof data === 'object' && !('error' in data) && (data.lat != null || data.lon != null)
+      : isRecord(data) && !('error' in data) && (data.lat != null || data.lon != null)
         ? [data]
         : [];
-  for (const r of items.slice(0, MAX_RESULTS)) {
-    const lat = Number(r?.lat);
-    const lng = Number(r?.lon);
+  for (const item of items.slice(0, MAX_RESULTS)) {
+    const r = (isRecord(item) ? item : {}) as NominatimResultItem;
+    const lat = Number(r.lat);
+    const lng = Number(r.lon);
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     results.push({
       address: r.display_name || r.address?.formatted || '',
@@ -252,8 +277,8 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
             results = cadastralResults;
             source = 'cct-cadastre';
           }
-        } catch (err: any) {
-          console.warn('[GEOCODE_FORWARD] CoCT cadastral pre-pass failed, falling back:', err?.message ?? err);
+        } catch (err: unknown) {
+          console.warn('[GEOCODE_FORWARD] CoCT cadastral pre-pass failed, falling back:', getErrorMessage(err));
         }
       }
     }
@@ -272,8 +297,8 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         });
         results = normalizeOpenCage(data);
         if (results.length > 0) source = 'opencage';
-      } catch (err: any) {
-        console.warn('[GEOCODE_FORWARD] OpenCage failed, falling back to Nominatim:', err.message);
+      } catch (err: unknown) {
+        console.warn('[GEOCODE_FORWARD] OpenCage failed, falling back to Nominatim:', getErrorMessage(err));
       }
     }
 
@@ -291,10 +316,11 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         });
         results = normalizeNominatim(data);
         source = 'nominatim';
-      } catch (err: any) {
-        console.warn('[GEOCODE_FORWARD] Nominatim failed:', err.message);
+      } catch (err: unknown) {
+        const message = getErrorMessage(err);
+        console.warn('[GEOCODE_FORWARD] Nominatim failed:', message);
         return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
+          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: message },
         });
       }
     }
@@ -344,8 +370,8 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         if (results.length > 0) {
           result = { ...results[0], source: 'opencage' };
         }
-      } catch (err: any) {
-        console.warn('[GEOCODE_REVERSE] OpenCage failed, falling back to Nominatim:', err.message);
+      } catch (err: unknown) {
+        console.warn('[GEOCODE_REVERSE] OpenCage failed, falling back to Nominatim:', getErrorMessage(err));
       }
     }
 
@@ -365,10 +391,11 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         if (results.length > 0) {
           result = { ...results[0], source: 'nominatim' };
         }
-      } catch (err: any) {
-        console.warn('[GEOCODE_REVERSE] Nominatim failed:', err.message);
+      } catch (err: unknown) {
+        const message = getErrorMessage(err);
+        console.warn('[GEOCODE_REVERSE] Nominatim failed:', message);
         return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
+          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: message },
         });
       }
     }
