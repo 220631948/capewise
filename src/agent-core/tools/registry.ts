@@ -72,8 +72,11 @@
  *     docs/agent/mcp-tool-inventory.md.
  * ============================================================
  */
-import type { AgentEngineDeps, CapeWiseTool } from '../types';
-import { createToolEgressFetch } from '../security/egressGuard';
+import type { AgentEngineDeps, AgentToolContext, CapeWiseTool } from '../types';
+import {
+  createToolEgressFetch,
+  DEFAULT_EGRESS_MAX_RESPONSE_BYTES,
+} from '../security/egressGuard';
 import { spatialBufferTool } from './spatialBuffer';
 import { spatialIntersectionTool } from './spatialIntersection';
 import { createCctFeatureTools } from './cctFeatureTools';
@@ -221,77 +224,113 @@ export function createEgressGuardedFetch(
   };
 }
 
+/**
+ * Per-tool response byte ceiling overrides. Tools not listed here inherit
+ * DEFAULT_EGRESS_MAX_RESPONSE_BYTES (2 MB).
+ * - heritage_lookup: 3 MB, aligned with MAX_RESPONSE_BYTES in
+ *   src/services/planning/hpozLiveAdapter.ts for full ODP_SPLIT_3 HPOZ GeoJSON.
+ */
+export const TOOL_MAX_RESPONSE_BYTES: Readonly<Record<string, number>> = {
+  heritage_lookup: 3_000_000,
+};
+
+function resolveToolMaxResponseBytes(toolName: string, override?: number): number {
+  if (typeof override === 'number' && Number.isFinite(override) && override > 0) {
+    return Math.floor(override);
+  }
+  return TOOL_MAX_RESPONSE_BYTES[toolName] ?? DEFAULT_EGRESS_MAX_RESPONSE_BYTES;
+}
+
+function createUninitializedEgressFetch(contextLabel: string): typeof fetch {
+  return (() => {
+    throw new Error(`Egress fetch guard accessed before ${contextLabel} initialization completed`);
+  }) as typeof fetch;
+}
+
 function buildToolWithEgressGuard<TSchema>(
   build: (scopedDeps: AgentEngineDeps) => CapeWiseTool<TSchema>,
-  baseDeps: AgentEngineDeps
+  baseDeps: AgentEngineDeps,
+  options?: { maxResponseBytes?: number }
 ): CapeWiseTool {
-  let boundFetch: typeof fetch | null = null;
-  const lazyFetch = ((
-    input: Parameters<typeof fetch>[0],
-    init?: Parameters<typeof fetch>[1]
-  ) => {
-    if (!boundFetch) {
-      throw new Error('Egress fetch guard accessed before tool initialization completed');
-    }
-    return boundFetch(input, init);
-  }) as typeof fetch;
-
-  const tool = build({
+  const templateTool = build({
     ...baseDeps,
-    fetch: lazyFetch,
+    fetch: createUninitializedEgressFetch('tool'),
   });
+  const maxResponseBytes = resolveToolMaxResponseBytes(
+    templateTool.name,
+    options?.maxResponseBytes
+  );
 
-  boundFetch = createToolEgressFetch({
-    toolName: tool.name,
-    allowedHosts: tool.egress,
-    baseFetch: baseDeps.fetch,
-    resolveHost: baseDeps.resolveHost,
-  });
+  const wrappedTool: CapeWiseTool<TSchema> = {
+    ...templateTool,
+    handler: async (input: TSchema, ctx: AgentToolContext) => {
+      const scopedFetch = createToolEgressFetch({
+        toolName: templateTool.name,
+        allowedHosts: templateTool.egress,
+        baseFetch: baseDeps.fetch,
+        resolveHost: baseDeps.resolveHost,
+        maxResponseBytes,
+        signal: ctx.signal,
+      });
+      const invocationTool = build({
+        ...baseDeps,
+        fetch: scopedFetch,
+      });
+      return invocationTool.handler(input, ctx);
+    },
+  };
 
-  return widen(tool);
+  return widen(wrappedTool);
 }
 
 function buildToolsWithSharedEgressGuard(
   build: (scopedFetch: typeof fetch) => CapeWiseTool[],
-  baseDeps: AgentEngineDeps
+  baseDeps: AgentEngineDeps,
+  options?: { maxResponseBytes?: number }
 ): CapeWiseTool[] {
-  let boundFetch: typeof fetch | null = null;
-  const lazyFetch = ((
-    input: Parameters<typeof fetch>[0],
-    init?: Parameters<typeof fetch>[1]
-  ) => {
-    if (!boundFetch) {
-      throw new Error('Egress fetch guard accessed before tool group initialization completed');
-    }
-    return boundFetch(input, init);
-  }) as typeof fetch;
-
-  const tools = build(lazyFetch);
-  if (tools.length === 0) {
-    return tools;
+  const templateTools = build(createUninitializedEgressFetch('tool group'));
+  if (templateTools.length === 0) {
+    return templateTools;
   }
 
-  const canonicalEgress = [...tools[0].egress].map((h) => h.trim().toLowerCase()).sort();
-  for (const tool of tools.slice(1)) {
+  const canonicalEgress = [...templateTools[0].egress].map((h) => h.trim().toLowerCase()).sort();
+  for (const tool of templateTools.slice(1)) {
     const candidateEgress = [...tool.egress].map((h) => h.trim().toLowerCase()).sort();
     if (
       candidateEgress.length !== canonicalEgress.length ||
       candidateEgress.some((host, idx) => host !== canonicalEgress[idx])
     ) {
       throw new Error(
-        `agent registry egress mismatch: grouped tool "${tool.name}" declares different egress hosts than "${tools[0].name}"`
+        `agent registry egress mismatch: grouped tool "${tool.name}" declares different egress hosts than "${templateTools[0].name}"`
       );
     }
   }
 
-  boundFetch = createToolEgressFetch({
-    toolName: tools.map((t) => t.name).join('/'),
-    allowedHosts: tools[0].egress,
-    baseFetch: baseDeps.fetch,
-    resolveHost: baseDeps.resolveHost,
+  return templateTools.map((templateTool) => {
+    const maxResponseBytes = resolveToolMaxResponseBytes(
+      templateTool.name,
+      options?.maxResponseBytes
+    );
+    return {
+      ...templateTool,
+      handler: async (input: Record<string, unknown>, ctx: AgentToolContext) => {
+        const scopedFetch = createToolEgressFetch({
+          toolName: templateTool.name,
+          allowedHosts: templateTool.egress,
+          baseFetch: baseDeps.fetch,
+          resolveHost: baseDeps.resolveHost,
+          maxResponseBytes,
+          signal: ctx.signal,
+        });
+        const invocationTools = build(scopedFetch);
+        const target = invocationTools.find((t) => t.name === templateTool.name);
+        if (!target) {
+          throw new Error(`tool not built during invocation: ${templateTool.name}`);
+        }
+        return target.handler(input, ctx);
+      },
+    };
   });
-
-  return tools;
 }
 
 export function createDefaultRegistry(

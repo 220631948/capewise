@@ -58,7 +58,15 @@ export function createEngine(deps: AgentEngineDeps): AgentEngine {
 
 export { AgentEngine };
 export { createDefaultRegistry, findTool, REGISTERED_TOOL_NAMES } from './tools/registry';
-export { createOsmQueryTool } from './tools/osmQuery';
+export {
+  createOsmQueryTool,
+  compileStructuredOverpassQuery,
+  MAX_OVERPASS_MAXSIZE_BYTES,
+  type OsmQueryInput,
+  type OsmElementType,
+  type OsmTagFilter,
+  type OsmAroundFilter,
+} from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { createBylawRagSearchTool } from './tools/bylawRagSearch';
@@ -69,6 +77,7 @@ export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
 export {
   createToolEgressFetch,
+  DEFAULT_EGRESS_MAX_RESPONSE_BYTES,
   isPrivateIpAddress,
   EgressPolicyError,
   type EgressPolicyErrorCode,

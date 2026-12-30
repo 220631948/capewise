@@ -56,7 +56,10 @@ export type EgressPolicyErrorCode =
   | 'EGRESS_HOST_NOT_ALLOWED'
   | 'EGRESS_DNS_EMPTY'
   | 'EGRESS_PRIVATE_IP'
-  | 'EGRESS_REDIRECT_BLOCKED';
+  | 'EGRESS_REDIRECT_BLOCKED'
+  | 'EGRESS_RESPONSE_TOO_LARGE';
+
+export const DEFAULT_EGRESS_MAX_RESPONSE_BYTES = 2_000_000;
 
 export class EgressPolicyError extends Error {
   readonly code: EgressPolicyErrorCode;
@@ -163,6 +166,103 @@ export interface ToolEgressFetchOptions {
   allowedHosts: readonly string[];
   baseFetch: typeof fetch;
   resolveHost?: HostResolver;
+  /** Maximum response body size in bytes (defaults to DEFAULT_EGRESS_MAX_RESPONSE_BYTES = 2 MB). */
+  maxResponseBytes?: number;
+  /** Optional caller AbortSignal to combine with init.signal via AbortSignal.any. */
+  signal?: AbortSignal;
+}
+
+const NULL_BODY_STATUS_CODES = new Set([204, 205, 304]);
+
+function createAbortError(toolName: string, reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
+  }
+  const err = new Error(`Tool "${toolName}" egress fetch aborted`);
+  err.name = 'AbortError';
+  return err;
+}
+
+function combineSignals(
+  callerSignal?: AbortSignal,
+  initSignal?: AbortSignal | null
+): AbortSignal | undefined {
+  if (callerSignal && initSignal) {
+    return AbortSignal.any([callerSignal, initSignal]);
+  }
+  return callerSignal ?? initSignal ?? undefined;
+}
+
+function enforceBoundedResponse(
+  response: Response,
+  toolName: string,
+  maxResponseBytes: number
+): Response {
+  const rawContentLength = response.headers?.get?.('content-length');
+  if (
+    rawContentLength !== null &&
+    rawContentLength !== undefined &&
+    rawContentLength.trim() !== ''
+  ) {
+    const contentLength = Number(rawContentLength);
+    if (Number.isFinite(contentLength) && contentLength > maxResponseBytes) {
+      void response.body?.cancel().catch(() => {});
+      throw new EgressPolicyError(
+        'EGRESS_RESPONSE_TOO_LARGE',
+        toolName,
+        `Tool "${toolName}" response Content-Length (${contentLength} bytes) exceeded maximum response size of ${maxResponseBytes} bytes`
+      );
+    }
+  }
+
+  if (
+    NULL_BODY_STATUS_CODES.has(response.status) ||
+    !response.body ||
+    typeof response.body.getReader !== 'function'
+  ) {
+    return response;
+  }
+
+  const reader = response.body.getReader();
+  let totalBytes = 0;
+
+  const boundedStream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxResponseBytes) {
+            await reader.cancel().catch(() => {});
+            controller.error(
+              new EgressPolicyError(
+                'EGRESS_RESPONSE_TOO_LARGE',
+                toolName,
+                `Tool "${toolName}" response stream exceeded maximum response size of ${maxResponseBytes} bytes`
+              )
+            );
+            return;
+          }
+          controller.enqueue(value);
+        }
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
+
+  return new Response(boundedStream, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 function extractRawUrl(input: Parameters<typeof fetch>[0]): string | null {
@@ -185,17 +285,26 @@ function normalizeResolvedAddresses(
 }
 
 /**
- * Wraps `baseFetch` with strict per-tool egress and SSRF checks:
+ * Wraps `baseFetch` with strict per-tool egress, SSRF, cancellation, and byte-cap checks:
  * 1. Denies all outbound requests if `allowedHosts` is empty.
  * 2. Requires a valid absolute `https:` URL with no embedded credentials.
  * 3. Requires an exact hostname match against `allowedHosts`.
  * 4. Blocks private/loopback/link-local/CGNAT/ULA literal IPs and DNS resolutions.
- * 5. Forces `redirect: 'manual'` and rejects any `3xx` redirect response.
+ * 5. Composes caller `signal` with `init.signal` via `AbortSignal.any`.
+ * 6. Forces `redirect: 'manual'` and rejects any `3xx` redirect response.
+ * 7. Enforces `maxResponseBytes` via `Content-Length` pre-check and a streaming
+ *    byte-counting `ReadableStream` wrapper.
  */
 export function createToolEgressFetch(
   options: ToolEgressFetchOptions
 ): typeof fetch {
-  const { toolName, baseFetch, resolveHost } = options;
+  const { toolName, baseFetch, resolveHost, signal: callerSignal } = options;
+  const maxResponseBytes =
+    typeof options.maxResponseBytes === 'number' &&
+    Number.isFinite(options.maxResponseBytes) &&
+    options.maxResponseBytes > 0
+      ? Math.floor(options.maxResponseBytes)
+      : DEFAULT_EGRESS_MAX_RESPONSE_BYTES;
   const allowedHostSet = new Set(
     options.allowedHosts
       .map((host) => host.trim().toLowerCase())
@@ -212,6 +321,10 @@ export function createToolEgressFetch(
         toolName,
         `Tool "${toolName}" declares no allowed egress hosts and cannot perform outbound requests`
       );
+    }
+
+    if (callerSignal?.aborted) {
+      throw createAbortError(toolName, callerSignal.reason);
     }
 
     const rawUrl = extractRawUrl(input);
@@ -269,6 +382,9 @@ export function createToolEgressFetch(
 
     if (resolveHost) {
       const records = normalizeResolvedAddresses(await resolveHost(hostname));
+      if (callerSignal?.aborted) {
+        throw createAbortError(toolName, callerSignal.reason);
+      }
       if (records.length === 0) {
         throw new EgressPolicyError(
           'EGRESS_DNS_EMPTY',
@@ -287,8 +403,10 @@ export function createToolEgressFetch(
       }
     }
 
+    const effectiveSignal = combineSignals(callerSignal, init?.signal);
     const response = await baseFetch(input, {
       ...init,
+      ...(effectiveSignal ? { signal: effectiveSignal } : {}),
       redirect: 'manual',
     });
 
@@ -304,6 +422,6 @@ export function createToolEgressFetch(
       );
     }
 
-    return response;
+    return enforceBoundedResponse(response, toolName, maxResponseBytes);
   }) as typeof fetch;
 }

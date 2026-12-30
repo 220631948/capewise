@@ -167,6 +167,54 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.match(res.liveFallbackReason ?? '', /503/);
   });
 
+  it('rethrows explicit deps.signal caller aborts in evaluateHeritageLive instead of falling back to static seed', async () => {
+    const controller = new AbortController();
+    const slowFetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('heritage caller aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+        setTimeout(() => controller.abort(), 5);
+      })) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        evaluateHeritageLive(
+          [18.408, -33.910],
+          undefined,
+          { fetchImpl: slowFetch, bypassCache: true, signal: controller.signal }
+        ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+  });
+
+  it('rejects streamed HPOZ responses exceeding 3 MB without buffering full body', async () => {
+    let chunksSent = 0;
+    const chunk = new Uint8Array(700_000).fill(97);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksSent += 1;
+        if (chunksSent <= 8) {
+          controller.enqueue(chunk);
+        } else {
+          controller.close();
+        }
+      },
+    });
+
+    const oversizedFetch = (async () => new Response(stream, { status: 200 })) as unknown as typeof fetch;
+    const res = await evaluateHeritageLive(
+      [18.4135, -33.9210],
+      undefined,
+      { fetchImpl: oversizedFetch, bypassCache: true }
+    );
+    assert.equal(res.dataSource, 'cct-hpoz-static-seed');
+    assert.match(res.liveFallbackReason ?? '', /exceeded size budget/i);
+    assert.ok(chunksSent < 8, `Expected early stream cancellation, sent ${chunksSent} chunks`);
+  });
+
   it('handleHeritageRequest surfaces live ODP_SPLIT_3 assessment when fetchImpl succeeds', async () => {
     let status = 0;
     let body: any = null;

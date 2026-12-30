@@ -111,13 +111,31 @@ async function readBoundedText(
     }
   }
 
-  const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > maxBytes) {
-    throw new Error(
-      `${label} exceeded maximum response size of ${maxBytes} bytes`
-    );
+  if (typeof response.text === 'function') {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new Error(
+        `${label} exceeded maximum response size of ${maxBytes} bytes`
+      );
+    }
+    return text;
   }
-  return text;
+
+  if (typeof response.json === 'function') {
+    const parsed = await response.json();
+    const serialized = JSON.stringify(parsed);
+    if (
+      typeof serialized !== 'string' ||
+      new TextEncoder().encode(serialized).byteLength > maxBytes
+    ) {
+      throw new Error(
+        `${label} exceeded maximum response size of ${maxBytes} bytes`
+      );
+    }
+    return serialized;
+  }
+
+  throw new Error(`${label} returned an unreadable response body`);
 }
 
 /**

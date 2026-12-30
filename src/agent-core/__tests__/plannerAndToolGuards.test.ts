@@ -65,8 +65,10 @@ import {
   readBoundedJson,
 } from '../tools/boundedFetch';
 import {
-  MAX_OVERPASS_QUERY_LENGTH,
+  MAX_OVERPASS_MAXSIZE_BYTES,
+  compileStructuredOverpassQuery,
   createOsmQueryTool,
+  type OsmQueryInput,
 } from '../tools/osmQuery';
 import { createStacSentinelNdviTool } from '../tools/stacSentinelNdvi';
 import {
@@ -436,7 +438,13 @@ describe('boundedFetch shared guard', () => {
 });
 
 describe('osm_query guards', () => {
-  it('rejects oversized Overpass QL before any network call', async () => {
+  it('documents structured osm_query input (no raw Overpass QL) in LLM_PLANNER_SYSTEM_PROMPT', () => {
+    assert.match(LLM_PLANNER_SYSTEM_PROMPT, /osm_query:.*structured query builder/i);
+    assert.match(LLM_PLANNER_SYSTEM_PROMPT, /tagFilters/);
+    assert.match(LLM_PLANNER_SYSTEM_PROMPT, /capeTownArea/);
+  });
+
+  it('rejects raw Overpass QL query strings and invalid tag keys/scopes before any network call', async () => {
     let fetchCalls = 0;
     const tool = createOsmQueryTool(
       makeDeps(async () => {
@@ -445,20 +453,77 @@ describe('osm_query guards', () => {
       })
     );
 
-    const oversized = `[out:json][bbox:-33.95,18.40,-33.90,18.45];node["amenity"="cafe"];${' '.repeat(
-      MAX_OVERPASS_QUERY_LENGTH
-    )}out;`;
-
+    // Raw query string rejected
     await assert.rejects(
       async () => {
-        await tool.handler({ query: oversized }, baseCtx);
+        await tool.handler(
+          {
+            query: '[out:json];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
+          } as unknown as OsmQueryInput,
+          baseCtx
+        );
       },
-      /exceeds maximum length/
+      /does not accept raw Overpass QL/
     );
+
+    // Missing spatial scope rejected
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          { tagFilters: [{ key: 'amenity', value: 'cafe' }] },
+          baseCtx
+        );
+      },
+      /Cape Town spatial scope/
+    );
+
+    // Multiple spatial scopes rejected
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          {
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            bbox: [18.41, -33.93, 18.43, -33.91],
+            capeTownArea: true,
+          },
+          baseCtx
+        );
+      },
+      /only one spatial scope/
+    );
+
+    // Invalid tag key injection rejected
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          {
+            tagFilters: [{ key: 'amenity"]["name', value: 'cafe' }],
+            capeTownArea: true,
+          },
+          baseCtx
+        );
+      },
+      /invalid tag key/
+    );
+
+    // Newline in tag value rejected
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          {
+            tagFilters: [{ key: 'name', value: 'cafe\n];out;' }],
+            capeTownArea: true,
+          },
+          baseCtx
+        );
+      },
+      /control or newline/
+    );
+
     assert.equal(fetchCalls, 0);
   });
 
-  it('rejects spatially unbounded or non-Cape-Town Overpass QL before any network call', async () => {
+  it('rejects out-of-envelope or invalid Cape Town coordinates before any network call', async () => {
     let fetchCalls = 0;
     const tool = createOsmQueryTool(
       makeDeps(async () => {
@@ -467,30 +532,62 @@ describe('osm_query guards', () => {
       })
     );
 
-    await assert.rejects(
-      async () => {
-        await tool.handler({ query: '[out:json];node["amenity"="cafe"];out;' }, baseCtx);
-      },
-      /Cape Town/
-    );
+    // London bbox
     await assert.rejects(
       async () => {
         await tool.handler(
-          { query: '[out:json];node["amenity"="cafe"](51.4,-0.2,51.6,0.1);out;' },
+          {
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            bbox: [-0.2, 51.4, 0.1, 51.6],
+          },
           baseCtx
         );
       },
       /Cape Town/
     );
+
+    // Global bbox
     await assert.rejects(
       async () => {
         await tool.handler(
-          { query: '[out:json];node["amenity"="cafe"](-90,-180,90,180);out;' },
+          {
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            bbox: [-180, -90, 180, 90],
+          },
           baseCtx
         );
       },
       /Cape Town/
     );
+
+    // Out-of-envelope around center
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          {
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            around: { center: [28.0473, -26.2041], radiusMeters: 500 },
+          },
+          baseCtx
+        );
+      },
+      /Cape Town/
+    );
+
+    // Excessive around radius
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          {
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            around: { center: [18.4241, -33.9249], radiusMeters: 100_000 },
+          },
+          baseCtx
+        );
+      },
+      /around radius/
+    );
+
     assert.equal(fetchCalls, 0);
   });
 
@@ -512,7 +609,11 @@ describe('osm_query guards', () => {
     await assert.rejects(
       async () => {
         await tool.handler(
-          { query: '[out:json];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;' },
+          {
+            elementTypes: ['node'],
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            bbox: [18.41, -33.93, 18.43, -33.91],
+          },
           { ...baseCtx, signal: controller.signal }
         );
       },
@@ -533,7 +634,11 @@ describe('osm_query guards', () => {
     await assert.rejects(
       async () => {
         await tool.handler(
-          { query: '[out:json];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;' },
+          {
+            elementTypes: ['node'],
+            tagFilters: [{ key: 'amenity', value: 'cafe' }],
+            bbox: [18.41, -33.93, 18.43, -33.91],
+          },
           baseCtx
         );
       },
@@ -541,30 +646,69 @@ describe('osm_query guards', () => {
     );
   });
 
-  it('succeeds on valid Cape Town bbox, around, and area queries and enforces 60s max timeout schema', async () => {
+  it('compiles bounded headers and succeeds on valid Cape Town bbox, around, and capeTownArea queries', async () => {
+    const compiledBodies: string[] = [];
     const tool = createOsmQueryTool(
-      makeDeps(async () =>
-        new Response(
+      makeDeps(async (_url, init) => {
+        const params = new URLSearchParams(String(init?.body ?? ''));
+        compiledBodies.push(params.get('data') ?? '');
+        return new Response(
           JSON.stringify({
             elements: [{ type: 'node', id: 42, lat: -33.9249, lon: 18.4241, tags: { amenity: 'cafe' } }],
           }),
           { status: 200 }
-        )
-      )
+        );
+      })
     );
 
     const schemaProps = (tool.inputSchema as { properties: Record<string, any> }).properties;
     assert.equal(schemaProps.timeoutSeconds.maximum, 60);
+    assert.equal(schemaProps.query, undefined, 'raw query property must be removed from inputSchema');
 
-    for (const query of [
-      '[out:json];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
-      '[out:json];node(around:500,-33.9249,18.4241)["amenity"="cafe"];out;',
-      '[out:json];area["name"="Cape Town"]->.a;node["amenity"="cafe"](area.a);out;',
-    ]) {
-      const res = await tool.handler({ query }, baseCtx);
+    const structuredInputs: OsmQueryInput[] = [
+      {
+        elementTypes: ['node'],
+        tagFilters: [{ key: 'amenity', value: 'cafe' }],
+        bbox: [18.41, -33.93, 18.43, -33.91],
+        timeoutSeconds: 999,
+        maxElements: 25,
+      },
+      {
+        elementTypes: ['node', 'way'],
+        tagFilters: [{ key: 'amenity', value: 'school' }],
+        around: { center: [18.4241, -33.9249], radiusMeters: 500 },
+      },
+      {
+        elementTypes: ['way'],
+        tagFilters: [{ key: 'building' }, { key: 'name', value: 'City "Hall"' }],
+        capeTownArea: true,
+      },
+    ];
+
+    for (const input of structuredInputs) {
+      const res = await tool.handler(input, baseCtx);
       assert.equal(res.evidence.length, 1);
       assert.equal(res.evidence[0].source, 'osm');
     }
+
+    assert.equal(compiledBodies.length, 3);
+    // Clamped timeout=60 and fixed maxsize=2000000
+    assert.equal(
+      compiledBodies[0],
+      `[out:json][timeout:60][maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}];(node["amenity"="cafe"](-33.93,18.41,-33.91,18.43););out center 25;`
+    );
+    assert.equal(
+      compiledBodies[1],
+      `[out:json][timeout:30][maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}];(node["amenity"="school"](around:500,-33.9249,18.4241);way["amenity"="school"](around:500,-33.9249,18.4241););out center 50;`
+    );
+    assert.equal(
+      compiledBodies[2],
+      `[out:json][timeout:30][maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}];area(3600079604)->.ct;(way["building"]["name"="City \\"Hall\\""](area.ct););out center 50;`
+    );
+
+    const direct = compileStructuredOverpassQuery(structuredInputs[0]);
+    assert.equal(direct.timeoutSeconds, 60);
+    assert.equal(direct.maxElements, 25);
   });
 });
 

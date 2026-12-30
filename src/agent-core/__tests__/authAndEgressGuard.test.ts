@@ -59,6 +59,7 @@ import {
   type AgentToolContext,
   type CapeWiseTool,
 } from '../index.ts';
+import { clearLiveHpozCache } from '../../services/planning/hpozLiveAdapter.ts';
 
 function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps {
   return {
@@ -440,5 +441,226 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
     const jsonItem = result.content.find((c) => c.type === 'json');
     assert.ok(jsonItem && jsonItem.type === 'json');
     assert.equal((jsonItem.data as { provider?: string }).provider, 'fixture');
+  });
+
+  it('rejects responses exceeding maxResponseBytes via Content-Length before body is read', async () => {
+    const guardedFetch = createToolEgressFetch({
+      toolName: 'cct_parcels',
+      allowedHosts: ['services6.arcgis.com'],
+      maxResponseBytes: 1_024,
+      baseFetch: (async () =>
+        new Response('{"small":true}', {
+          status: 200,
+          headers: { 'content-length': '2048' },
+        })) as unknown as typeof fetch,
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
+    });
+
+    await assert.rejects(
+      () => guardedFetch('https://services6.arcgis.com/query'),
+      (err: unknown) =>
+        err instanceof EgressPolicyError && err.code === 'EGRESS_RESPONSE_TOO_LARGE'
+    );
+  });
+
+  it('rejects streamed responses exceeding maxResponseBytes even when caller calls response.json() directly', async () => {
+    let chunksSent = 0;
+    const chunk = new Uint8Array(600).fill(97); // 'a'
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksSent += 1;
+        if (chunksSent <= 5) {
+          controller.enqueue(chunk);
+        } else {
+          controller.close();
+        }
+      },
+    });
+
+    const guardedFetch = createToolEgressFetch({
+      toolName: 'cct_parcels',
+      allowedHosts: ['services6.arcgis.com'],
+      maxResponseBytes: 1_024,
+      baseFetch: (async () => new Response(stream, { status: 200 })) as unknown as typeof fetch,
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
+    });
+
+    const res = await guardedFetch('https://services6.arcgis.com/query');
+    await assert.rejects(
+      () => res.json(),
+      (err: unknown) =>
+        err instanceof EgressPolicyError && err.code === 'EGRESS_RESPONSE_TOO_LARGE'
+    );
+    assert.ok(chunksSent < 5, `Stream should cancel early; sent ${chunksSent} chunks`);
+  });
+
+  it('composes caller signal with init.signal via AbortSignal.any in createToolEgressFetch', async () => {
+    const callerController = new AbortController();
+    const toolController = new AbortController();
+    let seenSignal: AbortSignal | null | undefined;
+
+    const guardedFetch = createToolEgressFetch({
+      toolName: 'cct_parcels',
+      allowedHosts: ['services6.arcgis.com'],
+      signal: callerController.signal,
+      baseFetch: (async (_input, init) => {
+        seenSignal = init?.signal;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      }) as unknown as typeof fetch,
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
+    });
+
+    const pending = guardedFetch('https://services6.arcgis.com/query', {
+      signal: toolController.signal,
+    });
+
+    // Wait a tick for baseFetch to be invoked
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(seenSignal, 'combined signal must be passed to baseFetch');
+    assert.equal(seenSignal.aborted, false);
+
+    callerController.abort();
+    await assert.rejects(
+      () => pending,
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+    assert.equal(seenSignal.aborted, true);
+  });
+
+  it('enforces 2 MB default cap on cct_parcels and 3 MB cap on heritage_lookup via createDefaultRegistry', async () => {
+    const twoPointFiveMb = 'x'.repeat(2_500_000);
+
+    // cct_parcels should fail at 2 MB cap
+    const parcelsRegistry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () =>
+          new Response(JSON.stringify({ type: 'FeatureCollection', features: [], pad: twoPointFiveMb }), {
+            status: 200,
+          })) as unknown as typeof fetch,
+      })
+    );
+    const parcelsTool = findTool(parcelsRegistry, 'cct_parcels');
+    await assert.rejects(
+      () =>
+        Promise.resolve(
+          parcelsTool.handler(
+            { lngLat: [18.4241, -33.9249] },
+            { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-cap1', budgetRemainingCent: 100 }
+          )
+        ),
+      /exceeded maximum response size/
+    );
+
+    // heritage_lookup should allow 2.5 MB (< 3 MB cap)
+    clearLiveHpozCache();
+    const liveHpoz25Mb = JSON.stringify({
+      type: 'FeatureCollection',
+      pad: twoPointFiveMb,
+      features: [
+        {
+          type: 'Feature',
+          properties: { OBJECTID: 1, CNSR_AREA: 'Test HPOZ' },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.40, -33.92],
+                [18.42, -33.92],
+                [18.42, -33.90],
+                [18.40, -33.90],
+                [18.40, -33.92],
+              ],
+            ],
+          },
+        },
+      ],
+    });
+    const heritageRegistry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () => new Response(liveHpoz25Mb, { status: 200 })) as unknown as typeof fetch,
+      })
+    );
+    const heritageTool = findTool(heritageRegistry, 'heritage_lookup');
+    const heritageRes = await heritageTool.handler(
+      { center: [18.41, -33.91] },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-cap2', budgetRemainingCent: 100 }
+    );
+    const jsonBlock = heritageRes.content.find((c) => c.type === 'json');
+    assert.ok(jsonBlock && jsonBlock.type === 'json');
+    assert.equal((jsonBlock.data as { dataSource?: string }).dataSource, 'cct-odp-split3-live');
+  });
+
+  it('aborts underlying fetch immediately when ctx.signal cancels across all 7 registered egress tools', async () => {
+    const toolCases: Array<{ name: string; input: Record<string, unknown> }> = [
+      { name: 'cct_parcels', input: { lngLat: [18.4241, -33.9249] } },
+      { name: 'cct_zoning', input: { lngLat: [18.4241, -33.9249] } },
+      { name: 'cct_valuations', input: { lngLat: [18.4241, -33.9249] } },
+      { name: 'cct_comparables', input: { center: [18.4241, -33.9249], radiusMeters: 500 } },
+      { name: 'development_precedent', input: { erfNo: '1293', suburb: 'SCOTTSDENE' } },
+      { name: 'heritage_lookup', input: { center: [18.4241, -33.9249] } },
+      {
+        name: 'osm_query',
+        input: {
+          elementTypes: ['node'],
+          tagFilters: [{ key: 'amenity', value: 'cafe' }],
+          bbox: [18.41, -33.93, 18.43, -33.91],
+        },
+      },
+    ];
+
+    clearLiveHpozCache();
+    for (const tc of toolCases) {
+      const controller = new AbortController();
+      let fetchStarted = false;
+      let signalAborted = false;
+
+      const registry = createDefaultRegistry(
+        makeBaseDeps({
+          fetch: (async (_input, init) => {
+            fetchStarted = true;
+            return new Promise<Response>((_resolve, reject) => {
+              const onAbort = () => {
+                signalAborted = true;
+                const err = new Error(`aborted ${tc.name}`);
+                err.name = 'AbortError';
+                reject(err);
+              };
+              if (init?.signal?.aborted) {
+                onAbort();
+                return;
+              }
+              init?.signal?.addEventListener('abort', onAbort);
+              // Cancel immediately once fetch starts
+              setTimeout(() => controller.abort(), 5);
+            });
+          }) as unknown as typeof fetch,
+        })
+      );
+
+      const tool = findTool(registry, tc.name);
+      await assert.rejects(
+        () =>
+          Promise.resolve(
+            tool.handler(tc.input, {
+              userId: 'u1',
+              tenantId: 't1',
+              sessionId: 's1',
+              traceId: `tr-abort-${tc.name}`,
+              budgetRemainingCent: 100,
+              signal: controller.signal,
+            })
+          ),
+        (err: unknown) => err instanceof Error && err.name === 'AbortError',
+        `Expected ${tc.name} to propagate AbortError on ctx.signal cancel`
+      );
+      assert.equal(fetchStarted, true, `Expected ${tc.name} to initiate fetch`);
+      assert.equal(signalAborted, true, `Underlying fetch for ${tc.name} must observe abort`);
+    }
   });
 });

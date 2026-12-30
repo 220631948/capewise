@@ -254,6 +254,28 @@ test('TimeoutError and AbortError both yield UPSTREAM_UNAVAILABLE with timeout r
   assert.equal(timedOut.unavailableReason, 'timeout');
 });
 
+test('explicit deps.signal cancellation is rethrown rather than masked as UPSTREAM_UNAVAILABLE', async () => {
+  const controller = new AbortController();
+  const slowFetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const err = new Error('caller cancelled');
+        err.name = 'AbortError';
+        reject(err);
+      });
+      setTimeout(() => controller.abort(), 5);
+    })) as unknown as typeof fetch;
+
+  await assert.rejects(
+    () =>
+      queryDevelopmentPrecedent(
+        { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
+        { fetchImpl: slowFetch, endpoint: ENDPOINT, signal: controller.signal },
+      ),
+    (err: unknown) => err instanceof Error && err.name === 'AbortError',
+  );
+});
+
 test('a non-JSON upstream body is treated as an unusable response', async () => {
   const htmlFetch = (async () =>
     new Response('<html>gateway error</html>', {

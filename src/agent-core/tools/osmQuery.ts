@@ -69,8 +69,28 @@ import type {
 } from '../types';
 import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
 
+export type OsmElementType = 'node' | 'way' | 'relation';
+
+export interface OsmTagFilter {
+  key: string;
+  value?: string;
+  negate?: boolean;
+}
+
+export interface OsmAroundFilter {
+  /** EPSG:4326 [longitude, latitude] center within Cape Town metro envelope */
+  center: [number, number];
+  /** Search radius in meters (1..50_000) */
+  radiusMeters: number;
+}
+
 export interface OsmQueryInput {
-  query: string;
+  elementTypes?: OsmElementType[];
+  tagFilters: OsmTagFilter[];
+  /** EPSG:4326 [minLng, minLat, maxLng, maxLat] within Cape Town metro envelope */
+  bbox?: [number, number, number, number];
+  around?: OsmAroundFilter;
+  capeTownArea?: boolean;
   timeoutSeconds?: number;
   maxElements?: number;
 }
@@ -101,6 +121,18 @@ const MAX_TIMEOUT_SECONDS = 60;
 const DEFAULT_MAX_ELEMENTS = 50;
 const MAX_ELEMENTS = 500;
 export const MAX_OVERPASS_QUERY_LENGTH = 2_000;
+export const MAX_OVERPASS_MAXSIZE_BYTES = 2_000_000;
+
+const ALLOWED_ELEMENT_TYPES: ReadonlySet<string> = new Set<OsmElementType>([
+  'node',
+  'way',
+  'relation',
+]);
+const DEFAULT_ELEMENT_TYPES: readonly OsmElementType[] = ['node', 'way'];
+const MAX_TAG_FILTERS = 8;
+const MAX_TAG_VALUE_LENGTH = 128;
+const TAG_KEY_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,63}$/;
+const CAPE_TOWN_OVERPASS_AREA_ID = 3600079604;
 
 const CAPE_TOWN_LAT_MIN = -34.6;
 const CAPE_TOWN_LAT_MAX = -33.3;
@@ -116,87 +148,233 @@ function isWithinCapeTownLng(lng: number): boolean {
   return Number.isFinite(lng) && lng >= CAPE_TOWN_LNG_MIN && lng <= CAPE_TOWN_LNG_MAX;
 }
 
-function assertBoundedCapeTownOverpassQuery(query: string): void {
-  if (query.length > MAX_OVERPASS_QUERY_LENGTH) {
+function escapeOverpassString(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function compileTagFilters(tagFilters: unknown): string {
+  if (!Array.isArray(tagFilters) || tagFilters.length === 0) {
+    throw new Error('osm_query requires a non-empty `tagFilters` array');
+  }
+  if (tagFilters.length > MAX_TAG_FILTERS) {
+    throw new Error(`osm_query allows at most ${MAX_TAG_FILTERS} tagFilters`);
+  }
+
+  const clauses: string[] = [];
+  for (const rawFilter of tagFilters) {
+    if (!rawFilter || typeof rawFilter !== 'object' || Array.isArray(rawFilter)) {
+      throw new Error('osm_query tagFilters items must be objects with a valid `key`');
+    }
+    const filter = rawFilter as Record<string, unknown>;
+    if (typeof filter.key !== 'string' || !TAG_KEY_PATTERN.test(filter.key)) {
+      throw new Error(
+        `osm_query invalid tag key "${String(filter.key)}": must match ${TAG_KEY_PATTERN.source}`
+      );
+    }
+
+    if (filter.negate !== undefined && typeof filter.negate !== 'boolean') {
+      throw new Error(`osm_query tag filter "${filter.key}" negate must be a boolean`);
+    }
+    const negate = filter.negate === true;
+
+    if (filter.value === undefined) {
+      clauses.push(negate ? `[!"${filter.key}"]` : `["${filter.key}"]`);
+    } else {
+      if (typeof filter.value !== 'string') {
+        throw new Error(`osm_query tag filter "${filter.key}" value must be a string`);
+      }
+      if (filter.value.length > MAX_TAG_VALUE_LENGTH) {
+        throw new Error(
+          `osm_query tag filter "${filter.key}" value exceeds maximum length of ${MAX_TAG_VALUE_LENGTH} characters`
+        );
+      }
+      if (/[\r\n\0]/.test(filter.value)) {
+        throw new Error(
+          `osm_query tag filter "${filter.key}" value must not contain control or newline characters`
+        );
+      }
+      const escaped = escapeOverpassString(filter.value);
+      clauses.push(negate ? `["${filter.key}"!="${escaped}"]` : `["${filter.key}"="${escaped}"]`);
+    }
+  }
+
+  return clauses.join('');
+}
+
+function normalizeElementTypes(elementTypes: unknown): OsmElementType[] {
+  if (elementTypes === undefined) {
+    return [...DEFAULT_ELEMENT_TYPES];
+  }
+  if (!Array.isArray(elementTypes) || elementTypes.length === 0) {
+    throw new Error('osm_query `elementTypes` must be a non-empty array of node, way, or relation');
+  }
+  const unique: OsmElementType[] = [];
+  for (const item of elementTypes) {
+    if (typeof item !== 'string' || !ALLOWED_ELEMENT_TYPES.has(item)) {
+      throw new Error(
+        `osm_query invalid elementType "${String(item)}": allowed values are node, way, relation`
+      );
+    }
+    const typed = item as OsmElementType;
+    if (!unique.includes(typed)) {
+      unique.push(typed);
+    }
+  }
+  return unique;
+}
+
+export interface CompiledOverpassQuery {
+  query: string;
+  timeoutSeconds: number;
+  maxElements: number;
+}
+
+/**
+ * Validates structured Cape Town OSM query inputs and compiles them into
+ * bounded Overpass QL with fixed [out:json][timeout:...][maxsize:...] headers.
+ */
+export function compileStructuredOverpassQuery(
+  rawInput: OsmQueryInput
+): CompiledOverpassQuery {
+  if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
+    throw new Error('osm_query input must be a structured object');
+  }
+
+  const record = rawInput as unknown as Record<string, unknown>;
+  if ('query' in record && record.query !== undefined) {
     throw new Error(
-      `osm_query Overpass QL exceeds maximum length of ${MAX_OVERPASS_QUERY_LENGTH} characters`
+      'osm_query does not accept raw Overpass QL `query` strings; provide structured `tagFilters` and a Cape Town spatial scope (`bbox`, `around`, or `capeTownArea`)'
     );
   }
 
-  let hasValidCapeTownScope = false;
-
-  const bboxPatterns = [
-    /\[bbox\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]/gi,
-    /\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/g,
-  ];
-
-  for (const pattern of bboxPatterns) {
-    for (const match of query.matchAll(pattern)) {
-      const south = Number(match[1]);
-      const west = Number(match[2]);
-      const north = Number(match[3]);
-      const east = Number(match[4]);
-
-      if (
-        !Number.isFinite(south) ||
-        !Number.isFinite(west) ||
-        !Number.isFinite(north) ||
-        !Number.isFinite(east) ||
-        south >= north ||
-        west >= east
-      ) {
-        throw new Error(
-          'osm_query bounding box must contain ordered finite coordinates (south < north, west < east)'
-        );
-      }
-
-      if (
-        !isWithinCapeTownLat(south) ||
-        !isWithinCapeTownLat(north) ||
-        !isWithinCapeTownLng(west) ||
-        !isWithinCapeTownLng(east)
-      ) {
-        throw new Error(
-          'osm_query bounding box must fall within the Cape Town metro envelope'
-        );
-      }
-
-      hasValidCapeTownScope = true;
-    }
+  if (
+    rawInput.timeoutSeconds !== undefined &&
+    (typeof rawInput.timeoutSeconds !== 'number' || !Number.isFinite(rawInput.timeoutSeconds))
+  ) {
+    throw new Error('osm_query `timeoutSeconds` must be a finite number');
+  }
+  if (
+    rawInput.maxElements !== undefined &&
+    (typeof rawInput.maxElements !== 'number' || !Number.isFinite(rawInput.maxElements))
+  ) {
+    throw new Error('osm_query `maxElements` must be a finite number');
   }
 
-  const aroundPattern =
-    /\(\s*around\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/gi;
-  for (const match of query.matchAll(aroundPattern)) {
-    const radius = Number(match[1]);
-    const lat = Number(match[2]);
-    const lon = Number(match[3]);
+  const timeoutSeconds = Math.floor(
+    Math.min(Math.max(rawInput.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS, 1), MAX_TIMEOUT_SECONDS)
+  );
+  const maxElements = Math.floor(
+    Math.min(Math.max(rawInput.maxElements ?? DEFAULT_MAX_ELEMENTS, 1), MAX_ELEMENTS)
+  );
 
-    if (!Number.isFinite(radius) || radius <= 0 || radius > MAX_AROUND_RADIUS_METERS) {
+  const elementTypes = normalizeElementTypes(rawInput.elementTypes);
+  const tagClause = compileTagFilters(rawInput.tagFilters);
+
+  const hasBbox = rawInput.bbox !== undefined;
+  const hasAround = rawInput.around !== undefined;
+  const hasCapeTownArea = rawInput.capeTownArea === true;
+
+  if (rawInput.capeTownArea !== undefined && typeof rawInput.capeTownArea !== 'boolean') {
+    throw new Error('osm_query `capeTownArea` must be a boolean');
+  }
+
+  const scopeCount = Number(hasBbox) + Number(hasAround) + Number(hasCapeTownArea);
+  if (scopeCount === 0) {
+    throw new Error(
+      'osm_query requires a Cape Town spatial scope: provide one of `bbox`, `around`, or `capeTownArea: true`'
+    );
+  }
+  if (scopeCount > 1) {
+    throw new Error(
+      'osm_query accepts only one spatial scope at a time (`bbox`, `around`, or `capeTownArea: true`)'
+    );
+  }
+
+  let areaPrefix = '';
+  let spatialClause = '';
+
+  if (hasBbox) {
+    const bbox = rawInput.bbox;
+    if (!Array.isArray(bbox) || bbox.length !== 4) {
+      throw new Error('osm_query `bbox` must be a 4-element array [minLng, minLat, maxLng, maxLat]');
+    }
+    const [minLng, minLat, maxLng, maxLat] = bbox;
+    if (
+      typeof minLng !== 'number' ||
+      typeof minLat !== 'number' ||
+      typeof maxLng !== 'number' ||
+      typeof maxLat !== 'number' ||
+      !Number.isFinite(minLng) ||
+      !Number.isFinite(minLat) ||
+      !Number.isFinite(maxLng) ||
+      !Number.isFinite(maxLat) ||
+      minLng >= maxLng ||
+      minLat >= maxLat
+    ) {
       throw new Error(
-        `osm_query around radius must be between 1 and ${MAX_AROUND_RADIUS_METERS} meters`
+        'osm_query bounding box must contain ordered finite coordinates (minLng < maxLng, minLat < maxLat)'
       );
     }
-    if (!isWithinCapeTownLat(lat) || !isWithinCapeTownLng(lon)) {
+    if (
+      !isWithinCapeTownLat(minLat) ||
+      !isWithinCapeTownLat(maxLat) ||
+      !isWithinCapeTownLng(minLng) ||
+      !isWithinCapeTownLng(maxLng)
+    ) {
+      throw new Error(
+        'osm_query bounding box must fall within the Cape Town metro envelope'
+      );
+    }
+    // Overpass QL bbox order is (south,west,north,east)
+    spatialClause = `(${minLat},${minLng},${maxLat},${maxLng})`;
+  } else if (hasAround) {
+    const around = rawInput.around;
+    if (!around || typeof around !== 'object' || Array.isArray(around)) {
+      throw new Error('osm_query `around` must be an object with `center` and `radiusMeters`');
+    }
+    const { center, radiusMeters } = around;
+    if (!Array.isArray(center) || center.length !== 2) {
+      throw new Error('osm_query `around.center` must be a [lng, lat] array');
+    }
+    const [lng, lat] = center;
+    if (typeof lng !== 'number' || typeof lat !== 'number' || !isWithinCapeTownLat(lat) || !isWithinCapeTownLng(lng)) {
       throw new Error(
         'osm_query around filter coordinates must fall within the Cape Town metro envelope'
       );
     }
-    hasValidCapeTownScope = true;
+    if (
+      typeof radiusMeters !== 'number' ||
+      !Number.isFinite(radiusMeters) ||
+      radiusMeters <= 0 ||
+      radiusMeters > MAX_AROUND_RADIUS_METERS
+    ) {
+      throw new Error(
+        `osm_query around radius must be between 1 and ${MAX_AROUND_RADIUS_METERS} meters`
+      );
+    }
+    // Overpass QL around syntax is (around:radius,lat,lon)
+    spatialClause = `(around:${radiusMeters},${lat},${lng})`;
+  } else {
+    areaPrefix = `area(${CAPE_TOWN_OVERPASS_AREA_ID})->.ct;`;
+    spatialClause = '(area.ct)';
   }
 
-  const hasCapeTownArea =
-    /\barea\s*\[[^\]]*(?:cape\s+town|city\s+of\s+cape\s+town)[^\]]*\]/i.test(query) ||
-    /\barea\s*\(\s*3600079604\s*\)/.test(query);
-  if (hasCapeTownArea) {
-    hasValidCapeTownScope = true;
-  }
+  const statements = elementTypes
+    .map((elType) => `${elType}${tagClause}${spatialClause};`)
+    .join('');
+  const compiled = `[out:json][timeout:${timeoutSeconds}][maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}];${areaPrefix}(${statements});out center ${maxElements};`;
 
-  if (!hasValidCapeTownScope) {
+  if (compiled.length > MAX_OVERPASS_QUERY_LENGTH) {
     throw new Error(
-      'osm_query requires a Cape Town bounding box, around filter, or Cape Town area clause'
+      `osm_query compiled Overpass QL exceeds maximum length of ${MAX_OVERPASS_QUERY_LENGTH} characters`
     );
   }
+
+  return {
+    query: compiled,
+    timeoutSeconds,
+    maxElements,
+  };
 }
 
 async function overpassFetch(
@@ -229,12 +407,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     input: OsmQueryInput,
     ctx: AgentToolContext
   ): Promise<ToolResult> => {
-    const query = typeof input.query === 'string' ? input.query.trim() : '';
-    if (!query) {
-      throw new Error('osm_query requires a non-empty Overpass QL `query` string');
-    }
-
-    assertBoundedCapeTownOverpassQuery(query);
+    const { query, timeoutSeconds, maxElements } = compileStructuredOverpassQuery(input);
 
     if (ctx.signal?.aborted) {
       const abortErr = new Error('osm_query aborted');
@@ -242,14 +415,6 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       throw abortErr;
     }
 
-    const timeoutSeconds = Math.min(
-      Math.max(input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS, 1),
-      MAX_TIMEOUT_SECONDS
-    );
-    const maxElements = Math.min(
-      Math.max(input.maxElements ?? DEFAULT_MAX_ELEMENTS, 1),
-      MAX_ELEMENTS
-    );
     const timeoutMs = timeoutSeconds * 1000;
 
     let payload: OverpassResponse | undefined;
@@ -337,15 +502,56 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
   return {
     name: 'osm_query',
     description:
-      'Query OpenStreetMap features (amenities, land-use, buildings, roads) via Overpass QL. Input is a raw Overpass QL query string.',
+      'Query OpenStreetMap features (amenities, land-use, buildings, roads) in Cape Town via a structured Overpass query builder. Compiles safe Overpass QL with bounded timeout and maxsize headers.',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', maxLength: MAX_OVERPASS_QUERY_LENGTH },
+        elementTypes: {
+          type: 'array',
+          items: { type: 'string', enum: ['node', 'way', 'relation'] },
+          minItems: 1,
+          maxItems: 3,
+          description: 'OSM element types to query (default: ["node", "way"])',
+        },
+        tagFilters: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_TAG_FILTERS,
+          items: {
+            type: 'object',
+            properties: {
+              key: { type: 'string', pattern: TAG_KEY_PATTERN.source },
+              value: { type: 'string', maxLength: MAX_TAG_VALUE_LENGTH },
+              negate: { type: 'boolean' },
+            },
+            required: ['key'],
+          },
+          description: 'One or more validated OSM tag filters',
+        },
+        bbox: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 4,
+          maxItems: 4,
+          description: 'EPSG:4326 [minLng, minLat, maxLng, maxLat] within Cape Town metro envelope',
+        },
+        around: {
+          type: 'object',
+          properties: {
+            center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+            radiusMeters: { type: 'number', minimum: 1, maximum: MAX_AROUND_RADIUS_METERS },
+          },
+          required: ['center', 'radiusMeters'],
+          description: 'Cape Town radial search filter { center: [lng, lat], radiusMeters }',
+        },
+        capeTownArea: {
+          type: 'boolean',
+          description: 'Set true to scope query to City of Cape Town administrative area',
+        },
         timeoutSeconds: { type: 'number', minimum: 1, maximum: MAX_TIMEOUT_SECONDS },
         maxElements: { type: 'number', minimum: 1, maximum: MAX_ELEMENTS },
       },
-      required: ['query'],
+      required: ['tagFilters'],
     },
     tier: 'spatial',
     costEstimateCent: 0,

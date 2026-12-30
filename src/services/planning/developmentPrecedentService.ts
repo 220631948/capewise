@@ -96,6 +96,7 @@ export interface DevelopmentPrecedentDependencies {
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  signal?: AbortSignal;
 }
 
 export interface DevelopmentPrecedentQuery {
@@ -275,16 +276,75 @@ function buildResult(params: {
   };
 }
 
-async function readBoundedJson(
-  response: Response,
-): Promise<{ features?: ArcGisFeature[] }> {
-  const contentLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
-    throw new DevelopmentPrecedentUpstreamError(
-      'invalid_response',
-      'Building-plan register response exceeded the size limit.',
-    );
+function createCallerAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
   }
+  const err = new Error('Development precedent query aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function buildRequestSignal(timeoutMs: number, callerSignal?: AbortSignal): AbortSignal | undefined {
+  const hasTimeout =
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function' &&
+    timeoutMs > 0;
+  if (hasTimeout && callerSignal) {
+    return AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]);
+  }
+  if (hasTimeout) {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  return callerSignal;
+}
+
+async function readBoundedText(response: Response): Promise<string> {
+  const rawContentLength = response.headers?.get?.('content-length');
+  if (
+    rawContentLength !== null &&
+    rawContentLength !== undefined &&
+    rawContentLength.trim() !== ''
+  ) {
+    const contentLength = Number(rawContentLength);
+    if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+      void response.body?.cancel().catch(() => {});
+      throw new DevelopmentPrecedentUpstreamError(
+        'invalid_response',
+        'Building-plan register response exceeded the size limit.',
+      );
+    }
+  }
+
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    let totalBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_RESPONSE_BYTES) {
+            await reader.cancel().catch(() => undefined);
+            throw new DevelopmentPrecedentUpstreamError(
+              'invalid_response',
+              'Building-plan register response exceeded the size limit.',
+            );
+          }
+          chunks.push(decoder.decode(value, { stream: true }));
+        }
+      }
+      chunks.push(decoder.decode());
+      return chunks.join('');
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
   const text = await response.text();
   if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
     throw new DevelopmentPrecedentUpstreamError(
@@ -292,6 +352,13 @@ async function readBoundedJson(
       'Building-plan register response exceeded the size limit.',
     );
   }
+  return text;
+}
+
+async function readBoundedJson(
+  response: Response,
+): Promise<{ features?: ArcGisFeature[] }> {
+  const text = await readBoundedText(response);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -366,10 +433,15 @@ export async function queryDevelopmentPrecedent(
     f: 'json',
   });
 
+  if (deps.signal?.aborted) {
+    throw createCallerAbortError(deps.signal.reason);
+  }
+
   let payload: { features?: ArcGisFeature[] };
   try {
+    const requestSignal = buildRequestSignal(timeoutMs, deps.signal);
     const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
+      ...(requestSignal ? { signal: requestSignal } : {}),
       headers: { Accept: 'application/json' },
     });
 
@@ -382,6 +454,9 @@ export async function queryDevelopmentPrecedent(
 
     payload = await readBoundedJson(response);
   } catch (error) {
+    if (deps.signal?.aborted) {
+      throw error;
+    }
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return buildResult({
         query,
@@ -508,13 +583,18 @@ export async function queryBuildingPlanApprovalsInBbox(
     f: 'json',
   });
 
+  if (deps.signal?.aborted) {
+    throw createCallerAbortError(deps.signal.reason);
+  }
+
   let payload: { features?: ArcGisFeature[] };
   try {
     const fetchInit: RequestInit = {
       headers: { Accept: 'application/json' },
     };
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
-      fetchInit.signal = AbortSignal.timeout(timeoutMs);
+    const requestSignal = buildRequestSignal(timeoutMs, deps.signal);
+    if (requestSignal) {
+      fetchInit.signal = requestSignal;
     }
 
     const response = await fetchImpl(`${endpoint}?${params.toString()}`, fetchInit);
@@ -526,6 +606,9 @@ export async function queryBuildingPlanApprovalsInBbox(
     }
     payload = await readBoundedJson(response);
   } catch (error) {
+    if (deps.signal?.aborted) {
+      throw error;
+    }
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return {
         records: [],

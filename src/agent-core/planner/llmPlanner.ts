@@ -89,8 +89,8 @@ Available tools in the registry (all 22 registered tools):
    Input: { lngLat?: [lng, lat], maxFeatures?: number }
 6. parcel_lookup: Resolves a single parcel from the 3-tier cadastre store by erfNo or [lng, lat].
    Input: { erfNo?: string, lngLat?: [lng, lat] }
-7. osm_query: Runs Overpass QL against OpenStreetMap in Cape Town.
-   Input: { query: string, timeoutSeconds?: number, maxElements?: number }
+7. osm_query: Queries OpenStreetMap features in Cape Town using a structured query builder (no raw Overpass QL).
+   Input: { elementTypes?: ("node" | "way" | "relation")[], tagFilters: Array<{ key: string, value?: string, negate?: boolean }>, bbox?: [minLng, minLat, maxLng, maxLat], around?: { center: [lng, lat], radiusMeters: number }, capeTownArea?: boolean, timeoutSeconds?: number, maxElements?: number }
 8. osm_geocoder: Geocodes an address or landmark in Cape Town (forward query or reverse lat/lon).
    Input: { query?: string, lat?: number, lon?: number, limit?: number }
 9. stac_sentinel_ndvi: Retrieves Sentinel-2 L2A scene metadata and NDVI band asset URLs over a bbox (the index is not computed).

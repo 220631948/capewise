@@ -117,6 +117,7 @@ export function createDevelopmentPrecedentTool(
           {
             fetchImpl: deps.fetch,
             now: deps.now,
+            signal: ctx.signal,
           }
         );
 

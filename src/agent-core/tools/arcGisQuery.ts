@@ -59,6 +59,7 @@ import {
   validateWgs84Bbox,
   type Wgs84Bbox,
 } from '../../utils/coordinateGuards';
+import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
 
 export const COCT_FEATURE_ENDPOINTS = {
   parcels:
@@ -105,6 +106,7 @@ export interface FeatureQueryParams {
   outFields?: string[];
   maxFeatures?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export async function queryFeatureServer(
@@ -112,6 +114,12 @@ export async function queryFeatureServer(
   params: FeatureQueryParams,
   fetcher: typeof fetch
 ): Promise<FeatureCollection> {
+  if (params.signal?.aborted) {
+    const abortErr = new Error('FeatureServer query aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
   const query = new URLSearchParams();
   query.set('where', '1=1');
   query.set('f', 'geojson');
@@ -150,7 +158,9 @@ export async function queryFeatureServer(
     headers: { Accept: 'application/geo+json, application/json' },
   };
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
-    fetchInit.signal = AbortSignal.timeout(timeoutMs);
+    fetchInit.signal = buildCombinedSignal(timeoutMs, params.signal);
+  } else if (params.signal) {
+    fetchInit.signal = params.signal;
   }
 
   const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
@@ -159,7 +169,9 @@ export async function queryFeatureServer(
       `FeatureServer query failed (${response.status}): ${response.statusText}`
     );
   }
-  return (await response.json()) as FeatureCollection;
+  return readBoundedJson<FeatureCollection>(response, {
+    label: 'FeatureServer response',
+  });
 }
 
 export { assertValidCenter };

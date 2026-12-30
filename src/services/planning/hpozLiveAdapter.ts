@@ -143,6 +143,7 @@ export interface HpozLiveDeps {
   timeoutMs?: number;
   endpoint?: string;
   bypassCache?: boolean;
+  signal?: AbortSignal;
 }
 
 interface LiveCacheEntry {
@@ -603,9 +604,83 @@ export function evaluateHeritageAgainstFeatures(
   }
 }
 
+function createHpozAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
+  }
+  const err = new Error('HPOZ live query aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function buildHpozSignal(timeoutMs: number, callerSignal?: AbortSignal): AbortSignal | undefined {
+  const hasTimeout =
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function' &&
+    timeoutMs > 0;
+  if (hasTimeout && callerSignal) {
+    return AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]);
+  }
+  if (hasTimeout) {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  return callerSignal;
+}
+
+async function readBoundedHpozText(res: Response): Promise<string> {
+  const rawContentLength = res.headers?.get?.('content-length');
+  if (
+    rawContentLength !== null &&
+    rawContentLength !== undefined &&
+    rawContentLength.trim() !== ''
+  ) {
+    const contentLength = Number(rawContentLength);
+    if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+      void res.body?.cancel().catch(() => {});
+      throw new Error('HPOZ live response exceeded size budget');
+    }
+  }
+
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    let totalBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_RESPONSE_BYTES) {
+            await reader.cancel().catch(() => undefined);
+            throw new Error('HPOZ live response exceeded size budget');
+          }
+          chunks.push(decoder.decode(value, { stream: true }));
+        }
+      }
+      chunks.push(decoder.decode());
+      return chunks.join('');
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  const rawText = await res.text();
+  if (new TextEncoder().encode(rawText).byteLength > MAX_RESPONSE_BYTES) {
+    throw new Error('HPOZ live response exceeded size budget');
+  }
+  return rawText;
+}
+
 export async function fetchLiveHpozFeatures(
   deps: HpozLiveDeps = {}
 ): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
+  if (deps.signal?.aborted) {
+    throw createHpozAbortError(deps.signal.reason);
+  }
+
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
   const nowMs = nowDate.getTime();
@@ -631,19 +706,16 @@ export async function fetchLiveHpozFeatures(
   });
 
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const requestSignal = buildHpozSignal(timeoutMs, deps.signal);
   const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
     method: 'GET',
     headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
+    ...(requestSignal ? { signal: requestSignal } : {}),
   });
   if (!res.ok) {
     throw new Error(`HPOZ live upstream HTTP ${res.status}`);
   }
-  const rawText = await res.text();
-
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
-  }
+  const rawText = await readBoundedHpozText(res);
 
   const parsed = JSON.parse(rawText);
   const features = parseLiveHpozGeoJson(parsed);
@@ -686,6 +758,9 @@ export async function evaluateHeritageLive(
       nowDate
     );
   } catch (err) {
+    if (deps.signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : String(err);
     return evaluateHeritageAgainstFeatures(
       lngLat,
