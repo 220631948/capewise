@@ -678,6 +678,8 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
+import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
@@ -5687,6 +5689,8 @@ async function startServer() {
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
   app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({
       getStore: () => {
