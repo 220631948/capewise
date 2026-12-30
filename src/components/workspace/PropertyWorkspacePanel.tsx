@@ -29,6 +29,7 @@
  * DEPENDENCIES:
  *   - @/contexts/AuthContext (useAuth, googleAccessToken)
  *   - @/hooks/usePropertyAttachments (Google Picker integration)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/components/ui (Button, Badge), ConfirmDialog, useToast
  *   - lucide-react icons; env VITE_FIREBASE_API_KEY
  *
@@ -51,6 +52,13 @@
  *     post-write refreshes to the modified domain slice.
  *   - 2026-12-28: Replaced deprecated global unescape() in handleSendGmail
  *     with chunked TextEncoder + btoa base64url helper (encodeUtf8Base64Url).
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
+ *   - 2026-12-28: Reset dbNotes/dbObservations/dbLeads on propId, user, and
+ *     claims.tenantId transitions as well as non-ok/failed slice fetches;
+ *     skip unauthenticated /api/db/* reads when signed out or missing a token.
+ *   - 2026-12-29: Replaced explicit-any catch clauses with typed unknown
+ *     error handling via getErrorMessage helper to stay within ESLint
+ *     --max-warnings budget.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -61,6 +69,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
 import { createGoogleMeetSpace } from '@/services/googleMeetService';
+import { isAbortError } from '@/utils/apiConfig';
 import { 
   FileSpreadsheet, 
   FileText, 
@@ -102,13 +111,8 @@ interface PropertyWorkspacePanelProps {
   insights?: string | null;
 }
 
-function isAbortError(err: unknown): boolean {
-  return (
-    (err instanceof DOMException && err.name === 'AbortError') ||
-    (err instanceof Error && err.name === 'AbortError') ||
-    (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError')
-  );
-}
+const getErrorMessage = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback;
 
 const BASE64_BINARY_CHUNK_SIZE = 0x2000;
 
@@ -130,7 +134,9 @@ export function encodeUtf8Base64Url(input: string): string {
 }
 
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
-  const { user, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const { user, claims, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const userId: string | null = user?.uid ?? null;
+  const tenantId: string | null = typeof claims?.tenantId === 'string' ? claims.tenantId : null;
   const propId: string | null = parcel ? String(parcel.erfNumber || parcel.id || 'unknown') : null;
   const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(propId ?? 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
@@ -158,6 +164,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [dbLeads, setDbLeads] = useState<any[]>([]);
   const [isLoadingDbData, setIsLoadingDbData] = useState(false);
   const [activeRelationalTab, setActiveRelationalTab] = useState<'notes' | 'observations' | 'leads'>('notes');
+
+  const clearDbSlices = useCallback(() => {
+    setDbNotes([]);
+    setDbObservations([]);
+    setDbLeads([]);
+  }, []);
 
   // Form input controllers
   const [newNoteTitle, setNewNoteTitle] = useState('');
@@ -221,9 +233,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbNotes(data);
         }
+      } else {
+        setDbNotes([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbNotes([]);
       console.warn('[DB-FETCH-WARN] Property notes fetching failed gracefully:', err);
     }
   }, []);
@@ -244,9 +259,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbObservations(data);
         }
+      } else {
+        setDbObservations([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbObservations([]);
       console.warn('[DB-FETCH-WARN] Field observations fetching failed gracefully:', err);
     }
   }, []);
@@ -267,9 +285,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbLeads(data);
         }
+      } else {
+        setDbLeads([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbLeads([]);
       console.warn('[DB-FETCH-WARN] Property leads fetching failed gracefully:', err);
     }
   }, []);
@@ -280,6 +301,10 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     try {
       const authHeaders = await getDbAuthHeaders();
       if (signal?.aborted) return;
+      if (!authHeaders.Authorization) {
+        clearDbSlices();
+        return;
+      }
       await Promise.allSettled([
         fetchNotes(targetPropId, authHeaders, signal),
         fetchObservations(targetPropId, authHeaders, signal),
@@ -287,6 +312,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       ]);
     } catch (err) {
       if (!signal?.aborted && !isAbortError(err)) {
+        clearDbSlices();
         console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
       }
     } finally {
@@ -294,12 +320,17 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setIsLoadingDbData(false);
       }
     }
-  }, [getDbAuthHeaders, fetchNotes, fetchObservations, fetchLeads]);
+  }, [getDbAuthHeaders, clearDbSlices, fetchNotes, fetchObservations, fetchLeads]);
 
   const dbFetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!propId) return;
+    void tenantId;
+    clearDbSlices();
+    if (!propId || !userId) {
+      setIsLoadingDbData(false);
+      return;
+    }
     const controller = new AbortController();
     dbFetchAbortRef.current = controller;
     void fetchDbData(propId, controller.signal);
@@ -309,7 +340,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         dbFetchAbortRef.current = null;
       }
     };
-  }, [propId, user, fetchDbData]);
+  }, [propId, userId, tenantId, clearDbSlices, fetchDbData]);
 
   // Handler for adding dynamic notes
   const handleAddNote = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -578,7 +609,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       } else {
         console.warn('Chat API failed to load spaces:', res.statusText);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Failed to fetch Chat spaces:', err);
     } finally {
       setIsSearchingChat(false);
@@ -624,8 +655,8 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
               summary: `Cadastral update message successfully dispatched to Google Chat Room!`
             }
           }));
-        } catch (err: any) {
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Chat message failed to send.' }));
+        } catch (err: unknown) {
+          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Chat message failed to send.') }));
         } finally {
           setLoadingAction(null);
         }
@@ -684,9 +715,9 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
               summary: `Note successfully created in your Google Keep inbox.`
             }
           }));
-        } catch (err: any) {
+        } catch (err: unknown) {
           console.warn('Google Keep error:', err);
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Note failed to save.' }));
+          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Note failed to save.') }));
         } finally {
           setLoadingAction(null);
         }
@@ -725,9 +756,9 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
       }
 
       toast({ title: 'Keep Note Exported', description: 'Note successfully exported to your Google Keep account.', variant: 'success' });
-    } catch (kErr: any) {
+    } catch (kErr: unknown) {
       console.warn('Google Keep manual push error:', kErr);
-      toast({ title: 'Keep Sync Issue', description: `Manual Keep Sync status/limitation: ${kErr.message || 'Please check your Keep activation state.'}`, variant: 'warning' });
+      toast({ title: 'Keep Sync Issue', description: `Manual Keep Sync status/limitation: ${getErrorMessage(kErr, 'Please check your Keep activation state.')}`, variant: 'warning' });
     }
   };
 
@@ -810,8 +841,8 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
         .build();
 
       picker.setVisible(true);
-    } catch (err: any) {
-      toast({ title: 'Picker Error', description: 'Error loading Google Picker: ' + err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Picker Error', description: 'Error loading Google Picker: ' + getErrorMessage(err, 'Unknown error'), variant: 'destructive' });
     }
   };
 
@@ -866,8 +897,8 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
           summary: `Connected to Drive Folder! Listed ${listData.files?.length || 0} associated property files.`
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, drive: err.message || 'Drive Sync Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, drive: getErrorMessage(err, 'Drive Sync Failed') }));
     } finally {
       setLoadingDrive(false);
     }
@@ -936,8 +967,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               summary: 'Appraisal Manifest txt file successfully uploaded to Google Drive Folder!'
             }
           }));
-        } catch (err: any) {
-          setActionError(prev => ({ ...prev, drive: err.message || 'Drive Upload Failed' }));
+        } catch (err: unknown) {
+          setActionError(prev => ({ ...prev, drive: getErrorMessage(err, 'Drive Upload Failed') }));
         } finally {
           setLoadingAction(null);
         }
@@ -974,8 +1005,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       } else {
         throw new Error('No values found in the exported Sheet1. Make sure cells are populated.');
       }
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: `Sync/Import Failed: ${err.message}` }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: `Sync/Import Failed: ${getErrorMessage(err, 'Unknown error')}` }));
     } finally {
       setLoadingAction(null);
     }
@@ -1066,8 +1097,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               summary: 'Appraisal Spreadsheet successfully compiled with 15 rows of municipal stats.'
             }
           }));
-        } catch (err: any) {
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Sheets Export Failed' }));
+        } catch (err: unknown) {
+          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Sheets Export Failed') }));
         } finally {
           setLoadingAction(null);
         }
@@ -1136,8 +1167,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: 'Municipal appraisal dossiers successfully compiled and saved as Google Doc.'
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Doc Generation Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Doc Generation Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1201,8 +1232,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: 'Property slide presentation created. Review title layouts and add charts.'
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Slides Assembly Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Slides Assembly Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1264,9 +1295,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: `Google Meet room successfully constructed! Code: ${code}` 
         } 
       }));
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to create instant Meet space:', err);
-      setActionError(prev => ({ ...prev, meet: err.message || 'Error creating video room' }));
+      setActionError(prev => ({ ...prev, meet: getErrorMessage(err, 'Error creating video room') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1336,8 +1367,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: `Inspection booked successfully.${meetLink ? ` Included Google Meet link: ${meetLink}.` : ''}`
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Calendar Scheduling Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Calendar Scheduling Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1382,8 +1413,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: 'Task added successfully to your standard Google Tasks follow-up list.'
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Tasks Registration Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Tasks Registration Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1474,8 +1505,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: `Appraisal summary successfully dispatched through secure Gmail tunnel to ${selectedContactEmail}`
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Gmail Dispatch Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Gmail Dispatch Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1607,8 +1638,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           url: responderUri
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Forms Generation Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Forms Generation Failed') }));
     } finally {
       setLoadingAction(null);
     }
