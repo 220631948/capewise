@@ -17,20 +17,25 @@
  *   and tenant-scoped operations.
  *
  * KEY ELEMENTS:
- *   - Tenant, PermissionFlags, PERMISSION_LIST (exported)
- *   - permissionHas, roleHasPermission, permissionsToFlags, tenantHasPermission
+ *   - Tenant, PermissionFlags, PERMISSION_LIST, PERMISSION_CATEGORIES,
+ *     ALL_PERMISSIONS, CANONICAL_ROLE_CATALOG (exported)
+ *   - getCanonicalRolePermissions, calculatePermissionsMask, hasPermission
  *     (exported helper functions)
  *
  * DEPENDENCIES:
- *   - None (no imports)
+ *   - ./firebase, ./safeFirestore, ./roles
  *
  * DATA FLOW:
  *   Input:
  *     roles, permissions arrays, tenant objects
  *   Output:
- *     resolved PermissionFlags and boolean permission checks
+ *     resolved PermissionFlags, canonical role catalogs, and boolean permission checks
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Extracted shared 24-permission PERMISSION_CATEGORIES catalog,
+ *     ALL_PERMISSIONS, CANONICAL_ROLE_CATALOG, and getCanonicalRolePermissions
+ *     so TenantRoleEditPage, TenantUserRolePage, and TenantPermissionsPage share
+ *     a single canonical source of truth.
  *   - Replaced the previous leading comment block with this header
  *   - 2026-11-29 ADM-011: Tenant gained OPTIONAL `tier` and `contactEmail`.
  *     Both are absent-by-default and must never be synthesised by a caller.
@@ -45,6 +50,7 @@ import {
 } from './firebase';
 import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import { normalizeRole, type CanonicalRole } from '@/lib/roles';
 import {
   PERMISSION_CATEGORIES,
   CANONICAL_PERMISSIONS,
@@ -169,6 +175,41 @@ export const PERMISSION_LIST = [
   { id: 'manage_users', flag: PermissionFlags.MANAGE_USERS, name: 'Manage Users', description: 'Can invite members and change roles' },
   { id: 'manage_billing', flag: PermissionFlags.MANAGE_BILLING, name: 'Manage Billing', description: 'Can view and update subscription details' },
 ];
+
+export const ALL_PERMISSIONS: readonly PermissionDefinition[] = CANONICAL_PERMISSIONS;
+
+export interface CanonicalRoleDefinition {
+  id: CanonicalRole;
+  name: string;
+  description: string;
+  permissions: readonly string[];
+}
+
+export const CANONICAL_ROLE_CATALOG: readonly CanonicalRoleDefinition[] = [
+  {
+    id: 'super_admin',
+    name: 'Super Admin',
+    description: 'Platform-wide administrative access across all workspaces, users, and security policies.',
+    permissions: SUPER_ADMIN_DEFAULT_PERMISSIONS,
+  },
+  {
+    id: 'tenant_admin',
+    name: 'Tenant Admin',
+    description: 'Workspace administration including member management, custom roles, billing, and spatial datasets.',
+    permissions: TENANT_ADMIN_DEFAULT_PERMISSIONS,
+  },
+  {
+    id: 'standard_user',
+    name: 'Standard User',
+    description: 'Standard workspace access for map exploration, annotations, drawings, exports, and dataset reading.',
+    permissions: STANDARD_USER_DEFAULT_PERMISSIONS,
+  },
+];
+
+export const getCanonicalRolePermissions = (role: unknown): readonly string[] => {
+  const canonical = normalizeRole(role);
+  return CANONICAL_ROLE_CATALOG.find((item) => item.id === canonical)?.permissions ?? STANDARD_USER_DEFAULT_PERMISSIONS;
+};
 
 export const calculatePermissionsMask = (permissions: string[]): number => {
    return permissions.reduce((mask, permId) => {

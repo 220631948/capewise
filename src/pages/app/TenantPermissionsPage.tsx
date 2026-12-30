@@ -8,9 +8,10 @@
  *
  * RESPONSIBILITIES:
  *   - Render the unified 24-permission catalog from PERMISSION_CATEGORIES
- *   - Compute granted vs. restricted state from the signed-in user's canonical
+ *   - Compute granted vs. not-granted state from the signed-in user's canonical
  *     role and explicit permission overrides
  *   - Display optional tenant.tier metadata only when provided by Firestore
+ *   - Explain canonical three-tier role scoping with neutral workspace copy
  *
  * ARCHITECTURE ROLE:
  *   Authenticated workspace page under /app/permissions; consumes
@@ -26,13 +27,14 @@
  *   - @/lib/tenancy (getTenant, type Tenant)
  *   - @/contexts/useProfile, @/contexts/AuthContext
  *   - @/utils/displayCopy (formatRoleLabel)
+ *   - @/components/ui/InlineAlert
  *   - lucide-react icons
  *
  * DATA FLOW:
  *   Input:
  *     Active user role/claims from ProfileContext & AuthContext; optional tenant doc
  *   Output:
- *     Categorized 24-permission matrix with accurate granted/restricted badges
+ *     Categorized 24-permission matrix with accurate granted/not-granted badges
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Replaced the 7 hardcoded stale permissions, static checkmarks,
@@ -46,6 +48,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Lock, ShieldCheck } from 'lucide-react';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useProfile } from '@/contexts/useProfile';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -127,7 +130,7 @@ export const TenantPermissionsPage: React.FC<TenantPermissionsPageProps> = ({
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 text-primary-700 border border-primary-100 font-semibold">
-            {grantedCount} of {CANONICAL_PERMISSIONS.length} granted
+            {grantedCount} / {CANONICAL_PERMISSIONS.length} granted
           </span>
           {tenant?.tier && (
             <span
@@ -189,7 +192,7 @@ export const TenantPermissionsPage: React.FC<TenantPermissionsPageProps> = ({
                         aria-label={`${perm.name}: Not granted`}
                       >
                         <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                        Restricted
+                        Not granted
                       </span>
                     )}
                   </div>
@@ -199,6 +202,10 @@ export const TenantPermissionsPage: React.FC<TenantPermissionsPageProps> = ({
           </section>
         ))}
       </div>
+
+      <InlineAlert variant="info" title="Canonical Role Scope" className="p-5 text-sm rounded-2xl">
+        Workspace access follows the canonical three-tier role model: Standard User for day-to-day map and read access, Tenant Admin for workspace member management, custom role templates, and billing, and Super Admin for platform-wide governance across all workspaces.
+      </InlineAlert>
     </div>
   );
 };

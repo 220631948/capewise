@@ -36,11 +36,13 @@
  *     createTenantRole / updateTenantRole writes; navigation to /app/roles
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned submit guard with canManageTeamMembers (matching
+ *     TenantRolesPage and firestore.rules /tenants/{tenantId}/roles/{roleId}),
+ *     switched to shared ALL_PERMISSIONS catalog, and replaced roleId === 'new'
+ *     checks with isNewRole so /app/roles/new renders "Create Role" and never
+ *     locks inputs on error.
  *   - 2026-10-17: Treat the parameterless /app/roles/new route as creation,
  *     so it renders its empty form instead of waiting for a role lookup forever.
- *   - 2026-12-28: Aligned write gate to canManageTeamMembers (tenant_admin and
- *     super_admin), replaced roleId !== 'new' checks with !isNewRole/isNewRole,
- *     and consumed the shared PERMISSION_CATEGORIES catalog.
  *   - System roles cannot be edited
  *   - 2026-09-04 UI/UX: name/description labels explicitly associated (htmlFor).
  *
@@ -87,10 +89,12 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
   const [loading, setLoading] = useState(!isNewRole);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isReadOnly, setIsReadOnly] = useState(false);
 
   useEffect(() => {
     async function loadRole() {
       if (isNewRole) {
+        setIsReadOnly(false);
         setLoading(false);
         return;
       }
@@ -100,20 +104,26 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
           const target = r.find(role => role.id === roleId);
           if (target) {
             if (target.isSystem) {
-              setError("System roles cannot be edited.");
+              setError('System roles cannot be edited.');
+              setIsReadOnly(true);
             } else {
               setRoleName(target.name);
               setRoleDesc(target.description);
               setSelectedPerms(target.permissions);
+              setIsReadOnly(false);
             }
           } else {
             setError('Role not found.');
+            setIsReadOnly(true);
           }
         } catch (err: any) {
           setError(err.message || 'Failed to load role');
+          setIsReadOnly(true);
         } finally {
           setLoading(false);
         }
+      } else {
+        setLoading(false);
       }
     }
     loadRole();
@@ -167,10 +177,13 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
     );
   }
 
+  const formLocked = isReadOnly && !isNewRole;
+
   return (
     <div className="p-8 max-w-3xl mx-auto space-y-8 font-sans">
       <div>
         <button 
+          type="button"
           onClick={() => navigate('/app/roles')}
           className="flex min-h-6 items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
@@ -203,7 +216,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
                   onChange={e => setRoleName(e.target.value)}
                   required
                   className="bg-surface-50 border-surface-200"
-                  disabled={!!error && !isNewRole}
+                  disabled={formLocked}
                 />
               </div>
               
@@ -217,7 +230,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
                   onChange={e => setRoleDesc(e.target.value)}
                   required
                   className="bg-surface-50 border-surface-200"
-                  disabled={!!error && !isNewRole}
+                  disabled={formLocked}
                 />
               </div>
             </div>
@@ -244,7 +257,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
                           type="checkbox"
                           checked={selectedPerms.includes(perm.id)}
                           onChange={() => togglePermission(perm.id)}
-                          disabled={!!error && !isNewRole}
+                          disabled={formLocked}
                           className="mt-1 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-primary-500"
                         />
                         <div className="flex-1 min-w-0">
@@ -267,7 +280,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
             <Button type="button" variant="ghost" onClick={() => navigate('/app/roles')} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" className="bg-primary-600 hover:bg-primary-700 text-fg-on-primary min-w-[120px]" disabled={saving || (!!error && !isNewRole)}>
+            <Button type="submit" size="lg" className="bg-primary-600 hover:bg-primary-700 text-fg-on-primary min-w-[120px]" disabled={saving || formLocked}>
               {saving ? 'Saving...' : (isNewRole ? 'Create Role' : 'Save Changes')}
             </Button>
           </div>
