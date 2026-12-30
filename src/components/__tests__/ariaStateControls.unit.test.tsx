@@ -32,6 +32,8 @@
  *   Output: Test assertions verifying live ARIA state exposure
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Expose JSDOM MutationObserver on globalThis in setupDom so
+ *     Radix Switch/useFieldsetDisabled hooks succeed under Node JSDOM runs.
  *   - 2026-12-26: Updated LayerPanel switch contract assertions to verify shared
  *     Radix Switch primitive usage (`checked={showProjectPulse}` /
  *     `checked={showSuburbChoropleth}`) and added JSDOM Switch `role="switch"` /
@@ -76,6 +78,7 @@ function setupDom(): {
     SVGElement: globalThis.SVGElement,
     Event: globalThis.Event,
     CustomEvent: globalThis.CustomEvent,
+    MutationObserver: globalThis.MutationObserver,
     ResizeObserver: globalThis.ResizeObserver,
     IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
   };
@@ -90,6 +93,7 @@ function setupDom(): {
   Object.defineProperty(globalThis, 'SVGElement', { value: win.SVGElement, configurable: true });
   Object.defineProperty(globalThis, 'Event', { value: win.Event, configurable: true });
   Object.defineProperty(globalThis, 'CustomEvent', { value: win.CustomEvent, configurable: true });
+  Object.defineProperty(globalThis, 'MutationObserver', { value: win.MutationObserver, configurable: true });
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   class MockResizeObserver {
@@ -118,6 +122,7 @@ function setupDom(): {
       Object.defineProperty(globalThis, 'SVGElement', { value: prev.SVGElement, configurable: true });
       Object.defineProperty(globalThis, 'Event', { value: prev.Event, configurable: true });
       Object.defineProperty(globalThis, 'CustomEvent', { value: prev.CustomEvent, configurable: true });
+      Object.defineProperty(globalThis, 'MutationObserver', { value: prev.MutationObserver, configurable: true });
       Object.defineProperty(globalThis, 'ResizeObserver', { value: prev.ResizeObserver, configurable: true });
       (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
     },
