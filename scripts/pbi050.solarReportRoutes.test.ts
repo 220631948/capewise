@@ -48,9 +48,12 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  createSolarDossierEntitlementMiddleware,
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from '../src/services/solar/solarReportHandlers';
+import type { SubscriptionRecord } from '../src/services/billing/types';
+import type { SolarSite } from '../src/types/solar';
 
 interface CapturedResponse {
   status: number;
@@ -82,22 +85,46 @@ function errorHandler(res: any, err: any): void {
   });
 }
 
-function createCapturingSealStore(): {
+function createCapturingSealStore(subscriptions: Record<string, SubscriptionRecord> = {}): {
   saved: any[];
-  db: { collection: () => { doc: () => { set: (data: any) => Promise<void> }; where: () => any } };
+  subscriptions: Record<string, SubscriptionRecord>;
+  db: any;
 } {
   const saved: any[] = [];
   const db = {
-    collection: () => ({
-      doc: () => ({
+    collection: (name: string) => ({
+      doc: (id: string) => ({
         set: async (data: any) => {
+          if (name === 'subscriptions') {
+            subscriptions[id] = { ...(subscriptions[id] || {}), ...data };
+            return;
+          }
           saved.push(data);
         },
+        get: async () => {
+          if (name === 'subscriptions' && subscriptions[id]) {
+            return { exists: true, data: () => ({ ...subscriptions[id] }) };
+          }
+          return { exists: false, data: () => undefined };
+        },
+        _collection: name,
+        _id: id,
       }),
       where: () => ({}),
     }),
+    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      const tx = {
+        get: async (docRef: any) => docRef.get(),
+        update: (docRef: any, patch: any) => {
+          if (docRef._collection === 'subscriptions' && subscriptions[docRef._id]) {
+            subscriptions[docRef._id] = { ...subscriptions[docRef._id], ...patch };
+          }
+        },
+      };
+      return fn(tx);
+    },
   };
-  return { saved, db };
+  return { saved, subscriptions, db };
 }
 
 const PLAIN_BODY = {
@@ -106,7 +133,162 @@ const PLAIN_BODY = {
   tier: 'PLAIN',
 };
 
+const VALID_SEALED_BODY = {
+  siteId: 'route-site-1',
+  pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+  coordinates: [18.4233, -33.9189] as [number, number],
+  systemCapexZar: 140_000,
+  tier: 'SEALED',
+};
+
+const ACTIVE_PRO_SUB: SubscriptionRecord = {
+  tenantId: 'tenant-pro-1',
+  planId: 'pro',
+  status: 'active',
+  exportQuota: 25,
+  exportsUsed: 3,
+  maxUsers: 5,
+  monthlyPriceZar: 1499,
+  currentPeriodStart: '2026-12-01T00:00:00.000Z',
+  currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+  cancelAtPeriodEnd: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+};
+
+describe('PBI-050 routes: POST /api/solar/reports/dossier entitlement middleware', () => {
+  test('PLAIN tier bypasses entitlement checks even on free tier or when Firestore is unavailable', async () => {
+    const middleware = createSolarDossierEntitlementMiddleware({
+      getDb: () => null,
+    });
+    const { res, captured } = createFakeRes();
+    let nextCalled = false;
+
+    await middleware(
+      {
+        body: PLAIN_BODY,
+        auth: { identity: { uid: 'u-free', tenantId: 'tenant-free', role: 'standard_user' } },
+      } as any,
+      res,
+      () => {
+        nextCalled = true;
+      }
+    );
+
+    assert.equal(nextCalled, true);
+    assert.equal(captured.status, 200);
+  });
+
+  test('SEALED tier fails closed with 503 when Firestore is unavailable', async () => {
+    const middleware = createSolarDossierEntitlementMiddleware({
+      getDb: () => null,
+    });
+    const { res, captured } = createFakeRes();
+    let nextCalled = false;
+
+    await middleware(
+      {
+        body: VALID_SEALED_BODY,
+        auth: { identity: { uid: 'u-1', tenantId: 'tenant-pro-1', role: 'standard_user' } },
+      } as any,
+      res,
+      () => {
+        nextCalled = true;
+      }
+    );
+
+    assert.equal(nextCalled, false);
+    assert.equal(captured.status, 503);
+    assert.equal(captured.body.code, 'ENTITLEMENT_SERVICE_UNAVAILABLE');
+  });
+
+  test('SEALED tier returns 402 SUBSCRIPTION_REQUIRED for free-tier user with no subscription and writes no seal', async () => {
+    const store = createCapturingSealStore({});
+    const middleware = createSolarDossierEntitlementMiddleware({ getDb: () => store.db });
+    const handler = createSolarDossierHandler({ errorHandler, getSealStoreDb: () => store.db });
+    const { res, captured } = createFakeRes();
+    let handlerCalled = false;
+
+    await middleware(
+      {
+        body: VALID_SEALED_BODY,
+        auth: { identity: { uid: 'u-free', tenantId: 'tenant-free', role: 'standard_user' } },
+      } as any,
+      res,
+      async () => {
+        handlerCalled = true;
+        await handler({ body: VALID_SEALED_BODY } as any, res);
+      }
+    );
+
+    assert.equal(handlerCalled, false);
+    assert.equal(captured.status, 402);
+    assert.equal(captured.body.code, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(store.saved.length, 0);
+  });
+
+  test('SEALED tier returns 402 QUOTA_EXHAUSTED when exportsUsed >= exportQuota and writes no seal', async () => {
+    const store = createCapturingSealStore({
+      'tenant-exhausted': {
+        ...ACTIVE_PRO_SUB,
+        tenantId: 'tenant-exhausted',
+        exportsUsed: 25,
+        exportQuota: 25,
+      },
+    });
+    const middleware = createSolarDossierEntitlementMiddleware({ getDb: () => store.db });
+    const { res, captured } = createFakeRes();
+    let nextCalled = false;
+
+    await middleware(
+      {
+        body: VALID_SEALED_BODY,
+        auth: { identity: { uid: 'u-pro', tenantId: 'tenant-exhausted', role: 'standard_user' } },
+      } as any,
+      res,
+      () => {
+        nextCalled = true;
+      }
+    );
+
+    assert.equal(nextCalled, false);
+    assert.equal(captured.status, 402);
+    assert.equal(captured.body.code, 'QUOTA_EXHAUSTED');
+    assert.equal(store.saved.length, 0);
+  });
+
+  test('SEALED tier allows super_admin without subscription', async () => {
+    const store = createCapturingSealStore({});
+    const middleware = createSolarDossierEntitlementMiddleware({ getDb: () => store.db });
+    const { res } = createFakeRes();
+    let nextCalled = false;
+
+    await middleware(
+      {
+        body: VALID_SEALED_BODY,
+        auth: { identity: { uid: 'u-admin', tenantId: 'tenant-admin', role: 'super_admin', isSuperAdmin: true } },
+      } as any,
+      res,
+      () => {
+        nextCalled = true;
+      }
+    );
+
+    assert.equal(nextCalled, true);
+  });
+});
+
 describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
+  test('unknown tier returns 400 INVALID_TIER', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler({ body: { ...PLAIN_BODY, tier: 'ENTERPRISE_GOLD' }, query: {} }, res);
+
+    assert.equal(captured.status, 400);
+    assert.equal(captured.body.code, 'INVALID_TIER');
+  });
+
   test('missing siteId returns 400 MISSING_SITE_ID', async () => {
     const handler = createSolarDossierHandler({ errorHandler });
     const { res, captured } = createFakeRes();
@@ -133,6 +315,76 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     );
     assert.equal(badCapacity.captured.status, 400);
     assert.equal(badCapacity.captured.body.code, 'INVALID_PV_SPEC');
+  });
+
+  test('SEALED request fails closed with 400 on missing, [0,0], or out-of-bounds coordinates and writes no seal', async () => {
+    const store = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db,
+    });
+    const auth = {
+      decodedToken: { uid: 'verified-principal-1' },
+      identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro-1', role: 'standard_user' },
+    };
+
+    const missingCoords = createFakeRes();
+    await handler(
+      { body: { ...PLAIN_BODY, tier: 'SEALED', systemCapexZar: 140_000 }, query: {}, auth },
+      missingCoords.res
+    );
+    assert.equal(missingCoords.captured.status, 400);
+    assert.equal(missingCoords.captured.body.code, 'MISSING_SITE_COORDINATES');
+
+    const originCoords = createFakeRes();
+    await handler(
+      { body: { ...VALID_SEALED_BODY, coordinates: [0, 0] }, query: {}, auth },
+      originCoords.res
+    );
+    assert.equal(originCoords.captured.status, 400);
+    assert.equal(originCoords.captured.body.code, 'NULL_ISLAND_REJECTED');
+
+    const outOfBounds = createFakeRes();
+    await handler(
+      { body: { ...VALID_SEALED_BODY, coordinates: [28.0473, -26.2041] }, query: {}, auth },
+      outOfBounds.res
+    );
+    assert.equal(outOfBounds.captured.status, 400);
+    assert.equal(outOfBounds.captured.body.code, 'OUT_OF_BOUNDS');
+
+    assert.equal(store.saved.length, 0, 'Failed validation must not persist any seal');
+    assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3, 'Failed validation must not consume export quota');
+  });
+
+  test('SEALED request fails closed with 400 on missing or invalid systemCapexZar and writes no seal', async () => {
+    const store = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db,
+    });
+    const auth = {
+      decodedToken: { uid: 'verified-principal-1' },
+      identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro-1', role: 'standard_user' },
+    };
+
+    const missingCapex = createFakeRes();
+    await handler(
+      { body: { ...PLAIN_BODY, tier: 'SEALED', coordinates: [18.4233, -33.9189] }, query: {}, auth },
+      missingCapex.res
+    );
+    assert.equal(missingCapex.captured.status, 400);
+    assert.equal(missingCapex.captured.body.code, 'MISSING_SYSTEM_CAPEX');
+
+    const invalidCapex = createFakeRes();
+    await handler(
+      { body: { ...VALID_SEALED_BODY, systemCapexZar: -5000 }, query: {}, auth },
+      invalidCapex.res
+    );
+    assert.equal(invalidCapex.captured.status, 400);
+    assert.equal(invalidCapex.captured.body.code, 'INVALID_SYSTEM_CAPEX');
+
+    assert.equal(store.saved.length, 0);
+    assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3);
   });
 
   test('PLAIN request returns an unsealed PDF payload and writes no seal record', async () => {
@@ -165,26 +417,21 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved.length, 0, 'PLAIN tier must not persist a seal');
   });
 
-  test('SEALED request seals the exact returned PDF bytes with verified tenantId', async () => {
-    const store = createCapturingSealStore();
-    const quotaCalls: string[] = [];
+  test('SEALED request seals real coordinates with verified tenantId, consumes 1 export quota unit, and does not label DEMO_FIXTURE', async () => {
+    const store = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db as any,
-      recordExportUsage: async (tenantId: string) => {
-        quotaCalls.push(tenantId);
-        return { allowed: true, remaining: 4 };
-      },
     });
     const { res, captured } = createFakeRes();
 
     await handler(
       {
-        body: { ...PLAIN_BODY, tier: 'SEALED', generatedByUserId: 'spoofed-body-user' },
+        body: { ...VALID_SEALED_BODY, generatedByUserId: 'spoofed-body-user' },
         query: {},
         auth: {
           decodedToken: { uid: 'verified-principal-1' },
-          identity: { uid: 'verified-principal-1', tenantId: 'tenant-solar-verified', isSuperAdmin: false },
+          identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro-1', role: 'standard_user' },
         },
       },
       res
@@ -193,6 +440,10 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.status, 200);
     assert.equal(captured.body.tier, 'SEALED');
     assert.equal(captured.body.isSealed, true);
+    assert.equal(captured.body.dataQuality.status, 'CALLER_SUPPLIED');
+    assert.equal(captured.body.dataQuality.notice, null);
+    assert.deepEqual(captured.body.dataQuality.siteInputs.coordinates, [18.4233, -33.9189]);
+    assert.equal(captured.body.dataQuality.siteInputs.systemCapexZar, 140_000);
     assert.ok(captured.body.sealRecord, 'SEALED tier must return a seal record');
     assert.ok(String(captured.body.sealRecord.shortCode).startsWith('CW-'));
     assert.equal(
@@ -202,7 +453,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     );
     assert.equal(
       store.saved[0].tenantId,
-      'tenant-solar-verified',
+      'tenant-pro-1',
       'seal tenantId must come from verified identity, never manifest.siteId'
     );
     assert.equal(
@@ -210,7 +461,16 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       'route-site-1',
       'manifest.siteId must remain intact on parcelId'
     );
-    assert.deepEqual(quotaCalls, ['tenant-solar-verified'], 'SEALED export must deduct quota once');
+    assert.deepEqual(
+      store.saved[0].coordinates,
+      [18.4233, -33.9189],
+      'sealed record must persist real site coordinates, not SOLAR_DEMO_FIXTURE'
+    );
+    assert.equal(
+      store.subscriptions['tenant-pro-1'].exportsUsed,
+      4,
+      'SEALED generation must increment exportsUsed by 1'
+    );
     assert.ok(
       Object.values(store.saved[0]).every((value) => value !== undefined),
       'Firestore rejects undefined document values'
@@ -223,6 +483,75 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].id, captured.body.sealRecord.id);
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
+  });
+
+  test('SEALED request resolves tenant-owned persisted siteId server-side and rejects cross-tenant siteId without coordinates', async () => {
+    const ownedSite: SolarSite = {
+      id: 'solar_site_owned',
+      tenantId: 'tenant-pro-1',
+      name: 'Sea Point Roof',
+      erfNumber: 'ERF-1234',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.3891, -33.9175],
+      roofCaptures: [],
+      totalRoofAreaM2: 64,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const store = createCapturingSealStore({
+      'tenant-pro-1': { ...ACTIVE_PRO_SUB },
+      'tenant-other': { ...ACTIVE_PRO_SUB, tenantId: 'tenant-other' },
+    });
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      getSite: async (tenantId, siteId) =>
+        tenantId === ownedSite.tenantId && siteId === ownedSite.id ? ownedSite : null,
+    });
+
+    // Owned tenant succeeds without passing coordinates in body
+    const ownedRes = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'solar_site_owned',
+          pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+          systemCapexZar: 140_000,
+          tier: 'SEALED',
+        },
+        query: {},
+        auth: {
+          decodedToken: { uid: 'u-owner' },
+          identity: { uid: 'u-owner', tenantId: 'tenant-pro-1', role: 'standard_user' },
+        },
+      },
+      ownedRes.res
+    );
+    assert.equal(ownedRes.captured.status, 200);
+    assert.equal(ownedRes.captured.body.dataQuality.status, 'VERIFIED_SITE');
+    assert.deepEqual(store.saved[0].coordinates, [18.3891, -33.9175]);
+
+    // Cross-tenant caller cannot resolve another tenant's site geometry
+    const crossTenantRes = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'solar_site_owned',
+          pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+          systemCapexZar: 140_000,
+          tier: 'SEALED',
+        },
+        query: {},
+        auth: {
+          decodedToken: { uid: 'u-other' },
+          identity: { uid: 'u-other', tenantId: 'tenant-other', role: 'standard_user' },
+        },
+      },
+      crossTenantRes.res
+    );
+    assert.equal(crossTenantRes.captured.status, 400);
+    assert.equal(crossTenantRes.captured.body.code, 'MISSING_SITE_COORDINATES');
+    assert.equal(store.saved.length, 1);
   });
 
   test('SEALED request without verified tenantId returns 403 TENANT_REQUIRED for non-super-admin', async () => {
@@ -240,7 +569,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
 
     await handler(
       {
-        body: { ...PLAIN_BODY, tier: 'SEALED' },
+        body: VALID_SEALED_BODY,
         query: {},
         auth: {
           decodedToken: { uid: 'solo-user-1' },
@@ -267,7 +596,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
 
     await handler(
       {
-        body: { ...PLAIN_BODY, tier: 'SEALED' },
+        body: VALID_SEALED_BODY,
         query: {},
         auth: {
           decodedToken: { uid: 'user-exhausted' },
@@ -280,6 +609,36 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.status, 402);
     assert.equal(captured.body.code, 'QUOTA_EXHAUSTED');
     assert.equal(store.saved.length, 0, 'must not persist a seal when export quota is exhausted');
+  });
+
+  test('SEALED request from super_admin succeeds without consuming subscription export quota', async () => {
+    const store = createCapturingSealStore({ 'tenant-admin': { ...ACTIVE_PRO_SUB, tenantId: 'tenant-admin', exportsUsed: 0 } });
+    let usageCalled = false;
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      recordExportUsage: async () => {
+        usageCalled = true;
+        return { allowed: true, remaining: 99 };
+      },
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: VALID_SEALED_BODY,
+        query: {},
+        auth: {
+          decodedToken: { uid: 'u-super' },
+          identity: { uid: 'u-super', tenantId: 'tenant-admin', role: 'super_admin', isSuperAdmin: true },
+        },
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    assert.equal(usageCalled, false, 'super_admin must retain quota bypass');
+    assert.equal(store.saved.length, 1);
   });
 
   test('SEALED request by super_admin without tenantId succeeds without deducting quota or forging siteId as tenantId', async () => {
@@ -297,7 +656,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
 
     await handler(
       {
-        body: { ...PLAIN_BODY, tier: 'SEALED' },
+        body: VALID_SEALED_BODY,
         query: {},
         auth: {
           decodedToken: { uid: 'admin-1' },
@@ -311,8 +670,8 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(quotaCalled, false);
     assert.equal(store.saved.length, 1);
     assert.equal(store.saved[0].tenantId, 'super_admin');
-    assert.notEqual(store.saved[0].tenantId, PLAIN_BODY.siteId);
-    assert.equal(store.saved[0].parcelId, PLAIN_BODY.siteId);
+    assert.notEqual(store.saved[0].tenantId, VALID_SEALED_BODY.siteId);
+    assert.equal(store.saved[0].parcelId, VALID_SEALED_BODY.siteId);
   });
 });
 
