@@ -3,8 +3,8 @@
  * FILE: src/utils/secondDwellingScreenerUrl.ts
  * PURPOSE:
  *   Pure, SSR-safe URL query-parameter parsing and shareable link
- *   builder for the public City of Cape Town MPBL §35 second-dwelling
- *   screener route (/second-dwelling).
+ *   builder for the public City of Cape Town DMS second-dwelling
+ *   and residential densification screener route (/second-dwelling).
  *
  * RESPONSIBILITIES:
  *   - Parse and validate zone, area, gfa, parking, sg26, erf, and suburb params
@@ -23,6 +23,8 @@
  *   - parseScreenerExistingGfa
  *   - parseScreenerParkingZone
  *   - isSingleResidentialZone
+ *   - isSecondDwellingEligibleZone
+ *   - SECOND_DWELLING_ELIGIBLE_ZONES
  *   - buildSecondDwellingSearchParams
  *   - buildSecondDwellingPath
  *
@@ -34,7 +36,8 @@
  *   Output: Validated screener inputs or canonical /second-dwelling URL path
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener.
+ *   - 2026-12-28: Created for public /second-dwelling screener.
+ *   - 2026-12-29: Expanded eligibility helper to all DMS zones permitting second dwellings (SR1, SR2, GR2, GR3, LB1, LB2, GB1).
  *
  * AI AGENT NOTES:
  *   - Keep pure and SSR-safe (no window/document access).
@@ -109,13 +112,36 @@ export function parseScreenerParkingZone(raw: string | null): ScreenerParkingZon
   return VALID_PARKING_ZONES[normalized];
 }
 
+export const SECOND_DWELLING_ELIGIBLE_ZONES = [
+  'SR1',
+  'SR2',
+  'GR2',
+  'GR3',
+  'LB1',
+  'LB2',
+  'GB1',
+] as const;
+
+const SECOND_DWELLING_ELIGIBLE_SET = new Set<string>(SECOND_DWELLING_ELIGIBLE_ZONES);
+
 /**
- * Returns true if the normalized zoning code is SR1 or SR2 (eligible for MPBL §35).
+ * Returns true if the normalized zoning code is SR1 or SR2 (Single Residential).
  */
 export function isSingleResidentialZone(zoningCode: string | null | undefined): boolean {
   if (!zoningCode) return false;
   const clean = zoningCode.trim().toUpperCase();
   return clean === 'SR1' || clean === 'SR2';
+}
+
+/**
+ * Returns true if the normalized zoning code permits a second dwelling as a primary
+ * or additional use right under the City of Cape Town DMS 2015 schedule
+ * (SR1, SR2, GR2, GR3, LB1, LB2, GB1).
+ */
+export function isSecondDwellingEligibleZone(zoningCode: string | null | undefined): boolean {
+  if (!zoningCode) return false;
+  const clean = zoningCode.trim().toUpperCase();
+  return SECOND_DWELLING_ELIGIBLE_SET.has(clean);
 }
 
 /**

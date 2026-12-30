@@ -528,9 +528,9 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
   });
 
   // -------------------------------------------------------------------------
-  // Test Case 11: Additional Use Exceeding Scale Ceiling (Second dwelling > 120m²)
+  // Test Case 11: Additional Use Without Fabricated 120m² Scale Ceiling (SR1 + Second dwelling + 150m²)
   // -------------------------------------------------------------------------
-  test('Case 11: Additional Use Exceeding Scale Ceiling (SR1 + Second dwelling + 150m²)', () => {
+  test('Case 11: SR1 Second dwelling at 150m² is not falsely blocked by a fabricated 120m² cap (DMS Item 53(a))', () => {
     const result = service.evaluatePrerequisites({
       sg26: VALID_SG26,
       zoningCode: 'SR1',
@@ -541,36 +541,17 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     assert.strictEqual(result.status, 'CLASSIFIED');
     assert.strictEqual(
       result.primaryVerdict,
-      'DEPARTURE_REQUIRED',
-      'Exceeding additional use scale ceiling requires MPBL s42(b) regulation departure'
+      'ADDITIONAL_USE',
+      'DMS Item 53(a) permits a second dwelling up to the main dwelling floor space (no 120m² cap)'
     );
-    assert.strictEqual(result.conditionAssessment, 'EXCEEDED');
-    assert.strictEqual(result.pathways.length, 2, 'Must yield both additional use and departure pathways');
-
-    const [additionalPathway, departurePathway] = result.pathways;
-    assert.strictEqual(additionalPathway.verdict, 'ADDITIONAL_USE');
-    assert.strictEqual(departurePathway.verdict, 'DEPARTURE_REQUIRED');
-    assert.strictEqual(departurePathway.basis, 'USE_SCALE_CEILING');
-    assert.strictEqual(
-      departurePathway.applicationType?.citation,
-      'Section 42(b) Permanent Departure Application'
-    );
-    assert.ok(
-      departurePathway.notes?.includes('exceeds statutory maximum of 120'),
-      'Notes must detail the ceiling exceedance'
-    );
-
-    assert.ok(result.checklist !== undefined, 'Departure requires submission checklist');
-    assert.ok(
-      result.checklist.some((item) => item.id === 'CHK-DEP-01'),
-      'Checklist must contain CHK-DEP-01 (Departure Application LUM01)'
-    );
+    assert.strictEqual(result.pathways.length, 1);
+    assert.strictEqual(result.pathways[0].verdict, 'ADDITIONAL_USE');
   });
 
   // -------------------------------------------------------------------------
-  // Test Case 12: Additional Use Satisfying Scale Ceiling (Second dwelling <= 120m²)
+  // Test Case 12: Additional Use Satisfying DMS Item 53 (SR1 + Second dwelling + 90m²)
   // -------------------------------------------------------------------------
-  test('Case 12: Additional Use Satisfying Scale Ceiling (SR1 + Second dwelling + 90m²)', () => {
+  test('Case 12: Additional Use Satisfying DMS Item 53 (SR1 + Second dwelling + 90m²)', () => {
     const result = service.evaluatePrerequisites({
       sg26: VALID_SG26,
       zoningCode: 'SR1',
@@ -580,7 +561,6 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
 
     assert.strictEqual(result.status, 'CLASSIFIED');
     assert.strictEqual(result.primaryVerdict, 'ADDITIONAL_USE');
-    assert.strictEqual(result.conditionAssessment, 'SATISFIED');
     assert.strictEqual(result.pathways.length, 1);
     assert.strictEqual(result.pathways[0].verdict, 'ADDITIONAL_USE');
     assert.strictEqual(result.checklist, undefined, 'Compliant additional use requires no application checklist');
@@ -637,13 +617,12 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     assert.strictEqual(resExceeded.conditionAssessment, 'EXCEEDED');
     assert.strictEqual(resExceeded.pathways.length, 2);
 
-    const resDwellingExceeded = service.evaluatePrerequisites({
+    const resDwelling = service.evaluatePrerequisites({
       sg26: VALID_SG26,
       zoningCode: 'SR1',
       intentQuery: 'second dwelling 150 sqm',
     });
-    assert.strictEqual(resDwellingExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
-    assert.strictEqual(resDwellingExceeded.conditionAssessment, 'EXCEEDED');
+    assert.strictEqual(resDwelling.primaryVerdict, 'ADDITIONAL_USE');
   });
 
   // -------------------------------------------------------------------------

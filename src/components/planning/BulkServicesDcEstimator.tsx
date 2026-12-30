@@ -17,7 +17,7 @@
  *     retry and AbortController cancellation
  *   - Render itemized six-service CoCT DC charges, totals, physical
  *     utility demand metrics, tariff effective date, and mandatory
- *     MPBL Item 139 advisory disclaimer
+ *     CoCT Development Charges Policy advisory disclaimer
  *
  * ARCHITECTURE ROLE:
  *   - Lazy-loaded inside ParcelDetailPage.tsx ('bulk_services_dc' tab)
@@ -49,7 +49,7 @@
  *
  * AI AGENT NOTES:
  *   - Uses only semantic design tokens from src/index.css.
- *   - Displays mandatory MPBL Item 139 advisory disclaimer and tariff
+ *   - Displays mandatory CoCT Development Charges Policy advisory disclaimer and tariff
  *     effective date on all estimates.
  * ============================================================
  */
@@ -276,10 +276,10 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
         </div>
       </div>
 
-      {/* MPBL Item 139 Statutory Advisory Disclaimer */}
+      {/* CoCT Development Charges Policy Statutory Advisory Disclaimer */}
       <div
         role="note"
-        aria-label="MPBL Item 139 Advisory Disclaimer"
+        aria-label="CoCT Development Charges Policy Advisory Disclaimer"
         className="p-4 rounded-xl border border-state-warning-border bg-state-warning-bg text-state-warning text-xs space-y-1"
       >
         <div className="font-semibold flex items-center gap-1.5">

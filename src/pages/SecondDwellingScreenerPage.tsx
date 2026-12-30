@@ -3,8 +3,8 @@
  * FILE: src/pages/SecondDwellingScreenerPage.tsx
  * PURPOSE:
  *   Public route (/second-dwelling) exposing CapeWise's City of Cape Town
- *   MPBL §35 second-dwelling screener and guest zoning preview under
- *   .public-editorial styling.
+ *   DMS 2015 second-dwelling, third-dwelling, and 2025 SSRU densification
+ *   screener and guest zoning preview under .public-editorial styling.
  *
  * RESPONSIBILITIES:
  *   - Render public-accessible second-dwelling screener under PublicLayout
@@ -30,7 +30,8 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
+ *   - 2026-12-28: Created for public /second-dwelling screener launch.
+ *   - 2026-12-29: Replaced fabricated MPBL §35 / 120m² / MPBL Item 139 copy with canonical CoCT DMS Items 21(b), 22, 26(a), 53, 54, 137, 2025 SSRU, and Development Charges Policy.
  *
  * AI AGENT NOTES:
  *   - Keep advisory/indicative disclaimers visible; outputs do not replace a
@@ -56,9 +57,9 @@ import {
 
 export const SecondDwellingScreenerPage: React.FC = () => {
   useRouteMeta({
-    title: 'Cape Town Second-Dwelling Screener (MPBL §35) — CapeWise GIS',
+    title: 'Cape Town Second-Dwelling & Densification Screener (CoCT DMS) — CapeWise GIS',
     description:
-      'Check indicative City of Cape Town SR1 and SR2 second-dwelling floor space caps, coverage ceilings, setbacks, height limits, PT2 parking relief, and MPBL Item 139 advisories.',
+      'Check indicative City of Cape Town second-dwelling (DMS Item 53), third-dwelling (Item 54), and 2025 SSRU rights across SR1, SR2, GR2, GR3, LB2, and GB1 — including height limits, setbacks, DMS Item 137 parking, PT2 relief, and Development Charges Policy advisories.',
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -121,9 +122,11 @@ export const SecondDwellingScreenerPage: React.FC = () => {
             Cape Town Second-Dwelling Screener
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
-            Screen indicative City of Cape Town MPBL §35 second-dwelling rights for SR1 and SR2
-            residential properties — including the 120m² floor cap, height ceilings, 5-tier coverage
-            and setbacks, PT2 parking relief, and MPBL Item 139 Development Charges advisory.
+            Screen indicative City of Cape Town DMS second-dwelling (Item 53), 2019 third-dwelling
+            (Item 54), and 2025 Small-Scale Rental Unit (SSRU) rights across SR1, SR2, GR2, GR3,
+            LB2, and GB1 properties — including floor-space rules, 6.0m free-standing roof height,
+            setbacks, DMS Item 137 parking &amp; PT2 relief, and CoCT Development Charges Policy
+            advisories.
           </p>
         </header>
 

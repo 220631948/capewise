@@ -231,7 +231,7 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     assert.ok(result.lift.advisories.some((a) => a.includes('NON_CONFORMING_EXISTING_OVERBULK')));
   });
 
-  it('8. Emits qualitative Development Charges advisory citing MPBL Item 139 with delta units and GFA', () => {
+  it('8. Emits qualitative Development Charges advisory citing City of Cape Town Development Charges Policy with delta units and GFA', () => {
     const parcels: CadastralParcelInput[] = [
       {
         sg26: 'C01600010000100100000',
@@ -254,7 +254,7 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     assert.equal(result.developmentCharges.noticeCode, 'DEVELOPMENT_CHARGES_APPLICABLE');
     assert.equal(result.developmentCharges.assessmentBasis.netAdditionalGfaSqm, 300);
     assert.ok(result.developmentCharges.assessmentBasis.engineeringSectors.includes('BULK_POTABLE_WATER'));
-    assert.ok(result.developmentCharges.disclaimer.includes('MPBL Item 139'));
+    assert.ok(result.developmentCharges.disclaimer.includes('Development Charges Policy'));
   });
 
   it('9. Rejects requests with fewer than 2 parcels with fail-closed code', () => {

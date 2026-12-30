@@ -6,12 +6,12 @@
  *   SecondDwellingScreenerPanel, and secondDwellingScreenerUrl helpers.
  *
  * RESPONSIBILITIES:
- *   - Verify SSR rendering of /second-dwelling with MPBL §35 metrics,
- *     MPBL Item 139 5 engineering sectors, R450 Tier 2 CTA, and POPIA notice
+ *   - Verify SSR rendering of /second-dwelling with canonical CoCT DMS Item 21(b)/53/54/137 metrics,
+ *     Development Charges Policy engineering sectors, R450 Tier 2 CTA, and POPIA notice
  *   - Verify URL query parameter parsing, validation, and round-trip serialization
- *   - Verify interactive SR1/SR2 screening (120m² vs 50% GFA cap, 5-tier coverage/setbacks,
- *     PT2 zero-bay parking relief) and URL sync
- *   - Verify non-SR1/SR2 (GB1/unzoned) handling without fabricating SR1
+ *   - Verify interactive SR1/SR2/GR2/GR3/LB2/GB1 screening (DMS Item 53(a) floor space,
+ *     unconstrained SR1 coverage under Item 22, 6.0m free-standing roof height, PT2 zero-bay relief)
+ *   - Verify ineligible non-residential zone (GI1/unzoned) handling without fabricating SR1
  *   - Verify guest SG26 parcel lookup hydration (SR1 preview + 400 MISSING_PARCEL_FACTS)
  *
  * ARCHITECTURE ROLE:
@@ -26,10 +26,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { SecondDwellingScreenerPage } from '@/pages/SecondDwellingScreenerPage';
-import { MPBL_ITEM_139_ENGINEERING_SECTORS } from '@/components/planning/SecondDwellingScreenerPanel';
+import { COCT_DC_ENGINEERING_SECTORS } from '@/components/planning/SecondDwellingScreenerPanel';
 import {
   buildSecondDwellingPath,
   buildSecondDwellingSearchParams,
+  isSecondDwellingEligibleZone,
   isSingleResidentialZone,
   parseScreenerErfArea,
   parseScreenerExistingGfa,
@@ -67,6 +68,14 @@ describe('secondDwellingScreenerUrl pure helpers', () => {
     assert.strictEqual(isSingleResidentialZone('sr2'), true);
     assert.strictEqual(isSingleResidentialZone('GB1'), false);
     assert.strictEqual(isSingleResidentialZone(''), false);
+
+    assert.strictEqual(isSecondDwellingEligibleZone('SR1'), true);
+    assert.strictEqual(isSecondDwellingEligibleZone('SR2'), true);
+    assert.strictEqual(isSecondDwellingEligibleZone('GR2'), true);
+    assert.strictEqual(isSecondDwellingEligibleZone('GR3'), true);
+    assert.strictEqual(isSecondDwellingEligibleZone('LB2'), true);
+    assert.strictEqual(isSecondDwellingEligibleZone('GB1'), true);
+    assert.strictEqual(isSecondDwellingEligibleZone('GI1'), false);
   });
 
   it('builds canonical shareable paths and search params', () => {
@@ -91,7 +100,7 @@ describe('secondDwellingScreenerUrl pure helpers', () => {
 });
 
 describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
-  it('renders SSR markup with MPBL §35 limits, 5 engineering sectors, R450 Tier 2 CTA, and POPIA notice', () => {
+  it('renders SSR markup with canonical DMS Item 53 limits, Development Charges Policy sectors, R450 Tier 2 CTA, and POPIA notice', () => {
     assert.strictEqual(WD_STAT_01_NO_PI_CLEARED, false);
     assert.strictEqual(DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar, 450);
 
@@ -104,16 +113,18 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     );
 
     assert.ok(html.includes('Cape Town Second-Dwelling Screener'));
-    assert.ok(html.includes('100m²'), '50% of 200m² existing GFA must cap second dwelling at 100m²');
-    assert.ok(html.includes('6.0m / 8.0m'), 'Height ceilings 6.0m wall plate / 8.0m roof must render');
-    assert.ok(html.includes('65%'), '500m² erf must use 65% coverage band under DMS 2015 Item 22 (350–500m² tier)');
+    assert.ok(html.includes('200m²'), 'DMS Item 53(a) allows second dwelling up to 200m² main dwelling floor space');
+    assert.ok(html.includes('6.0m'), 'Free-standing second-dwelling height ceiling 6.0m under DMS Item 53(b) must render');
+    assert.ok(html.includes('No statutory cap'), 'SR1 coverage is unconstrained under DMS Item 22');
     assert.ok(html.includes('0 bays'), 'PT2 parking zone must show 0 bays required');
-    assert.ok(html.includes('MPBL Item 139'));
-    assert.strictEqual(MPBL_ITEM_139_ENGINEERING_SECTORS.length, 5);
-    for (const sector of MPBL_ITEM_139_ENGINEERING_SECTORS) {
+    assert.ok(html.includes('Development Charges Policy'), 'Must cite City of Cape Town Development Charges Policy');
+    assert.ok(!html.includes('MPBL §35'), 'Must not cite MPBL §35 for second-dwelling rights');
+    assert.ok(!html.includes('MPBL Item 139'), 'Must not cite MPBL Item 139 for Development Charges');
+    assert.strictEqual(COCT_DC_ENGINEERING_SECTORS.length, 5);
+    for (const sector of COCT_DC_ENGINEERING_SECTORS) {
       assert.ok(
         html.includes(sector.label.replace(/&/g, '&amp;')),
-        `Must render MPBL Item 139 engineering sector: ${sector.label}`
+        `Must render Development Charges Policy engineering sector: ${sector.label}`
       );
     }
     assert.ok(html.includes('R450'), 'Must display R450 Tier 2 price');
@@ -157,8 +168,8 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
         );
       });
 
-      // <200m² erf band: 80% coverage, 1.0m street setback, 50% of 160m² = 80m² cap, Standard = 1 bay
-      assert.ok(container.textContent?.includes('80m²'));
+      // SR2 180m² erf: 80% statutory coverage under DMS Item 27, 1.0m street setback, 160m² main GFA -> 160m² cap under Item 53(a), Standard = 1 bay
+      assert.ok(container.textContent?.includes('160m²'));
       assert.ok(container.textContent?.includes('80%'));
       assert.ok(container.textContent?.includes('1.0m'));
       assert.ok(container.textContent?.includes('1 bay'));
@@ -196,7 +207,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     }
   });
 
-  it('jsdom: explains SR1/SR2-only eligibility for non-residential zones and invites /app/map or /sign-in', async () => {
+  it('jsdom: explains eligible DMS zones for non-eligible industrial zones (GI1) and invites /app/map or /sign-in', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
       url: 'http://localhost/second-dwelling',
     });
@@ -219,14 +230,14 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
         root.render(
           React.createElement(
             MemoryRouter,
-            { initialEntries: ['/second-dwelling?zone=GB1&area=800'] },
+            { initialEntries: ['/second-dwelling?zone=GI1&area=800'] },
             React.createElement(SecondDwellingScreenerPage)
           )
         );
       });
 
       assert.ok(
-        container.textContent?.includes('MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only')
+        container.textContent?.includes('Second-Dwelling Rights Not Permitted as of Right in This Zone')
       );
       assert.ok(container.querySelector('a[href="/app/map"]'), 'Must link to /app/map');
       assert.ok(container.querySelector('a[href="/sign-in"]'), 'Must link to /sign-in');
@@ -276,7 +287,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
             additionalUses: [
               {
                 useName: 'Second dwelling',
-                sectionReference: 'CoCT MPBL Item 21(b) / MPBL §35',
+                sectionReference: 'CoCT MPBL Item 21(b)',
                 description: 'Secondary self-contained residential unit ("granny flat").',
               },
             ],
@@ -348,7 +359,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
 
       assert.ok(container.textContent?.includes('Parcel zoning code not available'));
       assert.ok(
-        container.textContent?.includes('MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only')
+        container.textContent?.includes('Second-Dwelling Rights Not Permitted as of Right in This Zone')
       );
       const zoneSelect = container.querySelector('#screener-zone-select') as HTMLSelectElement;
       assert.strictEqual(zoneSelect.value, '');

@@ -15,7 +15,7 @@
  *   - Compute accurate split-zoned height ceilings across participating zone envelopes
  *   - Compute unutilized zoning headroom (Permissible GFA - Built GFA) with fail-closed provenance
  *   - Evaluate context-aware 1,000m² rezoning opportunity ladder (GR2, GR4, MU1, GB1)
- *   - Attach statutory Development Charges advisory citing MPBL Item 139 and pinned DMS_SCHEDULE_VERSION
+ *   - Attach statutory Development Charges advisory citing City of Cape Town Development Charges Policy and pinned DMS_SCHEDULE_VERSION
  *
  * ARCHITECTURE ROLE:
  *   Domain service & Express route handler for POST /api/permitwise/assembly/consolidation-yield.
@@ -202,7 +202,7 @@ function createFailureResult(
     developmentCharges: {
       applicable: false,
       noticeCode: 'NO_ADDITIONAL_DC_TRIGGERED',
-      statutoryReference: 'City of Cape Town MPBL Item 139',
+      statutoryReference: 'City of Cape Town Development Charges Policy (MPBL Section 66)',
       assessmentBasis: {
         netAdditionalGfaSqm: 0,
         netAdditionalDwellingUnits: 0,
@@ -300,8 +300,8 @@ export class ConsolidationYieldService {
         zoningCode,
         permissibleGfaSqm: envelope.permissibleGfaSqm,
         floorFactor: envelope.floorFactor,
-        maxCoverageSqm: envelope.maxCoverageSqm,
-        coverageRatio: envelope.coverageRatio,
+        maxCoverageSqm: envelope.maxCoverageSqm ?? areaSqm,
+        coverageRatio: envelope.coverageRatio ?? 1.0,
         maxHeightMeters: envelope.maxHeightMeters,
         maxDwellingUnits: zoningCode.startsWith('SR') ? 2 : 4,
         estimatedBuiltGfaSqm: estimatedBuiltGfa,
@@ -330,9 +330,9 @@ export class ConsolidationYieldService {
       // Uniform zoning: evaluate consolidated extent as a single statutory erf
       const unifiedEnvelope = resolveZoneEnvelope(primaryZoningCode, totalBaselineArea);
       consolidatedPermissibleGfa = unifiedEnvelope.permissibleGfaSqm;
-      consolidatedMaxCoverageSqm = unifiedEnvelope.maxCoverageSqm;
+      consolidatedMaxCoverageSqm = unifiedEnvelope.maxCoverageSqm ?? totalBaselineArea;
       consolidatedMaxHeightMeters = unifiedEnvelope.maxHeightMeters;
-      // In Cape Town MPBL §35, consolidation allows additional units / townhouses
+      // Under CoCT DMS Items 21(b)/26(a) & 54 (2019 amendment), SR erven allow up to 3 dwellings (main + second + third)
       consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
         ? (totalBaselineArea >= 1000 ? 3 : 2)
         : Math.floor(totalBaselineArea / 100);
@@ -341,7 +341,7 @@ export class ConsolidationYieldService {
       for (const p of baselineParcels) {
         const sliceEnvelope = resolveZoneEnvelope(p.zoningCode, p.areaSqm);
         consolidatedPermissibleGfa += sliceEnvelope.permissibleGfaSqm;
-        consolidatedMaxCoverageSqm += sliceEnvelope.maxCoverageSqm;
+        consolidatedMaxCoverageSqm += sliceEnvelope.maxCoverageSqm ?? p.areaSqm;
         consolidatedMaxHeightMeters = Math.max(
           consolidatedMaxHeightMeters,
           sliceEnvelope.maxHeightMeters,
@@ -433,7 +433,7 @@ export class ConsolidationYieldService {
     // 5. Context-Aware 1,000m² Rezoning Opportunity Ladder
     const rezoningLadder = this.buildRezoningLadder(totalBaselineArea, consolidatedPermissibleGfa);
 
-    // 6. Development Charges Advisory (MPBL Item 139)
+    // 6. Development Charges Advisory (CoCT Development Charges Policy)
     const developmentCharges = this.buildDevelopmentChargesAdvisory(gfaLiftSqm, dwellingUnitLift);
 
     return {
@@ -543,7 +543,7 @@ export class ConsolidationYieldService {
     return {
       applicable: isTriggered,
       noticeCode: isTriggered ? 'DEVELOPMENT_CHARGES_APPLICABLE' : 'NO_ADDITIONAL_DC_TRIGGERED',
-      statutoryReference: 'City of Cape Town Municipal Planning By-Law Item 139',
+      statutoryReference: 'City of Cape Town Development Charges Policy (MPBL Section 66)',
       assessmentBasis: {
         netAdditionalGfaSqm: Math.max(0, gfaLiftSqm),
         netAdditionalDwellingUnits: Math.max(0, dwellingUnitLift),
@@ -556,7 +556,7 @@ export class ConsolidationYieldService {
         ],
       },
       disclaimer:
-        'Development Charges (DCs) are statutory engineering capital contributions levied by the City of Cape Town under MPBL Item 139. Actual monetary liability is determined by municipal civil engineering calculations during building plan approval or consolidation sign-off and is not a CapeWise tariff estimate.',
+        'Development Charges (DCs) are statutory engineering capital contributions levied under the City of Cape Town Development Charges Policy (implemented via MPBL Section 66). Actual monetary liability is determined by municipal civil engineering calculations during building plan approval or consolidation sign-off and is not a CapeWise tariff estimate.',
     };
   }
 }

@@ -10,84 +10,84 @@
       "maxAreaSqm": 200,
       "floorFactor": 1.0,
       "maxFloorSpaceSqm": null,
-      "coveragePct": 80,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 1.0,
       "commonSetbackM": 0.0,
       "rearSetbackM": 0.0,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: <=200m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: <=200m²; no statutory coverage cap)"
     },
     {
       "minAreaSqm": 200,
       "maxAreaSqm": 350,
       "floorFactor": 1.0,
       "maxFloorSpaceSqm": null,
-      "coveragePct": 75,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 1.5,
       "commonSetbackM": 0.0,
       "rearSetbackM": 0.0,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >200-350m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: >200-350m²; no statutory coverage cap)"
     },
     {
       "minAreaSqm": 350,
       "maxAreaSqm": 500,
       "floorFactor": null,
       "maxFloorSpaceSqm": 350,
-      "coveragePct": 65,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 1.5,
       "rearSetbackM": 1.5,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >350-500m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: >350-500m²; no statutory coverage cap)"
     },
     {
       "minAreaSqm": 500,
       "maxAreaSqm": 650,
       "floorFactor": null,
       "maxFloorSpaceSqm": 450,
-      "coveragePct": 60,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 1.5,
       "rearSetbackM": 1.5,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >500-650m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: >500-650m²; no statutory coverage cap)"
     },
     {
       "minAreaSqm": 650,
       "maxAreaSqm": 1000,
       "floorFactor": null,
       "maxFloorSpaceSqm": 500,
-      "coveragePct": 50,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 3.0,
       "rearSetbackM": 3.0,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >650-1000m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: >650-1000m²; no statutory coverage cap)"
     },
     {
       "minAreaSqm": 1000,
       "maxAreaSqm": 2000,
       "floorFactor": 1.0,
       "maxFloorSpaceSqm": 1500,
-      "coveragePct": 50,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 4.5,
       "commonSetbackM": 3.0,
       "rearSetbackM": 3.0,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >1000-2000m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: >1000-2000m²; no statutory coverage cap)"
     },
     {
       "minAreaSqm": 2000,
       "maxAreaSqm": null,
       "floorFactor": null,
       "maxFloorSpaceSqm": 1500,
-      "coveragePct": 40,
+      "coveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 4.5,
       "commonSetbackM": 3.0,
       "rearSetbackM": 3.0,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >2000m²)"
+      "bylawSection": "CoCT DMS Item 22 (Table of Floor Factor, Height and Building Lines: >2000m²; no statutory coverage cap)"
     }
   ],
   "zones": {
@@ -121,21 +121,34 @@
       "additionalUses": [
         {
           "useName": "Second dwelling",
-          "sectionReference": "CoCT MPBL Item 21(b) / MPBL §35",
+          "sectionReference": "CoCT MPBL Item 21(b)",
           "conditions": [
-            "MPBL §35",
-            "Maximum floor space ceiling 120m²",
-            "Architectural harmony with main dwelling house"
+            "CoCT DMS Item 53(a): Total floor space may not exceed the total floor space of the main dwelling house",
+            "CoCT DMS Item 53(b): Free-standing second dwelling limited to 6.0m to top of roof (attached follows base-zone height)",
+            "Architectural style must be similar to the main dwelling house",
+            "CoCT DMS Item 137: Requires 1 additional off-street parking bay (0 bays in PT2 zone)"
           ],
-          "scaleConditions": [
-            {
-              "metric": "floor_area_sqm",
-              "max": 120,
-              "policyNote": "Maximum floor space ceiling 120m²",
-              "citation": "CoCT MPBL Item 21(b) / MPBL §35"
-            }
+          "description": "Secondary self-contained residential unit permitted as an additional use right under CoCT DMS Item 21(b) and Item 53."
+        },
+        {
+          "useName": "Third dwelling",
+          "sectionReference": "CoCT MPBL Item 21(b)",
+          "conditions": [
+            "CoCT DMS Item 54 (2019 MPBL Amendment): Total floor space may not exceed the main dwelling house",
+            "Free-standing third dwelling limited to 6.0m to top of roof",
+            "Subject to municipal civil services capacity verification and DMS Item 137 parking requirements"
           ],
-          "description": "Secondary self-contained residential unit (\"granny flat\")."
+          "description": "Third self-contained residential unit permitted as an additional use right under CoCT DMS Item 21(b) and Item 54 (2019 amendment)."
+        },
+        {
+          "useName": "Small-scale rental units (SSRU)",
+          "sectionReference": "CoCT MPBL Item 21(b)",
+          "conditions": [
+            "2025 CoCT MPBL Amendment: Enables small-scale rental unit densification (up to 8 units, or up to 12 in designated areas, subject to erf and service rules)",
+            "Qualifying SSRU units may be eligible for Development Charges exemptions under the CoCT Development Charges Policy",
+            "Building plans and municipal civil engineering clearance required prior to construction"
+          ],
+          "description": "Small-scale rental unit (SSRU) residential densification pathway under the 2025 City of Cape Town MPBL Amendment."
         },
         {
           "useName": "Bed and breakfast establishment",
@@ -220,7 +233,7 @@
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.0,
-      "maxCoveragePct": 50,
+      "maxCoveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 3.0,
@@ -242,7 +255,25 @@
       ],
       "additionalUses": [
         { "useName": "House shop", "sectionReference": "CoCT MPBL Item 26(b)" },
-        { "useName": "Home child care", "sectionReference": "CoCT MPBL Item 26(b)" }
+        { "useName": "Home child care", "sectionReference": "CoCT MPBL Item 26(b)" },
+        {
+          "useName": "Third dwelling",
+          "sectionReference": "CoCT MPBL Item 26(b)",
+          "conditions": [
+            "CoCT DMS Item 54 (2019 MPBL Amendment): Total floor space may not exceed the main dwelling house",
+            "Free-standing third dwelling limited to 6.0m to top of roof"
+          ],
+          "description": "Third self-contained residential unit permitted under CoCT DMS Item 26(b) and Item 54 (2019 amendment)."
+        },
+        {
+          "useName": "Small-scale rental units (SSRU)",
+          "sectionReference": "CoCT MPBL Item 26(b)",
+          "conditions": [
+            "2025 CoCT MPBL Amendment: Small-scale rental unit densification subject to erf, service, and building plan compliance",
+            "Qualifying SSRU units may be eligible for Development Charges exemptions under the CoCT Development Charges Policy"
+          ],
+          "description": "Small-scale rental unit (SSRU) residential densification pathway under the 2025 City of Cape Town MPBL Amendment."
+        }
       ],
       "consentUses": [
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 26(c)" },
@@ -329,6 +360,7 @@
       "primaryUses": [
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 39(a)" },
         { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 39(a)" },
+        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 39(a)" },
         { "useName": "Group housing", "sectionReference": "CoCT MPBL Item 39(a)" },
         { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 39(a)" },
         { "useName": "Private road", "sectionReference": "CoCT MPBL Item 39(a)" },
@@ -879,6 +911,7 @@
       ],
       "additionalUses": [
         { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 55(b)" },
+        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 55(b)" },
         { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 55(b)" }
       ],
       "consentUses": [

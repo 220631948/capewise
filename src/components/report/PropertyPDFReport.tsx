@@ -519,10 +519,14 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
-                  {planningSection.developmentRights.coveragePct}%
+                  {planningSection.developmentRights.coveragePct !== null
+                    ? `${planningSection.developmentRights.coveragePct}%`
+                    : 'No statutory cap'}
                 </p>
                 <p className="text-[10px] text-surface-500">
-                  Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
+                  {planningSection.developmentRights.maxCoverageSqm !== null
+                    ? `Max ${planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²`
+                    : 'DMS Item 22 (setbacks apply)'}
                 </p>
               </div>
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
@@ -538,13 +542,15 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
             {planningSection.developmentRights.secondaryDwelling && (
               <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
                 <p className="text-xs font-bold text-surface-800 uppercase mb-2">
-                  Secondary Dwelling Feasibility (MPBL §35 "Granny Flat" Rights)
+                  Second Dwelling Feasibility ({planningSection.developmentRights.secondaryDwelling.policyReference})
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
                     <span className="text-[10px] text-surface-500 block">Status</span>
                     <span className="font-bold text-state-success">
-                      {planningSection.developmentRights.secondaryDwelling.permitted
+                      {planningSection.developmentRights.secondaryDwelling.status === 'additional_use'
+                        ? 'Additional Use Right'
+                        : planningSection.developmentRights.secondaryDwelling.permitted
                         ? 'Primary Right (Permitted)'
                         : 'Consent Required'}
                     </span>
@@ -552,13 +558,15 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
                     <span className="text-[10px] text-surface-500 block">Max Floor Space</span>
                     <span className="font-bold text-surface-800">
-                      {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²
+                      {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm !== null
+                        ? `${planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²`
+                        : '≤ Main dwelling'}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Height Limit</span>
+                    <span className="text-[10px] text-surface-500 block">Free-Standing Height</span>
                     <span className="font-bold text-surface-800">
-                      {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM}m
+                      {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM.toFixed(1)}m
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
@@ -569,8 +577,18 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                   </div>
                 </div>
                 <p className="text-[10px] text-surface-500 italic">
-                  Statutory condition: Second dwelling floor space cannot exceed 120m² or 50% of main dwelling.
+                  {planningSection.developmentRights.secondaryDwelling.floorSpaceRule}
                 </p>
+                {(planningSection.developmentRights.thirdDwelling || planningSection.developmentRights.ssruRights) && (
+                  <p className="text-[10px] text-fg-secondary mt-1">
+                    {planningSection.developmentRights.thirdDwelling
+                      ? `Third dwelling (2019): ${planningSection.developmentRights.thirdDwelling.policyReference}. `
+                      : ''}
+                    {planningSection.developmentRights.ssruRights
+                      ? `2025 SSRU pathway: up to ${planningSection.developmentRights.ssruRights.maxUnitsIndicative} units (${planningSection.developmentRights.ssruRights.policyReference}).`
+                      : ''}
+                  </p>
+                )}
               </div>
             )}
 

@@ -5,7 +5,7 @@
  *   Lean City of Cape Town (CoCT) Development Charges (DC) estimator
  *   calculating indicative statutory bulk engineering service
  *   contributions across all six municipal engineering services
- *   under the Municipal Planning By-Law (MPBL) Item 139.
+ *   under the City of Cape Town Development Charges Policy (MPBL Section 66).
  *
  * RESPONSIBILITIES:
  *   - Maintain the current financial year (1 July) six-service CoCT
@@ -15,7 +15,7 @@
  *   - Apply optional SSRU / affordable housing exemption rebates to
  *     qualifying residential units
  *   - Emit itemized service charges, totals, tariff effective date,
- *     and mandatory MPBL Item 139 advisory disclaimer
+ *     and mandatory CoCT Development Charges Policy advisory disclaimer
  *
  * ARCHITECTURE ROLE:
  *   Domain calculation service invoked by InfrastructureDemandService
@@ -42,7 +42,8 @@
  *     estimator for parcel detail and Planning Studio 3 workflows.
  *
  * AI AGENT NOTES:
- *   - All estimates are strictly advisory under MPBL Item 139; final
+ *   - All estimates are strictly advisory under the City of Cape Town
+ *     Development Charges Policy (MPBL Section 66); final
  *     monetary liability is assessed by City of Cape Town municipal
  *     civil engineers during land-use or building plan approval.
  * ============================================================
@@ -99,9 +100,9 @@ export const COCT_DC_TARIFF_META = {
   financialYear: 'FY 2025/26',
   tariffScheduleVersion: 'CoCT-DC-2025.07',
   vatRatePct: 15,
-  statutoryReference: 'City of Cape Town Municipal Planning By-Law Item 139',
+  statutoryReference: 'City of Cape Town Development Charges Policy (MPBL Section 66)',
   disclaimer:
-    'Advisory estimate only. Development Charges (DCs) are statutory bulk engineering contributions levied by the City of Cape Town under MPBL Item 139. Final Development Charges are formally assessed and confirmed by City of Cape Town municipal civil engineers during land-use or building plan approval.',
+    'Advisory estimate only. Development Charges (DCs) are statutory bulk engineering contributions levied under the City of Cape Town Development Charges Policy (implemented via MPBL Section 66). Final Development Charges are formally assessed and confirmed by City of Cape Town municipal civil engineers during land-use or building plan approval.',
 } as const;
 
 /**

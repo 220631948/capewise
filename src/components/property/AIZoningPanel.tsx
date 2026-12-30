@@ -165,13 +165,20 @@ export function buildAIZoningPrompt(params: {
       erfAreaSqm,
     });
 
+    const promptCoverage =
+      rights.coveragePct === null
+        ? 'No statutory coverage limit under CoCT DMS Item 22 (bounded by setbacks and floor space)'
+        : erfAreaSqm > 0 && rights.maxCoverageSqm !== null
+        ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)`
+        : `${rights.coveragePct}%`;
+
     lines.push(
       '',
       'Statutory City of Cape Town DMS 2015 Reference Parameters:',
       `- **Codified Base Zone**: ${resolvedDms.name} (${resolvedDms.code})`,
       `- **Floor Factor**: ${resolvedDms.floorFactor}${resolvedDms.maxFloorSpaceCapM2 ? ` (statutory cap ${resolvedDms.maxFloorSpaceCapM2} sqm)` : ''}`,
       `- **Maximum Height**: ${resolvedDms.maxPermissibleHeightMeters} m wall plate / ${resolvedDms.maxPermissibleHeightRoofMeters} m roof (~${resolvedDms.estimatedStoreys} storeys)`,
-      `- **Maximum Coverage**: ${erfAreaSqm > 0 ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)` : `${resolvedDms.maxCoveragePercent}%`}`,
+      `- **Maximum Coverage**: ${promptCoverage}`,
       ...(erfAreaSqm > 0
         ? [`- **Maximum Permissible GFA**: ${Math.round(rights.maxGfaSqm)} sqm`]
         : []),
@@ -181,8 +188,24 @@ export function buildAIZoningPrompt(params: {
     );
 
     if (rights.secondaryDwelling?.permitted) {
+      const sdFloorSpaceText =
+        rights.secondaryDwelling.maxFootprintSqm !== null
+          ? `up to ${rights.secondaryDwelling.maxFootprintSqm} sqm`
+          : 'not exceeding the total floor space of the main dwelling house (DMS Item 53(a))';
+      const sdRightType =
+        rights.secondaryDwelling.status === 'additional_use' ? 'Additional use right' : 'Primary right';
       lines.push(
-        `- **Secondary Dwelling (MPBL §35)**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
+        `- **Second Dwelling (${rights.secondaryDwelling.policyReference})**: ${sdRightType}; floor space ${sdFloorSpaceText}; free-standing max roof ${rights.secondaryDwelling.maxHeightRoofM} m (DMS Item 53(b)); ${rights.secondaryDwelling.parkingBaysRequired} additional parking bay(s).`,
+      );
+    }
+    if (rights.thirdDwelling?.permitted) {
+      lines.push(
+        `- **Third Dwelling (${rights.thirdDwelling.policyReference})**: Additional use right introduced by the 2019 MPBL amendment, subject to DMS Item 54 and municipal service capacity.`,
+      );
+    }
+    if (rights.ssruRights?.permitted) {
+      lines.push(
+        `- **2025 SSRU Micro-Development (${rights.ssruRights.policyReference})**: Up to ${rights.ssruRights.maxUnitsIndicative} small-scale rental units subject to CoCT Development Charges Policy and building plan approval.`,
       );
     }
     if (rights.zoningCategory === 'Residential') {
@@ -275,17 +298,34 @@ ${overlaySection}
       : '';
 
   const coverageValue =
-    erfAreaSqm > 0
+    rights.coveragePct === null
+      ? 'No statutory coverage limit under CoCT DMS Item 22 (bounded by setbacks and floor space)'
+      : erfAreaSqm > 0 && rights.maxCoverageSqm !== null
       ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm).toLocaleString('en-ZA')} m²)`
-      : `${exactDms.maxCoveragePercent}%`;
+      : `${rights.coveragePct}%`;
 
   const parkingLine =
     rights.zoningCategory === 'Residential'
-      ? `- **On-Site Parking (${rights.parkingStandard.zone})**: ${rights.parkingStandard.mainDwellingBays} bay(s) for primary dwelling (${rights.parkingStandard.totalBaysRequired} total with secondary dwelling where applicable).`
-      : `- **On-Site Parking**: Governed by City of Cape Town DMS Chapter 15 non-residential parking ratios for ${exactDms.category} (${exactDms.code}) and applicable PT1/PT2 zone concessions.`;
+      ? `- **On-Site Parking (${rights.parkingStandard.zone}, DMS Item 137)**: ${rights.parkingStandard.mainDwellingBays} bay(s) for primary dwelling (${rights.parkingStandard.totalBaysRequired} total with second dwelling where applicable).`
+      : `- **On-Site Parking**: Governed by City of Cape Town DMS Chapter 15 (Item 137) non-residential parking ratios for ${exactDms.category} (${exactDms.code}) and applicable PT1/PT2 zone concessions.`;
+
+  const sdFallbackFloorSpace =
+    rights.secondaryDwelling?.maxFootprintSqm !== null && rights.secondaryDwelling?.maxFootprintSqm !== undefined
+      ? `up to ${rights.secondaryDwelling.maxFootprintSqm} m²`
+      : 'not exceeding the total floor space of the main dwelling house (DMS Item 53(a))';
 
   const secondaryDwellingBlock = rights.secondaryDwelling?.permitted
-    ? `\n- **Secondary Dwelling Right (MPBL §35)**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
+    ? `\n- **Second Dwelling Right (${rights.secondaryDwelling.policyReference})**: Permitted as ${
+        rights.secondaryDwelling.status === 'additional_use' ? 'an additional use right' : 'a primary right'
+      }; floor space ${sdFallbackFloorSpace}; free-standing max roof ${rights.secondaryDwelling.maxHeightRoofM.toFixed(1)} m (DMS Item 53(b)).`
+    : '';
+
+  const thirdDwellingBlock = rights.thirdDwelling?.permitted
+    ? `\n- **Third Dwelling Right (${rights.thirdDwelling.policyReference})**: Permitted as an additional use right (2019 MPBL amendment) subject to DMS Item 54 and municipal service capacity.`
+    : '';
+
+  const ssruBlock = rights.ssruRights?.permitted
+    ? `\n- **Small-Scale Rental Units (${rights.ssruRights.policyReference})**: Up to ${rights.ssruRights.maxUnitsIndicative} units subject to municipal service capacity and the CoCT Development Charges Policy.`
     : '';
 
   const overlayBlock =
@@ -315,7 +355,7 @@ ${consentUseBullets}
 - **Street Setback**: ${exactDms.setbacks.street}
 - **Common Boundary Setback**: ${exactDms.setbacks.commonBoundary}
 - **Rear Setback**: ${exactDms.setbacks.rear}
-${parkingLine}${secondaryDwellingBlock}
+${parkingLine}${secondaryDwellingBlock}${thirdDwellingBlock}${ssruBlock}
 ${overlayBlock}
 *${DMS_STATUTORY_DISCLAIMER}*`;
 }

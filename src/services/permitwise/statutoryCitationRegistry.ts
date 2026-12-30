@@ -61,7 +61,13 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
   | 'DMS_SCHEDULE_3_SDP'
-  | 'DMS_ITEM_137_PARKING';
+  | 'DMS_ITEM_21_B_SR1_ADDITIONAL_USES'
+  | 'DMS_ITEM_22_SR1_DEVELOPMENT_RULES'
+  | 'DMS_ITEM_26_A_SR2_PRIMARY_USES'
+  | 'DMS_ITEM_53_SECOND_DWELLING'
+  | 'DMS_ITEM_54_THIRD_DWELLING'
+  | 'DMS_ITEM_137_PARKING'
+  | 'COCT_DC_POLICY';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -430,18 +436,96 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },
+  DMS_ITEM_21_B_SR1_ADDITIONAL_USES: {
+    key: 'DMS_ITEM_21_B_SR1_ADDITIONAL_USES',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT DMS Item 21(b)',
+    fullCitation: 'City of Cape Town Development Management Scheme (DMS 2015) Item 21(b)',
+    noticePrefix: 'CoCT DMS Item 21(b)',
+    checklistLabel: 'SR1 Additional Use Rights (Second & Third Dwelling)',
+    sourceRef: 'CoCT DMS Item 21(b)',
+    verificationNote:
+      'Primary source: CoCT DMS Item 21(b) grants second dwelling and third dwelling as additional use rights in Single Residential 1 (SR1).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_22_SR1_DEVELOPMENT_RULES: {
+    key: 'DMS_ITEM_22_SR1_DEVELOPMENT_RULES',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT DMS Item 22',
+    fullCitation: 'City of Cape Town Development Management Scheme (DMS 2015) Item 22',
+    noticePrefix: 'CoCT DMS Item 22',
+    checklistLabel: 'SR1 Floor Space, Height & Building Line Rules',
+    sourceRef: 'CoCT DMS Item 22',
+    verificationNote:
+      'Primary source: CoCT DMS Item 22 prescribes SR1 floor factor / maximum floor space, height limits, and building lines with no statutory site-coverage percentage cap.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_26_A_SR2_PRIMARY_USES: {
+    key: 'DMS_ITEM_26_A_SR2_PRIMARY_USES',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT DMS Item 26(a)',
+    fullCitation: 'City of Cape Town Development Management Scheme (DMS 2015) Item 26(a)',
+    noticePrefix: 'CoCT DMS Item 26(a)',
+    checklistLabel: 'SR2 Primary Use Rights (Second Dwelling)',
+    sourceRef: 'CoCT DMS Item 26(a)',
+    verificationNote:
+      'Primary source: CoCT DMS Item 26(a) grants second dwelling as a primary right in Single Residential 2 (SR2).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_53_SECOND_DWELLING: {
+    key: 'DMS_ITEM_53_SECOND_DWELLING',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT DMS Item 53',
+    fullCitation: 'City of Cape Town Development Management Scheme (DMS 2015, as amended 2019) Item 53',
+    noticePrefix: 'CoCT DMS Item 53',
+    checklistLabel: 'Second Dwelling Development Rules (Item 53)',
+    sourceRef: 'CoCT DMS Item 53',
+    verificationNote:
+      'Primary source: CoCT DMS Item 53(a) limits second dwelling floor space so it does not exceed the main dwelling house; Item 53(b) limits a free-standing second dwelling to 6.0m to top of roof.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_54_THIRD_DWELLING: {
+    key: 'DMS_ITEM_54_THIRD_DWELLING',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT DMS Item 54',
+    fullCitation: 'City of Cape Town Development Management Scheme (DMS 2015, 2019 Amendment) Item 54',
+    noticePrefix: 'CoCT DMS Item 54',
+    checklistLabel: 'Third Dwelling Development Rules (Item 54)',
+    sourceRef: 'CoCT DMS Item 54',
+    verificationNote:
+      'Primary source: CoCT DMS Item 54 (2019 MPBL Amendment) governs third dwelling floor space, height, services, and parking requirements.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
   DMS_ITEM_137_PARKING: {
     key: 'DMS_ITEM_137_PARKING',
     statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
-    sectionRef: 'MPBL item 137 / DMS Table 13',
+    sectionRef: 'CoCT DMS Item 137 / Table 13',
     fullCitation: 'CoCT MPBL Schedule 3 (DMS) Item 137 / Table 13',
-    noticePrefix: 'MPBL item 137 / DMS Table 13',
+    noticePrefix: 'CoCT DMS Item 137 / Table 13',
     checklistLabel: 'Off-Street Parking Requirements',
     sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 137 / Table 13',
     verificationNote:
-      'Primary source: DMS Item 137 and Table 13 prescribe use-specific off-street parking ratios across Standard, PT1, and PT2 areas.',
+      'Primary source: DMS Item 137 and Table 13 prescribe use-specific off-street parking ratios across Standard, PT1, and PT2 areas (including 2 bays for SR1 >350m² main dwelling + 1 bay for second dwelling in Standard areas).',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
+  },
+  COCT_DC_POLICY: {
+    key: 'COCT_DC_POLICY',
+    statuteName: 'City of Cape Town Development Charges Policy for Engineering Services',
+    sectionRef: 'CoCT Development Charges Policy',
+    fullCitation: 'City of Cape Town Development Charges Policy for Engineering Services (MPBL Section 66)',
+    noticePrefix: 'CoCT Development Charges Policy',
+    checklistLabel: 'Development Charges Policy & SSRU Exemption Advisory',
+    sourceRef: 'CoCT Development Charges Policy',
+    verificationNote:
+      'Primary source: Municipal bulk engineering Development Charges and Small-Scale Rental Unit (SSRU) exemptions are governed by the City of Cape Town Development Charges Policy (implemented under MPBL Section 66), not DMS Item 139.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [66],
   },
 });
 

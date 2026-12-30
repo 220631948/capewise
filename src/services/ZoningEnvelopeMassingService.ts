@@ -1223,7 +1223,7 @@ export class ZoningEnvelopeMassingService {
 
     let streetSetbackM: number;
     let commonSetbackM: number;
-    let coveragePermittedSqm: number;
+    let statutoryMaxCoverageSqm: number | null;
 
     try {
       const rights = DevelopmentRightsService.evaluateDevelopmentRights({
@@ -1232,14 +1232,21 @@ export class ZoningEnvelopeMassingService {
       });
       streetSetbackM = rights.setbacks.streetSetbackM;
       commonSetbackM = rights.setbacks.commonSetbackM;
-      coveragePermittedSqm = rights.maxCoverageSqm;
+      statutoryMaxCoverageSqm = rights.maxCoverageSqm;
     } catch {
       const dmsParams = getDmsZoningParams(zoningCode);
       streetSetbackM = dmsParams.setbacks.streetMeters;
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
-      coveragePermittedSqm =
+      statutoryMaxCoverageSqm =
         safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0;
     }
+
+    const resolveCoveragePermittedSqm = (fallbackSqm: number): number => {
+      if (statutoryMaxCoverageSqm !== null && Number.isFinite(statutoryMaxCoverageSqm)) {
+        return statutoryMaxCoverageSqm;
+      }
+      return Number.isFinite(fallbackSqm) && fallbackSqm > 0 ? Math.round(fallbackSqm) : 0;
+    };
 
     // Guardrail: Null, undefined, or empty geometry returns safe degradation
     if (!parcelGeometry) {
@@ -1247,7 +1254,7 @@ export class ZoningEnvelopeMassingService {
         buildablePolygon: null,
         buildableAreaSqm: 0,
         setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-        coveragePermittedSqm,
+        coveragePermittedSqm: resolveCoveragePermittedSqm(safeErfAreaSqm),
         isConstrained: true,
         sterilizedAreaSqm: safeErfAreaSqm,
         sterilizedPct: safeErfAreaSqm > 0 ? 100 : 0,
@@ -1263,7 +1270,7 @@ export class ZoningEnvelopeMassingService {
         buildablePolygon: null,
         buildableAreaSqm: 0,
         setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-        coveragePermittedSqm,
+        coveragePermittedSqm: resolveCoveragePermittedSqm(safeErfAreaSqm),
         isConstrained: true,
         sterilizedAreaSqm: safeErfAreaSqm,
         sterilizedPct: safeErfAreaSqm > 0 ? 100 : 0,
@@ -1282,7 +1289,7 @@ export class ZoningEnvelopeMassingService {
           });
           streetSetbackM = rights.setbacks.streetSetbackM;
           commonSetbackM = rights.setbacks.commonSetbackM;
-          coveragePermittedSqm = rights.maxCoverageSqm;
+          statutoryMaxCoverageSqm = rights.maxCoverageSqm;
         }
       } catch {
         // Retain previously resolved setback numbers
@@ -1317,7 +1324,7 @@ export class ZoningEnvelopeMassingService {
           buildablePolygon: null,
           buildableAreaSqm: 0,
           setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-          coveragePermittedSqm,
+          coveragePermittedSqm: resolveCoveragePermittedSqm(effectiveErfArea),
           isConstrained: true,
           sterilizedAreaSqm: effectiveErfArea,
           sterilizedPct: 100,
@@ -1335,7 +1342,7 @@ export class ZoningEnvelopeMassingService {
         buildablePolygon,
         buildableAreaSqm,
         setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-        coveragePermittedSqm,
+        coveragePermittedSqm: resolveCoveragePermittedSqm(buildableAreaSqm),
         isConstrained: buildableAreaSqm < 30 || sterilizedPct >= 75,
         sterilizedAreaSqm,
         sterilizedPct,
@@ -1351,7 +1358,7 @@ export class ZoningEnvelopeMassingService {
           buildablePolygon: null,
           buildableAreaSqm: 0,
           setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-          coveragePermittedSqm,
+          coveragePermittedSqm: resolveCoveragePermittedSqm(effectiveErfArea),
           isConstrained: true,
           sterilizedAreaSqm: effectiveErfArea,
           sterilizedPct: 100,
@@ -1385,7 +1392,7 @@ export class ZoningEnvelopeMassingService {
           buildablePolygon: null,
           buildableAreaSqm: 0,
           setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-          coveragePermittedSqm,
+          coveragePermittedSqm: resolveCoveragePermittedSqm(effectiveErfArea),
           isConstrained: true,
           sterilizedAreaSqm: effectiveErfArea,
           sterilizedPct: 100,
@@ -1398,7 +1405,7 @@ export class ZoningEnvelopeMassingService {
           buildablePolygon: null,
           buildableAreaSqm: 0,
           setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-          coveragePermittedSqm,
+          coveragePermittedSqm: resolveCoveragePermittedSqm(effectiveErfArea),
           isConstrained: true,
           sterilizedAreaSqm: effectiveErfArea,
           sterilizedPct: 100,
@@ -1416,7 +1423,7 @@ export class ZoningEnvelopeMassingService {
         buildablePolygon,
         buildableAreaSqm,
         setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-        coveragePermittedSqm,
+        coveragePermittedSqm: resolveCoveragePermittedSqm(buildableAreaSqm),
         isConstrained,
         sterilizedAreaSqm,
         sterilizedPct,
@@ -1426,7 +1433,7 @@ export class ZoningEnvelopeMassingService {
         buildablePolygon: null,
         buildableAreaSqm: 0,
         setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-        coveragePermittedSqm,
+        coveragePermittedSqm: resolveCoveragePermittedSqm(effectiveErfArea),
         isConstrained: true,
         sterilizedAreaSqm: effectiveErfArea,
         sterilizedPct: 100,

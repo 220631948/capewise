@@ -66,7 +66,7 @@ export interface DmsSr1EnvelopeBand {
   minArea: number;
   maxArea: number;
   maxFloorSpaceSqm: number | ((area: number) => number);
-  coveragePct: number;
+  coveragePct: number | null;
   maxHeightM: number;
   streetSetbackM: number;
   commonSetbackM: number;
@@ -75,9 +75,9 @@ export interface DmsSr1EnvelopeBand {
 export interface DmsResolvedEnvelope {
   permissibleGfaSqm: number;
   floorFactor: number;
-  coveragePct: number;
-  coverageRatio: number;
-  maxCoverageSqm: number;
+  coveragePct: number | null;
+  coverageRatio: number | null;
+  maxCoverageSqm: number | null;
   maxHeightMeters: number;
   streetSetbackM: number;
   commonSetbackM: number;

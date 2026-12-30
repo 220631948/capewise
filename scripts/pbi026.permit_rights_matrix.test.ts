@@ -84,13 +84,16 @@ test('dms2015RulesMatrix - resolves statutory SR1 base zone rights correctly', (
   assert.ok(primaryNames.includes('Private road'), 'SR1 primary uses must include Private road');
   assert.ok(primaryNames.includes('Home occupation'), 'SR1 primary uses must include Home occupation');
 
-  // Additional Use Rights (MPBL §35 second dwelling)
+  // Additional Use Rights (CoCT DMS Item 21(b) & Item 53 second dwelling)
   const additionalNames = sr1.additionalUses.map((u) => u.useName);
   assert.ok(additionalNames.includes('Second dwelling'), 'SR1 additional uses must include Second dwelling');
   assert.ok(additionalNames.includes('Bed and breakfast establishment'), 'SR1 additional uses must include Bed & breakfast');
 
   const secondDwelling = sr1.additionalUses.find((u) => u.useName === 'Second dwelling');
-  assert.ok(secondDwelling?.conditions?.includes('MPBL §35'), 'Second dwelling must reference MPBL §35 conditions');
+  assert.ok(
+    secondDwelling?.conditions?.some((c) => c.includes('Item 53')),
+    'Second dwelling must reference CoCT DMS Item 53 conditions'
+  );
 
   // Consent Uses
   const consentNames = sr1.consentUses.map((u) => u.useName);

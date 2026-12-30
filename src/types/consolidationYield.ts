@@ -88,7 +88,7 @@ export interface RezoningOpportunityOption {
 export interface DevelopmentChargesAdvisory {
   applicable: boolean;
   noticeCode: 'DEVELOPMENT_CHARGES_APPLICABLE' | 'NO_ADDITIONAL_DC_TRIGGERED';
-  statutoryReference: string; // e.g. "City of Cape Town MPBL Item 139"
+  statutoryReference: string; // e.g. "City of Cape Town Development Charges Policy (MPBL Section 66)"
   assessmentBasis: {
     netAdditionalGfaSqm: number;
     netAdditionalDwellingUnits: number;

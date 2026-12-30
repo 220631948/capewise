@@ -4,8 +4,9 @@
  * PURPOSE:
  *   Interactive statutory development rights and HPOZ clearance card for
  *   Cape Town parcels. Evaluates zoning envelope, secondary dwelling rights
- *   (MPBL §35), commercial bulk (FAR/height), and building line setbacks
- *   under the City of Cape Town Development Management Scheme (DMS 2015).
+ *   (CoCT DMS Item 21(b)/26(a) & Item 53), third-dwelling / SSRU densification,
+ *   commercial bulk (FAR/height), and building line setbacks under the
+ *   City of Cape Town Development Management Scheme (DMS 2015).
  *
  * RESPONSIBILITIES:
  *   - Display zoning classification and statutory zoning category
@@ -44,7 +45,8 @@
  *   - AA contrast compliance in light and dark modes.
  *
  * AI AGENT NOTES:
- *   - Secondary dwelling is an automatic primary right for SR1 and SR2 under MPBL §35.
+ *   - Secondary dwelling is an additional use right in SR1 (DMS Item 21(b)) and
+ *     primary right in SR2 (DMS Item 26(a)), subject to DMS Item 53.
  *   - Always maintain advisory disclaimer: guidance only, not formal council approval.
  * ============================================================
  */
@@ -396,14 +398,17 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <div className="flex items-center gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3 py-2 text-state-success">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-state-success" />
               <div className="text-xs font-semibold">
-                <span className="font-bold">Second Dwelling: Permitted</span> (MPBL §35 Primary Right)
+                <span className="font-bold">
+                  Second Dwelling: Permitted ({devRights.secondaryDwelling.status === 'additional_use' ? 'Additional Use' : 'Primary Right'})
+                </span>{' '}
+                ({devRights.secondaryDwelling.policyReference})
               </div>
             </div>
           ) : (
             <div className="flex items-center gap-2 rounded-lg border border-state-warning/30 bg-state-warning/10 px-3 py-2 text-state-warning">
               <AlertTriangle className="w-4 h-4 shrink-0 text-state-warning" />
               <div className="text-xs font-semibold">
-                <span className="font-bold">Second Dwelling: Consent Required</span> (Zoning Scheme Consent)
+                <span className="font-bold">Second Dwelling: Consent Required</span> ({devRights.secondaryDwelling.policyReference})
               </div>
             </div>
           )}
@@ -413,12 +418,14 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                 <Maximize2 className="w-3 h-3 text-primary-500" />
-                Max Footprint
+                Max Floor Space
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.secondaryDwelling.maxFootprintSqm} m²
+                {devRights.secondaryDwelling.maxFootprintSqm !== null
+                  ? `${devRights.secondaryDwelling.maxFootprintSqm} m²`
+                  : '≤ Main dwelling'}
               </p>
-              <span className="text-[10px] text-surface-400">Statutory 120m² Cap</span>
+              <span className="text-[10px] text-surface-400">DMS Item 53(a)</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -427,10 +434,10 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Max Height
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.secondaryDwelling.maxHeightRoofM}m
+                {devRights.secondaryDwelling.maxHeightRoofM.toFixed(1)}m
               </p>
               <span className="text-[10px] text-surface-400">
-                Wall plate: {devRights.secondaryDwelling.maxHeightWallPlateM}m
+                Free-standing (Item 53(b))
               </span>
             </div>
 
@@ -443,7 +450,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 {devRights.parkingStandard.secondaryDwellingBays} bay(s)
               </p>
               <span className="text-[10px] text-surface-400">
-                Zone: {devRights.parkingStandard.zone}
+                {devRights.parkingStandard.totalBaysRequired} total ({devRights.parkingStandard.zone})
               </span>
             </div>
 
@@ -453,13 +460,47 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Site Coverage
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.coveragePct}%
+                {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'No statutory cap'}
               </p>
               <span className="text-[10px] text-surface-400">
-                Max {devRights.maxCoverageSqm.toLocaleString()} m²
+                {devRights.maxCoverageSqm !== null
+                  ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
+                  : 'DMS Item 22 (setbacks apply)'}
               </span>
             </div>
           </div>
+
+          {/* 2019 Third Dwelling & 2025 SSRU Densification Summary */}
+          {(devRights.thirdDwelling || devRights.ssruRights) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {devRights.thirdDwelling && (
+                <div className="p-2.5 rounded-lg border border-border-default bg-muted/40 text-xs">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary block">
+                    Third Dwelling (2019)
+                  </span>
+                  <p className="font-semibold text-fg-primary mt-0.5">
+                    {devRights.thirdDwelling.permitted ? 'Additional Use Right' : 'Consent / N/A'}
+                  </p>
+                  <span className="text-[10px] text-fg-secondary">
+                    {devRights.thirdDwelling.policyReference}
+                  </span>
+                </div>
+              )}
+              {devRights.ssruRights && (
+                <div className="p-2.5 rounded-lg border border-border-default bg-muted/40 text-xs">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary block">
+                    SSRU Micro-Development (2025)
+                  </span>
+                  <p className="font-semibold text-fg-primary mt-0.5">
+                    Up to {devRights.ssruRights.maxUnitsIndicative} units (DC exemption eligible)
+                  </p>
+                  <span className="text-[10px] text-fg-secondary">
+                    {devRights.ssruRights.policyReference}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Statutory Conditions (Collapsible with 44px min touch target) */}
           {devRights.secondaryDwelling.conditions.length > 0 && (
@@ -538,10 +579,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Coverage
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.coveragePct}%
+                {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'No statutory cap'}
               </p>
               <span className="text-[10px] text-surface-400">
-                Max {devRights.maxCoverageSqm.toLocaleString()} m²
+                {devRights.maxCoverageSqm !== null
+                  ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
+                  : 'DMS Item 22 (setbacks apply)'}
               </span>
             </div>
           </div>
@@ -575,10 +618,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               Coverage Ceiling
             </span>
             <p className="text-sm font-bold text-fg-primary mt-0.5">
-              {devRights.coveragePct}%
+              {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'No statutory cap'}
             </p>
             <span className="text-[10px] text-surface-400">
-              Max {devRights.maxCoverageSqm.toLocaleString()} m²
+              {devRights.maxCoverageSqm !== null
+                ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
+                : 'DMS Item 22 (setbacks apply)'}
             </span>
           </div>
 
