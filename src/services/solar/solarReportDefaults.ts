@@ -63,6 +63,15 @@ export const MIN_SYSTEM_CAPEX_ZAR = 10_000;
 export const MAX_SYSTEM_CAPEX_ZAR = 50_000_000;
 
 /**
+ * Server-side validation bounds for caller- or site-supplied annual solar radiation
+ * (kWh/m²/year) and main circuit breaker rating (kVA).
+ */
+export const MIN_SOLAR_RADIATION_KWH_M2_YEAR = 100;
+export const MAX_SOLAR_RADIATION_KWH_M2_YEAR = 3_500;
+export const MIN_CIRCUIT_BREAKER_RATING_KVA = 1;
+export const MAX_CIRCUIT_BREAKER_RATING_KVA = 10_000;
+
+/**
  * Deterministic dispatch seed. Pinning it keeps the two-branch comparison
  * (and therefore the manifest digest) reproducible for identical inputs.
  */

@@ -109,6 +109,92 @@ export class SubscriptionStore {
     await docRef.set(record, { merge: true });
   }
 
+  /**
+   * Read-only pre-flight entitlement and quota check matching recordExportUsage
+   * semantics without mutating Firestore state.
+   */
+  async checkExportEntitlement(
+    tenantId: string,
+    options?: { now?: Date | number } | Date | number
+  ): Promise<RecordExportUsageResult> {
+    const rawNow =
+      options instanceof Date || typeof options === 'number'
+        ? options
+        : options?.now;
+    const now =
+      rawNow instanceof Date
+        ? rawNow
+        : typeof rawNow === 'number'
+          ? new Date(rawNow)
+          : new Date();
+    const nowMs = now.getTime();
+    const nextFreePeriodEnd = new Date(nowMs + FREE_PLAN_PERIOD_MS).toISOString();
+
+    const data = await this.getSubscription(tenantId);
+    if (!data) {
+      const freePlan = PLAN_CATALOG.free;
+      const quota = freePlan.exportQuota;
+      if (quota <= 0) {
+        return {
+          allowed: false,
+          remaining: 0,
+          exportsUsed: 0,
+          exportQuota: quota,
+          planId: 'free',
+        };
+      }
+
+      return {
+        allowed: true,
+        remaining: quota,
+        exportsUsed: 0,
+        exportQuota: quota,
+        planId: 'free',
+        currentPeriodEnd: nextFreePeriodEnd,
+      };
+    }
+
+    if (!isSubscriptionEntitledForPeriod(data, nowMs)) {
+      return {
+        allowed: false,
+        remaining: 0,
+        exportsUsed: Number(data.exportsUsed || 0),
+        exportQuota: Number(data.exportQuota ?? 0),
+        planId: data.planId,
+        currentPeriodEnd: data.currentPeriodEnd || undefined,
+      };
+    }
+
+    const planQuota = PLAN_CATALOG[data.planId]?.exportQuota ?? 0;
+    const quota = data.exportQuota ?? planQuota;
+    const isFreePlan = data.planId === 'free';
+    const periodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+
+    const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
+    if (used >= quota) {
+      return {
+        allowed: false,
+        remaining: 0,
+        exportsUsed: used,
+        exportQuota: quota,
+        planId: data.planId,
+        currentPeriodEnd: data.currentPeriodEnd || undefined,
+      };
+    }
+
+    return {
+      allowed: true,
+      remaining: Math.max(0, quota - used),
+      exportsUsed: used,
+      exportQuota: quota,
+      planId: data.planId,
+      currentPeriodEnd:
+        periodExpired || (isFreePlan && !data.currentPeriodEnd)
+          ? nextFreePeriodEnd
+          : data.currentPeriodEnd || undefined,
+    };
+  }
+
   async recordExportUsage(
     tenantId: string,
     options?: { now?: Date | number } | Date | number

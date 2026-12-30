@@ -445,8 +445,8 @@ describe('Shared PDF Branding Adapter', () => {
       customDisclaimer: 'Solar screening prepared by Helios Cape.',
     };
 
-    const run1 = await generateDossierPdf(dossier, { tier: 'SEALED', branding });
-    const run2 = await generateDossierPdf(dossier, { tier: 'SEALED', branding });
+    const run1 = await generateDossierPdf(dossier, { tier: 'SEALED', tenantId: 'tenant-brand-1', branding });
+    const run2 = await generateDossierPdf(dossier, { tier: 'SEALED', tenantId: 'tenant-brand-1', branding });
 
     assert.ok(run1.pdfBytes.byteLength > 1000);
     assert.ok(run1.sealRecord?.pdfBinarySha256);

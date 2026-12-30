@@ -345,19 +345,45 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.ok(bytes.length > 1000, 'PDF byte stream must be non-empty');
     });
 
-    test('sealed tier returns valid PDF bytes and a seal record', async () => {
+    test('sealed tier returns valid PDF bytes and a seal record with printed seal codes', async () => {
       const dossier = buildDossier(PILOT_FIXTURES[1]);
-      const result = await generateDossierPdf(dossier, { tier: 'SEALED' });
+      let drawRecords: readonly any[] = [];
+      const result = await generateDossierPdf(dossier, {
+        tier: 'SEALED',
+        tenantId: 'tenant-pilot-1',
+        systemCapexZar: 125_000,
+        mainCircuitBreakerRatingKva: 10,
+        onDrawRecords: (recs) => {
+          drawRecords = recs;
+        },
+      });
       assert.equal(result.tier, 'SEALED');
       assert.ok(result.sealRecord, 'seal record must be produced for SEALED tier');
       assert.equal(typeof result.sealRecord.shortCode, 'string');
       assert.equal(result.sealRecord.shortCode.startsWith('CW-'), true);
       assert.equal(typeof result.sealRecord.id, 'string');
       assert.equal(result.sealRecord.id.length, 64);
+      assert.equal(result.sealRecord.tenantId, 'tenant-pilot-1');
       assert.ok(result.sealRecord.pdfBinarySha256, 'artefact digest must be bound');
+      assert.ok(
+        drawRecords.some((r) => typeof r.text === 'string' && r.text.includes(`Seal Short Code: ${result.sealRecord?.shortCode}`)),
+        'SEALED PDF must render the pre-computed Seal Short Code'
+      );
+      assert.ok(
+        drawRecords.some((r) => typeof r.text === 'string' && r.text.includes(`Seal ID: ${result.sealRecord?.id.slice(0, 16)}...`)),
+        'SEALED PDF must render the pre-computed Seal ID'
+      );
       const bytes = result.pdfBytes;
       const magic = String.fromCharCode(...bytes.slice(0, 5));
       assert.equal(magic, '%PDF-', 'sealed PDF magic bytes must be present');
+    });
+
+    test('sealed tier rejects missing tenantId instead of falling back to siteId', async () => {
+      const dossier = buildDossier(PILOT_FIXTURES[1]);
+      await assert.rejects(
+        () => generateDossierPdf(dossier, { tier: 'SEALED' }),
+        (err: any) => err?.code === 'TENANT_REQUIRED' && err?.status === 403
+      );
     });
 
     test('sealed tier with store db saves the seal record', async () => {
@@ -368,14 +394,19 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
           doc: () => ({
             set: async (data: any) => { saved.push(data); },
           }),
+          where: () => ({}),
         }),
       };
       const result = await generateDossierPdf(dossier, {
         tier: 'SEALED',
+        tenantId: 'tenant-pilot-2',
         sealStoreDb: fakeDb,
         generatedByUserId: 'user-1',
+        systemCapexZar: 150_000,
+        mainCircuitBreakerRatingKva: 15,
       });
       assert.equal(saved.length, 1, 'seal record must be saved to store');
+      assert.equal(saved[0].tenantId, 'tenant-pilot-2');
       assert.equal(saved[0].shortCode, result.sealRecord?.shortCode);
       assert.equal(saved[0].pdfBinarySha256, result.sealRecord?.pdfBinarySha256);
     });
