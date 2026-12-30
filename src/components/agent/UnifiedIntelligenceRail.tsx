@@ -92,6 +92,11 @@ import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { Feature, FeatureCollection } from 'geojson';
 import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
+import {
+  isCoctMunicipalRatesPayload,
+  type CoctMunicipalRatesPayload,
+} from '@/agent-core/tools/coctMunicipalRates';
+import { MunicipalRatesCard } from '@/components/agent/MunicipalRatesCard';
 
 interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
@@ -157,6 +162,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
+  const [ratesPayloads, setRatesPayloads] = useState<CoctMunicipalRatesPayload[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const isRunning = runStatus === 'running';
@@ -304,6 +310,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         setCurrentPlan(null);
         setSteps([]);
         setEvidenceList([]);
+        setRatesPayloads([]);
         setFinalAnswer(null);
         clearScratchpad();
         collectedFeaturesRef.current = [];
@@ -413,10 +420,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   )
                 );
 
-                // Extract any GeoJSON features from tool results into scratchpad
+                // Extract GeoJSON features and structured municipal rates payloads from tool results
                 if (event.result?.content) {
+                  const extractedRates: CoctMunicipalRatesPayload[] = [];
                   for (const c of event.result.content) {
                     if (c.type === 'json' && c.data && typeof c.data === 'object') {
+                      if (isCoctMunicipalRatesPayload(c.data)) {
+                        extractedRates.push(c.data);
+                      }
                       const data = c.data as Record<string, unknown>;
                       if (data.type === 'FeatureCollection' && Array.isArray(data.features)) {
                         collectedFeaturesRef.current.push(...(data.features as Feature[]));
@@ -434,6 +445,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                       }
                     }
                   }
+                  if (extractedRates.length > 0) {
+                    setRatesPayloads((prev) => [...prev, ...extractedRates]);
+                  }
                   if (collectedFeaturesRef.current.length > 0) {
                     setScratchpadFeatures({
                       type: 'FeatureCollection',
@@ -449,6 +463,19 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               } else if (event.type === 'done') {
                 terminalState = 'completed';
                 setFinalAnswer(event.result.answer);
+                if (Array.isArray(event.result.stepResults)) {
+                  const doneRates: CoctMunicipalRatesPayload[] = [];
+                  for (const stepRes of event.result.stepResults) {
+                    for (const c of stepRes.result?.content ?? []) {
+                      if (c.type === 'json' && isCoctMunicipalRatesPayload(c.data)) {
+                        doneRates.push(c.data);
+                      }
+                    }
+                  }
+                  if (doneRates.length > 0) {
+                    setRatesPayloads((prev) => (prev.length > 0 ? prev : doneRates));
+                  }
+                }
                 clearResumeState();
                 setRunStatus('completed');
               } else if (event.type === 'error') {
@@ -809,6 +836,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Structured Municipal Rates Summary Cards */}
+        {ratesPayloads.length > 0 && (
+          <div className="space-y-3">
+            {ratesPayloads.map((ratesPayload, idx) => (
+              <MunicipalRatesCard key={idx} payload={ratesPayload} />
+            ))}
           </div>
         )}
 
