@@ -119,7 +119,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
   if (!focalParcel) {
     return (
       <div className="rounded-xl border border-border-subtle bg-elevated p-8 text-center">
-        <Building2 className="w-8 h-8 mx-auto text-surface-400 mb-3" aria-hidden="true" />
+        <Building2 className="w-8 h-8 mx-auto text-fg-muted mb-3" aria-hidden="true" />
         <h2 className="text-base font-semibold text-fg-primary">
           Add at least one candidate erf to run room-count sensitivity
         </h2>
@@ -162,7 +162,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
               id="focal-parcel-select"
               value={focalParcel.erfId}
               onChange={(e) => onSelectFocalParcel(e.target.value)}
-              className="min-h-[44px] rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
+              className="min-h-[44px] rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
             >
               {parcels.map((p) => (
                 <option key={p.erfId} value={p.erfId}>
@@ -222,7 +222,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                   adrZar: val !== null && Number.isFinite(val) ? val : null,
                 });
               }}
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
             />
           </div>
 
@@ -242,7 +242,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                   parkingZone: e.target.value as ParkingZoneCode,
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
             >
               <option value="Standard">Standard Area</option>
               <option value="PT1">PT1 Public Transport Area</option>
@@ -251,7 +251,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
           </div>
 
           <div className="flex items-end">
-            <label className="min-h-[44px] w-full flex items-center gap-2.5 rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 cursor-pointer">
+            <label className="min-h-[44px] w-full flex items-center gap-2.5 rounded-lg border border-border-control bg-muted px-3 py-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={assumptions.residentOperator}
@@ -291,7 +291,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                   peakOccupancyPct: e.target.value === '' ? null : Number(e.target.value),
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
             />
           </div>
 
@@ -315,7 +315,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                   shoulderOccupancyPct: e.target.value === '' ? null : Number(e.target.value),
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
             />
           </div>
 
@@ -339,7 +339,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                   offPeakOccupancyPct: e.target.value === '' ? null : Number(e.target.value),
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
             />
           </div>
 
@@ -362,7 +362,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                   operatingExpensePct: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
                 })
               }
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm font-mono text-fg-primary focus-ring"
             />
           </div>
         </div>
@@ -502,7 +502,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                 <th scope="col" className="px-4 py-3 font-semibold text-right">Net Yield</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-200 dark:divide-surface-700">
+            <tbody className="divide-y divide-border-subtle">
               {rows.map((row) => {
                 const isTrigger =
                   row.isConsentThreshold ||
@@ -537,7 +537,7 @@ export const HospitalitySensitivityMatrix: React.FC<HospitalitySensitivityMatrix
                           row.complianceStatus === 'REZONING_REQUIRED' &&
                             'bg-state-error/15 text-state-error',
                           row.complianceStatus === 'ZONING_UNAVAILABLE' &&
-                            'bg-surface-200 bg-muted text-fg-secondary'
+                            'bg-muted text-fg-secondary'
                         )}
                       >
                         {row.complianceStatus.replace(/_/g, ' ')}

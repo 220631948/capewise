@@ -471,7 +471,7 @@ export const HospitalityStudioPage: React.FC = () => {
             type="button"
             disabled={parcels.length === 0 || screenStatus === 'loading'}
             onClick={() => void handleRunBatchScreen()}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-surface-50 focus-ring transition-colors"
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-fg-on-primary focus-ring transition-colors"
           >
             {screenStatus === 'loading' ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -485,7 +485,7 @@ export const HospitalityStudioPage: React.FC = () => {
             type="button"
             disabled={parcels.length === 0 || isExportingPdf}
             onClick={() => void handleExportPdf()}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-border-control dark:border-surface-600 bg-muted hover:bg-muted disabled:opacity-50 px-4 py-2 text-sm font-semibold text-fg-primary focus-ring transition-colors"
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-border-control bg-muted hover:bg-muted disabled:opacity-50 px-4 py-2 text-sm font-semibold text-fg-primary focus-ring transition-colors"
           >
             {isExportingPdf ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -589,7 +589,7 @@ export const HospitalityStudioPage: React.FC = () => {
           className={cn(
             'min-h-[44px] inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold focus-ring transition-colors',
             activeTab === 'screener'
-              ? 'bg-primary-600 text-surface-50'
+              ? 'bg-primary-600 text-fg-on-primary'
               : 'bg-muted text-fg-secondary hover:bg-muted'
           )}
         >
@@ -605,7 +605,7 @@ export const HospitalityStudioPage: React.FC = () => {
           className={cn(
             'min-h-[44px] inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold focus-ring transition-colors',
             activeTab === 'sensitivity'
-              ? 'bg-primary-600 text-surface-50'
+              ? 'bg-primary-600 text-fg-on-primary'
               : 'bg-muted text-fg-secondary hover:bg-muted'
           )}
         >
@@ -621,7 +621,7 @@ export const HospitalityStudioPage: React.FC = () => {
           className={cn(
             'min-h-[44px] inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold focus-ring transition-colors',
             activeTab === 'scenarios'
-              ? 'bg-primary-600 text-surface-50'
+              ? 'bg-primary-600 text-fg-on-primary'
               : 'bg-muted text-fg-secondary hover:bg-muted'
           )}
         >
@@ -658,7 +658,7 @@ export const HospitalityStudioPage: React.FC = () => {
                 </label>
                 <div className="relative flex items-center">
                   <Search
-                    className="w-4 h-4 text-surface-400 absolute left-3 pointer-events-none"
+                    className="w-4 h-4 text-fg-muted absolute left-3 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -667,7 +667,7 @@ export const HospitalityStudioPage: React.FC = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search Cape Town Erf or street address (e.g. Erf 1234 Sea Point)..."
-                    className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted pl-9 pr-4 py-2 text-sm text-fg-primary focus-ring"
+                    className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted pl-9 pr-4 py-2 text-sm text-fg-primary focus-ring"
                   />
                   {isSearching && (
                     <Loader2
@@ -680,7 +680,7 @@ export const HospitalityStudioPage: React.FC = () => {
                 {searchResults.length > 0 && (
                   <ul
                     aria-label="Matching Cape Town erven"
-                    className="mt-1.5 max-h-56 overflow-y-auto rounded-lg border border-border-control dark:border-surface-600 bg-elevated divide-y divide-surface-200 dark:divide-surface-700 shadow-lg"
+                    className="mt-1.5 max-h-56 overflow-y-auto rounded-lg border border-border-control bg-elevated divide-y divide-border-subtle shadow-lg"
                   >
                     {searchResults.slice(0, 8).map((rec) => (
                       <li key={rec.id}>
@@ -720,7 +720,7 @@ export const HospitalityStudioPage: React.FC = () => {
                     value={manualErf}
                     onChange={(e) => setManualErf(e.target.value)}
                     placeholder="e.g. 1420"
-                    className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-2.5 py-1.5 text-sm text-fg-primary focus-ring"
+                    className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-sm text-fg-primary focus-ring"
                   />
                 </div>
                 <div>
@@ -732,7 +732,7 @@ export const HospitalityStudioPage: React.FC = () => {
                     type="text"
                     value={manualSuburb}
                     onChange={(e) => setManualSuburb(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-2.5 py-1.5 text-sm text-fg-primary focus-ring"
+                    className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-sm text-fg-primary focus-ring"
                   />
                 </div>
                 <div>
@@ -743,7 +743,7 @@ export const HospitalityStudioPage: React.FC = () => {
                     id="manual-zone-input"
                     value={manualZoning}
                     onChange={(e) => setManualZoning(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-2.5 py-1.5 text-sm text-fg-primary focus-ring"
+                    className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-sm text-fg-primary focus-ring"
                   >
                     {['SR1', 'SR2', 'GR2', 'GR3', 'GR4', 'GR5', 'GR6', 'LB1', 'LB2', 'GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6', 'GB7', 'MU1', 'MU2', 'MU3'].map(
                       (z) => (
@@ -765,14 +765,14 @@ export const HospitalityStudioPage: React.FC = () => {
                     step={250000}
                     value={manualValuation}
                     onChange={(e) => setManualValuation(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-2.5 py-1.5 text-sm font-mono text-fg-primary focus-ring"
+                    className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-sm font-mono text-fg-primary focus-ring"
                   />
                 </div>
                 <div className="flex items-end">
                   <button
                     type="submit"
                     disabled={!manualErf.trim() || parcels.length >= MAX_PORTFOLIO_ERVEN}
-                    className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-surface-800 dark:bg-surface-100 text-surface-50 dark:text-surface-900 disabled:opacity-50 px-3 py-2 text-xs font-semibold focus-ring"
+                    className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-fill text-fg-on-primary disabled:opacity-50 px-3 py-2 text-xs font-semibold focus-ring"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     Add Erf
@@ -786,7 +786,7 @@ export const HospitalityStudioPage: React.FC = () => {
                   {parcels.map((p) => (
                     <span
                       key={p.erfId}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border-control dark:border-surface-600 bg-muted px-3 py-1 text-xs font-medium text-fg-primary"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border-control bg-muted px-3 py-1 text-xs font-medium text-fg-primary"
                     >
                       <span>
                         Erf {p.erfNumber} ({p.zoningCode || 'N/A'})
@@ -871,7 +871,7 @@ export const HospitalityStudioPage: React.FC = () => {
                   onChange={(e) =>
                     setStatusFilter(e.target.value as 'ALL' | HospitalityComplianceStatus)
                   }
-                  className="min-h-[44px] rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-1.5 text-xs text-fg-primary focus-ring"
+                  className="min-h-[44px] rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs text-fg-primary focus-ring"
                 >
                   <option value="ALL">All statuses</option>
                   <option value="PRIMARY_RIGHT">Primary Right</option>
@@ -885,7 +885,7 @@ export const HospitalityStudioPage: React.FC = () => {
 
             {!screenResponse ? (
               <div className="p-10 text-center space-y-2">
-                <BedDouble className="w-8 h-8 mx-auto text-surface-400" aria-hidden="true" />
+                <BedDouble className="w-8 h-8 mx-auto text-fg-muted" aria-hidden="true" />
                 <p className="text-sm font-medium text-fg-primary">
                   {parcels.length === 0
                     ? 'Add 1 to 25 candidate Cape Town erven above to begin screening.'
@@ -912,11 +912,11 @@ export const HospitalityStudioPage: React.FC = () => {
                       <th scope="col" className="px-4 py-3 font-semibold text-right">Sensitivity</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-200 dark:divide-surface-700">
+                  <tbody className="divide-y divide-border-subtle">
                     {filteredResults.map((row) => (
                       <tr
                         key={row.erfId}
-                        className="hover:bg-surface-100/70 hover:bg-muted transition-colors"
+                        className="hover:bg-muted transition-colors"
                       >
                         <td className="px-4 py-3 font-mono font-bold text-fg-secondary">
                           {row.rank !== null ? `#${row.rank}` : '—'}
@@ -945,7 +945,7 @@ export const HospitalityStudioPage: React.FC = () => {
                               row.compliance.status === 'REZONING_REQUIRED' &&
                                 'bg-state-error/15 text-state-error',
                               row.compliance.status === 'ZONING_UNAVAILABLE' &&
-                                'bg-surface-200 bg-muted text-fg-secondary'
+                                'bg-muted text-fg-secondary'
                             )}
                           >
                             {row.compliance.status.replace(/_/g, ' ')}
@@ -976,7 +976,7 @@ export const HospitalityStudioPage: React.FC = () => {
                               setFocalParcelId(row.erfId);
                               setActiveTab('sensitivity');
                             }}
-                            className="min-h-[44px] inline-flex items-center rounded-lg border border-border-control dark:border-surface-600 px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-ring"
+                            className="min-h-[44px] inline-flex items-center rounded-lg border border-border-control px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-ring"
                           >
                             Model 1–8 Rooms
                           </button>

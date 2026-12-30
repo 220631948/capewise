@@ -120,7 +120,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Atlantic Seaboard 6-Room Guest House Pitch"
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
             />
           </div>
 
@@ -138,7 +138,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Compares SR1 B&B vs GR4 commercial consent"
-              className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
             />
           </div>
 
@@ -146,7 +146,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
             <button
               type="submit"
               disabled={!canSave || isSaving || !name.trim()}
-              className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-surface-50 focus-ring transition-colors"
+              className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-fg-on-primary focus-ring transition-colors"
             >
               {isSaving ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -185,11 +185,11 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
             reload or compare scenarios later.
           </div>
         ) : (
-          <ul className="divide-y divide-surface-200 dark:divide-surface-700">
+          <ul className="divide-y divide-border-subtle">
             {scenarios.map((scenario) => (
               <li
                 key={scenario.id}
-                className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-surface-100/60 hover:bg-muted/60 transition-colors"
+                className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/60 transition-colors"
               >
                 <div className="space-y-1 min-w-[220px]">
                   <h3 className="text-sm font-semibold text-fg-primary">
@@ -212,7 +212,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
                   <button
                     type="button"
                     onClick={() => onLoadScenario(scenario)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-border-control dark:border-surface-600 bg-muted hover:bg-muted px-3 py-2 text-xs font-semibold text-fg-primary focus-ring"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-border-control bg-muted hover:bg-muted px-3 py-2 text-xs font-semibold text-fg-primary focus-ring"
                   >
                     <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
                     Load
@@ -270,7 +270,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
                 id="compare-scenario-a"
                 value={compareIds[0]}
                 onChange={(e) => setCompareIds([e.target.value, compareIds[1]])}
-                className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
               >
                 <option value="">Select Scenario A</option>
                 {scenarios.map((s) => (
@@ -291,7 +291,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
                 id="compare-scenario-b"
                 value={compareIds[1]}
                 onChange={(e) => setCompareIds([compareIds[0], e.target.value])}
-                className="min-h-[44px] w-full rounded-lg border border-border-control dark:border-surface-600 bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary focus-ring"
               >
                 <option value="">Select Scenario B</option>
                 {scenarios.map((s) => (
@@ -316,7 +316,7 @@ export const HospitalityScenariosPanel: React.FC<HospitalityScenariosPanelProps>
                     <th scope="col" className="px-4 py-2.5 font-semibold">{comparedScenarios[1].name}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-200 dark:divide-surface-700">
+                <tbody className="divide-y divide-border-subtle">
                   <tr>
                     <td className="px-4 py-2.5 text-fg-secondary">Candidate Erven</td>
                     <td className="px-4 py-2.5 font-mono">{comparedScenarios[0].parcels.length}</td>
