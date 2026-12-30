@@ -556,8 +556,8 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
           <div className="flex items-start gap-3">
             <Lock className="h-4 w-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
             <div className="flex-1">
-              <p className="text-sm text-surface-800 font-medium">Sealed reports require a paid plan</p>
-              <p className="text-xs text-surface-600 mt-1">
+              <p className="text-sm text-fg-primary font-medium">Sealed reports require a paid plan</p>
+              <p className="text-xs text-fg-secondary mt-1">
                 Plain reports are free. Sealed reports bind the evidence manifest with a SHA-256
                 cryptographic seal for formal submissions. Upgrade your workspace plan from the
                 Reports tab for self-serve access.
@@ -588,7 +588,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
             />
             <div className="flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-surface-900">
+                <p className="text-sm font-semibold text-fg-primary">
                   Tariff schedule staleness warning
                 </p>
                 <Badge
@@ -602,7 +602,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   {stalenessWarnings.length} active {stalenessWarnings.length === 1 ? 'alert' : 'alerts'}
                 </Badge>
               </div>
-              <ul className="space-y-1.5 text-xs text-surface-700">
+              <ul className="space-y-1.5 text-xs text-fg-secondary">
                 {stalenessWarnings.map((warning) => (
                   <li key={warning.tariffPlanId} className="flex flex-wrap items-center gap-2">
                     <Badge
@@ -625,22 +625,22 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
       )}
 
       {/* Assessment Configuration */}
-      <Card className="bg-surface-100 border-surface-200 shadow-sm">
+      <Card className="bg-elevated border-border-default shadow-sm">
         <CardHeader>
-          <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
+          <CardTitle className="text-lg text-fg-primary font-bold">Assessment Configuration</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Saved Site & Tariff Class Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-3 border-b border-surface-200">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-3 border-b border-border-default">
             <div className="space-y-2">
-              <label htmlFor="insights-saved-site" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-saved-site" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Saved Site
               </label>
               <select
                 id="insights-saved-site"
                 value={selectedSiteId}
                 onChange={(e) => handleSavedSiteChange(e.target.value)}
-                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <option value="">
                   {sitesLoading ? 'Loading saved sites… (Ad-hoc mode)' : 'Ad-hoc screening (no saved site)'}
@@ -653,23 +653,23 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                 ))}
               </select>
               {activeSavedSite ? (
-                <p className="text-xs text-surface-600">
-                  Using persisted site <span className="font-mono font-medium text-surface-800">{activeSavedSite.id}</span>
+                <p className="text-xs text-fg-secondary">
+                  Using persisted site <span className="font-mono font-medium text-fg-primary">{activeSavedSite.id}</span>
                   {activeSavedSite.roofCaptures[0]
                     ? ` · Roof pre-filled (${activeSavedSite.roofCaptures[0].azimuthDegrees}° azimuth, ${activeSavedSite.roofCaptures[0].pitchDegrees}° tilt)`
                     : ''}
                 </p>
               ) : sitesError ? (
-                <p className="text-xs text-surface-500">{sitesError}</p>
+                <p className="text-xs text-fg-secondary">{sitesError}</p>
               ) : (
-                <p className="text-xs text-surface-500">
+                <p className="text-xs text-fg-secondary">
                   Select a saved roof site or stay in ad-hoc mode for quick hypothetical screening.
                 </p>
               )}
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="insights-tariff-class" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-tariff-class" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Tariff Class
               </label>
               <select
@@ -681,7 +681,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                     tariffClass: e.target.value as SelectableTariffClass,
                   })
                 }
-                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 {availableTariffClasses.map((tariffClass) => (
                   <option key={tariffClass} value={tariffClass}>
@@ -689,7 +689,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-surface-500">
+              <p className="text-xs text-fg-secondary">
                 {matchingTariffPlans.length > 0
                   ? matchingTariffPlans.map((plan) => `${plan.tariffName} (${plan.effectiveFiscalYear})`).join(' · ')
                   : 'Applied across both City of Cape Town and Eskom Direct branches.'}
@@ -699,7 +699,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <label htmlFor="insights-system-kwp" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-system-kwp" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 System Size (kWp)
               </label>
               <div className="flex items-center gap-2">
@@ -710,13 +710,13 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   step={0.5}
                   value={config.systemKwp}
                   onChange={(e) => setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
-                <span className="text-xs text-surface-500">kWp</span>
+                <span className="text-xs text-fg-secondary">kWp</span>
               </div>
             </div>
             <div className="space-y-2">
-              <label htmlFor="insights-battery-kwh" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-battery-kwh" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Battery (kWh)
               </label>
               <div className="flex items-center gap-2">
@@ -727,13 +727,13 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   step={1}
                   value={config.batteryKwh}
                   onChange={(e) => handleBatteryKwhChange(Number(e.target.value) || 0)}
-                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
-                <span className="text-xs text-surface-500">kWh</span>
+                <span className="text-xs text-fg-secondary">kWh</span>
               </div>
             </div>
             <div className="space-y-2">
-              <label htmlFor="insights-azimuth" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-azimuth" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Azimuth (°)
               </label>
               <div className="flex items-center gap-2">
@@ -744,13 +744,13 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   max={360}
                   value={config.azimuth}
                   onChange={(e) => setConfig({ ...config, azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
-                <span className="text-xs text-surface-500">0 = North</span>
+                <span className="text-xs text-fg-secondary">0 = North</span>
               </div>
             </div>
             <div className="space-y-2">
-              <label htmlFor="insights-tilt" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-tilt" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Tilt (°)
               </label>
               <div className="flex items-center gap-2">
@@ -761,13 +761,13 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   max={90}
                   value={config.tilt}
                   onChange={(e) => setConfig({ ...config, tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
-                <span className="text-xs text-surface-500">0 = flat</span>
+                <span className="text-xs text-fg-secondary">0 = flat</span>
               </div>
             </div>
             <div className="space-y-2 flex flex-col justify-end">
-              <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Distributor</span>
+              <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">Distributor</span>
               <div className="flex gap-2" role="group" aria-label="Distributor branch selection">
                 {(['coct', 'eskom', 'both'] as const).map((d) => (
                   <Button
@@ -787,9 +787,9 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
 
           {/* Battery Replacement Schedule (active when batteryKwh > 0) */}
           {config.batteryKwh > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-surface-200">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-border-default">
               <div className="space-y-2">
-                <label htmlFor="insights-battery-replacement-year" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                <label htmlFor="insights-battery-replacement-year" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                   Battery Replacement Year
                 </label>
                 <div className="flex items-center gap-2">
@@ -806,13 +806,13 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                         batteryReplacementYear: Math.max(1, Math.min(20, Math.round(Number(e.target.value) || DEFAULT_BATTERY_REPLACEMENT_YEAR))),
                       })
                     }
-                    className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
-                  <span className="text-xs text-surface-500">yr</span>
+                  <span className="text-xs text-fg-secondary">yr</span>
                 </div>
               </div>
               <div className="space-y-2">
-                <label htmlFor="insights-battery-replacement-cost" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                <label htmlFor="insights-battery-replacement-cost" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                   Battery Replacement Cost (ZAR)
                 </label>
                 <div className="flex items-center gap-2">
@@ -829,16 +829,16 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                         batteryReplacementCostZar: Math.max(0, Number(e.target.value) || 0),
                       });
                     }}
-                    className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full p-2 bg-canvas border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
-                  <span className="text-xs text-surface-500">ZAR</span>
+                  <span className="text-xs text-fg-secondary">ZAR</span>
                 </div>
               </div>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-200">
-            <span className="text-xs text-surface-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-default">
+            <span className="text-xs text-fg-secondary">
               Runs live two-branch tariff dispatch using a synthetic annual load profile and 20-year NPV/IRR lifecycle modelling.
             </span>
             <Button
@@ -946,9 +946,9 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
 
           <TabsContent value="results" className="mt-4 space-y-4">
             {/* Synthetic Load Provenance Notice */}
-            <Card className="bg-surface-50 border border-surface-200">
+            <Card className="bg-canvas border border-border-default">
               <CardContent className="p-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-surface-700">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-fg-secondary">
                   <Info className="h-4 w-4 text-primary-600 shrink-0" aria-hidden="true" />
                   <Badge variant="outline" className="text-[10px] bg-primary-50 text-primary-700 border-primary-200">
                     Synthetic Annual Load Profile
@@ -1017,9 +1017,9 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                         </span>
                       </div>
                       {assessmentResult.coctFinancing.baseMetrics.assumptions.batteryReplacementIncluded && (
-                        <div className="flex justify-between text-xs text-surface-600">
+                        <div className="flex justify-between text-xs text-fg-secondary">
                           <span>Battery Replacement</span>
-                          <span className="font-semibold text-surface-900">Included in cash flows</span>
+                          <span className="font-semibold text-fg-primary">Included in cash flows</span>
                         </div>
                       )}
                     </div>
@@ -1087,9 +1087,9 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                         </span>
                       </div>
                       {assessmentResult.eskomFinancing.baseMetrics.assumptions.batteryReplacementIncluded && (
-                        <div className="flex justify-between text-xs text-surface-600">
+                        <div className="flex justify-between text-xs text-fg-secondary">
                           <span>Battery Replacement</span>
-                          <span className="font-semibold text-surface-900">Included in cash flows</span>
+                          <span className="font-semibold text-fg-primary">Included in cash flows</span>
                         </div>
                       )}
                     </div>
