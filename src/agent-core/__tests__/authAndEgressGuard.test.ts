@@ -10,7 +10,7 @@
  *   - Verify unauthenticated/anonymous/empty-tenant callers fail before
  *     tool.handler invocation or budget commitment for all 19 requiresAuth
  *     tools.
- *   - Verify all 4 requiresAuth:false tools succeed with empty userId.
+ *   - Verify all 5 requiresAuth:false tools succeed with empty userId.
  *   - Verify egress guard blocks empty egress lists, HTTP schemes, embedded
  *     credentials, unallowlisted hosts, relative paths, 3xx redirects, and
  *     private/loopback/link-local/CGNAT/ULA IP resolutions.
@@ -70,13 +70,14 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 18 requiresAuth:true and 2 requiresAuth:false tools', () => {
+  it('inventory matches expected 18 requiresAuth:true and 3 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
     assert.equal(authRequired.length, 18);
     assert.deepEqual(publicTools, [
+      'coct_municipal_rates',
       'flood_risk',
       'tax_udz_simulator',
     ]);

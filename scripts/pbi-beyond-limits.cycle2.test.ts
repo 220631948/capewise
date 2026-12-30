@@ -11,7 +11,7 @@
  * RESPONSIBILITIES:
  *   - Verify live ODP_SPLIT_3 GeoJSON parsing (Polygon + MultiPolygon), TTL cache,
  *     gazette metadata enrichment, and fail-soft static fallback.
- *   - Verify all 19 tools in REGISTERED_TOOL_NAMES are documented in
+ *   - Verify all 20 tools in REGISTERED_TOOL_NAMES are documented in
  *     LLM_PLANNER_SYSTEM_PROMPT and accepted by validateDagPlan.
  *   - Verify deterministicPlanner routes precedent, heritage, flood, comparables,
  *     and composite parcel_due_diligence queries cleanly within MAX_STEPS = 8.
@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-06: Initial Beyond Limits Cycle 2 verification suite.
+ *   - 2026-12-29: Updated registered tool count from 19 to 20 for coct_municipal_rates.
  * ============================================================
  */
 
@@ -202,14 +203,15 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     clearLiveHpozCache();
   });
 
-  it('registers all 20 executable tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
+  it('registers all 21 executable tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
     assert.ok(REGISTERED_TOOL_NAMES.has('development_precedent'));
     assert.ok(REGISTERED_TOOL_NAMES.has('heritage_lookup'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('coct_municipal_rates'));
     assert.ok(REGISTERED_TOOL_NAMES.has('bylaw_rag_search'));
     assert.ok(REGISTERED_TOOL_NAMES.has('valuation_estimate'));
     assert.ok(REGISTERED_TOOL_NAMES.has('site_assembly_evaluate'));
     assert.ok(REGISTERED_TOOL_NAMES.has('parcel_mcda_compare'));
-    assert.equal(REGISTERED_TOOL_NAMES.size, 20);
+    assert.equal(REGISTERED_TOOL_NAMES.size, 21);
 
     for (const toolName of REGISTERED_TOOL_NAMES) {
       assert.ok(
