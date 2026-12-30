@@ -475,7 +475,7 @@ describe('SolarPage', () => {
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
-      const siteSelect = container.querySelector('#insights-saved-site') as HTMLSelectElement | null;
+      const siteSelect = container.querySelector('#insights-site-select') as HTMLSelectElement | null;
       const azimuthInput = container.querySelector('#insights-azimuth') as HTMLInputElement | null;
       const tiltInput = container.querySelector('#insights-tilt') as HTMLInputElement | null;
 
@@ -722,7 +722,7 @@ describe('InsightsTab', () => {
       assert.ok(initialText.includes('Eskom Direct tariff expires in 17 days.'), 'Must show STALE_SOON warning');
 
       // 2. Select saved site and verify roof azimuth & tilt pre-fill
-      const siteSelect = container.querySelector('#insights-saved-site') as HTMLSelectElement | null;
+      const siteSelect = container.querySelector('#insights-site-select') as HTMLSelectElement | null;
       assert.ok(siteSelect, 'Saved site selector must exist');
 
       await act(async () => {
