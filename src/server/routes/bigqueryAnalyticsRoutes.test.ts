@@ -56,6 +56,7 @@ async function startTestServer(opts: {
   adminInitialized?: boolean;
   rowsToReturn?: unknown[];
   queryError?: Error;
+  initError?: Error;
 } = {}) {
   const capturedJobs: CapturedJobCall[] = [];
   let cachedClient: BigQueryClientLike | null = null;
@@ -86,7 +87,12 @@ async function startTestServer(opts: {
       setBigQueryClient: (client) => {
         cachedClient = client;
       },
-      createBigQueryClient: () => mockClient,
+      createBigQueryClient: () => {
+        if (opts.initError) {
+          throw opts.initError;
+        }
+        return mockClient;
+      },
       hasCredentials: () => opts.hasCredentials ?? true,
     }),
   );
@@ -211,6 +217,7 @@ test('executes each allowlisted template with server-owned SQL and strict BigQue
     const lastJob = capturedJobs[capturedJobs.length - 1];
     assert.equal(lastJob.query, BIGQUERY_ANALYTICS_TEMPLATES[templateId].sql);
     assert.match(lastJob.query, /bigquery-public-data\.geo_openstreetmap\.planet_features/);
+    assert.match(lastJob.query, /UNNEST\(all_tags\)/);
     assert.deepEqual(lastJob.params, { limit: 25 });
     assert.equal(lastJob.parameterMode, 'NAMED');
     assert.equal(lastJob.useLegacySql, false);
@@ -288,10 +295,10 @@ test('all planet_features SQL templates extract OSM tags via UNNEST(all_tags) an
   }
 });
 
-test('returns HTTP 502 with empty rows and simulated: false when live BigQuery query execution fails', async () => {
+test('returns HTTP 502 with structured failure diagnostics instead of silent mock rows on live query error', async () => {
   const { baseUrl, capturedJobs } = await startTestServer({
     hasCredentials: true,
-    queryError: new Error('Unrecognized name: invalid_column'),
+    queryError: new Error('Unrecognized name: amenity at [4:3]'),
   });
 
   const resp = await fetch(`${baseUrl}/api/analytics/bigquery`, {
@@ -303,17 +310,45 @@ test('returns HTTP 502 with empty rows and simulated: false when live BigQuery q
   assert.equal(resp.status, 502);
   const body = (await resp.json()) as {
     rows: unknown[];
-    templateId: string;
     simulated: boolean;
     queryFailed: boolean;
+    code: string;
+    templateId: string;
+    error: string;
     upstreamDetailLogged: boolean;
-    error?: string;
   };
   assert.deepEqual(body.rows, []);
-  assert.equal(body.templateId, 'cape_town_pois');
   assert.equal(body.simulated, false);
   assert.equal(body.queryFailed, true);
+  assert.equal(body.code, 'BIGQUERY_QUERY_FAILED');
+  assert.equal(body.templateId, 'cape_town_pois');
   assert.equal(body.upstreamDetailLogged, true);
-  assert.ok(body.error && body.error.length > 0);
+  assert.ok(body.error.length > 0);
   assert.equal(capturedJobs.length, 1);
+});
+
+test('returns HTTP 503 with structured failure diagnostics instead of silent mock rows on client init error', async () => {
+  const { baseUrl, capturedJobs } = await startTestServer({
+    hasCredentials: true,
+    initError: new Error('Invalid service account JSON'),
+  });
+
+  const resp = await fetch(`${baseUrl}/api/analytics/bigquery`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ templateId: 'cape_town_pois', params: { limit: 10 } }),
+  });
+
+  assert.equal(resp.status, 503);
+  const body = (await resp.json()) as {
+    rows: unknown[];
+    simulated: boolean;
+    connectionFailed: boolean;
+    code: string;
+  };
+  assert.deepEqual(body.rows, []);
+  assert.equal(body.simulated, false);
+  assert.equal(body.connectionFailed, true);
+  assert.equal(body.code, 'BIGQUERY_INIT_FAILED');
+  assert.equal(capturedJobs.length, 0);
 });
