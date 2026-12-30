@@ -184,6 +184,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
       fetch: makeArcGisZoningFetch('SR1'),
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-1',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const ratesTool = findTool(registry, 'coct_municipal_rates');
@@ -239,6 +240,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
       fetch: makeArcGisZoningFetch('GB1'),
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-2',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const engine = new AgentEngine(registry, deps);
@@ -279,6 +281,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
       fetch: makeArcGisZoningFetch('MU2'),
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-3',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const engine = new AgentEngine(registry, deps);
@@ -312,6 +315,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
       fetch: failingFetch,
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-4',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const engine = new AgentEngine(registry, deps);
@@ -353,6 +357,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
       fetch: makeArcGisZoningFetch('SR1'),
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-5',
+      resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const tool = findTool(registry, 'coct_municipal_rates');

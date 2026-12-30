@@ -64,6 +64,7 @@ const stubDeps: AgentEngineDeps = {
   }) as unknown as typeof fetch,
   now: () => new Date('2026-12-29T10:00:00.000Z'),
   newId: () => 'rates-test-id',
+  resolveHost: async () => [{ address: '104.18.2.3', family: 4 }],
 };
 
 const baseCtx: AgentToolContext = {
