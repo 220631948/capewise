@@ -19,6 +19,8 @@
  *   - ReturnLocationLike
  *   - ResolvedReturnDestination
  *   - isSafeInternalPath
+ *   - isAuthRoutePath
+ *   - isSafePostAuthReturnPath
  *   - resolveInternalReturnDestination
  *   - parseRequestedPaidPlan
  *   - resolveBillingPlanReturnPath
@@ -32,6 +34,9 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added isAuthRoutePath and isSafePostAuthReturnPath so auth and
+ *     onboarding routes (/sign-in, /signin, /login, /sign-up, /signup, /register-tenant)
+ *     are rejected as post-auth return destinations without breaking open-redirect checks.
  *   - 2026-12-28: Added paid-plan query validation (parseRequestedPaidPlan,
  *     resolveBillingPlanReturnPath, resolvePostAuthDestination) so ?plan=<tier>
  *     routes into /app/settings?tab=billing&plan=<tier> when no safe explicit return path exists.
@@ -49,6 +54,7 @@ export interface ReturnLocationLike {
   pathname?: unknown;
   search?: unknown;
   hash?: unknown;
+  state?: unknown;
 }
 
 export type ResolvedReturnDestination =
@@ -59,6 +65,15 @@ export type ResolvedReturnDestination =
       hash: string;
     };
 
+const AUTH_ROUTE_PATHS = new Set<string>([
+  '/sign-in',
+  '/signin',
+  '/login',
+  '/sign-up',
+  '/signup',
+  '/register-tenant',
+]);
+
 export function isSafeInternalPath(pathname: unknown): pathname is string {
   return (
     typeof pathname === 'string' &&
@@ -66,6 +81,25 @@ export function isSafeInternalPath(pathname: unknown): pathname is string {
     !pathname.startsWith('//') &&
     !pathname.includes('\\')
   );
+}
+
+function extractPathname(rawPath: string): string {
+  const queryIndex = rawPath.indexOf('?');
+  const hashIndex = rawPath.indexOf('#');
+  let end = rawPath.length;
+  if (queryIndex >= 0 && queryIndex < end) end = queryIndex;
+  if (hashIndex >= 0 && hashIndex < end) end = hashIndex;
+  return rawPath.slice(0, end);
+}
+
+export function isAuthRoutePath(pathname: unknown): boolean {
+  if (typeof pathname !== 'string') return false;
+  const pathOnly = extractPathname(pathname).trim().toLowerCase().replace(/\/+$/, '') || '/';
+  return AUTH_ROUTE_PATHS.has(pathOnly);
+}
+
+export function isSafePostAuthReturnPath(pathname: unknown): pathname is string {
+  return isSafeInternalPath(pathname) && !isAuthRoutePath(pathname);
 }
 
 export function resolveInternalReturnDestination(
@@ -128,7 +162,10 @@ export function resolvePostAuthDestination(
 ): ResolvedReturnDestination {
   const explicitReturn = resolveInternalReturnDestination(from, '');
   if (explicitReturn) {
-    return explicitReturn;
+    const explicitPath = typeof explicitReturn === 'string' ? explicitReturn : explicitReturn.pathname;
+    if (!isAuthRoutePath(explicitPath)) {
+      return explicitReturn;
+    }
   }
 
   const planReturn = resolveBillingPlanReturnPath(search);

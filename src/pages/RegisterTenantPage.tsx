@@ -34,6 +34,9 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Consume sessionStorage auth return context (with fallback to
+ *     location.state.from, ?plan=, and /app/map) and forward restored routeState
+ *     after workspace registration completes.
  *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
  *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
  *     aria-invalid/aria-describedby and receives focus when submission fails.
@@ -59,7 +62,7 @@ import { motion } from 'motion/react';
 import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import { resolvePostAuthNavigation } from '@/utils/authReturnContext';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
@@ -112,12 +115,15 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const destination = resolveInternalReturnDestination(location.state?.from);
-      const target =
-        typeof destination !== 'string' && destination.pathname === '/register-tenant'
-          ? '/app/map'
-          : destination;
-      navigate(target, { replace: true });
+      const destination = resolvePostAuthNavigation({
+        from: location.state?.from,
+        search: location.search,
+        consume: true,
+      });
+      navigate(destination.to, {
+        replace: true,
+        ...(destination.state ? { state: destination.state } : {}),
+      });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');

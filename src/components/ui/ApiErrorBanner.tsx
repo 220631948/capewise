@@ -35,6 +35,9 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced hard window.location.href = '/sign-in' redirect with
+ *     useAuthRedirect (when inside React Router) and sessionStorage return-context
+ *     capture fallback so 401 recovery returns to the active route and query string.
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -43,12 +46,37 @@
  * ============================================================
  */
 import React from 'react';
+import { useInRouterContext } from 'react-router';
 import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
+import {
+  saveCurrentWindowReturnContext,
+  useAuthRedirect,
+} from '@/hooks/useAuthRedirect';
+
+const RouterSessionSignInButton: React.FC<{ onBeforeRedirect: () => void }> = ({
+  onBeforeRedirect,
+}) => {
+  const { redirectToSignIn } = useAuthRedirect();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        onBeforeRedirect();
+        redirectToSignIn();
+      }}
+      className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
+    >
+      Sign in
+    </Button>
+  );
+};
 
 export const ApiErrorBanner: React.FC = () => {
+  const inRouter = useInRouterContext();
   const error = useApiErrorStore((s) => s.error);
   const onRetry = useApiErrorStore((s) => s.onRetry);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
@@ -85,17 +113,22 @@ export const ApiErrorBanner: React.FC = () => {
           </div>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              dismiss();
-              window.location.href = '/sign-in';
-            }}
-            className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
-          >
-            Sign in
-          </Button>
+          {inRouter ? (
+            <RouterSessionSignInButton onBeforeRedirect={dismiss} />
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                dismiss();
+                saveCurrentWindowReturnContext();
+                window.location.assign('/sign-in');
+              }}
+              className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
+            >
+              Sign in
+            </Button>
+          )}
           <IconButton
             type="button"
             size="sm"

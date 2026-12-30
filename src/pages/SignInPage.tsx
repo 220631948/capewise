@@ -33,6 +33,9 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Consume sessionStorage auth return context (with fallback to
+ *     location.state.from, ?plan=, and /app/map) and forward restored routeState
+ *     on post-auth navigation.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -74,9 +77,9 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
-  isInviteJoinReturnDestination,
-  resolvePostAuthDestination,
-} from '@/utils/returnPath';
+  isPendingInviteJoinFlow,
+  resolvePostAuthNavigation,
+} from '@/utils/authReturnContext';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -102,6 +105,7 @@ export const SignInPage = () => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotStatus, setForgotStatus] = useState<'' | 'loading' | 'success' | 'error'>('');
   const recoveryTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const hasCompletedAuthNavRef = useRef(false);
 
   const openPasswordRecovery = (event: React.MouseEvent<HTMLButtonElement>) => {
     recoveryTriggerRef.current = event.currentTarget;
@@ -138,8 +142,17 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
-    if (user && !isProvisioningWorkspace) {
-      navigate(resolvePostAuthDestination(location.state?.from, location.search), { replace: true });
+    if (user && !isProvisioningWorkspace && !hasCompletedAuthNavRef.current) {
+      hasCompletedAuthNavRef.current = true;
+      const destination = resolvePostAuthNavigation({
+        from: location.state?.from,
+        search: location.search,
+        consume: true,
+      });
+      navigate(destination.to, {
+        replace: true,
+        ...(destination.state ? { state: destination.state } : {}),
+      });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -196,7 +209,7 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isPendingInviteJoinFlow(location.state?.from);
 
   const handleGoogleSignIn = () => {
     setError('');

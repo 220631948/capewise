@@ -31,6 +31,9 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired desktop and mobile auth links through useAuthRedirect().getAuthLinkProps
+ *     so guests on public tools (/rates, /second-dwelling, /str-screener, /sources, /verify)
+ *     return to their active route after signing in, and cleared pending return context on sign-out.
  *   - 2026-12-26: Added relative z-30 to PublicLayout footer so fixed z-20 landing HUD overlays never obscure focused footer links (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
@@ -66,6 +69,8 @@ import { MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MotionToggle } from '@/components/MotionToggle';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
+import { clearAuthReturnContext } from '@/utils/authReturnContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
@@ -74,6 +79,8 @@ import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const { getAuthLinkProps } = useAuthRedirect();
+  const shouldCapturePublicReturn = location.pathname !== '/';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
@@ -152,6 +159,7 @@ export const PublicLayout: React.FC = () => {
                 <Button 
                   onClick={async () => {
                     try {
+                      clearAuthReturnContext();
                       await logout();
                     } catch (err) {
                       console.error("Logout failed:", err);
@@ -166,10 +174,10 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to="/sign-in">Sign In</Link>
+                  <Link {...getAuthLinkProps('/sign-in', { captureReturn: shouldCapturePublicReturn })}>Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to="/sign-up">Get Started</Link>
+                  <Link {...getAuthLinkProps('/sign-up', { captureReturn: shouldCapturePublicReturn })}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -242,8 +250,10 @@ export const PublicLayout: React.FC = () => {
               </Link>
               {!user ? (
                 <Link
-                  to="/sign-in"
-                  onClick={() => setMobileNavOpen(false)}
+                  {...getAuthLinkProps('/sign-in', {
+                    captureReturn: shouldCapturePublicReturn,
+                    onClick: () => setMobileNavOpen(false),
+                  })}
                   className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign In
@@ -254,6 +264,7 @@ export const PublicLayout: React.FC = () => {
                   onClick={async () => {
                     setMobileNavOpen(false);
                     try {
+                      clearAuthReturnContext();
                       await logout();
                     } catch (err) {
                       console.error("Logout failed:", err);

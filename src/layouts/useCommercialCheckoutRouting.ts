@@ -18,6 +18,9 @@
  *   'capewise:open-commercial-checkout' without importing router or role state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Record the computed billing target URL via redirectToAuth before
+ *     routing guests to /sign-up so post-auth navigation returns to Settings > Billing
+ *     with erf and source preserved.
  *   - 2026-12-24: Routed in-app upgrade events to /app/settings?tab=billing for
  *     billing admins, added non-admin toast fallback to avoid RequireRole denial,
  *     and routed guests to /sign-up.
@@ -26,6 +29,7 @@
 
 import { useEffect } from 'react';
 import type { NavigateFunction } from 'react-router';
+import { redirectToAuth } from '@/hooks/useAuthRedirect';
 
 export const COMMERCIAL_CHECKOUT_EVENT = 'capewise:open-commercial-checkout';
 
@@ -75,8 +79,9 @@ export function useCommercialCheckoutRouting(
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
+      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
       if (!isAuthenticated) {
-        navigate('/sign-up');
+        redirectToAuth(navigate, '/sign-up', { returnTo: target });
         return;
       }
 
@@ -89,7 +94,6 @@ export function useCommercialCheckoutRouting(
         return;
       }
 
-      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
       navigate(target);
     };
     window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);

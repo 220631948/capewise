@@ -7,7 +7,8 @@
  *
  * RESPONSIBILITIES:
  *   - Invoke useAuth().logout() on click.
- *   - Navigate to '/signin' after a successful logout.
+ *   - Clear any pending auth return-context snapshot in sessionStorage.
+ *   - Navigate to '/sign-in' after a successful logout.
  *   - Log failures to the console without crashing the UI.
  *
  * ARCHITECTURE ROLE:
@@ -27,6 +28,8 @@
  *     Button click triggers logout + navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Clear pending auth return-context snapshot on explicit sign-out
+ *     and switch redirect target from legacy /signin alias to canonical /sign-in.
  *   - 2026-11-12: "Sign Out Session"→"Sign out" (aria-label, title, visible text).
  *   - Uses ghost Button variant with red hover styling.
  *   - Accessibility: adaptive text-surface-600 dark:text-surface-400 for WCAG AA contrast on both light headers and dark sidebars.
@@ -41,6 +44,7 @@ import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui';
 import { LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { clearAuthReturnContext } from '@/utils/authReturnContext';
 
 export interface SignOutButtonProps {
   className?: string;
@@ -53,8 +57,9 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
 
   const handleSignOut = async () => {
     try {
+      clearAuthReturnContext();
       await logout();
-      navigate('/signin');
+      navigate('/sign-in');
     } catch (error) {
       console.error('[SignOutButton] Session termination failed:', error);
     }

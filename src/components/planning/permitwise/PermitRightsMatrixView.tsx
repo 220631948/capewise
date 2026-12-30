@@ -36,6 +36,8 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced bare navigate('/signin') triggers with useAuthRedirect()
+ *     so parcel planning context is preserved in sessionStorage across sign-in.
  *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
  *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
  *     and Hotel while preserving the guest paywall for additional and consent use schedules.
@@ -52,9 +54,9 @@
  */
 
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
@@ -98,7 +100,7 @@ export interface PermitRightsMatrixViewProps {
 type FilterCategory = 'ALL' | 'PRIMARY' | 'ADDITIONAL' | 'CONSENT';
 
 export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ feature }) => {
-  const navigate = useNavigate();
+  const { redirectToSignIn } = useAuthRedirect();
   const { user } = useAuth();
   const isAuthenticated = !!user;
 
@@ -505,7 +507,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="default"
-                onClick={() => navigate('/signin')}
+                onClick={() => redirectToSignIn()}
                 className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
               >
                 Sign In
@@ -674,7 +676,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => navigate('/signin')}
+                      onClick={() => redirectToSignIn()}
                       className="text-xs font-semibold min-h-[44px] px-4 border-border-default text-fg-primary cursor-pointer"
                     >
                       Sign in
@@ -940,7 +942,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => navigate('/signin')}
+                onClick={() => redirectToSignIn()}
                 className="text-xs font-semibold min-h-[44px] px-4 border-border-control bg-elevated text-fg-primary hover:bg-muted cursor-pointer"
               >
                 Sign in to unlock full matrix

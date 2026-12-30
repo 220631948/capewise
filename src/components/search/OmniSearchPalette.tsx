@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired unauthenticated ERF auth prompt to useAuthRedirect().redirectToSignIn()
+ *     so the active route and query string are preserved across sign-in.
  *   - 2026-12-28: Added coordinate-pin ParcelRecord display, GPS confidence source, and
  *     zero-safe numeric lng/lat checks for map:center-on-feature handoff.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
@@ -107,6 +109,7 @@
 
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { ParcelRecord } from '@/types/domain';
@@ -283,6 +286,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   const navigate = useNavigate();
   const location = useLocation();
+  const { redirectToSignIn } = useAuthRedirect();
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
@@ -1784,7 +1788,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   {erfAuthNotice && (
                     <button
                       type="button"
-                      onClick={() => navigate('/sign-in')}
+                      onClick={() => redirectToSignIn()}
                       className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}
