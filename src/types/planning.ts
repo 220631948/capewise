@@ -173,14 +173,13 @@ export interface DestinationPoint {
   mode: TravelMode;
 }
 
-export type AccessibilityGeometryKind = 'straight-line-estimate';
+export type AccessibilityGeometryKind = 'routed-network' | 'straight-line-estimate';
 
 export interface AccessibilityIsochroneBand {
   timeMinutes: number; // e.g. 5, 10, 15
   mode: TravelMode;
   /**
-   * The band is a radial straight-line distance estimate, not a routed
-   * network isochrone. Consumers must label it accordingly.
+   * Discriminates routed street-network contours from straight-line estimates.
    */
   geometryKind: AccessibilityGeometryKind;
   polygon: [number, number][][];
@@ -192,6 +191,8 @@ export interface FifteenMinuteCityProfile {
   id: string;
   parcelId?: string;
   originCoordinates: Wgs84Coord;
+  status?: 'available' | 'unavailable' | 'timeout';
+  unavailableReason?: string;
   overallScore: number; // 0 to 100
   walkingScore: number;
   cyclingScore: number;
@@ -201,6 +202,10 @@ export interface FifteenMinuteCityProfile {
   keyRecommendations: string[];
   evaluatedAt: string;
   networkDatasetVersion: string;
+  provenance?: {
+    networkVersion: string;
+    evidenceTier: 'Tier 0' | 'unavailable';
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +229,22 @@ export interface CriteriaBreakdown {
   weight: number;
   weightedScore: number;
   contributionNote: string;
-  status: 'favourable' | 'neutral' | 'restrictive';
+  status: 'favourable' | 'neutral' | 'restrictive' | 'unavailable';
+}
+
+export interface HousingSuitabilitySpatialContext {
+  isMunicipalDisposal?: boolean;
+  disposalMethod?: string | null;
+  reservePriceZar?: number | null;
+  nearestTransitDistanceMeters?: number | null;
+  nearestTransitStationName?: string | null;
+  transitStopsWithin800m?: number | null;
+  parkingZone?: 'Standard' | 'PT1' | 'PT2' | null;
+  parkingZoneName?: string | null;
+  socialFacilitiesCountWithin1km?: number | null;
+  slopePercent?: number | null;
+  climateHazardRiskScore?: number | null;
+  inPriorityTransformationZone?: boolean | null;
 }
 
 export interface HousingSuitabilityScore {
@@ -268,6 +288,56 @@ export interface UtilityDemandCoefficients {
   clinicVisitsPerCapitaAnnual: number;  // e.g. 2.8 visits/person/year
 }
 
+export type DcLandUseCategory =
+  | 'single_residential'
+  | 'general_residential'
+  | 'commercial_office'
+  | 'commercial_retail'
+  | 'industrial'
+  | 'mixed_use';
+
+export type DcEngineeringServiceId =
+  | 'roads'
+  | 'stormwater'
+  | 'water'
+  | 'sewerage'
+  | 'solid_waste'
+  | 'public_transport_community';
+
+export interface DevelopmentChargeLineItem {
+  serviceId: DcEngineeringServiceId;
+  serviceLabel: string;
+  demandDriver: string;
+  unitRateZar: number;
+  grossChargeZar: number;
+  exemptionDiscountZar: number;
+  netChargeZar: number;
+}
+
+export interface DevelopmentChargesEstimate {
+  landUseCategory: DcLandUseCategory;
+  baselineUnits: number;
+  proposedUnits: number;
+  netAdditionalUnits: number;
+  baselineCommercialFloorAreaM2: number;
+  proposedCommercialFloorAreaM2: number;
+  netAdditionalCommercialFloorAreaM2: number;
+  ssruOrAffordableExemption: boolean;
+  exemptionReason: string | null;
+  items: DevelopmentChargeLineItem[];
+  grossTotalZar: number;
+  exemptionDiscountZar: number;
+  netPayableZar: number;
+  vatRatePct: number;
+  estimatedVatZar: number;
+  netPayableInclVatZar: number;
+  tariffEffectiveDate: string;
+  financialYear: string;
+  tariffScheduleVersion: string;
+  statutoryReference: string;
+  disclaimer: string;
+}
+
 export interface InfrastructureScenarioInput {
   scenarioName: string;
   targetSuburbOrDistrict: string;
@@ -275,6 +345,11 @@ export interface InfrastructureScenarioInput {
   projectedNewPopulation: number;
   targetDensityUnitsPerHa: number;
   commercialFloorAreaM2?: number;
+  baselineUnits?: number;
+  baselineCommercialFloorAreaM2?: number;
+  landUseCategory?: DcLandUseCategory;
+  ssruOrAffordableExemption?: boolean;
+  suburbPropertyCount?: number;
   implementationYear: number;
   coefficients?: Partial<UtilityDemandCoefficients>;
 }
@@ -305,7 +380,9 @@ export interface InfrastructureScenarioResult {
     existingWaterKlDay: number;
     existingPowerMva: number;
   };
+  baselineSource?: string;
   projected: InfrastructureDemandMetrics;
+  developmentCharges?: DevelopmentChargesEstimate;
   differenceSummary: string;
   confidenceScore: number;
   generatedAt: string;
@@ -627,5 +704,9 @@ export interface PlanningWorkspaceResponse {
     };
   };
   agentActivities: PlanningAgentActivity[];
+  agentToolCapabilities?: {
+    implemented: string[];
+    deferred: string[];
+  };
 }
 

@@ -43,8 +43,15 @@
  * ============================================================
  */
 
-import { HousingSuitabilityWeights, HousingSuitabilityScore, CriteriaBreakdown } from '@/types/planning';
+import {
+  HousingSuitabilityWeights,
+  HousingSuitabilityScore,
+  CriteriaBreakdown,
+  HousingSuitabilitySpatialContext,
+} from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
+
+export type { HousingSuitabilitySpatialContext };
 
 export const DEFAULT_HOUSING_WEIGHTS: HousingSuitabilityWeights = {
   publicLandFeasibility: 8,
@@ -57,116 +64,257 @@ export const DEFAULT_HOUSING_WEIGHTS: HousingSuitabilityWeights = {
   spatialTransformationIndex: 9,
 };
 
+function isValidWgs84Pair(lng: unknown, lat: unknown): boolean {
+  if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
+    return false;
+  }
+  if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) return false; // Reject Null Island [0,0]
+  return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
+}
+
 export class HousingSuitabilityService {
   /**
    * Evaluates a single parcel against the configurable MCDA criteria weights.
+   * Accepts optional live transit, parking, disposal, and spatial context inputs;
+   * criteria without live spatial inputs are marked `unavailable` with rawScore 0
+   * rather than emitting hardcoded Retreat constants.
    */
   public static evaluateParcelSuitability(
     parcel: ErfRecord,
     weights: HousingSuitabilityWeights = DEFAULT_HOUSING_WEIGHTS,
-    scenarioId?: string
+    scenarioId?: string,
+    spatialContext?: HousingSuitabilitySpatialContext
   ): HousingSuitabilityScore {
-    const extentM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || 500);
-    const zoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
+    const rawExtent = Number(parcel.areaSqm ?? (parcel.properties as any)?.['SHAPE.STArea()'] ?? 0);
+    const hasExtent = Number.isFinite(rawExtent) && rawExtent > 0;
+    const extentM2 = hasExtent ? rawExtent : 0;
+    const rawZoning = String(parcel.zoning || parcel.zoningCategory || '').trim();
+    const zoning = rawZoning ? rawZoning.toUpperCase() : '';
     const address = parcel.address || `${parcel.erfNumber || parcel.id} ${parcel.allotmentArea || 'Cape Town'}`;
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
 
     const breakdowns: CriteriaBreakdown[] = [];
 
-    // 1. Public Land Feasibility (Higher if government or municipal owned)
-    const isPublic = (parcel as any).isPublicLand || String(parcel.owner || '').toLowerCase().includes('city') || String(parcel.owner || '').toLowerCase().includes('municipality');
+    // 1. Public Land Feasibility (Municipal disposal or government/municipal ownership)
+    const ownerStr = String(parcel.owner || '').toLowerCase();
+    const isDisposal = Boolean(spatialContext?.isMunicipalDisposal);
+    const isPublic =
+      isDisposal ||
+      Boolean((parcel as any).isPublicLand) ||
+      ownerStr.includes('city') ||
+      ownerStr.includes('municipality');
     const publicScore = isPublic ? 95 : 60;
+    const disposalDetail = spatialContext?.disposalMethod
+      ? ` (${spatialContext.disposalMethod})`
+      : '';
     breakdowns.push({
       criterion: 'publicLandFeasibility',
       rawScore: publicScore,
       weight: weights.publicLandFeasibility,
       weightedScore: publicScore * weights.publicLandFeasibility,
-      contributionNote: isPublic ? 'Municipal/State-owned parcel allows direct public housing delivery' : 'Private ownership requires standard land acquisition negotiations',
-      status: isPublic ? 'favourable' : 'neutral'
+      contributionNote: isDisposal
+        ? `City of Cape Town municipal disposal parcel${disposalDetail} under MATR`
+        : isPublic
+          ? 'Municipal/State-owned parcel allows direct public housing delivery'
+          : 'Private ownership requires standard land acquisition negotiations',
+      status: isPublic ? 'favourable' : 'neutral',
     });
 
-    // 2. Parcel Extent (Scale: >1,000m² optimal for multi-unit social housing)
-    let extentScore = 40;
-    if (extentM2 >= 2000) extentScore = 95;
-    else if (extentM2 >= 1000) extentScore = 80;
-    else if (extentM2 >= 500) extentScore = 65;
-    breakdowns.push({
-      criterion: 'parcelExtent',
-      rawScore: extentScore,
-      weight: weights.parcelExtent,
-      weightedScore: extentScore * weights.parcelExtent,
-      contributionNote: `Extent of ${extentM2.toLocaleString()}m² provides ${extentM2 >= 1000 ? 'efficient economies of scale' : 'moderate infill development capacity'}`,
-      status: extentScore >= 75 ? 'favourable' : 'neutral'
-    });
+    // 2. Parcel Extent (Scale: >1,000m² optimal for multi-unit housing)
+    if (hasExtent) {
+      let extentScore = 40;
+      if (extentM2 >= 2000) extentScore = 95;
+      else if (extentM2 >= 1000) extentScore = 80;
+      else if (extentM2 >= 500) extentScore = 65;
+      breakdowns.push({
+        criterion: 'parcelExtent',
+        rawScore: extentScore,
+        weight: weights.parcelExtent,
+        weightedScore: extentScore * weights.parcelExtent,
+        contributionNote: `Extent of ${extentM2.toLocaleString()}m² provides ${extentM2 >= 1000 ? 'efficient economies of scale' : 'moderate infill development capacity'}`,
+        status: extentScore >= 75 ? 'favourable' : 'neutral',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'parcelExtent',
+        rawScore: 0,
+        weight: weights.parcelExtent,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — cadastral parcel extent (m²) not present on record',
+        status: 'unavailable',
+      });
+    }
 
-    // 3. Zoning Compatibility (MU, GB, SR2 have higher baseline density)
-    let zoningScore = 55;
-    if (zoning.includes('MU') || zoning.includes('GB')) zoningScore = 90;
-    else if (zoning.includes('SR2')) zoningScore = 80;
-    else if (zoning.includes('SR1')) zoningScore = 65;
-    breakdowns.push({
-      criterion: 'zoningCompatibility',
-      rawScore: zoningScore,
-      weight: weights.zoningCompatibility,
-      weightedScore: zoningScore * weights.zoningCompatibility,
-      contributionNote: `Zoning rights (${zoning}) support ${zoningScore >= 80 ? 'immediate multi-unit development' : 'infill rezoning or departure potential'}`,
-      status: zoningScore >= 75 ? 'favourable' : 'neutral'
-    });
+    // 3. Zoning Compatibility (MU, GB, GR, SR2 have higher baseline density)
+    if (zoning) {
+      let zoningScore = 55;
+      if (zoning.includes('MU') || zoning.includes('GB')) zoningScore = 90;
+      else if (zoning.includes('GR')) zoningScore = 85;
+      else if (zoning.includes('SR2')) zoningScore = 80;
+      else if (zoning.includes('SR1')) zoningScore = 65;
+      breakdowns.push({
+        criterion: 'zoningCompatibility',
+        rawScore: zoningScore,
+        weight: weights.zoningCompatibility,
+        weightedScore: zoningScore * weights.zoningCompatibility,
+        contributionNote: `Zoning rights (${zoning}) support ${zoningScore >= 80 ? 'immediate multi-unit development' : 'infill rezoning or departure potential'}`,
+        status: zoningScore >= 75 ? 'favourable' : 'neutral',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'zoningCompatibility',
+        rawScore: 0,
+        weight: weights.zoningCompatibility,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — DMS zoning classification not present on record',
+        status: 'unavailable',
+      });
+    }
 
-    // 4. Transport Proximity (TOD corridor priority)
-    const transportScore = 85; // High accessibility in Retreat/Southern corridor
-    breakdowns.push({
-      criterion: 'transportProximity',
-      rawScore: transportScore,
-      weight: weights.transportProximity,
-      weightedScore: transportScore * weights.transportProximity,
-      contributionNote: 'Situated within 800m of railway station / public transit trunk corridor',
-      status: 'favourable'
-    });
+    // 4. Transport Proximity (Live MyCiTi station distance & PT1/PT2 parking zone)
+    const transitDist = spatialContext?.nearestTransitDistanceMeters;
+    const hasTransitDistance = typeof transitDist === 'number' && Number.isFinite(transitDist) && transitDist >= 0;
+    const parkingZone = spatialContext?.parkingZone ?? null;
+    if (hasTransitDistance) {
+      let transportScore = 35;
+      if (transitDist <= 400) transportScore = 95;
+      else if (transitDist <= 800) transportScore = 85;
+      else if (transitDist <= 1200) transportScore = 72;
+      else if (transitDist <= 2000) transportScore = 55;
+      if (parkingZone === 'PT2') transportScore = Math.min(100, transportScore + 5);
+      else if (parkingZone === 'PT1') transportScore = Math.min(100, transportScore + 3);
 
-    // 5. Social Infrastructure (Schools & Clinics)
-    const socialScore = 78;
-    breakdowns.push({
-      criterion: 'socialInfrastructure',
-      rawScore: socialScore,
-      weight: weights.socialInfrastructure,
-      weightedScore: socialScore * weights.socialInfrastructure,
-      contributionNote: 'Primary school and community healthcare clinic within 10-minute walk',
-      status: 'favourable'
-    });
+      const stationLabel = spatialContext?.nearestTransitStationName
+        ? ` (${spatialContext.nearestTransitStationName})`
+        : '';
+      const stopCountNote =
+        typeof spatialContext?.transitStopsWithin800m === 'number'
+          ? `; ${spatialContext.transitStopsWithin800m} stop(s) within 800m`
+          : '';
+      const ptNote = parkingZone && parkingZone !== 'Standard' ? `; ${parkingZone} parking relief zone` : '';
 
-    // 6. Environmental Slope Safety
-    const slopeScore = 90; // Flat coastal plain
-    breakdowns.push({
-      criterion: 'environmentalSlopeSafety',
-      rawScore: slopeScore,
-      weight: weights.environmentalSlopeSafety,
-      weightedScore: slopeScore * weights.environmentalSlopeSafety,
-      contributionNote: 'Negligible slope gradient (<3%); low civil foundation cost overhead',
-      status: 'favourable'
-    });
+      breakdowns.push({
+        criterion: 'transportProximity',
+        rawScore: transportScore,
+        weight: weights.transportProximity,
+        weightedScore: transportScore * weights.transportProximity,
+        contributionNote: `Nearest MyCiTi stop is ${Math.round(transitDist).toLocaleString()}m away${stationLabel}${stopCountNote}${ptNote}`,
+        status: transportScore >= 75 ? 'favourable' : transportScore >= 55 ? 'neutral' : 'restrictive',
+      });
+    } else if (parkingZone === 'PT1' || parkingZone === 'PT2') {
+      const transportScore = parkingZone === 'PT2' ? 85 : 75;
+      breakdowns.push({
+        criterion: 'transportProximity',
+        rawScore: transportScore,
+        weight: weights.transportProximity,
+        weightedScore: transportScore * weights.transportProximity,
+        contributionNote: `Parcel lies in CoCT ${parkingZone} public transport parking zone${spatialContext?.parkingZoneName ? ` (${spatialContext.parkingZoneName})` : ''}; nearest MyCiTi stop distance unavailable`,
+        status: 'favourable',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'transportProximity',
+        rawScore: 0,
+        weight: weights.transportProximity,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — live MyCiTi transit and parking zone spatial inputs not provided',
+        status: 'unavailable',
+      });
+    }
 
-    // 7. Climate Risk Buffer (Flood / Fire)
-    const climateScore = 72; // Near Keysers River, modest catchment buffer
-    breakdowns.push({
-      criterion: 'climateRiskBuffer',
-      rawScore: climateScore,
-      weight: weights.climateRiskBuffer,
-      weightedScore: climateScore * weights.climateRiskBuffer,
-      contributionNote: 'Located outside 1:100 year floodway with required stormwater attenuation',
-      status: 'neutral'
-    });
+    // 5. Social Infrastructure (Live civic amenities count when supplied)
+    const socialCount = spatialContext?.socialFacilitiesCountWithin1km;
+    if (typeof socialCount === 'number' && Number.isFinite(socialCount) && socialCount >= 0) {
+      const socialScore = socialCount >= 5 ? 90 : socialCount >= 2 ? 75 : socialCount >= 1 ? 60 : 35;
+      breakdowns.push({
+        criterion: 'socialInfrastructure',
+        rawScore: socialScore,
+        weight: weights.socialInfrastructure,
+        weightedScore: socialScore * weights.socialInfrastructure,
+        contributionNote: `${socialCount} municipal clinic/library/school facility(ies) detected within 1km`,
+        status: socialScore >= 75 ? 'favourable' : socialScore >= 55 ? 'neutral' : 'restrictive',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'socialInfrastructure',
+        rawScore: 0,
+        weight: weights.socialInfrastructure,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — live social infrastructure spatial layer not joined',
+        status: 'unavailable',
+      });
+    }
 
-    // 8. Spatial Transformation Index (CoCT MSDF priority integration zone)
-    const transformationScore = 88;
-    breakdowns.push({
-      criterion: 'spatialTransformationIndex',
-      rawScore: transformationScore,
-      weight: weights.spatialTransformationIndex,
-      weightedScore: transformationScore * weights.spatialTransformationIndex,
-      contributionNote: 'High integration value overcoming historic spatial apartheid fragmentation',
-      status: 'favourable'
-    });
+    // 6. Environmental Slope Safety (Live terrain slope when supplied)
+    const slopePct = spatialContext?.slopePercent;
+    if (typeof slopePct === 'number' && Number.isFinite(slopePct) && slopePct >= 0) {
+      const slopeScore = slopePct <= 3 ? 92 : slopePct <= 8 ? 78 : slopePct <= 15 ? 58 : 30;
+      breakdowns.push({
+        criterion: 'environmentalSlopeSafety',
+        rawScore: slopeScore,
+        weight: weights.environmentalSlopeSafety,
+        weightedScore: slopeScore * weights.environmentalSlopeSafety,
+        contributionNote: `Measured parcel slope gradient of ${slopePct.toFixed(1)}%`,
+        status: slopeScore >= 75 ? 'favourable' : slopeScore >= 55 ? 'neutral' : 'restrictive',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'environmentalSlopeSafety',
+        rawScore: 0,
+        weight: weights.environmentalSlopeSafety,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — live topographic slope dataset not joined',
+        status: 'unavailable',
+      });
+    }
+
+    // 7. Climate Risk Buffer (Live hazard risk score when supplied; higher risk = lower suitability)
+    const hazardRisk = spatialContext?.climateHazardRiskScore;
+    if (typeof hazardRisk === 'number' && Number.isFinite(hazardRisk) && hazardRisk >= 0) {
+      const clampedRisk = Math.max(0, Math.min(100, hazardRisk));
+      const climateScore = Math.round(100 - clampedRisk);
+      breakdowns.push({
+        criterion: 'climateRiskBuffer',
+        rawScore: climateScore,
+        weight: weights.climateRiskBuffer,
+        weightedScore: climateScore * weights.climateRiskBuffer,
+        contributionNote: `Live climate hazard exposure index ${Math.round(clampedRisk)}/100 (suitability buffer ${climateScore}/100)`,
+        status: climateScore >= 75 ? 'favourable' : climateScore >= 50 ? 'neutral' : 'restrictive',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'climateRiskBuffer',
+        rawScore: 0,
+        weight: weights.climateRiskBuffer,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — live flood/wildfire hazard spatial layer not joined',
+        status: 'unavailable',
+      });
+    }
+
+    // 8. Spatial Transformation Index (Live MSDF/UDZ priority zone flag when supplied)
+    if (typeof spatialContext?.inPriorityTransformationZone === 'boolean') {
+      const transformationScore = spatialContext.inPriorityTransformationZone ? 90 : 55;
+      breakdowns.push({
+        criterion: 'spatialTransformationIndex',
+        rawScore: transformationScore,
+        weight: weights.spatialTransformationIndex,
+        weightedScore: transformationScore * weights.spatialTransformationIndex,
+        contributionNote: spatialContext.inPriorityTransformationZone
+          ? 'Parcel lies within a promulgated CoCT urban restructuring / UDZ priority zone'
+          : 'Parcel lies outside promulgated CoCT UDZ restructuring boundaries',
+        status: spatialContext.inPriorityTransformationZone ? 'favourable' : 'neutral',
+      });
+    } else {
+      breakdowns.push({
+        criterion: 'spatialTransformationIndex',
+        rawScore: 0,
+        weight: weights.spatialTransformationIndex,
+        weightedScore: 0,
+        contributionNote: 'Unavailable — live MSDF/UDZ spatial transformation overlay not joined',
+        status: 'unavailable',
+      });
+    }
 
     // Aggregate Weighted Composite Score (0-100)
     const totalWeight = Object.values(weights).reduce((sum, w) => sum + w, 0);
@@ -182,26 +330,31 @@ export class HousingSuitabilityService {
             ? 'Constrained'
             : 'Unsuitable';
 
-    // Projected affordable housing units yield (approx 80-120 units/ha depending on zoning)
+    // Projected affordable housing units yield (approx 75-120 units/ha depending on zoning)
     const densityFactorPerHa = zoning.includes('MU') || zoning.includes('GB') ? 120 : 75;
-    const estimatedHousingYieldUnits = Math.max(2, Math.round((extentM2 / 10000) * densityFactorPerHa));
+    const estimatedHousingYieldUnits = hasExtent
+      ? Math.max(2, Math.round((extentM2 / 10000) * densityFactorPerHa))
+      : 0;
 
-    const lng = parcel.center?.lng ?? (Array.isArray(parcel.center) ? parcel.center[0] : 18.4720);
-    const lat = parcel.center?.lat ?? (Array.isArray(parcel.center) ? parcel.center[1] : -34.0580);
+    const candidateLng = parcel.center?.lng ?? (Array.isArray(parcel.center) ? parcel.center[0] : undefined);
+    const candidateLat = parcel.center?.lat ?? (Array.isArray(parcel.center) ? parcel.center[1] : undefined);
+    const coords: [number, number] = isValidWgs84Pair(candidateLng, candidateLat)
+      ? [Number(candidateLng), Number(candidateLat)]
+      : [18.4241, -33.9249];
 
     return {
       parcelId: String(parcel.id || parcel.erfNumber),
       erfNumber: String(parcel.erfNumber || parcel.id),
       address,
       suburb,
-      coordinates: [lng, lat],
+      coordinates: coords,
       extentM2,
       compositeScore,
       tier,
       estimatedHousingYieldUnits,
       breakdown: breakdowns,
       scenarioId,
-      evaluatedAt: new Date().toISOString()
+      evaluatedAt: new Date().toISOString(),
     };
   }
 }
