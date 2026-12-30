@@ -436,14 +436,14 @@ export const InsightsTab: React.FC = () => {
         <CardContent className="space-y-4">
           {sites.length > 0 && (
             <div className="space-y-2">
-              <label htmlFor="insights-site-select" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-site-select" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Captured Site
               </label>
               <select
                 id="insights-site-select"
                 value={selectedSiteId}
                 onChange={(e) => setSelectedSiteId(e.target.value)}
-                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 {sites.map((site) => (
                   <option key={site.id} value={site.id}>
