@@ -164,6 +164,12 @@ export interface InlineAlertProps
   onDismiss?: () => void;
   /** Accessible label for the dismiss button. Defaults to "Dismiss alert". */
   dismissLabel?: string;
+  /** Whether auto-dismissal is currently turned off (pinned open). */
+  keepOpen?: boolean;
+  /** Optional handler to toggle turning off auto-dismissal; renders a keyboard-focusable control when provided. */
+  onToggleKeepOpen?: () => void;
+  /** Visible label for the keep-open toggle button. Defaults to "Keep open" (or "Keeping open" when active). */
+  keepOpenLabel?: string;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -178,6 +184,9 @@ export const InlineAlert = ({
   icon,
   onDismiss,
   dismissLabel = 'Dismiss alert',
+  keepOpen = false,
+  onToggleKeepOpen,
+  keepOpenLabel,
   role,
   children,
   ref,
@@ -187,6 +196,7 @@ export const InlineAlert = ({
   const resolvedIcon = icon === false ? null : (icon ?? renderDefaultIcon(variant, emphasis));
   const dismissColorClass = emphasis === 'solid' ? solidIconColorMap[variant] : subtleIconColorMap[variant];
   const TitleTag = titleAs;
+  const resolvedKeepOpenLabel = keepOpenLabel ?? (keepOpen ? 'Keeping open' : 'Keep open');
 
   return (
     <div
@@ -208,18 +218,36 @@ export const InlineAlert = ({
         )}
         {children}
       </div>
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label={dismissLabel}
-          className={cn(
-            'inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded p-0.5 text-base leading-none transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            dismissColorClass
+      {(onToggleKeepOpen || onDismiss) && (
+        <div className="flex shrink-0 items-center gap-1">
+          {onToggleKeepOpen && (
+            <button
+              type="button"
+              onClick={onToggleKeepOpen}
+              aria-pressed={keepOpen}
+              className={cn(
+                'inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded border border-current/25 px-2 py-0.5 text-[11px] font-medium leading-none transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                keepOpen && 'underline',
+                dismissColorClass
+              )}
+            >
+              {resolvedKeepOpenLabel}
+            </button>
           )}
-        >
-          <span aria-hidden="true">&times;</span>
-        </button>
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label={dismissLabel}
+              className={cn(
+                'inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded p-0.5 text-base leading-none transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                dismissColorClass
+              )}
+            >
+              <span aria-hidden="true">&times;</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
