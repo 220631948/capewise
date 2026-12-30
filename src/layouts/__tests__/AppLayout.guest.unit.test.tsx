@@ -30,6 +30,10 @@
  *   Output: DOM assertions on rendered header links, buttons, and router state
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added unit tests for the Radix Sheet workspace navigation drawer
+ *     (header button & capewise:open-workspace-menu triggers, fixed z-drawer overlay,
+ *     aria-modal="true", backdrop/Escape/close-button/route-change dismissal, and
+ *     non-map desktop breakpoint auto-close).
  *   - 2026-12-29: Expose MutationObserver, Element, SVGElement, EventTarget, and
  *     NodeFilter on globalThis in setupDom() for Radix UI primitive compatibility.
  *   - 2026-12-21: Created to cover guest header CTA replacement and auth gating.
@@ -43,7 +47,7 @@ import { describe, it, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { User } from 'firebase/auth';
 import { terminate } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -53,13 +57,15 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
+import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 
 interface DomEnv {
   container: HTMLElement;
+  setDesktopBreakpoint: (matches: boolean) => void;
   cleanup: () => void;
 }
 
-function setupDom(url = 'http://localhost/app/map'): DomEnv {
+function setupDom(url = 'http://localhost/app/map', initialDesktop = false): DomEnv {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url });
   const g = globalThis as Record<string, unknown>;
   const prev = {
@@ -74,29 +80,53 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
     SVGElement: g.SVGElement,
     EventTarget: g.EventTarget,
     NodeFilter: g.NodeFilter,
+    DocumentFragment: g.DocumentFragment,
     MutationObserver: g.MutationObserver,
     Event: g.Event,
     MouseEvent: g.MouseEvent,
+    PointerEvent: g.PointerEvent,
     KeyboardEvent: g.KeyboardEvent,
     CustomEvent: g.CustomEvent,
     getComputedStyle: g.getComputedStyle,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
     fetch: g.fetch,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
   };
 
+  let desktopMatches = initialDesktop;
+  const desktopListeners = new Set<(event: MediaQueryListEvent) => void>();
+
   Object.defineProperty(dom.window, 'matchMedia', {
     writable: true,
-    value: () => ({
-      matches: false,
-      media: '',
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }),
+    value: (query: string) => {
+      const isDesktopQuery = query === '(min-width: 768px)';
+      return {
+        get matches() {
+          return isDesktopQuery ? desktopMatches : false;
+        },
+        media: query,
+        onchange: null,
+        addListener: (fn: (event: MediaQueryListEvent) => void) => {
+          if (isDesktopQuery) desktopListeners.add(fn);
+        },
+        removeListener: (fn: (event: MediaQueryListEvent) => void) => {
+          if (isDesktopQuery) desktopListeners.delete(fn);
+        },
+        addEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => {
+          if (isDesktopQuery) desktopListeners.add(fn);
+        },
+        removeEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => {
+          if (isDesktopQuery) desktopListeners.delete(fn);
+        },
+        dispatchEvent: () => false,
+      };
+    },
   });
+
+  if (typeof (dom.window as unknown as Record<string, unknown>).PointerEvent === 'undefined') {
+    (dom.window as unknown as Record<string, unknown>).PointerEvent = dom.window.MouseEvent;
+  }
 
   g.window = dom.window;
   g.document = dom.window.document;
@@ -109,19 +139,31 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
   g.SVGElement = dom.window.SVGElement;
   g.EventTarget = dom.window.EventTarget;
   g.NodeFilter = dom.window.NodeFilter;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.MutationObserver = dom.window.MutationObserver;
   g.Event = dom.window.Event;
   g.MouseEvent = dom.window.MouseEvent;
+  g.PointerEvent = (dom.window as unknown as Record<string, unknown>).PointerEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
   g.CustomEvent = dom.window.CustomEvent;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g.fetch = async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200, headers: { 'content-type': 'application/json' } });
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   const container = dom.window.document.getElementById('root')!;
   return {
     container,
+    setDesktopBreakpoint: (matches: boolean) => {
+      desktopMatches = matches;
+      const evt = { matches, media: '(min-width: 768px)' } as MediaQueryListEvent;
+      for (const listener of Array.from(desktopListeners)) {
+        listener(evt);
+      }
+    },
     cleanup: () => {
+      desktopListeners.clear();
       g.window = prev.window;
       g.document = prev.document;
       g.localStorage = prev.localStorage;
@@ -133,12 +175,16 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
       g.SVGElement = prev.SVGElement;
       g.EventTarget = prev.EventTarget;
       g.NodeFilter = prev.NodeFilter;
+      g.DocumentFragment = prev.DocumentFragment;
       g.MutationObserver = prev.MutationObserver;
       g.Event = prev.Event;
       g.MouseEvent = prev.MouseEvent;
+      g.PointerEvent = prev.PointerEvent;
       g.KeyboardEvent = prev.KeyboardEvent;
       g.CustomEvent = prev.CustomEvent;
       g.getComputedStyle = prev.getComputedStyle;
+      g.requestAnimationFrame = prev.requestAnimationFrame;
+      g.cancelAnimationFrame = prev.cancelAnimationFrame;
       g.fetch = prev.fetch;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       dom.window.close();
@@ -204,9 +250,11 @@ describe('AppLayout guest and authenticated header CTAs', () => {
     user?: User | null;
     isAuthReady?: boolean;
     initialPath?: string;
+    initialDesktop?: boolean;
     onRouteChange?: (loc: { pathname: string; state: unknown }) => void;
+    onNavigateReady?: (navigate: (to: string) => void) => void;
   } = {}) {
-    env = setupDom();
+    env = setupDom(`http://localhost${options.initialPath ?? '/app/map'}`, options.initialDesktop ?? false);
     const [{ createRoot }, { AppLayout }] = await Promise.all([
       import('react-dom/client'),
       import('../AppLayout'),
@@ -224,6 +272,12 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       return <div data-testid="route-probe">{loc.pathname}</div>;
     };
 
+    const NavigateBridge = ({ label }: { label: string }) => {
+      const nav = useNavigate();
+      options.onNavigateReady?.((to: string) => nav(to));
+      return <div>{label}</div>;
+    };
+
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[options.initialPath ?? '/app/map']}>
@@ -231,17 +285,30 @@ describe('AppLayout guest and authenticated header CTAs', () => {
             <ProfileContext.Provider value={makeProfileValue()}>
               <ThemeProvider>
                 <ImpersonationProvider>
+                  <WorkspaceContext.Provider
+                    value={{
+                      activeProject: null,
+                      setActiveProjectId: () => {},
+                      isLoading: false,
+                      exportProjectGeoJSON: () => {},
+                      activeTenantId: null,
+                      setActiveTenantId: () => {},
+                      updateProject: async () => {},
+                    }}
+                  >
                   <ConnectionHealthProvider>
                     <CompareProvider>
                       <Routes>
                         <Route path="/app" element={<AppLayout />}>
-                          <Route path="map" element={<div>Map Child</div>} />
+                          <Route path="map" element={<NavigateBridge label="Map Child" />} />
+                          <Route path="deals" element={<NavigateBridge label="Deals Child" />} />
                         </Route>
                         <Route path="/sign-in" element={<LocationProbe />} />
                         <Route path="/sign-up" element={<LocationProbe />} />
                       </Routes>
                     </CompareProvider>
                   </ConnectionHealthProvider>
+                  </WorkspaceContext.Provider>
                 </ImpersonationProvider>
               </ThemeProvider>
             </ProfileContext.Provider>
@@ -405,6 +472,141 @@ describe('AppLayout guest and authenticated header CTAs', () => {
     assert.ok(
       connectivityPill.className.split(/\s+/).includes('select-none'),
       'interactive header connectivity pill should retain select-none'
+    );
+  });
+
+  it('opens the Sheet workspace navigation drawer via header menu button with fixed z-drawer overlay and modal semantics, and dismisses via close button', async () => {
+    const container = await renderLayout({ user: null, isAuthReady: true, initialPath: '/app/map' });
+
+    assert.equal(document.querySelector('[role="dialog"]'), null, 'drawer should start closed');
+
+    const menuBtn = container.querySelector('header button[aria-label="Open workspace navigation"]') as HTMLButtonElement | null;
+    assert.ok(menuBtn, 'expected header workspace menu trigger');
+
+    await act(async () => {
+      menuBtn.click();
+    });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.ok(dialog, 'expected portaled Radix Sheet dialog when opened');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true', 'Sheet dialog must set aria-modal="true"');
+    assert.ok(dialog.textContent?.includes('CAPEWISE PORTAL'), 'drawer should render CAPEWISE PORTAL title');
+
+    const dialogClasses = dialog.className.split(/\s+/);
+    assert.ok(dialogClasses.includes('fixed'), 'SheetContent must be fixed');
+    assert.ok(dialogClasses.includes('z-drawer'), 'SheetContent must use z-drawer');
+    assert.ok(dialogClasses.includes('w-72'), 'SheetContent must preserve w-72 width');
+
+    const overlay = Array.from(document.body.querySelectorAll('[data-state="open"]')).find(
+      (el) => el !== dialog && el.className.split(/\s+/).includes('inset-0')
+    );
+    assert.ok(overlay, 'expected portaled SheetOverlay backdrop');
+    const overlayClasses = overlay.className.split(/\s+/);
+    assert.ok(overlayClasses.includes('fixed'), 'SheetOverlay must be fixed');
+    assert.ok(overlayClasses.includes('inset-0'), 'SheetOverlay must cover inset-0');
+    assert.ok(overlayClasses.includes('z-drawer'), 'SheetOverlay must use z-drawer');
+
+    const closeBtn = dialog.querySelector('button[aria-label="Close workspace navigation"]') as HTMLButtonElement | null;
+    assert.ok(closeBtn, 'expected 44px close button inside SheetClose');
+
+    await act(async () => {
+      closeBtn.click();
+    });
+
+    assert.equal(document.querySelector('[role="dialog"]'), null, 'close button should dismiss the drawer');
+  });
+
+  it('opens via capewise:open-workspace-menu and dismisses on Escape, backdrop click, and route navigation', async () => {
+    let triggerNavigate: ((to: string) => void) | null = null;
+    await renderLayout({
+      user: null,
+      isAuthReady: true,
+      initialPath: '/app/map',
+      onNavigateReady: (nav) => {
+        triggerNavigate = nav;
+      },
+    });
+
+    // 1. Open via custom event and dismiss with Escape
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+    });
+    const dialogAfterEvent = document.querySelector('[role="dialog"]');
+    assert.ok(dialogAfterEvent, 'capewise:open-workspace-menu should open the Sheet drawer');
+    assert.equal(dialogAfterEvent.getAttribute('aria-modal'), 'true');
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    assert.equal(document.querySelector('[role="dialog"]'), null, 'Escape key should dismiss the Sheet drawer');
+
+    // 2. Re-open and dismiss by clicking the backdrop overlay
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+    });
+    const dialogBeforeBackdrop = document.querySelector('[role="dialog"]');
+    assert.ok(dialogBeforeBackdrop, 'expected drawer to re-open');
+    const overlay = Array.from(document.body.querySelectorAll('[data-state="open"]')).find(
+      (el) => el !== dialogBeforeBackdrop && el.className.split(/\s+/).includes('inset-0')
+    );
+    assert.ok(overlay, 'expected backdrop overlay for click-outside dismissal');
+
+    await act(async () => {
+      overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      overlay.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    assert.equal(document.querySelector('[role="dialog"]'), null, 'backdrop click should dismiss the Sheet drawer');
+
+    // 3. Re-open and dismiss on route navigation
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+    });
+    assert.ok(document.querySelector('[role="dialog"]'), 'expected drawer open before route change');
+    assert.ok(triggerNavigate, 'expected route navigation helper');
+
+    await act(async () => {
+      triggerNavigate!('/app/deals');
+    });
+    assert.equal(document.querySelector('[role="dialog"]'), null, 'route navigation should auto-close the drawer');
+  });
+
+  it('auto-closes the drawer on desktop breakpoint transition for non-map routes while keeping it open on map routes', async () => {
+    // Non-map route (/app/deals): crossing >= 768px closes the drawer
+    await renderLayout({ user: null, isAuthReady: true, initialPath: '/app/deals', initialDesktop: false });
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+    });
+    assert.ok(document.querySelector('[role="dialog"]'), 'drawer should open on mobile non-map route');
+
+    await act(async () => {
+      env!.setDesktopBreakpoint(true);
+    });
+    assert.equal(
+      document.querySelector('[role="dialog"]'),
+      null,
+      'drawer should auto-close when crossing 768px on non-map routes'
+    );
+
+    await unmountRoot!();
+    unmountRoot = null;
+    env!.cleanup();
+    env = null;
+
+    // Map route (/app/map): crossing >= 768px keeps the drawer open
+    await renderLayout({ user: null, isAuthReady: true, initialPath: '/app/map', initialDesktop: false });
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+    });
+    assert.ok(document.querySelector('[role="dialog"]'), 'drawer should open on mobile map route');
+
+    await act(async () => {
+      env!.setDesktopBreakpoint(true);
+    });
+    assert.ok(
+      document.querySelector('[role="dialog"]'),
+      'drawer should stay open on desktop map routes'
     );
   });
 });
