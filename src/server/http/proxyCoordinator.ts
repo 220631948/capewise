@@ -861,8 +861,10 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           const parsed: unknown = JSON.parse(responseText);
           const arcGisError = extractArcGisError(parsed);
           if (arcGisError) {
+            const safeUrl = url.replace(/[\r\n]/g, '');
+            const safeMessage = arcGisError.message.replace(/[\r\n]/g, ' ');
             console.warn(
-              `[PROXY] Upstream ArcGIS error (${arcGisError.code ?? 'unknown'}) for ${url}: ${arcGisError.message}. Bypassing cache.`
+              `[PROXY] Upstream ArcGIS error (${arcGisError.code ?? 'unknown'}) for ${safeUrl}: ${safeMessage}. Bypassing cache.`
             );
             return {
               kind: 'arcgis_error',

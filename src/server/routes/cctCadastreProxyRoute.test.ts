@@ -494,9 +494,11 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
     });
   });
 
-  test('detects HTTP 200 ArcGIS error envelopes and returns structured fallback', async () => {
-    const mockFetch: typeof fetch = async () =>
-      new Response(
+  test('detects HTTP 200 ArcGIS error envelopes and returns structured fallback without caching', async () => {
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response(
         JSON.stringify({
           error: {
             code: 400,
@@ -509,10 +511,12 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
           headers: { 'content-type': 'application/json; charset=utf-8' },
         }
       );
+    };
 
     await withTestServer(mockFetch, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=geojson`);
       assert.equal(res.status, 200);
+      assert.equal(res.headers.get('x-capewise-cache'), 'BYPASS');
       const body = (await res.json()) as {
         error: string;
         upstreamErrorCode: number | null;
@@ -523,6 +527,11 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.equal(body.upstreamErrorCode, 400);
       assert.deepEqual(body.features, []);
       assert.match(body.error, /ArcGIS/i);
+
+      const second = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=geojson`);
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get('x-capewise-cache'), 'BYPASS');
+      assert.equal(fetchCalls, 2, 'HTTP 200 ArcGIS error envelopes must never be cached');
     });
   });
 
