@@ -54,12 +54,186 @@ import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
-import type { 
-  AssembledParcel, 
-  BulkScenario, 
-  ScenarioComparison, 
-  StatutoryFeasibilityReport 
+import {
+  assertValidLngLat,
+  NULL_ISLAND_EPSILON_EXACT,
+} from '@/utils/coordinateGuards';
+import type {
+  AssembledParcel,
+  BulkScenario,
+  DevelopmentProformaInputs,
+  DevelopmentProformaSummary,
+  ScenarioComparison,
+  StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
+
+export const DEFAULT_HARD_CONSTRUCTION_COST_PER_SQM_ZAR = 16500;
+export const DEFAULT_PROFESSIONAL_FEES_PERCENT = 12;
+export const DEFAULT_CONTINGENCY_PERCENT = 5;
+export const DEFAULT_TARGET_PROFIT_ON_GDV_PERCENT = 20;
+
+/**
+ * Returns the Cape Town new-construction gross sales rate benchmark (ZAR/m²)
+ * for a given CoCT zoning code (R32,000/m² Commercial, R28,500/m² otherwise).
+ */
+export function getDefaultSalesRatePerSqm(zoningCode: string): number {
+  const zoning = getZoningDetails(zoningCode);
+  return zoning.category === 'Commercial' ? 32000 : 28500;
+}
+
+/**
+ * Builds default proforma assumptions from the assembled parcels' municipal
+ * valuations and the proposed zoning benchmark sales rate.
+ */
+export function createDefaultProformaInputs(
+  parcels: ReadonlyArray<Pick<AssembledParcel, 'currentValuationZar'>>,
+  proposedZoningCode: string,
+): DevelopmentProformaInputs {
+  const landAcquisitionCostZar = Math.round(
+    parcels.reduce(
+      (sum, p) => sum + (Number.isFinite(p.currentValuationZar) ? Math.max(0, p.currentValuationZar) : 0),
+      0,
+    ),
+  );
+  return {
+    landAcquisitionCostZar,
+    hardConstructionCostPerSqmZar: DEFAULT_HARD_CONSTRUCTION_COST_PER_SQM_ZAR,
+    professionalFeesPercent: DEFAULT_PROFESSIONAL_FEES_PERCENT,
+    developmentChargesZar: 0,
+    contingencyPercent: DEFAULT_CONTINGENCY_PERCENT,
+    salesRatePerSqmZar: getDefaultSalesRatePerSqm(proposedZoningCode),
+  };
+}
+
+function clampNonNegative(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+/**
+ * Pure development proforma calculation engine.
+ * Computes GDV, construction/fee/contingency/DC/land costs, net development profit,
+ * profit on cost %, profit on GDV %, and residual land value (assuming a target
+ * developer profit margin on GDV, defaulting to 20%).
+ */
+export function calculateDevelopmentProforma(
+  permissibleGlaSqm: number,
+  inputs: DevelopmentProformaInputs,
+  targetProfitOnGdvPercent: number = DEFAULT_TARGET_PROFIT_ON_GDV_PERCENT,
+): DevelopmentProformaSummary {
+  const safeGla = clampNonNegative(permissibleGlaSqm);
+  const landAcquisitionCostZar = Math.round(clampNonNegative(inputs.landAcquisitionCostZar));
+  const hardConstructionCostPerSqmZar = clampNonNegative(inputs.hardConstructionCostPerSqmZar);
+  const professionalFeesPercent = clampNonNegative(inputs.professionalFeesPercent);
+  const developmentChargesZar = Math.round(clampNonNegative(inputs.developmentChargesZar));
+  const contingencyPercent = clampNonNegative(inputs.contingencyPercent);
+  const salesRatePerSqmZar = clampNonNegative(inputs.salesRatePerSqmZar);
+  const safeTargetMargin = clampNonNegative(targetProfitOnGdvPercent);
+
+  const grossDevelopmentValueZar = Math.round(safeGla * salesRatePerSqmZar);
+  const hardConstructionCostZar = Math.round(safeGla * hardConstructionCostPerSqmZar);
+  const professionalFeesZar = Math.round(hardConstructionCostZar * (professionalFeesPercent / 100));
+  const contingencyZar = Math.round(hardConstructionCostZar * (contingencyPercent / 100));
+
+  const nonLandDevelopmentCostZar =
+    hardConstructionCostZar + professionalFeesZar + developmentChargesZar + contingencyZar;
+  const totalDevelopmentCostZar = landAcquisitionCostZar + nonLandDevelopmentCostZar;
+  const netDevelopmentProfitZar = grossDevelopmentValueZar - totalDevelopmentCostZar;
+
+  const profitOnCostPercent =
+    totalDevelopmentCostZar > 0
+      ? Number(((netDevelopmentProfitZar / totalDevelopmentCostZar) * 100).toFixed(2))
+      : 0;
+
+  const profitOnGdvPercent =
+    grossDevelopmentValueZar > 0
+      ? Number(((netDevelopmentProfitZar / grossDevelopmentValueZar) * 100).toFixed(2))
+      : 0;
+
+  const targetDeveloperProfitZar = Math.round(grossDevelopmentValueZar * (safeTargetMargin / 100));
+  const residualLandValueZar = Math.round(
+    grossDevelopmentValueZar - nonLandDevelopmentCostZar - targetDeveloperProfitZar,
+  );
+
+  return {
+    permissibleGlaSqm: Math.round(safeGla),
+    grossDevelopmentValueZar,
+    landAcquisitionCostZar,
+    hardConstructionCostZar,
+    professionalFeesZar,
+    developmentChargesZar,
+    contingencyZar,
+    totalDevelopmentCostZar,
+    netDevelopmentProfitZar,
+    profitOnCostPercent,
+    profitOnGdvPercent,
+    residualLandValueZar,
+  };
+}
+
+function validatePolygonRings(rings: unknown, label: string): void {
+  if (!Array.isArray(rings) || rings.length === 0) {
+    throw new Error(`${label} has empty polygon rings.`);
+  }
+  for (const ring of rings) {
+    if (!Array.isArray(ring) || ring.length < 4) {
+      throw new Error(`${label} has an invalid linear ring.`);
+    }
+    for (const position of ring) {
+      if (!Array.isArray(position) || position.length < 2) {
+        throw new Error(`${label} contains a malformed coordinate pair.`);
+      }
+      assertValidLngLat([Number(position[0]), Number(position[1])], {
+        tolerance: NULL_ISLAND_EPSILON_EXACT,
+        requireTuple: true,
+        messages: {
+          nullIsland: () => `${label} rejected: Null-Island [0, 0] coordinate is not permitted.`,
+          outOfBounds: (lng, lat) =>
+            `${label} rejected: coordinate [${lng}, ${lat}] is outside EPSG:4326 bounds.`,
+        },
+      });
+    }
+  }
+}
+
+export function assertValidAssemblyFeature(
+  feature: Feature<Polygon | MultiPolygon>,
+  label: string,
+): void {
+  if (!feature || !feature.geometry) {
+    throw new Error(`${label} is missing GeoJSON geometry.`);
+  }
+  const { type, coordinates } = feature.geometry;
+  if (type === 'Polygon') {
+    validatePolygonRings(coordinates, label);
+    return;
+  }
+  if (type === 'MultiPolygon') {
+    if (!Array.isArray(coordinates) || coordinates.length === 0) {
+      throw new Error(`${label} has empty MultiPolygon coordinates.`);
+    }
+    for (const polygonRings of coordinates) {
+      validatePolygonRings(polygonRings, label);
+    }
+    return;
+  }
+  throw new Error(`${label} has unsupported geometry type: ${String(type)}.`);
+}
+
+/**
+ * Validates that every parcel geometry and optional merged geometry conforms to
+ * EPSG:4326 [longitude, latitude] bounds and contains no [0, 0] coordinates.
+ */
+export function assertValidAssemblyGeometries(
+  parcels: ReadonlyArray<Pick<AssembledParcel, 'erfNumber' | 'geometry'>>,
+  mergedGeometry?: Feature<Polygon | MultiPolygon> | null,
+): void {
+  for (const parcel of parcels) {
+    assertValidAssemblyFeature(parcel.geometry, `Parcel Erf ${parcel.erfNumber}`);
+  }
+  if (mergedGeometry) {
+    assertValidAssemblyFeature(mergedGeometry, 'Merged assembly geometry');
+  }
+}
 
 /**
  * Merges multiple parcel GeoJSON polygon geometries into a single combined boundary.
@@ -231,7 +405,7 @@ export function calculateScenarioBulk(
     : Math.ceil((permissibleGlaSqm / 100) * 2.0);
 
   // Economic estimation (Average Cape Town new construction GDV: R28,500/m² residential, R32,000/m² commercial)
-  const ratePerSqm = zoning.category === 'Commercial' ? 32000 : 28500;
+  const ratePerSqm = getDefaultSalesRatePerSqm(zoningCode);
   const estimatedGdvZar = Math.round(permissibleGlaSqm * ratePerSqm);
 
   // Statutory CoCT property rates calculation (per AGENTS.md §5)
