@@ -515,8 +515,11 @@ import { handleDepartureEvaluationRequest } from './src/services/permitwise/Depa
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import {
   PermitWiseScreeningOrchestrator,
-  createStoreParcelEvidenceAdapter,
 } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import {
+  FirestoreSpatialEvidenceLedgerStore,
+  createPersistedParcelEvidenceAdapter,
+} from './src/services/permitwise/SpatialEvidenceLedger.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -6792,10 +6795,24 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves parcel evidence from the persisted spatial evidence ledger with
+  // live CoCT SG26 hydration, fail-closed provenance, and background refresh.
   // ---------------------------------------------------------------------------
-  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+  const spatialEvidenceLedger = new FirestoreSpatialEvidenceLedgerStore(() => getDb());
+  let permitWiseScreeningOrchestrator!: PermitWiseScreeningOrchestrator;
+  const persistedParcelEvidenceAdapter = createPersistedParcelEvidenceAdapter({
+    ledger: spatialEvidenceLedger,
+    enqueueRefresh: (sg26) =>
+      PermitwiseJobService.enqueueSpatialEvidenceRefresh(sg26, {
+        refreshSpatialEvidence: async (refreshSg26) => {
+          await permitWiseScreeningOrchestrator.screenParcel(refreshSg26, {
+            forceRefresh: true,
+          });
+        },
+      }),
+  });
+  permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: persistedParcelEvidenceAdapter,
   });
 
   // ---------------------------------------------------------------------------

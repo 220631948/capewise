@@ -411,9 +411,10 @@ export class StatutoryHardBlockerService {
 
     // Fail-closed evidence sufficiency: each of the three primary hazard layers
     // (heritage, coastal, flood) must be individually attested via explicit flags
-    // or a valid mapped sub-screener verdict before any "no identified blockers"
-    // advisory is emitted. Empty subScreeners objects and UNKNOWN_COVERAGE/UNKNOWN
-    // verdicts fail closed to INSUFFICIENT_EVIDENCE.
+    // or a valid mapped sub-screener verdict AND backed by SERVER_VERIFIED_SPATIAL
+    // provenance before NO_IDENTIFIED_BLOCKERS_ADVISORY or CONDITIONAL_CLEARANCE_REQUIRED
+    // may be emitted. Unverified callers, demo fixtures, empty subScreeners objects,
+    // and UNKNOWN_COVERAGE/UNKNOWN verdicts fail closed to INSUFFICIENT_EVIDENCE.
     const heritageSubScreenerAttested = Boolean(
       heritageScreener?.verdict &&
         heritageScreener.verdict !== 'UNKNOWN_COVERAGE' &&
@@ -433,7 +434,10 @@ export class StatutoryHardBlockerService {
     const hasFloodAttested =
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
-      hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' &&
+      hasHeritageAttested &&
+      hasCoastalAttested &&
+      hasFloodAttested;
 
     if (hasFatalBlocker) {
       scoreCap = 25;

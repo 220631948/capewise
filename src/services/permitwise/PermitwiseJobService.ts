@@ -164,9 +164,14 @@ export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Rec
     .digest('hex');
 }
 
+export const SPATIAL_LEDGER_SYSTEM_TENANT = 'system-spatial-ledger';
+export const SPATIAL_LEDGER_SYSTEM_USER = 'system-ledger-refresh';
+
 export interface PermitwiseJobServiceDeps {
   store?: IPermitwiseJobStore;
   autoProcessAsync?: boolean;
+  /** Optional callback executed for SPATIAL_EVIDENCE_REFRESH background hydration jobs. */
+  refreshSpatialEvidence?: (sg26: string) => Promise<void>;
 }
 
 export class PermitwiseJobService {
@@ -245,6 +250,26 @@ export class PermitwiseJobService {
   }
 
   /**
+   * Enqueue a deduplicated background spatial evidence ledger hydration/refresh job.
+   * Stores only statutory parcel identifiers (SG26) under a system scope with no user PII
+   * or principal-to-parcel associations.
+   */
+  public static async enqueueSpatialEvidenceRefresh(
+    sg26: string,
+    deps: PermitwiseJobServiceDeps = {}
+  ): Promise<EnqueueJobResult> {
+    return PermitwiseJobService.enqueueJob(
+      {
+        tenantId: SPATIAL_LEDGER_SYSTEM_TENANT,
+        userId: SPATIAL_LEDGER_SYSTEM_USER,
+        sg26,
+        proposal: { kind: 'SPATIAL_EVIDENCE_REFRESH' },
+      },
+      deps
+    );
+  }
+
+  /**
    * Poll job status with strict tenant confinement.
    * Returns null if job does not exist OR if caller tenantId does not match.
    */
@@ -298,14 +323,20 @@ export class PermitwiseJobService {
       'SYNTHESIS',
     ];
 
+    const isSpatialRefreshJob = job.proposal?.kind === 'SPATIAL_EVIDENCE_REFRESH';
+
     try {
       for (const stage of stages) {
         job.currentStage = stage;
         job.stageProgressPercent = STAGE_PROGRESS_MAP[stage];
         await store.saveJob(job);
 
-        // Simulated asynchronous geoprocessing slice (fast in tests, yields loop)
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (isSpatialRefreshJob && stage === 'CADASTRE_LOOKUP' && deps.refreshSpatialEvidence) {
+          await deps.refreshSpatialEvidence(job.sg26);
+        } else {
+          // Simulated asynchronous geoprocessing slice (fast in tests, yields loop)
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
       }
 
       // Finalize job
@@ -316,36 +347,44 @@ export class PermitwiseJobService {
       job.completedAt = new Date().toISOString();
       job.executionDurationMs = completedTime - startTime;
 
-      // Construct synthesized feasibility payload
-      job.result = {
-        sg26: job.sg26,
-        tenantId: job.tenantId,
-        cadastre: {
+      if (isSpatialRefreshJob) {
+        job.result = {
           sg26: job.sg26,
-          erfNumber: job.sg26.slice(-8).replace(/^0+/, ''),
-          suburb: 'Claremont',
-          areaM2: 850,
-        },
-        zoning: {
-          code: 'SR1',
-          name: 'Single Residential 1',
-          primaryRights: ['Dwelling house', 'Second dwelling'],
-          floorFactor: 1.0,
-          maxHeightM: 10.0,
-        },
-        blockerAssessment: {
-          verdict: 'NO_IDENTIFIED_BLOCKERS_ADVISORY',
-          hasFatalBlocker: false,
-          scoreCap: null,
-          findings: [],
-        },
-        departureEvaluation: {
-          compliant: true,
-          departuresCount: 0,
-          effectiveRiskScore: 12,
-        },
-        statutoryProvenance: job.versionPinned,
-      };
+          kind: 'SPATIAL_EVIDENCE_REFRESH',
+          refreshedAt: job.completedAt,
+        };
+      } else {
+        // Construct synthesized feasibility payload
+        job.result = {
+          sg26: job.sg26,
+          tenantId: job.tenantId,
+          cadastre: {
+            sg26: job.sg26,
+            erfNumber: job.sg26.slice(-8).replace(/^0+/, ''),
+            suburb: 'Claremont',
+            areaM2: 850,
+          },
+          zoning: {
+            code: 'SR1',
+            name: 'Single Residential 1',
+            primaryRights: ['Dwelling house', 'Second dwelling'],
+            floorFactor: 1.0,
+            maxHeightM: 10.0,
+          },
+          blockerAssessment: {
+            verdict: 'NO_IDENTIFIED_BLOCKERS_ADVISORY',
+            hasFatalBlocker: false,
+            scoreCap: null,
+            findings: [],
+          },
+          departureEvaluation: {
+            compliant: true,
+            departuresCount: 0,
+            effectiveRiskScore: 12,
+          },
+          statutoryProvenance: job.versionPinned,
+        };
+      }
 
       await store.saveJob(job);
       return job;

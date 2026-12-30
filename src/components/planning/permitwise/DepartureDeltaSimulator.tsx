@@ -262,7 +262,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 evaluation.riskCategory === 'LOW'
                   ? 'bg-state-success/10 text-state-success'
-                  : evaluation.riskCategory === 'MODERATE'
+                  : evaluation.riskCategory === 'MODERATE' ||
+                      evaluation.riskCategory === 'INSUFFICIENT_EVIDENCE'
                   ? 'bg-state-warning/10 text-state-warning'
                   : 'bg-state-error/10 text-state-error'
               }`}

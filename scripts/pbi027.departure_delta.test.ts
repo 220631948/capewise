@@ -166,7 +166,14 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
     expectedUnits: 1,
   };
 
-  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  const verifiedCleanContext: ParcelSpatialContext = {
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+  };
+
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal, verifiedCleanContext);
 
   assert.strictEqual(result.sg26, VALID_SG26);
   assert.strictEqual(result.zoneCode, 'SR1');
@@ -175,7 +182,17 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
   assert.strictEqual(result.hardBlockers.filter((b) => b.active).length, 0);
   assert.strictEqual(result.feasibilityScore, 100);
   assert.strictEqual(result.riskCategory, 'LOW');
+  assert.strictEqual(result.blockerVerdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
+  assert.strictEqual(result.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
   assert.ok(result.approvalPathway.includes('Conforms'));
+
+  // Unscreened / unverified parcel must fail closed and never emit LOW risk or score 100
+  const unverifiedResult = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  assert.strictEqual(unverifiedResult.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
+  assert.strictEqual(unverifiedResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.strictEqual(unverifiedResult.riskCategory, 'INSUFFICIENT_EVIDENCE');
+  assert.ok(unverifiedResult.feasibilityScore < 100);
+  assert.ok(!unverifiedResult.approvalPathway.includes('Administrative Clearance'));
 
   // Verify all deltas are flagged departureRequired = false
   for (const delta of result.deltas) {
@@ -287,7 +304,11 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
 
   // 100m Coastal Protection Zone (isCoastalSetbackZone) stays a conditional gate, not fatal
   const cpzResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, {
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
     isCoastalSetbackZone: true,
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
   });
   assert.strictEqual(cpzResult.fatalBlockerDetected, false);
   assert.strictEqual(cpzResult.feasibilityScore, 100);
@@ -566,6 +587,7 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
       id: VALID_SG26,
       zoning: 'SR1',
       areaSqm: 500,
+      isAuthoritative: true,
       isHeritage: false,
       isCoastalSetback: false,
       isFloodline100Yr: false,
