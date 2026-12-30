@@ -381,7 +381,20 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     const municipalText = municipalPreviewPages.join('\n');
     assert.ok(municipalText.includes('PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'), 'Municipal preview must carry diagonal watermark');
     assert.ok(municipalText.includes('UPGRADE TO FULL SEALED DOSSIER'), 'Municipal preview must include upgrade callout');
-    assert.ok(!municipalText.includes('https://capewise.io/verify/CW-'), 'Municipal preview must not contain cryptographic verification URL');
+    const municipalUrls = municipalText.match(/https?:\/\/[^\s)]+/g) ?? [];
+    assert.equal(
+      municipalUrls.some((rawUrl) => {
+        try {
+          const parsed = new URL(rawUrl);
+          return parsed.hostname === 'capewise.io' && parsed.pathname.startsWith('/verify/CW-');
+        } catch {
+          return false;
+        }
+      }),
+      false,
+      'Municipal preview must not contain cryptographic verification URL'
+    );
+    assert.ok(!municipalText.includes('/verify/CW-'), 'Municipal preview must not contain verification path');
     assert.ok(!municipalText.includes('PERMITWISE DEVELOPMENT FEASIBILITY'), 'Municipal preview must omit Page 2 feasibility envelope');
 
     // 6b. Provincial farm previewOnly

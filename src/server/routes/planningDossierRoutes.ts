@@ -555,6 +555,19 @@ function sanitizeOptionalString(value: unknown, maxLen: number): string | undefi
   return trimmed.slice(0, maxLen);
 }
 
+function extractBearerTokenHeader(rawAuthHeader: unknown): string {
+  if (typeof rawAuthHeader !== 'string') return '';
+  const trimmed = rawAuthHeader.trim();
+  if (trimmed.length <= 6 || trimmed.slice(0, 6).toLowerCase() !== 'bearer') {
+    return '';
+  }
+  const separator = trimmed.charCodeAt(6);
+  if (separator !== 0x20 && separator !== 0x09) {
+    return '';
+  }
+  return trimmed.slice(7).trim();
+}
+
 export function createPermitwiseDossierCompileHandler(
   deps: PermitwiseDossierCompileDependencies
 ): RequestHandler {
@@ -562,6 +575,35 @@ export function createPermitwiseDossierCompileHandler(
 
   return async (req, res) => {
     try {
+      // Unconditionally evaluate dual-mode credentials before payload checks so
+      // no user-controlled branch guards authentication or entitlement verification.
+      const bearerToken = extractBearerTokenHeader(req.headers.authorization);
+      const raw = req.body;
+      const rawEntitlementHeader = req.headers['x-capewise-entitlement-token'];
+      const headerEntitlementToken =
+        typeof rawEntitlementHeader === 'string' ? rawEntitlementHeader.trim() : '';
+      const bodyEntitlementToken =
+        raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.entitlementToken === 'string'
+          ? raw.entitlementToken.trim()
+          : '';
+      const entitlementToken = headerEntitlementToken || bodyEntitlementToken;
+
+      let authSessionUid: string | null = null;
+      if (verifyAuthToken) {
+        try {
+          const decoded = await verifyAuthToken(bearerToken);
+          if (decoded && typeof decoded.uid === 'string' && decoded.uid.trim()) {
+            authSessionUid = decoded.uid.trim();
+          }
+        } catch {
+          // Non-empty invalid/expired bearer tokens fail closed with 401 below.
+        }
+      }
+
+      const entitlementVerification: TokenVerificationResult | null = verifyEntitlementToken
+        ? verifyEntitlementToken(entitlementToken)
+        : null;
+
       const sg26 = String(req.params.sg26 || '').trim();
       if (!sg26 || !VALID_SG26_PATTERN.test(sg26)) {
         return res.status(400).json({
@@ -570,7 +612,6 @@ export function createPermitwiseDossierCompileHandler(
         });
       }
 
-      const raw = req.body;
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return res.status(400).json({
           error: 'A JSON request body with parcel feature data is required.',
@@ -765,42 +806,12 @@ export function createPermitwiseDossierCompileHandler(
         }
       }
 
-      // Dual-mode authorization: require either a verified Firebase Bearer session
-      // or a verified commercial entitlement token bound to this parcel & profile
-      // for full TIER_1_FACTUAL / TIER_2_FEASIBILITY compilation.
-      const authHeader =
-        typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
-      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
-      const bearerToken = bearerMatch?.[1]?.trim() || '';
-
-      const rawEntitlementHeader = req.headers['x-capewise-entitlement-token'];
-      const headerEntitlementToken =
-        typeof rawEntitlementHeader === 'string' ? rawEntitlementHeader.trim() : '';
-      const bodyEntitlementToken =
-        typeof raw.entitlementToken === 'string' ? raw.entitlementToken.trim() : '';
-      const entitlementToken = headerEntitlementToken || bodyEntitlementToken;
-
-      let isFullAuthorized = false;
-      let authSessionUid: string | null = null;
-      let authAttemptFailed = false;
-
-      if (bearerToken) {
-        if (!verifyAuthToken) {
-          authAttemptFailed = true;
-        } else {
-          try {
-            const decoded = await verifyAuthToken(bearerToken);
-            if (decoded && typeof decoded.uid === 'string' && decoded.uid.trim()) {
-              isFullAuthorized = true;
-              authSessionUid = decoded.uid.trim();
-            } else {
-              authAttemptFailed = true;
-            }
-          } catch {
-            authAttemptFailed = true;
-          }
-        }
-      }
+      // Dual-mode authorization decision using credentials verified above:
+      // full TIER_1_FACTUAL / TIER_2_FEASIBILITY payloads require either a verified
+      // Firebase Bearer session or a verified commercial entitlement token bound
+      // to this parcel & profile.
+      let isFullAuthorized = Boolean(authSessionUid);
+      const authAttemptFailed = !isFullAuthorized && Boolean(bearerToken);
 
       if (!isFullAuthorized && entitlementToken) {
         if (!verifyEntitlementToken) {
@@ -809,27 +820,32 @@ export function createPermitwiseDossierCompileHandler(
             code: 'ENTITLEMENT_VERIFICATION_UNAVAILABLE',
           });
         }
-        const verification = verifyEntitlementToken(entitlementToken);
-        if (!verification || !verification.valid) {
+        if (!entitlementVerification || !entitlementVerification.valid) {
           return res.status(403).json({
             error: 'Commercial entitlement token is invalid or expired.',
-            code: verification?.reason || 'ENTITLEMENT_INVALID',
+            code: entitlementVerification?.reason || 'ENTITLEMENT_INVALID',
           });
         }
-        const tokenSg26 = typeof verification.sg26 === 'string' ? verification.sg26.trim() : '';
+        const tokenSg26 =
+          typeof entitlementVerification.sg26 === 'string'
+            ? entitlementVerification.sg26.trim()
+            : '';
         if (!tokenSg26 || tokenSg26.toUpperCase() !== sg26.toUpperCase()) {
           return res.status(403).json({
             error: 'Entitlement token does not match the requested parcel.',
             code: 'ENTITLEMENT_PARCEL_MISMATCH',
           });
         }
-        if (!doesProfileCover(verification.profile, profile)) {
+        if (!doesProfileCover(entitlementVerification.profile, profile)) {
           return res.status(403).json({
             error: 'Entitlement token does not cover the requested dossier profile.',
             code: 'ENTITLEMENT_PROFILE_MISMATCH',
           });
         }
-        const tokenUid = typeof verification.uid === 'string' ? verification.uid.trim() : '';
+        const tokenUid =
+          typeof entitlementVerification.uid === 'string'
+            ? entitlementVerification.uid.trim()
+            : '';
         if (tokenUid && authSessionUid && tokenUid !== authSessionUid) {
           return res.status(403).json({
             error: 'Entitlement token is bound to a different user.',

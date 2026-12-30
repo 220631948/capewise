@@ -42,6 +42,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
@@ -155,8 +156,16 @@ before(async () => {
     resolvePlanningTenant: async () => ({ tenantId: 'char-test-tenant' }),
     verificationLedger: ledger,
   }));
+  const testDossierLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
+    testDossierLimiter,
     createPermitwiseDossierCompileHandler({
       planningError: (res, err) => {
         res.status(err?.status || 500).json({
@@ -433,6 +442,15 @@ test('permitwise dossier compile unlocks full payload with matching commercial e
   });
   assert.equal(badBearer.status, 401);
   assert.equal(((await badBearer.json()) as any).code, 'INVALID_AUTH_TOKEN');
+
+  // Adversarial whitespace-padded Bearer header parses in linear time (no ReDoS)
+  const t0 = performance.now();
+  const paddedBearer = await postCompile('C016000000000000102900000', baseBody, {
+    authorization: `Bearer${' '.repeat(4000)}stale-token`,
+  });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(paddedBearer.status, 401);
+  assert.ok(elapsedMs < 2000, `Expected linear-time Bearer parsing, got ${elapsedMs.toFixed(1)}ms`);
 });
 
 test('permitwise dossier compile enforces strict payload validation', async () => {
