@@ -90,6 +90,7 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { createCogReflectanceSampler } from '../services/earthObservation/sentinelCogSampler.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
@@ -1076,6 +1077,8 @@ export function createCapewiseMcpServerWithDeps(
         const result = await stacSentinelProvider.getParcelObservation(longitude, latitude, {
           maxCloudCoverPercent,
           maxLookbackDays,
+          customReflectanceSampler:
+            stacSentinelProvider.getDefaultReflectanceSampler() ?? createCogReflectanceSampler(),
         });
 
         return {

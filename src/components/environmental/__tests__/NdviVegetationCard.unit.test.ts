@@ -34,11 +34,34 @@ test('NdviVegetationCard renders NDVI score and STAC metadata properly', () => {
   assert.ok(!html.includes('+-0.22'), 'negative indices must not render +- prefix');
   assert.ok(html.includes('+0.31'));
   assert.ok(html.includes('14 / 16'));
-  assert.ok(html.includes('Moderate Greenery'));
+  assert.ok(html.includes('Dense Canopy / Lush Garden'));
+  assert.ok(html.includes('STAC L2A'));
   assert.ok(html.includes('2026-10-25'));
   assert.ok(html.includes('1.8%'));
   assert.ok(html.includes('Sentinel-2'));
   assert.ok(!html.includes('PBI-054'), 'must not leak internal governance markers into UI copy');
+});
+
+test('NdviVegetationCard aligns classification tiers with StacSentinelProvider (>0.5, >=0.3, >=0.1, <0.1)', () => {
+  const moderateAtHalf = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, { ndviScore: 0.5 }),
+  );
+  assert.ok(moderateAtHalf.includes('Moderate Greenery / Lawn'));
+
+  const denseAboveHalf = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, { ndviScore: 0.51 }),
+  );
+  assert.ok(denseAboveHalf.includes('Dense Canopy / Lush Garden'));
+
+  const sparse = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, { ndviScore: 0.15 }),
+  );
+  assert.ok(sparse.includes('Sparse Fynbos / Shrubland'));
+
+  const bare = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, { ndviScore: 0.05 }),
+  );
+  assert.ok(bare.includes('Built Surface / Bare Ground'));
 });
 
 test('NdviVegetationCard formats negative NDVI without +- prefix', () => {

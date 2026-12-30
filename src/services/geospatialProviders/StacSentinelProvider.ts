@@ -139,6 +139,12 @@ export interface PropertyEarthObservationSummary {
   attribution: string;
 }
 
+export type StacReflectanceSampler = (
+  scene: StacSceneSummary,
+  lon: number,
+  lat: number
+) => Promise<{ nir: number; red: number } | null>;
+
 export interface StacParcelObservationOptions {
   bufferMeters?: number;
   maxCloudCoverPercent?: number; // default 15
@@ -148,11 +154,7 @@ export interface StacParcelObservationOptions {
     bbox: [number, number, number, number],
     maxDays: number
   ) => Promise<StacSceneSummary[]>;
-  customReflectanceSampler?: (
-    scene: StacSceneSummary,
-    lon: number,
-    lat: number
-  ) => Promise<{ nir: number; red: number } | null>;
+  customReflectanceSampler?: StacReflectanceSampler;
 }
 
 /**
@@ -294,6 +296,20 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
   private readonly stacEndpoint = 'https://earth-search.aws.element84.com/v1/search';
   private readonly fallbackEndpoint = 'https://planetarycomputer.microsoft.com/api/stac/v1/search';
+  private defaultReflectanceSampler: StacReflectanceSampler | null = null;
+
+  /**
+   * Registers a server-side reflectance sampler (e.g. createCogReflectanceSampler)
+   * used whenever getParcelObservation() is called without customReflectanceSampler.
+   * Kept injectable so browser bundles never pull in server-only geotiff code.
+   */
+  public setDefaultReflectanceSampler(sampler: StacReflectanceSampler | null): void {
+    this.defaultReflectanceSampler = sampler;
+  }
+
+  public getDefaultReflectanceSampler(): StacReflectanceSampler | null {
+    return this.defaultReflectanceSampler;
+  }
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     try {
@@ -574,8 +590,13 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         let burnDescription =
           'Burn scar risk requires measured NDVI pixel reflectance.';
 
-        if (options?.customReflectanceSampler) {
-          const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
+        const reflectanceSampler =
+          options?.customReflectanceSampler !== undefined
+            ? options.customReflectanceSampler
+            : this.defaultReflectanceSampler;
+
+        if (reflectanceSampler) {
+          const sampled = await reflectanceSampler(chosenScene, lon, lat);
           if (sampled) {
             redReflectance = sampled.red;
             nirReflectance = sampled.nir;

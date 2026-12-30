@@ -68,7 +68,7 @@ import { CityOfCapeTownProvider } from './CityOfCapeTownProvider';
 import { WesternCapeProvider } from './WesternCapeProvider';
 import { EarthEngineProvider } from './EarthEngineProvider';
 import { OpenGeoJsonProvider } from './OpenGeoJsonProvider';
-import { StacSentinelProvider } from './StacSentinelProvider';
+import { StacSentinelProvider, stacSentinelProvider } from './StacSentinelProvider';
 import { OpenMeteoWeatherProvider } from './OpenMeteoWeatherProvider';
 import { FirmsFireProvider } from './FirmsFireProvider';
 import { UsgsSeismicProvider } from './UsgsSeismicProvider';
@@ -94,7 +94,7 @@ export class GeospatialProviderRegistry {
     const wcg = new WesternCapeProvider();
     const ee = new EarthEngineProvider();
     const openGeoJson = new OpenGeoJsonProvider();
-    const stacSentinel = new StacSentinelProvider();
+    const stacSentinel = stacSentinelProvider;
     const weather = new OpenMeteoWeatherProvider();
     const fire = new FirmsFireProvider();
     const seismic = new UsgsSeismicProvider();

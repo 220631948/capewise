@@ -38,6 +38,7 @@ import React from 'react';
 import { Trees, Satellite, Sun, Cloud, Layers, Check, AlertCircle, Droplets, Flame } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { classifyNdviPresentation, formatSignedNdvi } from '@/utils/ndviThresholds';
 
 export interface NdviVegetationCardProps {
  ndviScore?: number | null;
@@ -64,37 +65,15 @@ export interface NdviVegetationCardProps {
 }
 
 function formatSignedIndex(val: number): string {
- const rounded = Number(val.toFixed(2));
- if (Object.is(rounded, -0)) return '0.00';
- return rounded >= 0 ? `+${rounded.toFixed(2)}` : rounded.toFixed(2);
+  return formatSignedNdvi(val);
 }
 
 function getVegetationClass(val: number, isProvincialFarm = false) {
- if (val >= 0.6) {
- return {
- label: isProvincialFarm ? 'High Crop / Orchard Vigor' : 'Dense Canopy / Lush Garden',
- bg: 'bg-state-success/10 border-state-success/20',
- text: 'text-state-success',
-    };
-  }
- if (val >= 0.3) {
- return {
- label: isProvincialFarm ? 'Moderate Crop / Pasture Vigor' : 'Moderate Greenery / Lawn',
- bg: 'bg-primary-500/10 border-primary-500/20',
- text: 'text-primary-600 dark:text-primary-400',
-    };
-  }
- if (val >= 0.1) {
- return {
- label: isProvincialFarm ? 'Sparse Grazing / Dry Veld' : 'Sparse Fynbos / Shrubland',
- bg: 'bg-state-warning/10 border-state-warning/20',
- text: 'text-state-warning',
-    };
-  }
- return {
- label: isProvincialFarm ? 'Fallow / Bare Soil' : 'Built Surface / Bare Ground',
- bg: 'bg-muted border-border-default',
- text: 'text-fg-primary',
+  const presentation = classifyNdviPresentation(val, { isProvincialFarm });
+  return {
+    label: presentation.label,
+    bg: presentation.cardClass,
+    text: presentation.textClass,
   };
 }
 

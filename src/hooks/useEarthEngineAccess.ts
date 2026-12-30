@@ -36,10 +36,11 @@
  * ============================================================
  */
 import { useState, useEffect } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 
 export function useEarthEngineAccess() {
-  const { user } = useAuth();
+  const authContext = useOptionalAuth();
+  const user = authContext?.user ?? null;
   const [hasAccess, setHasAccess] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
 
