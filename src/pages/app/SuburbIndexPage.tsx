@@ -55,8 +55,9 @@
  *     already returns; without it only the first 20 of 659 suburbs were reachable.
  *
  * AI AGENT NOTES:
- *   - Authenticated route: registered behind RequireAuth in src/App.tsx. The
- *     terms-of-use banner is a data-provenance gate, not auth.
+ *   - Public guest-accessible route: registered with guard: 'public' in
+ *     src/config/appRouteTable.ts and src/config/routeManifest.ts. The
+ *     terms-of-use banner is a non-blocking data-provenance notice, not auth.
  *   - Server-side pagination/search/sort via GET /api/suburbs query params.
  *   - Design tokens from src/index.css only.
  * ============================================================
