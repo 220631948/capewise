@@ -29,6 +29,9 @@
  *   Output: Rendered .public-editorial rates calculator experience
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted reusable CompactDcEstimatorDrawer below
+ *     RatesCalculatorPanel, forwarding activeErf/activeSuburb into the
+ *     lazy R450 TIER_2_FEASIBILITY checkout modal.
  *   - 2026-12-28: Added zoning & consent-use screening cross-link card forwarding erf/suburb
  *     to /app/map and lazy-loaded R450 TIER_2_FEASIBILITY checkout modal when an erf is present.
  *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
@@ -50,6 +53,9 @@ import {
   RatesCalculatorPanel,
   type RatesCalculatorStateSnapshot,
 } from '@/components/rates/RatesCalculatorPanel';
+import { CompactDcEstimatorDrawer } from '@/components/planning/CompactDcEstimatorDrawer';
+import type { CoctRatesCategory } from '@/services/municipalRatesService';
+import type { DcLandUseCategory } from '@/types/planning';
 import {
   buildRatesCalculatorSearchParams,
   parseRatesCategory,
@@ -97,11 +103,21 @@ export const RatesCalculatorPage: React.FC = () => {
 
   const [activeErf, setActiveErf] = useState<string>(initialErf ?? '');
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb ?? '');
+  const [activeCategory, setActiveCategory] = useState<CoctRatesCategory>(
+    initialCategory ?? 'residential'
+  );
+
+  const inferredDcCategory: DcLandUseCategory = useMemo(() => {
+    if (activeCategory === 'commercial') return 'commercial_retail';
+    if (activeCategory === 'industrial') return 'industrial';
+    return 'single_residential';
+  }, [activeCategory]);
 
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
       setActiveErf((state.erfNumber ?? '').trim());
       setActiveSuburb((state.suburb ?? '').trim());
+      setActiveCategory(state.category);
       const nextParams = buildRatesCalculatorSearchParams({
         val: state.marketValueZar,
         cat: state.category,
@@ -193,6 +209,19 @@ export const RatesCalculatorPage: React.FC = () => {
           hasExplicitUrlParams={hasExplicitUrlParams}
           onStateChange={handleStateChange}
           onRequestDossier={handleRequestDossier}
+        />
+
+        <CompactDcEstimatorDrawer
+          initialLandUseCategory={inferredDcCategory}
+          initialBaselineUnits={1}
+          initialProposedUnits={activeCategory === 'residential' ? 2 : 1}
+          initialBaselineGlaM2={0}
+          initialProposedGlaM2={activeCategory === 'residential' ? 0 : 100}
+          erfNumber={activeErf || undefined}
+          suburb={activeSuburb || undefined}
+          heading="Estimate Once-Off Development Charges (CoCT FY 2025/26)"
+          subtitle="Planning an expansion or second dwelling alongside annual rates? Expand to estimate indicative six-service City of Cape Town Development Charges client-side."
+          onOrderFeasibilityDossier={handleOrderFeasibilityDossier}
         />
 
         <section

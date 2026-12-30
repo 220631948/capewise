@@ -44,6 +44,9 @@
  *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted reusable CompactDcEstimatorDrawer next to the
+ *     MPBL Item 139 advisory section with zoning-inferred land-use category,
+ *     1 -> 2 unit defaults, and R450 Tier 2 checkout handoff.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -77,6 +80,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+import { inferDcLandUseFromZoning } from '@/services/planning/DevelopmentChargesService';
+import { CompactDcEstimatorDrawer } from '@/components/planning/CompactDcEstimatorDrawer';
 import { isValidSg26 } from '@/services/permitwise/sg26';
 import type { DmsUseEntry } from '@/services/permitwise/dms2015RulesMatrix';
 import {
@@ -981,6 +986,19 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           CapeWise tariff estimate.
         </p>
       </section>
+
+      {/* 4b. Embedded Compact Six-Service Development Charges Estimator */}
+      <CompactDcEstimatorDrawer
+        initialZoning={hasValidZone ? zoningCode : undefined}
+        initialLandUseCategory={inferDcLandUseFromZoning(hasValidZone ? zoningCode : undefined)}
+        initialBaselineUnits={1}
+        initialProposedUnits={2}
+        erfNumber={activeErf}
+        suburb={activeSuburb}
+        heading="Estimate Granny-Flat Development Charges (CoCT FY 2025/26)"
+        subtitle="Preview indicative six-service City of Cape Town Development Charges for adding a second dwelling unit, including SSRU / affordable housing exemption savings."
+        onOrderFeasibilityDossier={() => setCheckoutOpen(true)}
+      />
 
       {/* 5. Eddy-Style Legal Rental Unit Conversion Panel (Tier 2 R450) */}
       <section

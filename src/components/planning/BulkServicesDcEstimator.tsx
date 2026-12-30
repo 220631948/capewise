@@ -44,6 +44,9 @@
  *     POST /api/planning/simulate-infrastructure request & rendered DC estimate
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added R450 TIER_2_FEASIBILITY commercial conversion banner
+ *     with lazy-loaded CommercialSnapshotCheckoutModal, PLAN_CATALOG.team
+ *     /#pricing link, and POPIA warranty notice when simulation results render.
  *   - 2026-12-28: Initial creation for parcel-level CoCT Development
  *     Charges estimator and Planning Studio 3 DC breakdown.
  *
@@ -54,17 +57,22 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router';
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   Calculator,
   CheckCircle2,
   Droplets,
+  FileText,
   Info,
   Loader2,
   RefreshCw,
+  Shield,
   Trash2,
+  Users,
   Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -73,11 +81,23 @@ import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
 import { inferDcLandUseFromZoning } from '@/services/planning/DevelopmentChargesService';
 import { CAPE_TOWN_METRO_BASELINE_LABEL } from '@/services/planning/InfrastructureDemandService';
+import {
+  DOSSIER_TIERS,
+  getPopiaWarrantyNotice,
+} from '@/components/commercial/DossierTierComparisonTable';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import type {
   DcLandUseCategory,
   DevelopmentChargesEstimate,
   InfrastructureScenarioResult,
 } from '@/types/planning';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export const DC_LAND_USE_OPTIONS: ReadonlyArray<{
   value: DcLandUseCategory;
@@ -305,6 +325,7 @@ export interface BulkServicesDcEstimatorProps {
 }
 
 export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = ({ parcel }) => {
+  const auth = useOptionalAuth();
   const resolvedSuburb =
     parcel?.suburb?.trim() ||
     parcel?.allotmentArea?.trim() ||
@@ -321,7 +342,14 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
   const [result, setResult] = useState<InfrastructureScenarioResult | null>(null);
   const [isCalculating, setIsCalculating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  const tier2 = DOSSIER_TIERS.TIER_2_FEASIBILITY;
+  const teamPlan = PLAN_CATALOG.team;
+  const popiaNotice = getPopiaWarrantyNotice();
+  const checkoutErf = parcel?.erfNumber?.trim() || '';
+  const checkoutSuburb = parcel?.suburb?.trim() || parcel?.allotmentArea?.trim() || '';
 
   useEffect(() => {
     setLandUseCategory(inferDcLandUseFromZoning(parcel?.zoning));
@@ -681,7 +709,71 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
               </div>
             </div>
           </div>
+
+          {/* Commercial Conversion Banner: R450 Tier 2 Dossier + Team Plan */}
+          <section
+            aria-labelledby="bulk-dc-conversion-heading"
+            className="rounded-xl border border-primary-500/40 bg-elevated p-5 space-y-4"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+              <div className="space-y-1 max-w-2xl">
+                <h3
+                  id="bulk-dc-conversion-heading"
+                  className="text-base font-bold text-fg-primary"
+                >
+                  Turn this simulation into a sealed R{tier2.priceZar} Feasibility Dossier
+                </h3>
+                <p className="text-xs text-fg-secondary leading-relaxed">
+                  {tier2.title} — includes buildable floor-area envelope, environmental hazard
+                  screening, Section 42 departure delta analysis, and cryptographic verification
+                  seal
+                  {checkoutErf
+                    ? ` for Erf ${checkoutErf}${checkoutSuburb ? ` (${checkoutSuburb})` : ''}`
+                    : ''}
+                  . Running recurring parcel evaluations? Upgrade to the {teamPlan.name} plan (R
+                  {teamPlan.monthlyPriceZar}/mo, up to {teamPlan.maxUsers} seats).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Button
+                  type="button"
+                  onClick={() => setCheckoutOpen(true)}
+                  className="min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Order R{tier2.priceZar} Feasibility Dossier
+                  <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
+                </Button>
+                <Link
+                  to="/#pricing"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {teamPlan.name} Plan · R{teamPlan.monthlyPriceZar}/mo
+                </Link>
+              </div>
+            </div>
+
+            <p className="flex items-start gap-2 text-xs text-fg-secondary border-t border-border-default pt-3">
+              <Shield className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{popiaNotice}</span>
+            </p>
+          </section>
         </div>
+      )}
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={auth?.user ?? null}
+            erfNumber={checkoutErf}
+            suburb={checkoutSuburb}
+            initialProfile="TIER_2_FEASIBILITY"
+          />
+        </Suspense>
       )}
     </div>
   );
