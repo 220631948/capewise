@@ -46,6 +46,9 @@ import {
   assertAllowedOutboundHost,
   buildSnapshotId,
   createSpatialMonitoringFirestoreAdapter,
+  ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV,
+  executeScheduledSpatialMonitoringTrigger,
+  isCloudFunctionSpatialMonitorEnabled,
   runScheduledSpatialMonitoring,
   type MonitorSnapshotDoc,
   type SpatialMonitoringDbAdapter,
@@ -601,4 +604,75 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('executeScheduledSpatialMonitoringTrigger skips polling by default while Express batch scheduler is active', async () => {
+  assert.equal(isCloudFunctionSpatialMonitorEnabled({}), false);
+  assert.equal(
+    isCloudFunctionSpatialMonitorEnabled({ [ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV]: 'false' }),
+    false
+  );
+  assert.equal(
+    isCloudFunctionSpatialMonitorEnabled({ [ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV]: 'true' }),
+    true
+  );
+
+  let getWatchlistsCalled = false;
+  let fetchCalled = false;
+  const { adapter, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-active',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+  const spyAdapter: SpatialMonitoringDbAdapter = {
+    ...adapter,
+    getWatchlists: async () => {
+      getWatchlistsCalled = true;
+      return adapter.getWatchlists();
+    },
+  };
+
+  const disabledOutcome = await executeScheduledSpatialMonitoringTrigger(
+    {
+      dbAdapter: spyAdapter,
+      fetchImpl: async () => {
+        fetchCalled = true;
+        throw new Error('Must not poll upstream when gated off');
+      },
+    },
+    {}
+  );
+
+  assert.equal(disabledOutcome.skipped, true);
+  assert.equal(disabledOutcome.reason, 'express_batch_scheduler_active');
+  assert.equal(getWatchlistsCalled, false);
+  assert.equal(fetchCalled, false);
+  assert.equal(matchLogs.length, 0);
+
+  const enabledOutcome = await executeScheduledSpatialMonitoringTrigger(
+    {
+      dbAdapter: spyAdapter,
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ features: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      now: () => new Date('2026-12-30T10:00:00.000Z'),
+    },
+    { [ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV]: 'true' }
+  );
+
+  assert.equal(enabledOutcome.skipped, false);
+  assert.equal(getWatchlistsCalled, true);
+  assert.equal(enabledOutcome.summary?.evaluatedWatchlists, 1);
 });

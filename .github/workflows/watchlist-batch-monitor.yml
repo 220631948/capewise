@@ -1,0 +1,97 @@
+# ============================================================
+# FILE: .github/workflows/watchlist-batch-monitor.yml
+# PURPOSE:
+#   Scheduled GitHub Actions workflow that invokes the Azure Express API
+#   batch spatial monitoring endpoint (`POST /api/watchlists/monitor/batch`)
+#   every 6 hours and on manual operator dispatch (`workflow_dispatch`).
+#
+# RESPONSIBILITIES:
+#   - Poll all active watchlists via cursor-paginated HTTP POST requests
+#     authenticated with `x-watchlist-monitor-secret`
+#   - Bound pagination pages and runtime (`timeout-minutes`) to prevent
+#     runaway executions
+#   - Serialize executions via concurrency group so overlapping cron or
+#     manual runs do not execute in parallel
+#   - Never log or expose `WATCHLIST_MONITOR_SECRET`
+#
+# ARCHITECTURE ROLE:
+#   Active production scheduler for Express watchlist batch monitoring.
+#   Replaces Cloud Scheduler polling in `scheduledSpatialMonitoringAgent`
+#   (which is gated off by default while this workflow is active).
+#
+# KEY ELEMENTS:
+#   - on.schedule (`0 */6 * * *`), on.workflow_dispatch (`limit`, `max_pages`)
+#   - jobs.run_batch_monitor invoking `scripts/run-watchlist-batch-monitor.mjs`
+#
+# DEPENDENCIES:
+#   - actions/checkout (SHA-pinned, persist-credentials: false)
+#   - actions/setup-node (SHA-pinned, Node 24 LTS via .nvmrc)
+#   - scripts/run-watchlist-batch-monitor.mjs
+#   - Secret: WATCHLIST_MONITOR_SECRET (must match Azure App Service setting)
+#
+# DATA FLOW:
+#   Input:
+#     6-hour cron trigger or workflow_dispatch (optional limit, max_pages)
+#   Output:
+#     Paginated HTTP 200 batch runs against Azure Express API; summary in logs
+#
+# CHANGE NOTES:
+#   - 2026-12-30: Initial scheduled workflow for POST /api/watchlists/monitor/batch.
+#
+# AI AGENT NOTES:
+#   - Never interpolate `${{ ... }}` directly inside `run:` blocks (zizmor).
+#   - Never echo or print `WATCHLIST_MONITOR_SECRET`.
+# ============================================================
+
+name: Watchlist Batch Spatial Monitor
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Watchlists per batch page (1-50)'
+        required: false
+        default: '20'
+        type: string
+      max_pages:
+        description: 'Maximum pagination pages per run (1-50)'
+        required: false
+        default: '50'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watchlist-batch-monitor
+  cancel-in-progress: false
+
+jobs:
+  run_batch_monitor:
+    name: Run Express Watchlist Batch Monitor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Execute paginated batch monitoring run
+        shell: bash
+        env:
+          WATCHLIST_MONITOR_SECRET: ${{ secrets.WATCHLIST_MONITOR_SECRET }}
+          AZURE_API_HOST: ${{ vars.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net' }}
+          BATCH_LIMIT: ${{ inputs.limit || '20' }}
+          MAX_PAGES: ${{ inputs.max_pages || '50' }}
+        run: |
+          set -euo pipefail
+          node scripts/run-watchlist-batch-monitor.mjs

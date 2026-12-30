@@ -34,7 +34,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
-- Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
+- Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:functions` / `npm run deploy:all` (API first, then hosting and functions). No bare `deploy` script.
 - There is **no** `npm test`. `test:security`/`test:cct`/`test:planning` do not exist (phantom-script hazard). `scripts/qa/verify-documented-scripts.mjs` fails on any `npm run <name>` cited in governance that `package.json` lacks.
 
 ## Entrypoints & boundaries

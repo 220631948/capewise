@@ -4,12 +4,14 @@
 # PURPOSE:
 #   Full-stack dual-cloud deployment orchestrator for CapeWise.
 #   Builds once, deploys Express API to Azure App Service,
-#   deploys SPA to Firebase Hosting, and runs comprehensive smoke tests.
+#   deploys SPA to Firebase Hosting, deploys Firebase Cloud Functions,
+#   and runs comprehensive smoke tests.
 #
 # RESPONSIBILITIES:
 #   - Build production assets once (Vite SPA + server.cjs)
 #   - Deploy backend to Azure App Service via ./scripts/deploy-azure.sh
 #   - Deploy frontend to Firebase Hosting via ./scripts/deploy-firebase.sh
+#   - Deploy Firebase Cloud Functions via ./scripts/deploy-functions.sh
 #   - Run full end-to-end smoke tests against production endpoints
 #
 # ARCHITECTURE ROLE:
@@ -23,6 +25,7 @@ echo "===================================================="
 echo "CAPEWISE FULL DUAL-CLOUD PRODUCTION DEPLOYMENT"
 echo "Target 1: Azure App Service (capewise-fd-dev-api)"
 echo "Target 2: Firebase Hosting (capewise-fd-dev.web.app)"
+echo "Target 3: Firebase Cloud Functions (capewise-fd-dev)"
 echo "Timestamp: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "===================================================="
 
@@ -38,8 +41,12 @@ echo "==> 2. Deploying Backend to Azure App Service..."
 echo "==> 3. Deploying Frontend to Firebase Hosting..."
 ./scripts/deploy-firebase.sh --no-build --skip-smoke
 
-# 4. Run unified smoke test gate
-echo "==> 4. Executing production deployment smoke test suite..."
+# 4. Deploy Firebase Cloud Functions
+echo "==> 4. Deploying Firebase Cloud Functions..."
+./scripts/deploy-functions.sh
+
+# 5. Run unified smoke test gate
+echo "==> 5. Executing production deployment smoke test suite..."
 sleep 5
 npx tsx scripts/smoke-test-deployment.ts
 

@@ -35,9 +35,9 @@ and marks `/assets/**` `public, max-age=31536000, immutable`.
 
 Deploy hosting with `npm run build` (Vite `^8.3.5`), then `firebase deploy --only hosting`.
 Releases are versioned; roll back from the Firebase console. Convenience wrappers live in
-`scripts/`: `npm run deploy:hosting`, `npm run deploy:azure`, `npm run deploy:all`.
+`scripts/`: `npm run deploy:hosting`, `npm run deploy:functions`, `npm run deploy:azure`, `npm run deploy:all`.
 
-Cloud Functions deploy separately with `--only functions` on runtime `nodejs24` and are
+Cloud Functions deploy separately with `--only functions` (or `npm run deploy:functions`) on runtime `nodejs24` and are
 independent of the Azure host. Deploying the Express API to Firebase App Hosting or Cloud
 Run is not planned: no Blaze billing upgrade.
 

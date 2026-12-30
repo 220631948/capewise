@@ -53,6 +53,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial implementation of scheduled spatial monitoring agents.
+ *   - 2026-12-30: Gated `scheduledSpatialMonitoringAgent` behind opt-in
+ *     `ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR=true` so only one scheduler polls
+ *     CoCT registers while Express batch monitoring is active.
  *
  * AI AGENT NOTES:
  *   - Never query `.where('tenantId', ...)` on `watchlists`; watchlists are `ownerUid`-scoped.
@@ -1040,6 +1043,42 @@ export async function runScheduledSpatialMonitoring(
   return summary;
 }
 
+export const ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV =
+  'ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR';
+
+export interface ScheduledTriggerOutcome {
+  skipped: boolean;
+  reason?: 'express_batch_scheduler_active';
+  summary?: MonitoringRunSummary;
+}
+
+export function isCloudFunctionSpatialMonitorEnabled(
+  env: Readonly<Record<string, string | undefined>> = process.env
+): boolean {
+  return env[ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV]?.trim().toLowerCase() === 'true';
+}
+
+export async function executeScheduledSpatialMonitoringTrigger(
+  deps: SpatialMonitoringDeps = {},
+  env: Readonly<Record<string, string | undefined>> = process.env
+): Promise<ScheduledTriggerOutcome> {
+  if (!isCloudFunctionSpatialMonitorEnabled(env)) {
+    console.info(
+      `Skipping scheduledSpatialMonitoringAgent: Express batch monitoring is the active scheduler (set ${ENABLE_CLOUD_FUNCTION_SPATIAL_MONITOR_ENV}=true to re-enable Cloud Function polling).`
+    );
+    return {
+      skipped: true,
+      reason: 'express_batch_scheduler_active',
+    };
+  }
+
+  const summary = await runScheduledSpatialMonitoring(deps);
+  return {
+    skipped: false,
+    summary,
+  };
+}
+
 export const scheduledSpatialMonitoringAgent = onSchedule(
   {
     schedule: 'every 6 hours',
@@ -1049,6 +1088,6 @@ export const scheduledSpatialMonitoringAgent = onSchedule(
     retryCount: 1,
   },
   async () => {
-    await runScheduledSpatialMonitoring();
+    await executeScheduledSpatialMonitoringTrigger();
   }
 );

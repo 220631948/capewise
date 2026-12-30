@@ -11,6 +11,8 @@
  *   - Probe Firebase Hosting production URL for valid SPA document delivery
  *   - Probe live Places API proxy on Azure with fixture mode to test full pipeline
  *   - Verify spatial safety guards (Null-Island and invalid radius rejection) on live API
+ *   - Probe POST /api/watchlists/monitor/batch without a secret and assert HTTP 401
+ *     (UNAUTHORIZED_SCHEDULER) rather than HTTP 503 (SCHEDULER_SECRET_UNCONFIGURED)
  *   - Output structured pass/fail metrics and exit with non-zero code on failure
  *
  * ARCHITECTURE ROLE:
@@ -18,7 +20,7 @@
  *   Run via `npx tsx scripts/smoke-test-deployment.ts`.
  *
  * KEY ELEMENTS:
- *   - probeEndpointWithRetry: Handles HTTP requests with exponential backoff
+ *   - probeWithRetry: Handles HTTP requests with exponential backoff
  *   - runSmokeTests: Main orchestrator executing all probes in sequence
  *
  * DEPENDENCIES:
@@ -30,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-13: Initial implementation for production deployment pipeline.
+ *   - 2026-12-30: Added unauthenticated POST /api/watchlists/monitor/batch probe
+ *     to confirm WATCHLIST_MONITOR_SECRET is provisioned on Azure App Service.
  *
  * AI AGENT NOTES:
  *   - Default API host is https://capewise-fd-dev-api.azurewebsites.net
@@ -73,6 +77,7 @@ async function probeWithRetry(
 ): Promise<ProbeResult> {
   let attempt = 0;
   let delay = initialDelayMs;
+  let lastResult: ProbeResult | null = null;
 
   while (attempt < maxRetries) {
     attempt++;
@@ -90,9 +95,11 @@ async function probeWithRetry(
         return { ok: true, status: response.status, durationMs, data };
       }
 
+      lastResult = { ok: false, status: response.status, durationMs, data };
+
       // If client error (4xx), return immediately without retrying unless 429
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-        return { ok: false, status: response.status, durationMs, data };
+        return lastResult;
       }
 
       console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
@@ -104,11 +111,13 @@ async function probeWithRetry(
       }
     }
 
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    delay = Math.min(delay * 1.5, 10000);
+    if (attempt < maxRetries) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 1.5, 10000);
+    }
   }
 
-  return { ok: false, status: 0, durationMs: 0, error: 'Max retries exhausted' };
+  return lastResult ?? { ok: false, status: 0, durationMs: 0, error: 'Max retries exhausted' };
 }
 
 async function runSmokeTests() {
@@ -223,8 +232,38 @@ async function runSmokeTests() {
     `got ${invalidRadiusRes.data?.code}`
   );
 
-  // --- 5. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
-  console.log('\n--- 5. Upstream Connector Contract Probes ---');
+  // --- 5. Watchlist Batch Monitor Scheduler Secret Probe ---
+  console.log('\n--- 5. Watchlist Batch Monitor Scheduler Readiness ---');
+  const batchMonitorUrl = `${AZURE_API_HOST}/api/watchlists/monitor/batch`;
+  const batchProbeRes = await probeWithRetry(
+    batchMonitorUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    },
+    2,
+    1000
+  );
+  const batchProbeCode = typeof batchProbeRes.data?.code === 'string' ? batchProbeRes.data.code : undefined;
+  assert(
+    batchProbeRes.status === 401,
+    `Unauthenticated POST /api/watchlists/monitor/batch returns HTTP 401 (scheduler secret configured)`,
+    batchProbeRes.status === 503
+      ? `got HTTP 503 (${batchProbeCode || 'SCHEDULER_SECRET_UNCONFIGURED'}) — WATCHLIST_MONITOR_SECRET is not configured on Azure App Service`
+      : `got HTTP ${batchProbeRes.status}${batchProbeCode ? ` (${batchProbeCode})` : ''}`
+  );
+  assert(
+    batchProbeCode === 'UNAUTHORIZED_SCHEDULER',
+    `Unauthenticated batch monitor probe error code is 'UNAUTHORIZED_SCHEDULER'`,
+    `got ${batchProbeCode ?? JSON.stringify(batchProbeRes.data)}`
+  );
+  console.log(`    Batch monitor probe response time: ${batchProbeRes.durationMs}ms`);
+
+  // --- 6. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
+  console.log('\n--- 6. Upstream Connector Contract Probes ---');
   const contractSummary = await runConnectorContractProbes();
   for (const outcome of contractSummary.outcomes) {
     if (outcome.status === 'skipped') {
