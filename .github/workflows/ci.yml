@@ -20,7 +20,7 @@
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
-#   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
+#   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes + responsive layout, reflow, and HUD non-overlap audit)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
@@ -76,6 +76,10 @@
 #     SHA-256-verified `./.github/actions/setup-gitleaks` composite action and
 #     `scripts/quality/security-gate.sh` (`--range` for PR/push commits, `--full` fallback) to
 #     eliminate GitHub REST API license-lookup rate-limit failures while keeping `--dir .` working-tree scanning.
+#   - 2026-12-30: expanded blocking `a11y-audit` job with `scripts/qa/responsive-layout-ci-audit.mjs`
+#     covering WCAG 1.4.10 Reflow (320x568), tablet (768x1024), compact desktop (1024x768),
+#     200% root font scaling (1280x800), `/app/map3d` redirect, 2D/3D HUD non-overlap &
+#     exclusivity, and route-mocked authenticated `/app/*` routes (`a11y-audit-out/responsive/summary.json`).
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -371,6 +375,9 @@ jobs:
 
       - name: Run Playwright + axe WCAG 2.2 AA audit across 14 public and guest routes
         run: node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+
+      - name: Run Playwright responsive layout, reflow, and HUD non-overlap audit
+        run: node scripts/qa/responsive-layout-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out/responsive
 
       - name: Upload per-route axe diagnostic JSON artifacts
         if: always()

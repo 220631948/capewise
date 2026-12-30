@@ -121,43 +121,43 @@ export const GuestMapTip: React.FC<GuestMapTipProps> = ({ className }) => {
       aria-label="Guest map getting started tip"
       data-overlay-id="guest-map-tip"
       className={cn(
-        'pointer-events-auto w-full sm:w-auto max-w-sm rounded-xl border border-surface-200 bg-surface-50/95 p-3.5 text-surface-900 shadow-lg backdrop-blur-md',
+        'pointer-events-auto w-full sm:w-auto max-w-sm rounded-xl border border-border-default bg-elevated/95 p-2.5 sm:p-3.5 text-fg-primary shadow-lg backdrop-blur-md',
         className,
       )}
     >
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600/10 text-primary-600 dark:text-primary-500">
+      <div className="flex items-start gap-2.5 sm:gap-3">
+        <div className="mt-0.5 hidden sm:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600/10 text-primary-600 dark:text-primary-500">
           <Compass className="h-4 w-4" aria-hidden="true" />
         </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <h2 className="text-xs font-semibold tracking-tight text-surface-900">
+        <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+          <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+            <h2 className="text-xs font-semibold tracking-tight text-fg-primary">
               Explore Cape Town parcels
             </h2>
             <button
               type="button"
               onClick={handleDismiss}
               aria-label="Dismiss map tip"
-              className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-surface-600 hover:bg-surface-100 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <p className="text-xs leading-relaxed text-surface-600">
+          <p className="text-xs leading-snug sm:leading-relaxed text-fg-secondary line-clamp-2 sm:line-clamp-none">
             Click any parcel for zoning and valuation details, use Omni-Search to jump to an erf or suburb, or create an account to save projects and watchlists.
           </p>
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-2 pt-0.5">
             <Link
               to="/sign-up"
               state={{ from: location }}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-3.5 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-2 sm:px-3.5 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Create account
             </Link>
             <button
               type="button"
               onClick={handleDismiss}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 px-3 text-xs font-semibold text-surface-700 hover:bg-surface-100 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-default bg-canvas px-2 sm:px-3 text-xs font-semibold text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Dismiss
             </button>

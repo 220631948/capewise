@@ -686,8 +686,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Quota Monitor (collapsible pill) */}
-      <div className="flex flex-col items-end gap-1">
+      {/* Quota Monitor (collapsible pill; yields on short mobile viewports <=620px tall) */}
+      <div className="flex flex-col items-end gap-1 [@media(max-height:620px)]:hidden">
         <button
           type="button"
           onClick={() => setQuotaExpanded(!quotaExpanded)}
@@ -750,8 +750,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Primary Vertical Control Stack */}
-      <div className="relative z-controls flex flex-col items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
+      {/* Primary Vertical Control Stack (viewport-height bounded to avoid top HUD collision) */}
+      <div className="relative z-controls flex flex-col items-center max-h-[calc(100dvh-22.5rem)] overflow-y-auto overscroll-contain rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"

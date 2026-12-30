@@ -193,7 +193,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       role="toolbar"
       aria-label="Spatial Action Bar"
       className={cn(
-        'relative inline-flex items-center gap-1 rounded-xl border border-border-default/70 bg-elevated/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
+        'relative inline-flex max-w-[calc(100vw-1rem)] items-center gap-0.5 sm:gap-1 rounded-xl border border-border-default/70 bg-elevated/85 p-1 sm:p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
         className
       )}
     >
@@ -204,8 +204,9 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             type="button"
             onClick={() => onSelectionModeChange(selectionMode === 'single' ? 'multi' : 'single')}
             aria-pressed={selectionMode !== 'single'}
+            aria-label={`Selection mode: ${getSelectLabel()}`}
             className={cn(
-              'inline-flex min-h-[44px] items-center gap-1.5 rounded-l-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-l-md px-2 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               selectionMode !== 'single'
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -214,7 +215,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             title={`Active selection: ${getSelectLabel()}`}
           >
             {getSelectIcon()}
-            <span>{getSelectLabel()}</span>
+            <span className="hidden sm:inline">{getSelectLabel()}</span>
           </button>
           <button
             type="button"
@@ -427,7 +428,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             aria-expanded={drawMenuOpen}
             aria-pressed={isDrawingActive}
             className={cn(
-              'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 sm:gap-1.5 rounded-md px-1.5 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               isDrawingActive
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -528,7 +529,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
           aria-pressed={isBufferActive}
           title={isBufferActive ? 'Close parametric buffer panel' : 'Open parametric buffer panel'}
           className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-2 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isBufferActive
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -548,7 +549,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
           aria-pressed={isMeasuring}
           title={isMeasuring ? 'Disable measurement mode' : 'Enable distance/area measurement'}
           className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-2 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isMeasuring
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -570,7 +571,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             title="Copy shareable map link"
             aria-label="Share map link"
             className={cn(
-              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-2 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               'text-primary-600 hover:bg-primary-500/10 hover:text-primary-700 dark:text-primary-400 dark:hover:bg-primary-500/20 dark:hover:text-primary-300'
             )}
