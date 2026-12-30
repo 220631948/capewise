@@ -41,7 +41,7 @@
  *   - Keep annotation targetType values aligned with what the map layer emits
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
@@ -53,6 +53,7 @@ import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export const AnnotationsPage = () => {
   useRouteMeta({ title: 'My Annotations — CapeWise GIS' });
@@ -70,20 +71,7 @@ export const AnnotationsPage = () => {
   };
 
   const visibleAnnotations = annotations.filter((a) => !isPendingDelete(`annotation:${a.id}`));
-
-  const handleDeleteAnnotation = (id: string) => {
-    const target = annotations.find((a) => a.id === id);
-    const title = target?.title || 'Untitled Annotation';
-    deferDelete({
-      key: `annotation:${id}`,
-      title: 'Annotation deleted',
-      description: `"${title}" has been removed.`,
-      undoAltText: 'Undo annotation deletion',
-      errorTitle: 'Failed to delete annotation',
-      errorDescriptionFallback: 'Failed to delete annotation.',
-      onCommit: () => deleteAnnotation(id),
-    });
-  };
+  const annotationsHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   // getProjectName must be declared before this filter: it is a `const`, so calling it
   // above its declaration throws a TDZ ReferenceError that unmounts AppLayout whenever
@@ -100,6 +88,31 @@ export const AnnotationsPage = () => {
 
     return matchesSearch;
   });
+
+  const filteredAnnotationIds = useMemo(
+    () => filteredAnnotations.map((a) => a.id),
+    [filteredAnnotations],
+  );
+  const { registerItemRef: registerAnnotationRef, focusAfterDelete: focusAfterAnnotationDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: filteredAnnotationIds,
+      fallbackRef: annotationsHeadingRef,
+    });
+
+  const handleDeleteAnnotation = (id: string) => {
+    const target = annotations.find((a) => a.id === id);
+    const title = target?.title || 'Untitled Annotation';
+    deferDelete({
+      key: `annotation:${id}`,
+      title: 'Annotation deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo annotation deletion',
+      errorTitle: 'Failed to delete annotation',
+      errorDescriptionFallback: 'Failed to delete annotation.',
+      onFocusAfterHide: () => focusAfterAnnotationDelete(id),
+      onCommit: () => deleteAnnotation(id),
+    });
+  };
 
   const { execute: handleUpdate, isPending: isSavingAnnotation } = useAsyncAction(
     async (data: any) => {
@@ -128,7 +141,11 @@ export const AnnotationsPage = () => {
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full relative">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1
+            ref={annotationsHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2 focus:outline-none"
+          >
             <MessageSquare className="h-6 w-6 text-surface-400" />
             My Annotations
           </h1>
@@ -210,6 +227,7 @@ export const AnnotationsPage = () => {
                 annotation={annotation} 
                 onEdit={setEditingAnnotation}
                 onDelete={handleDeleteAnnotation}
+                deleteButtonRef={registerAnnotationRef(annotation.id)}
                 onView={handleView}
                 projectName={getProjectName(annotation.projectId)}
                 headingAs="h2"

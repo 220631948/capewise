@@ -29,8 +29,12 @@
  *   - @/components/ui/Button
  *   - @/components/ui/ConfirmDialog
  *   - @/components/ui/useToast
+ *   - @/hooks/useListDeletionFocus
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Integrated ConfirmDialog revocation guard with
+ *     useListDeletionFocus (prepareDeleteFocus + onDialogCloseAutoFocus +
+ *     invitesHeadingRef fallback) after syncing with master (#1801).
  *   - 2026-12-28: Guarded invite revocation behind destructive ConfirmDialog
  *     with invite code, role, and email details plus post-close focus
  *     restoration (WCAG 2.2 SC 3.3.4 / G168).
@@ -42,7 +46,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   UserPlus, 
   Copy, 
@@ -58,6 +62,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { IconButton } from '@/components/ui/IconButton';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
@@ -89,8 +94,6 @@ export const TenantInviteManager: React.FC = () => {
   const [inviteToRevoke, setInviteToRevoke] = useState<TenantInviteItem | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const revokeTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const inviteTableContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Create form state
   const [role, setRole] = useState<'standard_user' | 'tenant_admin' | 'super_admin'>('standard_user');
@@ -124,11 +127,12 @@ export const TenantInviteManager: React.FC = () => {
 
       const data = await res.json();
       setInvites(data.invites || []);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error fetching invitations');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '';
+      setErrorMessage(message || 'Error fetching invitations');
       toast({
         title: 'Error loading invites',
-        description: err.message || 'Network error fetching invitations',
+        description: message || 'Network error fetching invitations',
         variant: 'destructive',
       });
     } finally {
@@ -149,7 +153,7 @@ export const TenantInviteManager: React.FC = () => {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Authentication required');
 
-      const payload: Record<string, any> = {
+      const payload: Record<string, unknown> = {
         role,
         maxUses: Number(maxUses),
         expiresInHours: Number(expiresInHours),
@@ -188,17 +192,40 @@ export const TenantInviteManager: React.FC = () => {
       setMaxUses(1);
       setRole('standard_user');
       await fetchInvites();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to create invite');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to create invite';
+      setErrorMessage(message);
       toast({
         title: 'Invite Creation Failed',
-        description: err.message,
+        description: message,
         variant: 'destructive'
       });
     } finally {
       setSubmitting(false);
     }
   };
+
+  const invitesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const activeInviteCodes = useMemo(
+    () =>
+      invites
+        .filter((inv) => {
+          const isExpired = new Date(inv.expiresAt).getTime() <= Date.now();
+          const isRevoked = !!inv.revokedAt;
+          const isExhausted = inv.usedCount >= inv.maxUses;
+          return inv.active && !isExpired && !isRevoked && !isExhausted;
+        })
+        .map((inv) => inv.code),
+    [invites],
+  );
+  const {
+    registerItemRef: registerInviteRef,
+    prepareDeleteFocus: prepareInviteRevokeFocus,
+    onDialogCloseAutoFocus: handleInviteDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: activeInviteCodes,
+    fallbackRef: invitesHeadingRef,
+  });
 
   const handleRevoke = async (code: string) => {
     setRevokingCode(code);
@@ -224,17 +251,12 @@ export const TenantInviteManager: React.FC = () => {
         variant: 'success'
       });
 
+      prepareInviteRevokeFocus(code);
       await fetchInvites();
-      if (
-        (!revokeTriggerRef.current || !revokeTriggerRef.current.isConnected) &&
-        (!document.activeElement || document.activeElement === document.body)
-      ) {
-        inviteTableContainerRef.current?.focus({ preventScroll: true });
-      }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: 'Revocation Failed',
-        description: err.message,
+        description: err instanceof Error ? err.message : 'Failed to revoke invite',
         variant: 'destructive'
       });
     } finally {
@@ -242,11 +264,11 @@ export const TenantInviteManager: React.FC = () => {
     }
   };
 
-  const handleConfirmRevoke = () => {
-    if (!inviteToRevoke) return;
+  const handleConfirmRevoke = async () => {
+    if (!inviteToRevoke || revokingCode !== null) return;
     const code = inviteToRevoke.code;
+    await handleRevoke(code);
     setInviteToRevoke(null);
-    void handleRevoke(code);
   };
 
   const handleCopy = async (code: string) => {
@@ -273,7 +295,7 @@ export const TenantInviteManager: React.FC = () => {
       {/* Top Banner / Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-4">
         <div>
-          <h2 className="text-xl font-bold text-surface-900 flex items-center gap-2">
+          <h2 ref={invitesHeadingRef} tabIndex={-1} className="text-xl font-bold text-surface-900 flex items-center gap-2 focus:outline-none">
             <Key className="w-5 h-5 text-primary-600" />
             Tenant Invitations & Multi-Seat Management
           </h2>
@@ -409,11 +431,7 @@ export const TenantInviteManager: React.FC = () => {
       </div>
 
       {/* Invites List Table */}
-      <div
-        ref={inviteTableContainerRef}
-        tabIndex={-1}
-        className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-      >
+      <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-surface-200 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
             <Users className="w-4 h-4 text-surface-500" />
@@ -525,6 +543,7 @@ export const TenantInviteManager: React.FC = () => {
                           />
                           {isActive && (
                             <IconButton
+                              ref={registerInviteRef(inv.code)}
                               type="button"
                               size="sm"
                               variant="ghost"
@@ -532,10 +551,7 @@ export const TenantInviteManager: React.FC = () => {
                               icon={Trash2}
                               label={`Revoke invitation ${inv.code}`}
                               title="Revoke invitation"
-                              onClick={(e) => {
-                                revokeTriggerRef.current = e.currentTarget;
-                                setInviteToRevoke(inv);
-                              }}
+                              onClick={() => setInviteToRevoke(inv)}
                               disabled={revokingCode === inv.code}
                               className="hover:bg-state-error/15 text-state-error"
                             />
@@ -554,7 +570,7 @@ export const TenantInviteManager: React.FC = () => {
       <ConfirmDialog
         open={inviteToRevoke !== null}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && revokingCode === null) {
             setInviteToRevoke(null);
           }
         }}
@@ -567,16 +583,10 @@ export const TenantInviteManager: React.FC = () => {
         }
         confirmText="Revoke"
         cancelText="Cancel"
+        isLoading={revokingCode !== null}
         onConfirm={handleConfirmRevoke}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const trigger = revokeTriggerRef.current;
-          if (trigger?.isConnected && !trigger.disabled) {
-            trigger.focus({ preventScroll: true });
-          } else {
-            inviteTableContainerRef.current?.focus({ preventScroll: true });
-          }
-        }}
+        onCloseAutoFocus={handleInviteDialogCloseAutoFocus}
+        fallbackFocusRef={invitesHeadingRef}
       />
     </div>
   );

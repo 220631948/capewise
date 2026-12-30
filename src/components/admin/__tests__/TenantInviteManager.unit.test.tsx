@@ -407,6 +407,38 @@ test('TenantInviteManager confirms revocation, sends DELETE, refreshes table, an
     const activeEl = dom.window.document.activeElement;
     assert.ok(activeEl, 'Document should have an activeElement after revocation');
     assert.notEqual(activeEl, dom.window.document.body, 'Focus must not fall back to document.body');
-    assert.equal(container.contains(activeEl), true, 'Focus should land on a connected fallback element inside TenantInviteManager');
+    assert.equal(container.contains(activeEl), true, 'Focus should land on a connected element inside TenantInviteManager');
+    assert.equal(
+      activeEl,
+      remainingRevokeButtons[0],
+      'useListDeletionFocus should move focus to the next active invite revoke button',
+    );
+
+    // Revoke the last remaining active invite and verify fallback focus moves to the section heading
+    await act(async () => {
+      remainingRevokeButtons[0].click();
+    });
+    await flushMicrotasks();
+
+    const secondDialog = dom.window.document.querySelector('[role="alertdialog"]');
+    assert.ok(secondDialog, 'ConfirmDialog should open for the last active invite');
+    const secondConfirmButton = (Array.from(secondDialog.querySelectorAll('button')) as HTMLButtonElement[]).find(
+      (btn) => btn.textContent?.trim() === 'Revoke',
+    );
+    assert.ok(secondConfirmButton, 'Expected Revoke confirm button for second invite');
+
+    await act(async () => {
+      secondConfirmButton.click();
+    });
+    await flushMicrotasks();
+
+    assert.equal(container.querySelectorAll('[data-testid="revoke-invite-btn"]').length, 0);
+    const heading = container.querySelector('h2');
+    assert.ok(heading, 'Expected TenantInviteManager section heading');
+    assert.equal(
+      dom.window.document.activeElement,
+      heading,
+      'useListDeletionFocus should fall back to the invites heading when no active invites remain',
+    );
   });
 });

@@ -50,7 +50,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from "../types";
-import { validateBbox } from "../planner/dagValidator";
+import { validateBbox } from "../planner/spatialValidation";
 import { buildCombinedSignal, readBoundedJson } from "./boundedFetch";
 
 export interface StacSentinelNdviInput {
@@ -159,7 +159,11 @@ export function createStacSentinelNdviTool(
         limit: 1,
       };
 
-      let scene: any = null;
+      let scene: {
+        id: string;
+        properties: { "eo:cloud_cover"?: number; datetime: string };
+        assets?: Record<string, { href?: string } | undefined>;
+      } | null = null;
       let resolvedEndpoint = STAC_ENDPOINTS[0];
       let succeeded = false;
       const errors: string[] = [];
