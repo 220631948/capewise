@@ -1249,7 +1249,7 @@ function parseShpBuffer(shpBytes: Uint8Array): Array<GeoJSON.Geometry | null> {
 function parseDbfBuffer(
   dbfBytes: Uint8Array,
   encoding = 'utf-8',
-): Array<Record<string, string | number | boolean | null>> {
+): Array<Record<string, string | number | boolean | null> | null> {
   if (dbfBytes.byteLength < 32) return [];
   const view = new DataView(dbfBytes.buffer, dbfBytes.byteOffset, dbfBytes.byteLength);
   const numRecords = view.getUint32(4, true);
@@ -1275,11 +1275,21 @@ function parseDbfBuffer(
     cursor += 32;
   }
 
-  const records: Array<Record<string, string | number | boolean | null>> = [];
+  const records: Array<Record<string, string | number | boolean | null> | null> = [];
   let recOffset = headerLength;
 
   for (let i = 0; i < numRecords && recOffset + recordLength <= dbfBytes.byteLength; i++) {
     const deletedFlag = dbfBytes[recOffset];
+    if (deletedFlag === 0x1a) {
+      break;
+    }
+    if (deletedFlag === 0x2a) {
+      // Preserve positional slot so subsequent DBF records stay aligned with .shp geometries.
+      records.push(null);
+      recOffset += recordLength;
+      continue;
+    }
+
     let fieldCursor = recOffset + 1;
     const row: Record<string, string | number | boolean | null> = {};
 
@@ -1303,9 +1313,7 @@ function parseDbfBuffer(
       }
     }
 
-    if (deletedFlag !== 0x2a) {
-      records.push(row);
-    }
+    records.push(row);
     recOffset += recordLength;
   }
 
