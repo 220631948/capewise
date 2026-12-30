@@ -30,6 +30,8 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added LegacyAuthRedirect (redirect-only wrapper around <Navigate>)
+ *     to NON_PAGE_COMPONENTS alongside IndexRedirect and AppIndexRedirect.
  *   - 2026-12-25: Updated minimum unique /app/* page component count from 42 to 41
  *     after /app/areas (AreaIndexPage) was consolidated into a redirect alias to /app/suburbs.
  *   - 2026-12-21: Created alongside authenticated useRouteMeta rollout.
@@ -62,6 +64,7 @@ const NON_PAGE_COMPONENTS = new Set([
   'Outlet',
   'IndexRedirect',
   'AppIndexRedirect',
+  'LegacyAuthRedirect',
   'Suspense',
 ]);
 

@@ -69,6 +69,7 @@ import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isInviteJoinReturnDestination } from '@/utils/returnPath';
 import {
   isPendingInviteJoinFlow,
   resolvePostAuthNavigation,
@@ -125,7 +126,9 @@ export const SignUpPage = () => {
     });
   }, [location.state, location.search, navigate]);
 
-  const isInviteClaimFlow = isPendingInviteJoinFlow(location.state?.from);
+  const isInviteClaimFlow =
+    isInviteJoinReturnDestination(location.state?.from) ||
+    isPendingInviteJoinFlow(location.state?.from);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
