@@ -62,7 +62,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
   {filteredCurated.length === 0 ? (
-    <div className="col-span-full py-12 text-center text-surface-400 font-mono text-xs">
+    <div className="col-span-full py-12 text-center text-fg-secondary font-mono text-xs">
       No datasets match your search criteria. Try a different search term or category.
     </div>
   ) : (
@@ -72,8 +72,8 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
         className={cn(
           'group p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] flex flex-col justify-between relative focus-within:ring-2 focus-within:ring-focus-ring',
           inspectingDataset?.id === item.id
-            ? 'bg-surface-800/90 border-primary-500 shadow-md ring-1 ring-primary-500/30'
-            : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'
+            ? 'bg-muted border-primary-500 shadow-md ring-1 ring-primary-500/30'
+            : 'bg-elevated border-border-default hover:border-border-control hover:bg-muted/70'
         )}
       >
         <div>
@@ -84,7 +84,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
                 style={{ backgroundColor: item.color }}
                 aria-hidden="true"
               />
-              <h3 className="font-bold text-sm text-white font-display group-hover:text-primary-400 transition-colors">
+              <h3 className="font-bold text-sm text-fg-primary font-display group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
                 <button
                   type="button"
                   onClick={() => handleInspect(item)}
@@ -94,12 +94,12 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
                 </button>
               </h3>
             </div>
-            <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+            <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-fg-secondary border border-border-default">
               {item.geometryType.toUpperCase()}
             </span>
           </div>
 
-          <p className="text-xs text-surface-400 line-clamp-2 mb-3">
+          <p className="text-xs text-fg-secondary line-clamp-2 mb-3">
             {item.description}
           </p>
 
@@ -107,12 +107,12 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             {item.tags.slice(0, 3).map(tag => (
               <span
                 key={tag}
-                className="text-[10px] font-mono text-surface-400 bg-surface-900 px-1.5 py-0.5 rounded border border-surface-800"
+                className="text-[10px] font-mono text-fg-secondary bg-muted px-1.5 py-0.5 rounded border border-border-default"
               >
                 #{tag}
               </span>
             ))}
-            <span className="text-[10px] font-mono text-surface-500 self-center">
+            <span className="text-[10px] font-mono text-fg-secondary self-center">
               • {item.recordCountEstimate}
             </span>
           </div>
@@ -120,9 +120,9 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
 
         {/* Card Action Toolbar */}
         <div
-          className="relative z-status pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
+          className="relative z-status pt-3 border-t border-border-default flex items-center justify-between gap-2"
         >
-          <span className="text-[10px] text-surface-500 truncate max-w-[150px]">
+          <span className="text-[10px] text-fg-secondary truncate max-w-[150px]">
             {item.attribution.split('—')[0]}
           </span>
           <div className="flex items-center gap-1.5">
@@ -133,7 +133,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
                   type="button"
                   onClick={() => handleAddToMap(item)}
                   disabled={activeActionId === item.id || isTable}
-                  className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   title={
                     isTable
                       ? 'Tabular dataset — open in Table workbench instead'
@@ -153,7 +153,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
               type="button"
               onClick={() => handleOpenSpreadsheet(item)}
               disabled={activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-surface-700 disabled:opacity-50"
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-default disabled:opacity-50"
               title="Open in Cadastre Spreadsheet Workbench"
             >
               <TableIcon className="w-3.5 h-3.5 text-state-success" />
