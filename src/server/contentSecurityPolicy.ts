@@ -28,6 +28,9 @@
  * CHANGE NOTES:
  *   - 2026-11-28: Extracted from server.ts so development can use Vite 8's
  *     html.cspNonce without weakening the production policy.
+ *   - 2026-12-30: Added five direct-fetch geospatial origins (esapqa.capetown.gov.za,
+ *     overpass-api.de, overpass.kumi.systems, earthquake.usgs.gov,
+ *     planetarycomputer.microsoft.com) to connect-src in parity with firebase.json.
  * ============================================================
  */
 
@@ -38,7 +41,7 @@ export const PRODUCTION_CONTENT_SECURITY_POLICY =
   "style-src-attr 'unsafe-inline'; " +
   "font-src 'self' data:; " +
   "img-src 'self' data: blob: https:; " +
-  "connect-src 'self' data: https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
+  "connect-src 'self' data: https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://esapqa.capetown.gov.za https://overpass-api.de https://overpass.kumi.systems https://earthquake.usgs.gov https://planetarycomputer.microsoft.com https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
   "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
   "worker-src 'self' blob:; " +
   "child-src 'self' blob:; " +

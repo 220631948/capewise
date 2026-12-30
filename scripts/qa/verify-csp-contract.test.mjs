@@ -39,13 +39,17 @@
  *     and applies contentSecurityPolicyForMode(), passes cspNonce to Vite in
  *     development, and contains no hardcoded 'unsafe-inline' in script-src or
  *     style-src.
+ *   - 2026-12-30: Added assertions for the five direct-fetch geospatial origins
+ *     (esapqa.capetown.gov.za, overpass-api.de, overpass.kumi.systems,
+ *     earthquake.usgs.gov, planetarycomputer.microsoft.com) and a client src/
+ *     scanner rejecting direct external fetch() hosts absent from connect-src.
  * ============================================================
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import {
   PRODUCTION_CONTENT_SECURITY_POLICY,
   contentSecurityPolicyForMode,
@@ -184,6 +188,11 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
     'https://*.open-meteo.com',
     'https://*.blob.core.windows.net',
     'https://basemaps.cartocdn.com',
+    'https://esapqa.capetown.gov.za',
+    'https://overpass-api.de',
+    'https://overpass.kumi.systems',
+    'https://earthquake.usgs.gov',
+    'https://planetarycomputer.microsoft.com',
   ]) {
     assert.ok(connect.has(origin), `connect-src is missing ${origin}`);
   }
@@ -192,6 +201,211 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
   assert.ok(
     !connect.has('https://demotiles.maplibre.org'),
     'connect-src must not allow https://demotiles.maplibre.org',
+  );
+});
+
+const SERVER_ONLY_SRC_DIRS = new Set([
+  'server',
+  'backend',
+  'agent-core',
+  'mcp',
+  'db',
+  '__tests__',
+]);
+
+// Server-only services located under src/services/ (imported only by server.ts / src/server/).
+const SERVER_ONLY_SRC_FILES = new Set([
+  'src/services/commercial/CommercialRecoveryEmailService.ts',
+  'src/services/commercial/PaymentGatewayService.ts',
+  'src/services/tenancy/InviteEmailService.ts',
+  'src/services/solar/pvgisAdapter.ts',
+  'src/services/urban/ValhallaNetworkProvider.ts',
+]);
+
+const IGNORED_NON_FETCH_ORIGINS = new Set([
+  'http://www.w3.org',
+  'http://localhost',
+  'http://127.0.0.1',
+]);
+
+function stripJsComments(source) {
+  return source.replace(
+    /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (match) => (match.startsWith('/') ? '' : match),
+  );
+}
+
+function collectClientSourceFiles(dir) {
+  const results = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (SERVER_ONLY_SRC_DIRS.has(entry.name)) continue;
+      results.push(...collectClientSourceFiles(fullPath));
+    } else if (
+      /\.(?:ts|tsx|js|mjs)$/.test(entry.name) &&
+      !/\.(?:test|spec)\./.test(entry.name)
+    ) {
+      const rel = relative(ROOT, fullPath).replace(/\\/g, '/');
+      if (!SERVER_ONLY_SRC_FILES.has(rel)) {
+        results.push({ fullPath, rel });
+      }
+    }
+  }
+  return results;
+}
+
+function normalizeOrigin(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function extractClientFetchOrigins(source) {
+  const cleaned = stripJsComments(source);
+  if (!/\b(?:fetch|fetchImpl)\s*\(/.test(cleaned)) {
+    return [];
+  }
+
+  const origins = new Set();
+
+  const recordOrigin = (rawUrl) => {
+    const origin = normalizeOrigin(rawUrl);
+    if (!origin) return;
+    const withoutPort = origin.replace(/:\d+$/, '');
+    if (IGNORED_NON_FETCH_ORIGINS.has(withoutPort)) return;
+    origins.add(origin);
+  };
+
+  // 1. Direct external URL literals passed to fetch(...) or fetchImpl(...)
+  for (const match of cleaned.matchAll(
+    /\b(?:fetch|fetchImpl)\s*\(\s*['"`](https?:\/\/[^'"`\s/$]+)/g,
+  )) {
+    recordOrigin(match[1]);
+  }
+
+  // 2. External URL constants/fields/arrays used by client fetch modules
+  //    (e.g. ODP_SPLIT_3_HPOZ_URL, OVERPASS_MIRRORS, stacEndpoint, fallbackEndpoint, url)
+  const declarationPattern =
+    /(?:(?:export\s+|private\s+|public\s+|protected\s+|static\s+|readonly\s+)*)(?:const|let|var|readonly)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(\[[\s\S]*?\]|['"`]https?:\/\/[^'"`\s]+['"`](?:\s*\+\s*['"`][^'"`]*['"`])*)/g;
+  for (const match of cleaned.matchAll(declarationPattern)) {
+    const identifier = match[1];
+    const rhs = match[2];
+    if (
+      /(?:documentation|website|return|canonical|origin|homepage|brand|docs|help)/i.test(
+        identifier,
+      )
+    ) {
+      continue;
+    }
+    if (!/(?:url|endpoint|mirror|host|feed|api)/i.test(identifier)) {
+      continue;
+    }
+    const escapedId = identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const usedForFetch = new RegExp(
+      `(?:\\b(?:fetch|fetchImpl)\\s*\\(\\s*(?:[\`'"][^'"\`]*\\$\\{)?(?:this\\.)?${escapedId}\\b|\\bof\\s+(?:this\\.)?${escapedId}\\b|(?:this\\.)?\\b${escapedId}\\.map\\s*\\(|\\?\\?\\s*(?:this\\.)?${escapedId}\\b|\\[[^\\]]*\\b(?:this\\.)?${escapedId}\\b[^\\]]*\\])`,
+    ).test(cleaned);
+    if (!usedForFetch) {
+      continue;
+    }
+    for (const urlMatch of rhs.matchAll(/['"`](https?:\/\/[^'"`\s/$]+)/g)) {
+      recordOrigin(urlMatch[1]);
+    }
+  }
+
+  // 3. Object-literal `url: 'https://...'` entries in files that fetch(layerConfig.url)
+  if (/\b(?:fetch|fetchImpl)\s*\(\s*[^)]*\.url\b/.test(cleaned)) {
+    for (const match of cleaned.matchAll(
+      /\burl\s*:\s*['"`](https?:\/\/[^'"`\s/$]+)/g,
+    )) {
+      recordOrigin(match[1]);
+    }
+  }
+
+  return [...origins];
+}
+
+function isOriginAllowedByConnectSrc(origin, connectSrcValues) {
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  for (const token of connectSrcValues) {
+    if (token === origin) {
+      return true;
+    }
+    const wildcardMatch = token.match(/^(https?):\/\/\*\.(.+)$/);
+    if (wildcardMatch) {
+      const [, scheme, suffix] = wildcardMatch;
+      if (
+        parsed.protocol === `${scheme}:` &&
+        parsed.hostname.endsWith(`.${suffix}`) &&
+        parsed.hostname.length > suffix.length + 1
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+test('client src/ files contain no direct external fetch() hosts absent from connect-src', () => {
+  const policy = directives(hostedPolicy());
+  const connectValues = policy.get('connect-src') ?? [];
+
+  // Sanity-check matcher semantics so regressions in the matcher itself are caught.
+  assert.equal(
+    isOriginAllowedByConnectSrc('https://esapqa.capetown.gov.za', connectValues),
+    true,
+  );
+  assert.equal(
+    isOriginAllowedByConnectSrc('https://sheets.googleapis.com', connectValues),
+    true,
+  );
+  assert.equal(
+    isOriginAllowedByConnectSrc('https://unlisted-geospatial-host.example.com', connectValues),
+    false,
+  );
+
+  const clientFiles = collectClientSourceFiles(resolve(ROOT, 'src'));
+  const missing = [];
+  const discoveredHosts = new Set();
+
+  for (const { fullPath, rel } of clientFiles) {
+    const source = readFileSync(fullPath, 'utf8');
+    const origins = extractClientFetchOrigins(source);
+    for (const origin of origins) {
+      discoveredHosts.add(origin);
+      if (!isOriginAllowedByConnectSrc(origin, connectValues)) {
+        missing.push(`${rel} -> ${origin}`);
+      }
+    }
+  }
+
+  // Confirm the scanner actually discovers the five geospatial origins.
+  for (const expected of [
+    'https://esapqa.capetown.gov.za',
+    'https://overpass-api.de',
+    'https://overpass.kumi.systems',
+    'https://earthquake.usgs.gov',
+    'https://planetarycomputer.microsoft.com',
+  ]) {
+    assert.ok(
+      discoveredHosts.has(expected),
+      `client fetch scanner failed to detect expected host ${expected}`,
+    );
+  }
+
+  assert.deepEqual(
+    missing,
+    [],
+    `Client src/ files fetch external hosts missing from connect-src:\n  ${missing.join('\n  ')}`,
   );
 });
 

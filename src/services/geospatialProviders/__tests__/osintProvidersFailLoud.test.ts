@@ -260,11 +260,18 @@ describe('OsmTransportProvider — strict transit classification, health probe, 
       { id: 4, lon: 18.4245, lat: -33.9245, tags: { leisure: 'park', name: 'Company Gardens' } },
     ];
 
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ elements: nonTransitElements }), {
+    globalThis.fetch = (async (_url, init) => {
+      const headers = new Headers(init?.headers);
+      assert.strictEqual(
+        headers.has('user-agent'),
+        false,
+        'Overpass transit query must not set forbidden browser User-Agent header',
+      );
+      return new Response(JSON.stringify({ elements: nonTransitElements }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
-      })) as typeof fetch;
+      });
+    }) as typeof fetch;
 
     const result = await provider.getPropertyTransitSummary(18.4241, -33.9249, 800);
 
@@ -311,6 +318,12 @@ describe('OsmTransportProvider — strict transit classification, health probe, 
     // All mirrors fail -> offline
     globalThis.fetch = (async (_url, init) => {
       assert.ok(init?.signal, 'Health probe must attach AbortSignal timeout');
+      const headers = new Headers(init?.headers);
+      assert.strictEqual(
+        headers.has('user-agent'),
+        false,
+        'Health probe must not set forbidden browser User-Agent header',
+      );
       throw new Error('network down');
     }) as typeof fetch;
     const offline = await provider.checkHealth();
