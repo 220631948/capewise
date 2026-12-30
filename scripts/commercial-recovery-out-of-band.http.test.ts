@@ -31,6 +31,9 @@
  *   HTTP requests -> local Express server -> gRPC Firestore mock + webhook receiver -> assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Switched live HTTP webhook receipt-email regression tests to offline
+ *     StripePaymentProvider HMAC-SHA256 verification after PayFast ITN hardening added
+ *     source IP allowlist and server-to-server /eng/query/validate confirmation.
  *   - 2026-12-24: Created to lock down out-of-band commercial recovery delivery.
  * ============================================================
  */
@@ -110,12 +113,16 @@ function fromFirestoreFields(fields: Record<string, any> | undefined): Record<st
   return out;
 }
 
-function buildPayFastSignature(params: Record<string, string>, itnSalt: string): string {
-  const paramString =
-    Object.keys(params)
-      .map((k) => `${k}=${encodeURIComponent(params[k]).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(itnSalt).replace(/%20/g, '+')}`;
-  return crypto.createHash('md5').update(paramString).digest('hex');
+function buildStripeWebhookSignature(
+  payload: Record<string, string>,
+  hmacKey: string
+): string {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const digest = crypto
+    .createHmac('sha256', hmacKey)
+    .update(`${timestamp}.${JSON.stringify(payload)}`)
+    .digest('hex');
+  return `t=${timestamp},v1=${digest}`;
 }
 
 async function startMockAzureBlobServer() {
@@ -1030,16 +1037,15 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const firestoreMock = await startMockFirestoreGrpcServer();
     const webhook = await startWebhookReceiver();
     const blobStub = await startMockAzureBlobServer();
-    const itnSalt = 'test_payfast_itn_salt_receipt_regression';
+    const webhookHmacKey = 'local-test-webhook-hmac-receipt';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
       OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
       ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
-      PAYFAST_MERCHANT_ID: '10000100',
-      PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-      PAYFAST_PASSPHRASE: itnSalt,
+      STRIPE_SECRET_KEY: 'local-test-provider-key',
+      STRIPE_WEBHOOK_SECRET: webhookHmacKey,
       AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
       AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
@@ -1055,12 +1061,15 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'Claremont',
         custom_str3: 'TIER_1_FACTUAL',
       };
-      const signature = buildPayFastSignature(itnPayload, itnSalt);
+      const stripeSignature = buildStripeWebhookSignature(itnPayload, webhookHmacKey);
 
       const firstResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...itnPayload, signature }),
+        headers: {
+          'Content-Type': 'application/json',
+          'stripe-signature': stripeSignature,
+        },
+        body: JSON.stringify(itnPayload),
       });
       const firstText = await firstResp.text();
       assert.equal(firstResp.status, 200, `Expected 200, got ${firstResp.status}: ${firstText}`);
@@ -1093,8 +1102,11 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       // Replay with same pspReference returns alreadyProcessed=true and sends zero extra emails
       const replayResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...itnPayload, signature }),
+        headers: {
+          'Content-Type': 'application/json',
+          'stripe-signature': stripeSignature,
+        },
+        body: JSON.stringify(itnPayload),
       });
       assert.equal(replayResp.status, 200);
       const replayBody = (await replayResp.json()) as Record<string, unknown>;
@@ -1112,16 +1124,15 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const firestoreMock = await startMockFirestoreGrpcServer();
     const failingWebhook = await startWebhookReceiver({ failStatus: 502 });
     const blobStub = await startMockAzureBlobServer();
-    const itnSalt = 'test_payfast_itn_salt_fallback_regression';
+    const webhookHmacKey = 'local-test-webhook-hmac-fallback';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
       OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
       ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
-      PAYFAST_MERCHANT_ID: '10000100',
-      PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-      PAYFAST_PASSPHRASE: itnSalt,
+      STRIPE_SECRET_KEY: 'local-test-provider-key',
+      STRIPE_WEBHOOK_SECRET: webhookHmacKey,
       AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
       AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
@@ -1137,12 +1148,15 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'Camps Bay',
         custom_str3: 'TIER_2_FEASIBILITY',
       };
-      const signature = buildPayFastSignature(itnPayload, itnSalt);
+      const stripeSignature = buildStripeWebhookSignature(itnPayload, webhookHmacKey);
 
       const resp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...itnPayload, signature }),
+        headers: {
+          'Content-Type': 'application/json',
+          'stripe-signature': stripeSignature,
+        },
+        body: JSON.stringify(itnPayload),
       });
       assert.equal(resp.status, 200, 'failed email must never fail HTTP 200 webhook ack');
 
@@ -1169,16 +1183,15 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
   test('dispatches one idempotent receipt email on single-parcel POST /api/billing/webhook', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
     const webhook = await startWebhookReceiver();
-    const itnSalt = 'test_payfast_itn_salt_billing_webhook';
+    const webhookHmacKey = 'local-test-webhook-hmac-billing';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
       OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
       ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
-      PAYFAST_MERCHANT_ID: '10000100',
-      PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-      PAYFAST_PASSPHRASE: itnSalt,
+      STRIPE_SECRET_KEY: 'local-test-provider-key',
+      STRIPE_WEBHOOK_SECRET: webhookHmacKey,
     });
 
     try {
@@ -1193,12 +1206,15 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'C01600070005544300000',
         custom_str3: 'TIER_1_FACTUAL',
       };
-      const signature = buildPayFastSignature(itnPayload, itnSalt);
+      const stripeSignature = buildStripeWebhookSignature(itnPayload, webhookHmacKey);
 
       const firstResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...itnPayload, signature }),
+        headers: {
+          'Content-Type': 'application/json',
+          'stripe-signature': stripeSignature,
+        },
+        body: JSON.stringify(itnPayload),
       });
       assert.equal(firstResp.status, 200);
       const firstBody = (await firstResp.json()) as Record<string, unknown>;
@@ -1212,8 +1228,11 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
 
       const replayResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...itnPayload, signature }),
+        headers: {
+          'Content-Type': 'application/json',
+          'stripe-signature': stripeSignature,
+        },
+        body: JSON.stringify(itnPayload),
       });
       assert.equal(replayResp.status, 200);
       const replayBody = (await replayResp.json()) as Record<string, unknown>;
