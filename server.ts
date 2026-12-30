@@ -637,6 +637,7 @@ import {
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
 import {
+  createCheckUserExistsHandler,
   createForcePasswordResetHandler,
   createImpersonateHandler,
   createStopImpersonationHandler,
@@ -9380,60 +9381,13 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { targetUid } = req.body;
-    if (!targetUid) {
-      return res.status(400).json({ error: "Missing targetUid or authorization header" });
-    }
-    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-    try {
-      const {
-        role,
-        tenantId: requesterTenantId,
-        isSuperAdmin: isSuper,
-      } = (req as AuthedRequest).auth.identity;
-      const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
-
-      // Tenant admins are permitted here, but only for accounts inside their own
-      // tenant (enforced below). Guarding on super-admin only would make the
-      // tenant-scoping block below unreachable dead code.
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Only administrators can perform user pre-flight checks." });
-      }
-
-      // Auto-provisioning mints new Auth accounts, so it stays super-admin only.
-      // A tenant admin may only pre-flight accounts that already exist; otherwise
-      // the tenant scoping below could be side-stepped by creating a new account.
-      let targetUser = null;
-      if (isSuper) {
-        targetUser = await verifyOrProvisionUser(targetUid);
-      } else {
-        try {
-          targetUser = await getAdminAuth()!.getUser(targetUid);
-        } catch (err) {
-          if (err?.code !== 'auth/user-not-found') throw err;
-        }
-      }
-
-      if (!targetUser) {
-        return res.json({ exists: false });
-      }
-
-      if (isTenantAdmin) {
-        const targetClaims = targetUser.customClaims || {};
-        const targetTenantId = targetClaims.tenantId;
-        if (!requesterTenantId || requesterTenantId !== targetTenantId) {
-          return res.status(403).json({ error: "Cannot query a user from a different tenant" });
-        }
-      }
-
-      return res.json({ exists: true, uid: targetUser.uid });
-    } catch (err) {
-      console.error("[CHECK_USER_EXISTS_ERROR]", err);
-      sendSafeError(res, err);
-    }
+  const checkUserExistsHandler = createCheckUserExistsHandler({
+    isInitialized: () => Boolean(getAdminApp()),
+    verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
+    getUser: (uid) => getAdminAuth()!.getUser(uid),
   });
+
+  app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), checkUserExistsHandler);
 
   const impersonateHandler = createImpersonateHandler({
     isInitialized: () => Boolean(getAdminApp() && getDb()),

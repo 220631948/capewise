@@ -863,3 +863,218 @@ describe('CWE-863 — POST /api/add-member enforces target privilege and tenant 
   });
 });
 
+// ---------------------------------------------------------------------------
+// 2026-12-29 pass (CWE-203): POST /api/auth/check-user-exists must return
+// uniform HTTP 200 { exists: false } for non-existent and cross-tenant UIDs.
+// ---------------------------------------------------------------------------
+describe('CWE-203 — POST /api/auth/check-user-exists returns uniform not-found for cross-tenant UIDs', () => {
+  it('returns identical HTTP 200 { exists: false } for missing and cross-tenant UIDs while preserving same-tenant, super_admin, and regular-user behavior', async () => {
+    const expressModule = await import('express');
+    const express = expressModule.default;
+    const http = await import('node:http');
+    const { createRequireAuth } = await import('../src/server/authGuard');
+    const { createCheckUserExistsHandler } = await import('../src/server/routes/adminTargetHandlers');
+
+    const users: Record<
+      string,
+      { uid: string; email: string; customClaims: Record<string, unknown> }
+    > = {
+      'tenant-alpha-admin': {
+        uid: 'tenant-alpha-admin',
+        email: 'admin@alpha.test',
+        customClaims: { role: 'tenant_admin', tenantId: 'tenant_alpha' },
+      },
+      'tenant-alpha-owner': {
+        uid: 'tenant-alpha-owner',
+        email: 'owner@alpha.test',
+        customClaims: { role: 'owner', tenantId: 'tenant_alpha' },
+      },
+      'tenant-alpha-missing-tid-admin': {
+        uid: 'tenant-alpha-missing-tid-admin',
+        email: 'notenant@alpha.test',
+        customClaims: { role: 'tenant_admin', tenantId: '' },
+      },
+      'user-alpha-uid': {
+        uid: 'user-alpha-uid',
+        email: 'member@alpha.test',
+        customClaims: { role: 'standard_user', tenantId: 'tenant_alpha' },
+      },
+      'user-beta-uid': {
+        uid: 'user-beta-uid',
+        email: 'member@beta.test',
+        customClaims: { role: 'standard_user', tenantId: 'tenant_beta' },
+      },
+      'user-unassigned-uid': {
+        uid: 'user-unassigned-uid',
+        email: 'orphan@platform.test',
+        customClaims: { role: 'standard_user' },
+      },
+      'super-admin-uid': {
+        uid: 'super-admin-uid',
+        email: 'super@platform.test',
+        customClaims: { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+      'dual-claim-super-uid': {
+        uid: 'dual-claim-super-uid',
+        email: 'dualsuper@platform.test',
+        customClaims: { role: 'tenant_admin', tenantId: 'tenant_alpha', isSuperAdmin: true },
+      },
+    };
+
+    const lookupCalls: Array<{ method: 'getUser' | 'verifyOrProvisionUser'; uid: string }> = [];
+
+    const authDeps = {
+      verifyToken: async (token: string) => {
+        const user = users[token];
+        if (!user) throw new Error('invalid token');
+        return { uid: user.uid, email: user.email } as any;
+      },
+      resolveIdentity: async (decoded: any) => {
+        const user = users[decoded.uid];
+        const claims = user?.customClaims ?? {};
+        const rawRole = typeof claims.role === 'string' ? claims.role : null;
+        const normalized = rawRole === 'superadmin' ? 'super_admin' : rawRole;
+        const isSuperAdmin =
+          claims.isSuperAdmin === true || normalized === 'super_admin';
+        return {
+          uid: decoded.uid,
+          email: decoded.email ?? null,
+          role: normalized,
+          tenantId: typeof claims.tenantId === 'string' ? claims.tenantId : null,
+          isSuperAdmin,
+        };
+      },
+    };
+
+    const checkUserExistsHandler = createCheckUserExistsHandler({
+      isInitialized: () => true,
+      verifyOrProvisionUser: async (targetUid) => {
+        lookupCalls.push({ method: 'verifyOrProvisionUser', uid: targetUid });
+        if (users[targetUid]) return users[targetUid];
+        if (targetUid === 'provisionable-uid') {
+          return {
+            uid: 'provisionable-uid',
+            email: 'provisioned@platform.test',
+            customClaims: { role: 'standard_user', tenantId: 'tenant_beta' },
+          };
+        }
+        return null;
+      },
+      getUser: async (uid) => {
+        lookupCalls.push({ method: 'getUser', uid });
+        const user = users[uid];
+        if (!user) {
+          const err = new Error('User not found') as Error & { code: string };
+          err.code = 'auth/user-not-found';
+          throw err;
+        }
+        return user;
+      },
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.post('/api/auth/check-user-exists', createRequireAuth(authDeps), checkUserExistsHandler);
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+
+    const postCheck = (token: string, body: Record<string, unknown>) =>
+      new Promise<{ status: number; rawBody: string; body: any }>((resolve, reject) => {
+        const payload = JSON.stringify(body);
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path: '/api/auth/check-user-exists',
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': Buffer.byteLength(payload),
+              Authorization: `Bearer ${token}`,
+            },
+          },
+          (res) => {
+            let data = '';
+            res.on('data', (chunk) => {
+              data += chunk;
+            });
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode ?? 0,
+                rawBody: data,
+                body: data ? JSON.parse(data) : {},
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        req.write(payload);
+        req.end();
+      });
+
+    try {
+      // 1. tenant_admin and owner receive byte-identical HTTP 200 {"exists":false}
+      //    for missing, cross-tenant, and unassigned UIDs, and { exists: true, uid }
+      //    for same-tenant UIDs.
+      for (const caller of ['tenant-alpha-admin', 'tenant-alpha-owner']) {
+        const missing = await postCheck(caller, { targetUid: 'nonexistent_uid_000' });
+        const crossTenant = await postCheck(caller, { targetUid: 'user-beta-uid' });
+        const unassigned = await postCheck(caller, { targetUid: 'user-unassigned-uid' });
+
+        assert.equal(missing.status, 200);
+        assert.deepEqual(missing.body, { exists: false });
+        assert.equal(crossTenant.status, missing.status);
+        assert.equal(crossTenant.rawBody, missing.rawBody);
+        assert.equal(unassigned.status, missing.status);
+        assert.equal(unassigned.rawBody, missing.rawBody);
+
+        const sameTenant = await postCheck(caller, { targetUid: 'user-alpha-uid' });
+        assert.equal(sameTenant.status, 200);
+        assert.deepEqual(sameTenant.body, { exists: true, uid: 'user-alpha-uid' });
+      }
+
+      // 2. Fail closed when requesterTenantId is missing/empty
+      const noTenantCaller = await postCheck('tenant-alpha-missing-tid-admin', {
+        targetUid: 'user-alpha-uid',
+      });
+      assert.equal(noTenantCaller.status, 200);
+      assert.deepEqual(noTenantCaller.body, { exists: false });
+
+      // 3. super_admin (and dual-claim super_admin with role: 'tenant_admin')
+      //    continues to resolve cross-tenant accounts and auto-provision
+      for (const superCaller of ['super-admin-uid', 'dual-claim-super-uid']) {
+        const crossTenantRes = await postCheck(superCaller, { targetUid: 'user-beta-uid' });
+        assert.equal(crossTenantRes.status, 200);
+        assert.deepEqual(crossTenantRes.body, { exists: true, uid: 'user-beta-uid' });
+
+        const provisionedRes = await postCheck(superCaller, { targetUid: 'provisionable-uid' });
+        assert.equal(provisionedRes.status, 200);
+        assert.deepEqual(provisionedRes.body, { exists: true, uid: 'provisionable-uid' });
+      }
+
+      // 4. Regular standard_user receives HTTP 403 before any Auth lookup runs
+      const callsBeforeStandardUser = lookupCalls.length;
+      const regularRes = await postCheck('user-alpha-uid', { targetUid: 'user-beta-uid' });
+      assert.equal(regularRes.status, 403);
+      assert.match(regularRes.body.error, /Only administrators/i);
+      assert.equal(
+        lookupCalls.length,
+        callsBeforeStandardUser,
+        'regular user must be rejected before getUser or verifyOrProvisionUser runs'
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('server.ts wires /api/auth/check-user-exists through createCheckUserExistsHandler', () => {
+    const src = readRepoFile('server.ts');
+    assert.match(src, /createCheckUserExistsHandler/);
+    assert.match(src, /app\.post\('\/api\/auth\/check-user-exists',\s*impersonateLimiter,\s*requireAuth\(\),\s*checkUserExistsHandler\)/);
+  });
+});
+
+

@@ -3,22 +3,26 @@
  * FILE: src/server/routes/adminTargetHandlers.ts
  * PURPOSE:
  *   Dependency-injected Express handlers for admin operations that target
- *   another user account (user impersonation and forced password reset).
+ *   another user account (user pre-flight existence check, user impersonation,
+ *   and forced password reset).
  *
  * RESPONSIBILITIES:
  *   - Enforce tenant scoping (non-empty matching tenantId) for non-super-admin callers
+ *   - Return uniform HTTP 200 { exists: false } for non-existent and cross-tenant
+ *     UIDs in check-user-exists to prevent cross-tenant account enumeration (CWE-203)
  *   - Enforce target privilege checks via evaluateAdminTargetAccess so non-super-admin
  *     callers cannot impersonate or reset passwords of super_admin or higher-privilege accounts
  *   - Keep side effects (impersonation logs, custom tokens, refresh token revocation,
  *     password reset links) strictly gated behind target authorization
  *
  * ARCHITECTURE ROLE:
- *   Consumed by server.ts for POST /api/impersonate, POST /api/auth/impersonate,
- *   and POST /api/admin/force-password-reset. Pure dependency injection allows
- *   HTTP regression tests in scripts/security-regression.test.ts to exercise the
- *   exact production handlers without live Firebase credentials.
+ *   Consumed by server.ts for POST /api/auth/check-user-exists, POST /api/impersonate,
+ *   POST /api/auth/impersonate, and POST /api/admin/force-password-reset. Pure dependency
+ *   injection allows HTTP regression tests in scripts/security-regression.test.ts to
+ *   exercise the exact production handlers without live Firebase credentials.
  *
  * KEY ELEMENTS:
+ *   - createCheckUserExistsHandler(deps)
  *   - createImpersonateHandler(deps)
  *   - createForcePasswordResetHandler(deps)
  *
@@ -30,11 +34,13 @@
  * DATA FLOW:
  *   Input: Authenticated Express request with targetUid or uid in req.body
  *   Output: 400 on missing target, 403 on unauthorized role/tenant/privilege,
- *           404 on missing user (impersonate), 200 with customToken or resetLink on allow
+ *           404 on missing user (impersonate), 200 with exists/uid, viewAsToken, or resetLink
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Created to enforce target-privilege checks in impersonateHandler
  *     and POST /api/admin/force-password-reset (CWE-269 privilege escalation fix).
+ *   - 2026-12-29: Added createCheckUserExistsHandler returning uniform HTTP 200
+ *     { exists: false } for missing and cross-tenant UIDs (CWE-203 fix).
  *
  * AI AGENT NOTES:
  *   - Never bypass evaluateAdminTargetAccess for non-super-admin callers.
@@ -105,6 +111,12 @@ export interface ForcePasswordResetHandlerDeps {
   getUser: (uid: string) => Promise<TargetUserRecord>;
   revokeRefreshTokens: (uid: string) => Promise<void>;
   generatePasswordResetLink: (email: string) => Promise<string>;
+}
+
+export interface CheckUserExistsHandlerDeps {
+  isInitialized: () => boolean;
+  verifyOrProvisionUser: (targetUid: string) => Promise<TargetUserRecord | null>;
+  getUser: (uid: string) => Promise<TargetUserRecord>;
 }
 
 const MAX_JUSTIFICATION_LENGTH = 500;
@@ -419,6 +431,79 @@ export function createForcePasswordResetHandler(
       });
     } catch (err: unknown) {
       console.error('Password Reset Error', err);
+      sendSafeError(res, err);
+    }
+  };
+}
+
+export function createCheckUserExistsHandler(
+  deps: CheckUserExistsHandlerDeps
+): RequestHandler {
+  return async (req: Request, res: Response) => {
+    if (!deps.isInitialized()) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+    const { targetUid } = (req.body ?? {}) as { targetUid?: unknown };
+    if (typeof targetUid !== 'string' || !targetUid) {
+      return res.status(400).json({ error: 'Missing targetUid or authorization header' });
+    }
+
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+    try {
+      const {
+        role,
+        tenantId: requesterTenantId,
+        isSuperAdmin: isSuper,
+      } = (req as AuthedRequest).auth.identity;
+      const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
+
+      // Tenant admins are permitted here, but only for accounts inside their own
+      // tenant (enforced below). Guarding on super-admin only would make the
+      // tenant-scoping block below unreachable dead code.
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({ error: 'Only administrators can perform user pre-flight checks.' });
+      }
+
+      // Auto-provisioning mints new Auth accounts, so it stays super-admin only.
+      // A tenant admin may only pre-flight accounts that already exist; otherwise
+      // the tenant scoping below could be side-stepped by creating a new account.
+      let targetUser: TargetUserRecord | null = null;
+      if (isSuper) {
+        targetUser = await deps.verifyOrProvisionUser(targetUid);
+      } else {
+        try {
+          targetUser = await deps.getUser(targetUid);
+        } catch (err: unknown) {
+          const code = (err as { code?: unknown } | null)?.code;
+          if (code !== 'auth/user-not-found') throw err;
+        }
+      }
+
+      if (!targetUser) {
+        return res.json({ exists: false });
+      }
+
+      // Return the exact same HTTP 200 { exists: false } response for cross-tenant
+      // and missing-tenant callers so tenant admins cannot enumerate UIDs outside
+      // their own tenant (CWE-203).
+      if (!isSuper && isTenantAdmin) {
+        const targetClaims = targetUser.customClaims || {};
+        const targetTenantId =
+          typeof targetClaims.tenantId === 'string' && targetClaims.tenantId.trim()
+            ? targetClaims.tenantId.trim()
+            : null;
+        const normalizedRequesterTenantId =
+          typeof requesterTenantId === 'string' && requesterTenantId.trim()
+            ? requesterTenantId.trim()
+            : null;
+        if (!normalizedRequesterTenantId || normalizedRequesterTenantId !== targetTenantId) {
+          return res.json({ exists: false });
+        }
+      }
+
+      return res.json({ exists: true, uid: targetUser.uid });
+    } catch (err: unknown) {
+      console.error('[CHECK_USER_EXISTS_ERROR]', err);
       sendSafeError(res, err);
     }
   };
