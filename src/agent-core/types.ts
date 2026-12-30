@@ -94,6 +94,9 @@ export type AgentIntent =
   | 'spectral_vegetation'
   | 'parcel_due_diligence'
   | 'bylaw_rag_inquiry'
+  | 'development_charges_estimate'
+  | 'permitwise_prescreen'
+  | 'parcel_potential_score'
   | 'unknown';
 
 export type AgentBadge =

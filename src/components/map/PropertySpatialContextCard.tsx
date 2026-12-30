@@ -72,7 +72,9 @@ import {
   Wind,
   Trees,
   Info,
-  Satellite
+  Satellite,
+  Shield,
+  TrendingUp
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -253,8 +255,22 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
   const eo = dossier?.environmentalContext?.earthObservation;
+  const nearestFireStation = dossier?.environmentalContext?.nearestFireStation ?? null;
+  const seasonalSpectralDelta = dossier?.environmentalContext?.seasonalSpectralDelta ?? null;
   const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
+
+  const formatSignedDelta = (value: number | null): string => {
+    if (value === null || !Number.isFinite(value)) return 'N/A';
+    return `${value >= 0 ? '+' : ''}${value.toFixed(3)}`;
+  };
+
+  const formatFireDistance = (meters: number): string => {
+    if (meters >= 1000) {
+      return `${(meters / 1000).toFixed(2)} km`;
+    }
+    return `${Math.round(meters)} m`;
+  };
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -644,6 +660,99 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           ) : (
             <div className="text-[10px] text-surface-400 italic py-1">
               {isLoading ? 'Querying STAC Sentinel-2 catalog…' : 'Earth observation feed idle'}
+            </div>
+          )}
+        </Card>
+
+        {/* 6. Nearest Fire Station (CoCT ODP) */}
+        <Card
+          data-testid="spatial-card-fire-station"
+          className="p-3 bg-elevated border border-border-default space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-layer-risk">
+              <Shield className="w-4 h-4 shrink-0" aria-hidden />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-fg-primary">
+                Nearest Fire Station (CoCT)
+              </span>
+            </div>
+            {nearestFireStation?.status === 'available' &&
+              nearestFireStation.distanceMeters !== null && (
+                <span className="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-state-info/15 text-state-info">
+                  {formatFireDistance(nearestFireStation.distanceMeters)}
+                </span>
+              )}
+          </div>
+
+          {nearestFireStation?.status === 'available' &&
+          nearestFireStation.distanceMeters !== null ? (
+            <div className="space-y-1 text-[11px]">
+              <p className="font-semibold text-fg-primary truncate" title={nearestFireStation.name ?? undefined}>
+                {nearestFireStation.name || 'City of Cape Town Fire Station'}
+              </p>
+              <div className="text-[10px] text-fg-secondary">
+                {nearestFireStation.dataset} · {nearestFireStation.source}
+              </div>
+            </div>
+          ) : (
+            <div className="text-[10px] text-fg-secondary italic py-1">
+              {isLoading
+                ? 'Locating nearest CoCT fire station…'
+                : `Nearest fire station unavailable${nearestFireStation?.unavailableReason ? ` (${nearestFireStation.unavailableReason})` : ' — server dossier enrichment required'}`}
+            </div>
+          )}
+        </Card>
+
+        {/* 7. Seasonal Spectral Delta (Sentinel-2) */}
+        <Card
+          data-testid="spatial-card-spectral-delta"
+          className="p-3 bg-elevated border border-border-default space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-layer-environment">
+              <TrendingUp className="w-4 h-4 shrink-0" aria-hidden />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-fg-primary">
+                Seasonal Spectral Delta
+              </span>
+            </div>
+            {seasonalSpectralDelta?.status === 'measured' && (
+              <Badge variant="outline" className="text-caption px-1.5 py-0 uppercase">
+                Measured
+              </Badge>
+            )}
+          </div>
+
+          {seasonalSpectralDelta?.status === 'measured' ? (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-3 gap-1.5 text-center font-mono">
+                <div className="p-1.5 rounded bg-muted border border-border-default">
+                  <div className="text-caption uppercase text-fg-secondary">Δ NDVI</div>
+                  <div className="text-[11px] font-bold text-fg-primary">
+                    {formatSignedDelta(seasonalSpectralDelta.ndviDelta)}
+                  </div>
+                </div>
+                <div className="p-1.5 rounded bg-muted border border-border-default">
+                  <div className="text-caption uppercase text-fg-secondary">Δ NDWI</div>
+                  <div className="text-[11px] font-bold text-fg-primary">
+                    {formatSignedDelta(seasonalSpectralDelta.ndwiDelta)}
+                  </div>
+                </div>
+                <div className="p-1.5 rounded bg-muted border border-border-default">
+                  <div className="text-caption uppercase text-fg-secondary">Δ NBR</div>
+                  <div className="text-[11px] font-bold text-fg-primary">
+                    {formatSignedDelta(seasonalSpectralDelta.nbrDelta)}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[10px] text-fg-secondary">
+                {seasonalSpectralDelta.priorSceneDate ?? 'Prior'} → {seasonalSpectralDelta.recentSceneDate ?? 'Recent'}
+              </div>
+            </div>
+          ) : (
+            <div className="text-[10px] text-fg-secondary italic py-1">
+              {isLoading
+                ? 'Computing seasonal Sentinel-2 spectral deltas…'
+                : `Seasonal spectral delta unavailable${seasonalSpectralDelta?.unavailableReason ? ` (${seasonalSpectralDelta.unavailableReason})` : ' — server Sentinel-2 enrichment required'}`}
             </div>
           )}
         </Card>

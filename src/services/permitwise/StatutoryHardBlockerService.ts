@@ -191,7 +191,9 @@ export class StatutoryHardBlockerService {
         (context?.isStructureAge60Plus ||
           (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
           screenerAge60 === true ||
-          (screenerStructureAge !== undefined && screenerStructureAge >= 60))
+          (screenerStructureAge !== undefined &&
+            screenerStructureAge !== null &&
+            screenerStructureAge >= 60))
     );
 
     findings.push({
