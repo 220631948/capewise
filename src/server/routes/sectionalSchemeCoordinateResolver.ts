@@ -29,7 +29,7 @@
  *
  * DEPENDENCIES:
  *   - @turf/boolean-point-in-polygon, @turf/helpers
- *   - ../../services/property/SectionalTitleStore
+ *   - ../../db/sectionalTitleRepository
  *   - ../../source_connectors/cctOpenDataClient
  *   - ../../config/cctOpenDataConfig
  *   - ../../data/wcg_provincial_cadastre_seed.json
@@ -41,7 +41,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Implemented cadastre point-in-polygon scheme resolution to
- *     replace unconditional HTTP 404 SCHEME_RESOLVER_NOT_IMPLEMENTED.
+ *     replace unconditional HTTP 404 SCHEME_RESOLVER_NOT_IMPLEMENTED; migrated
+ *     lookup to PostgreSQL-backed ISectionalTitleRepository.
  * ============================================================
  */
 
@@ -50,9 +51,9 @@ import { multiPolygon, point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type { SectionalSchemeRecord } from '../../types/sectionalTitle.ts';
 import {
-  SectionalTitleStore,
-  sectionalTitleStore,
-} from '../../services/property/SectionalTitleStore.ts';
+  type ISectionalTitleRepository,
+  sectionalTitleRepository,
+} from '../../db/sectionalTitleRepository.ts';
 import {
   CADASTRE_PARCELS_STORE,
   type CadastreParcelRecord,
@@ -69,7 +70,7 @@ const LIVE_CADASTRE_TIMEOUT_MS = 8_000;
 export type CadastrePolygonFeature = Feature<Polygon | MultiPolygon, Record<string, unknown>>;
 
 export interface SchemeCoordinateResolverDeps {
-  store?: SectionalTitleStore;
+  repository?: Pick<ISectionalTitleRepository, 'getSchemeByParentErf'>;
   cadastreFeatures?: CadastrePolygonFeature[];
   parcelsStore?: CadastreParcelRecord[];
   fetchImpl?: typeof fetch;
@@ -217,13 +218,13 @@ async function queryLiveCoctCadastreKeys(
   }
 }
 
-function lookupTenantSchemeByKeys(
-  store: SectionalTitleStore,
+async function lookupTenantSchemeByKeys(
+  repository: Pick<ISectionalTitleRepository, 'getSchemeByParentErf'>,
   keys: string[],
   tenantId: string
-): { scheme: SectionalSchemeRecord; matchedKey: string } | null {
+): Promise<{ scheme: SectionalSchemeRecord; matchedKey: string } | null> {
   for (const key of keys) {
-    const scheme = store.getSchemeByParentErf(key, tenantId);
+    const scheme = await repository.getSchemeByParentErf(key, tenantId);
     if (scheme && scheme.tenantId === tenantId) {
       return { scheme, matchedKey: key };
     }
@@ -241,17 +242,17 @@ export async function resolveSchemeByCoordinate(
   tenantId: string,
   deps: SchemeCoordinateResolverDeps = {}
 ): Promise<SchemeCoordinateResolution> {
-  const store = deps.store ?? sectionalTitleStore;
+  const repository = deps.repository ?? sectionalTitleRepository;
   const cleanTenant = tenantId.trim();
   if (!cleanTenant) {
     return { scheme: null, parentErfId: null, resolutionSource: 'none' };
   }
 
-  // 1. Local WCG provincial cadastre polygons (includes SEA_POINT_DEMO_ERF polygon)
+  // 1. Local WCG provincial cadastre polygons
   const localFeatures = deps.cadastreFeatures ?? getDefaultCadastreFeatures();
   const seedKeys = findMatchingKeysInFeatures(lng, lat, localFeatures);
   if (seedKeys.length > 0) {
-    const match = lookupTenantSchemeByKeys(store, seedKeys, cleanTenant);
+    const match = await lookupTenantSchemeByKeys(repository, seedKeys, cleanTenant);
     if (match) {
       return {
         scheme: match.scheme,
@@ -265,7 +266,7 @@ export async function resolveSchemeByCoordinate(
   const parcels = deps.parcelsStore ?? CADASTRE_PARCELS_STORE;
   const parcelKeys = findMatchingKeysInParcelsStore(lng, lat, parcels);
   if (parcelKeys.length > 0) {
-    const match = lookupTenantSchemeByKeys(store, parcelKeys, cleanTenant);
+    const match = await lookupTenantSchemeByKeys(repository, parcelKeys, cleanTenant);
     if (match) {
       return {
         scheme: match.scheme,
@@ -279,7 +280,7 @@ export async function resolveSchemeByCoordinate(
   if (deps.allowLiveCadastreFallback !== false) {
     const liveKeys = await queryLiveCoctCadastreKeys(lng, lat, deps);
     if (liveKeys.length > 0) {
-      const match = lookupTenantSchemeByKeys(store, liveKeys, cleanTenant);
+      const match = await lookupTenantSchemeByKeys(repository, liveKeys, cleanTenant);
       if (match) {
         return {
           scheme: match.scheme,

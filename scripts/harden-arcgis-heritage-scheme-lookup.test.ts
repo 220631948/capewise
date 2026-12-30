@@ -7,26 +7,21 @@
  *        spatial intersection recovery (hpozLiveAdapter.ts)
  *     2. Fail-closed heritage screening for UNKNOWN_COVERAGE, REVIEW_REQUIRED,
  *        and unavailable live coverage (PlanningScreeningService.ts)
- *     3. Durable tenant-scoped sectional title persistence across restarts
- *        (SectionalTitleStore.ts + sectionalTitleFilePersistence.ts)
- *     4. Cadastre point-in-polygon scheme resolution with strict tenant
+ *     3. Cadastre point-in-polygon scheme resolution with strict tenant
  *        isolation and coordinate guards (GET /api/schemes/by-coordinate)
+ *        backed by ISectionalTitleRepository
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:os, node:path
+ *   - node:test, node:assert/strict
  *   - ../src/services/planning/hpozLiveAdapter.ts
  *   - ../src/services/planning/PlanningScreeningService.ts
- *   - ../src/services/property/SectionalTitleStore.ts
- *   - ../src/server/persistence/sectionalTitleFilePersistence.ts
  *   - ../src/server/routes/sectionalSchemeCoordinateResolver.ts
+ *   - ../src/types/sectionalTitle.ts
  * ============================================================
  */
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import {
   DEFAULT_PRODUCTION_HPOZ_URL,
@@ -37,12 +32,8 @@ import {
   getHpozEndpointUrl,
 } from '../src/services/planning/hpozLiveAdapter.ts';
 import { PlanningScreeningService } from '../src/services/planning/PlanningScreeningService.ts';
-import {
-  SEA_POINT_DEMO_ERF,
-  SectionalTitleStore,
-} from '../src/services/property/SectionalTitleStore.ts';
-import { createFileSectionalTitlePersistence } from '../src/server/persistence/sectionalTitleFilePersistence.ts';
 import { handleSchemeByCoordinateRequest } from '../src/server/routes/sectionalSchemeCoordinateResolver.ts';
+import type { SectionalSchemeRecord } from '../src/types/sectionalTitle.ts';
 
 function makeHpozFeature(id: number, name: string, ring: [number, number][]) {
   return {
@@ -298,84 +289,38 @@ describe('PlanningScreeningService Heritage Fail-Closed Hardening', () => {
   });
 });
 
-describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () => {
-  it('persists tenant-scoped sectional schemes and sections across simulated server restarts', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'capewise-st-persist-'));
-    const storePath = join(tempDir, 'sectional-title-store.json');
-
-    try {
-      const store1 = new SectionalTitleStore({
-        persistence: createFileSectionalTitlePersistence(storePath),
-      });
-
-      store1.upsertScheme(
-        {
-          id: 'scheme-persist-1',
-          schemeNumber: 'SS 555/2024',
-          name: 'ATLANTIC TERRACE',
-          parentErfId: 'WCPTC016000000000930000111',
-          totalSections: 2,
-          totalFloorAreaSqm: 200,
-          registrationDate: '2024-03-15',
-          status: 'REGISTERED',
-          tenantId: 'tenant-persist-a',
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-        'idem-persist-1'
-      );
-      store1.setSectionsForScheme('scheme-persist-1', [
-        {
-          id: 'sec-1',
-          schemeId: 'scheme-persist-1',
-          sectionNumber: 1,
-          doorNumber: 'Unit 1',
-          floorAreaM2: 100,
-          participationQuota: 0.5,
-          useType: 'residential',
-          exclusiveUseAreas: [],
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-        {
-          id: 'sec-2',
-          schemeId: 'scheme-persist-1',
-          sectionNumber: 2,
-          doorNumber: 'Unit 2',
-          floorAreaM2: 100,
-          participationQuota: 0.5,
-          useType: 'residential',
-          exclusiveUseAreas: [],
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-      ]);
-
-      // Simulate server restart with a brand-new store instance backed by the same file
-      const store2 = new SectionalTitleStore({
-        persistence: createFileSectionalTitlePersistence(storePath),
-      });
-
-      const hydrated = store2.getSchemeByParentErf('WCPTC016000000000930000111', 'tenant-persist-a');
-      assert.ok(hydrated, 'Persisted tenant scheme must be hydrated after restart');
-      assert.equal(hydrated.id, 'scheme-persist-1');
-      assert.equal(hydrated.name, 'ATLANTIC TERRACE');
-      assert.equal(store2.getSectionsBySchemeId('scheme-persist-1').length, 2);
-      assert.equal(store2.getSchemeIdByIdempotencyKey('idem-persist-1'), 'scheme-persist-1');
-
-      // Strict tenant isolation after restart
-      assert.equal(
-        store2.getSchemeByParentErf('WCPTC016000000000930000111', 'tenant-persist-b'),
-        null
-      );
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
+describe('Sectional Title Coordinate Resolution (ISectionalTitleRepository)', () => {
+  const SEED_PARENT_ERF = 'WCPTC016000000000930000111';
 
   it('GET /api/schemes/by-coordinate resolves registered parent erf for matching tenant and isolates others', async () => {
-    const store = new SectionalTitleStore();
-    store.seedDemoForTenant('tenant-alpha');
+    const schemes: SectionalSchemeRecord[] = [
+      {
+        id: 'scheme-alpha-1',
+        schemeNumber: 'SS 555/2024',
+        name: 'ATLANTIC TERRACE',
+        parentErfId: SEED_PARENT_ERF,
+        totalSections: 2,
+        totalFloorAreaSqm: 200,
+        registrationDate: '2024-03-15',
+        status: 'REGISTERED',
+        tenantId: 'tenant-alpha',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const repository = {
+      async getSchemeByParentErf(parentErfId: string, tenantId?: string) {
+        if (!tenantId || tenantId === 'system') return null;
+        return (
+          schemes.find(
+            (s) =>
+              s.parentErfId.toUpperCase() === parentErfId.toUpperCase() &&
+              s.tenantId === tenantId
+          ) ?? null
+        );
+      },
+    };
 
     const makeRes = () => {
       const state: { status: number; body: any } = { status: 0, body: null };
@@ -392,7 +337,7 @@ describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () =
       return { res, state };
     };
 
-    // Coordinate strictly inside Feature 1 (PRCL_KEY = SEA_POINT_DEMO_ERF) in wcg_provincial_cadastre_seed.json
+    // Coordinate strictly inside Feature 1 (PRCL_KEY = SEED_PARENT_ERF) in wcg_provincial_cadastre_seed.json
     const insideLng = 18.3688;
     const insideLat = -34.1037;
 
@@ -404,12 +349,12 @@ describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () =
         auth: { identity: { tenantId: 'tenant-alpha', role: 'standard_user' } },
       },
       hit.res,
-      { store, allowLiveCadastreFallback: false }
+      { repository, allowLiveCadastreFallback: false }
     );
     assert.equal(hit.state.status, 200);
     assert.equal(hit.state.body?.scheme?.tenantId, 'tenant-alpha');
-    assert.equal(hit.state.body?.scheme?.parentErfId, SEA_POINT_DEMO_ERF);
-    assert.equal(hit.state.body?.parentErfId, SEA_POINT_DEMO_ERF);
+    assert.equal(hit.state.body?.scheme?.parentErfId, SEED_PARENT_ERF);
+    assert.equal(hit.state.body?.parentErfId, SEED_PARENT_ERF);
 
     // 2. Different tenant on the same coordinate gets HTTP 404 SCHEME_NOT_FOUND (no leak, no system seed)
     const otherTenant = makeRes();
@@ -419,7 +364,7 @@ describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () =
         auth: { identity: { tenantId: 'tenant-beta', role: 'standard_user' } },
       },
       otherTenant.res,
-      { store, allowLiveCadastreFallback: false }
+      { repository, allowLiveCadastreFallback: false }
     );
     assert.equal(otherTenant.state.status, 404);
     assert.equal(otherTenant.state.body?.code, 'SCHEME_NOT_FOUND');
@@ -432,7 +377,7 @@ describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () =
         auth: { identity: { tenantId: 'tenant-alpha', role: 'standard_user' } },
       },
       emptyCoord.res,
-      { store, allowLiveCadastreFallback: false }
+      { repository, allowLiveCadastreFallback: false }
     );
     assert.equal(emptyCoord.state.status, 404);
     assert.equal(emptyCoord.state.body?.code, 'SCHEME_NOT_FOUND');
@@ -445,7 +390,7 @@ describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () =
         auth: { identity: { tenantId: 'tenant-alpha', role: 'standard_user' } },
       },
       nullIsland.res,
-      { store, allowLiveCadastreFallback: false }
+      { repository, allowLiveCadastreFallback: false }
     );
     assert.equal(nullIsland.state.status, 400);
     assert.equal(nullIsland.state.body?.code, 'NULL_ISLAND_REJECTED');
@@ -458,7 +403,7 @@ describe('SectionalTitleStore Durable Persistence & Coordinate Resolution', () =
         auth: { identity: { tenantId: 'system', role: 'standard_user' } },
       },
       systemCaller.res,
-      { store, allowLiveCadastreFallback: false }
+      { repository, allowLiveCadastreFallback: false }
     );
     assert.equal(systemCaller.state.status, 403);
     assert.equal(systemCaller.state.body?.code, 'TENANT_REQUIRED');
