@@ -127,12 +127,29 @@ function authHeaders(idToken: string | null): Record<string, string> {
 
 export type GenerateTextFailureReason = 'unauthorized' | 'quota' | 'unavailable' | 'aborted';
 
+export interface GenerateTextRagContext {
+  enabled?: boolean;
+  query?: string;
+  erfNumber?: string;
+  suburb?: string;
+  currentZoning?: string;
+  proposedZoning?: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  center?: [number, number];
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
+
 export interface GenerateTextOptions {
   onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
   onHttpStatus?: (
     status: number,
     data?: { isQuotaExceeded?: boolean; error?: string } | null
   ) => void;
+  onCitations?: (citations: GroundedCitation[]) => void;
   ragContext?: RagContextRequest;
 }
 
@@ -147,13 +164,8 @@ export interface SpatialQueryFilters {
   withinProject?: boolean;
 }
 
-export interface RagContextRequest {
-  enabled: boolean;
-  query?: string;
+export interface RagContextRequest extends GenerateTextRagContext {
   propertyId?: string;
-  zoningCodes?: string[];
-  center?: [number, number];
-  radiusMeters?: number;
   topK?: number;
   parcel?: Partial<ParcelRecord>;
 }
@@ -716,11 +728,12 @@ export const geminiService = {
       return { text: null, citations: [], fallback: true };
     }
 
-    const safeRagContext = ragContext
-      ? {
-          ...ragContext,
-          parcel: ragContext.parcel ? this.scrubParcelData(ragContext.parcel) : undefined,
-        }
+    const mergedRagContext = ragContext ?? options?.ragContext;
+    const safeRagContext = mergedRagContext
+      ? this.scrubParcelData({
+          ...mergedRagContext,
+          parcel: mergedRagContext.parcel ? this.scrubParcelData(mergedRagContext.parcel) : undefined,
+        } as Record<string, unknown>)
       : undefined;
     try {
       const response = await fetch('/api/gemini', {
@@ -769,9 +782,11 @@ export const geminiService = {
           fallback: true,
         };
       }
+      const citations: GroundedCitation[] = Array.isArray(data.citations) ? data.citations : [];
+      options?.onCitations?.(citations);
       return {
         text: data.text,
-        citations: Array.isArray(data.citations) ? data.citations : [],
+        citations,
         fallback: Boolean(data.fallback),
       };
     } catch (e: any) {

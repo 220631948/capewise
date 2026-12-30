@@ -176,8 +176,14 @@ export interface BylawRagSearchInput {
   center?: LngLat;
   radiusMeters?: number;
   propertyId?: string;
+  erfNumber?: string;
+  suburb?: string;
   zoningCodes?: string[];
+  sectionRef?: string;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
   topK?: number;
+  limit?: number;
 }
 
 export interface BylawRagHit {
@@ -196,11 +202,40 @@ export interface BylawRagHit {
   rrfScore: number;
 }
 
+export interface BylawRagClauseHit {
+  clauseCode: string;
+  instrument: string;
+  sectionNumber: string;
+  title: string;
+  zoningTags: string[];
+  excerpt: string;
+  sourceUrl: string;
+  score: number;
+}
+
+export interface BylawRagWorkspaceHit {
+  id: string;
+  recordType: 'property_note' | 'field_observation' | 'field_inspection';
+  propertyId: string;
+  title: string;
+  excerpt: string;
+  riskRating?: string | null;
+  observedLandUse?: string | null;
+  buildingCondition?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  distanceMeters?: number | null;
+  score: number;
+  createdAt?: string | null;
+}
+
 export interface BylawRagSearchResult {
-  query: string;
-  bylaws: BylawRagHit[];
-  workspace: BylawRagHit[];
-  hits: BylawRagHit[];
+  query?: string;
+  bylaws?: BylawRagHit[];
+  workspace?: BylawRagHit[];
+  hits?: BylawRagHit[];
+  clauses?: BylawRagClauseHit[];
+  workspaceRecords?: BylawRagWorkspaceHit[];
   backend?: string;
   latencyMs?: number;
 }

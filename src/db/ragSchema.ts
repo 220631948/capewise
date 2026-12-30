@@ -13,7 +13,8 @@
  *   - Define custom Drizzle column helpers for `vector(768)` and `geometry(Point, 4326)`
  *
  * ARCHITECTURE ROLE:
- *   Consumed by `src/server/rag/embeddingService.ts` and
+ *   Re-exported from `src/db/allSchemas.ts` and consumed by
+ *   `src/server/rag/embeddingService.ts` and
  *   `src/server/rag/hybridRetrievalService.ts` when PostgreSQL is active.
  *
  * DEPENDENCIES:
@@ -89,4 +90,5 @@ export const workspaceEmbeddings = ragSchema.table('workspace_embeddings', {
 });
 
 export type BylawClauseRow = typeof bylawClauses.$inferSelect;
+export type NewBylawClauseRow = typeof bylawClauses.$inferInsert;
 export type WorkspaceEmbeddingRow = typeof workspaceEmbeddings.$inferSelect;

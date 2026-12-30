@@ -484,33 +484,41 @@ SPLUMA Section 7 alignment:
 
 Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include explicit disclaimers that CapeWise is a decision-support engine, not a statutory authority or SACPLAN planner.`;
 
-      const ragQuery = `MPBL Section 42 rezoning ${state.currentZoning} to ${state.proposedZoning} MPBL Section 99 desirability SPLUMA Section 7 common boundary setback ${state.commonBoundarySetbackMeters}m height ${state.proposedHeightMeters}m coverage ${state.proposedCoveragePercent}% Erf ${state.erfNumber} ${state.suburb}`;
-      const grounded = await geminiService.generateGroundedText(
-        prompt,
-        undefined,
-        undefined,
-        {
+      let capturedCitations: GroundedCitation[] = [];
+      const aiResult = await geminiService.generateText(prompt, undefined, undefined, {
+        ragContext: {
           enabled: true,
-          query: ragQuery,
+          erfNumber: state.erfNumber,
           propertyId: state.erfNumber,
+          suburb: state.suburb,
+          currentZoning: state.currentZoning,
+          proposedZoning: state.proposedZoning,
           zoningCodes: [state.currentZoning, state.proposedZoning],
+          sectionRef: 'Section 99',
           center: state.coordinates,
           radiusMeters: 500,
+          query: `MPBL Section 42 Section 99 rezoning ${state.currentZoning} to ${state.proposedZoning} departure height ${state.proposedHeightMeters}m coverage ${state.proposedCoveragePercent}% setback ${state.commonBoundarySetbackMeters}m SPLUMA Erf ${state.erfNumber} ${state.suburb}`,
+          includeBylaws: true,
+          includeWorkspaceNotes: true,
           topK: 6,
-        }
-      );
+          limit: 6,
+        },
+        onCitations: (citations) => {
+          capturedCitations = citations;
+        },
+      });
 
-      if (grounded.text && grounded.text.trim().length > 50) {
-        const draftWithDisclaimer = /SACPLAN|not a statutory authority|municipal authority/i.test(grounded.text)
-          ? grounded.text
-          : `${grounded.text.trim()}\n\n[${REZONING_STATUTORY_DISCLAIMER}]`;
-        setGroundedCitations(grounded.citations);
+      if (aiResult && aiResult.trim().length > 50) {
+        const draftWithDisclaimer = /SACPLAN|not a statutory authority|municipal authority/i.test(aiResult)
+          ? aiResult
+          : `${aiResult.trim()}\n\n[${REZONING_STATUTORY_DISCLAIMER}]`;
+        setGroundedCitations(capturedCitations);
         setState((prev) => ({ ...prev, aiDraftedMotivation: draftWithDisclaimer }));
         toast({
           title: 'Planning Motivation Drafted (Grounded AI)',
           description:
-            grounded.citations.length > 0
-              ? `Generated with ${grounded.citations.length} verified DMS 2015, MPBL, SPLUMA, and workspace citations.`
+            capturedCitations.length > 0
+              ? `Generated with ${capturedCitations.length} verified DMS 2015, MPBL, SPLUMA, and workspace citations.`
               : 'Server-mediated draft generated with DMS 2015 and SPLUMA citations.',
         });
       } else {

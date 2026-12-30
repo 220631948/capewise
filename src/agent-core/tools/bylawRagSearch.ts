@@ -6,14 +6,17 @@
  *   and tenant workspace RAG retrieval via the injected
  *   `AgentEngineDeps.bylawRagSearch` callback. Emits structured Tier-1
  *   `EvidenceItem` citations for every retrieved DMS 2015 / MPBL 2015 /
- *   SPLUMA 2013 clause and tenant-scoped parcel note or field observation.
+ *   SPLUMA 2013 / NHRA 1999 clause and tenant-scoped parcel note, field
+ *   observation, inspection, or statutory dossier.
  *
  * RESPONSIBILITIES:
  *   - Validate query string and optional EPSG:4326 `[lng, lat]` coordinates
  *     (rejecting Null Island `[0, 0]` and out-of-range coordinates).
  *   - Delegate retrieval to `deps.bylawRagSearch(input, ctx)` with verified
  *     `ctx.tenantId` and `ctx.userId`.
- *   - Emit grounded `EvidenceItem[]` records and human-readable cited prose.
+ *   - Emit grounded Tier-1 `EvidenceItem[]` records and human-readable cited prose
+ *     for both hybrid (`bylaws`/`workspace`) and lexical (`clauses`/`workspaceRecords`)
+ *     retrieval responses.
  *   - Remain strictly pure TypeScript with zero Express, Firebase, or SQL imports.
  *
  * ARCHITECTURE ROLE:
@@ -69,6 +72,18 @@ export function createBylawRagSearchTool(
       required: ['query'],
       properties: {
         query: { type: 'string', description: 'Natural language bylaw or parcel history inquiry' },
+        zoningCodes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional DMS 2015 zoning codes (e.g. SR1, GR2, GB1, MU1) to boost matching rules',
+        },
+        sectionRef: {
+          type: 'string',
+          description: 'Optional statutory section reference (e.g. Section 99, Section 42, Item 21)',
+        },
+        propertyId: { type: 'string', description: 'Optional erf number or parcel ID filter' },
+        erfNumber: { type: 'string', description: 'Optional erf/parcel number for tenant notes lookup' },
+        suburb: { type: 'string', description: 'Optional suburb name' },
         center: {
           type: 'array',
           items: { type: 'number' },
@@ -77,13 +92,10 @@ export function createBylawRagSearchTool(
           description: 'Optional EPSG:4326 [longitude, latitude] center for PostGIS ST_DWithin filtering',
         },
         radiusMeters: { type: 'number', description: 'Optional spatial search radius in metres' },
-        propertyId: { type: 'string', description: 'Optional erf number or parcel ID filter' },
-        zoningCodes: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Optional DMS zoning codes (e.g. SR1, GR2, GB1) to boost matching rules',
-        },
+        includeBylaws: { type: 'boolean' },
+        includeWorkspaceNotes: { type: 'boolean' },
         topK: { type: 'number', description: 'Maximum results per corpus (1-20)' },
+        limit: { type: 'number', description: 'Alias for topK' },
       },
     },
     tier: 'planning',
@@ -112,14 +124,20 @@ export function createBylawRagSearchTool(
         };
       }
 
+      const resolvedPropertyId = input.propertyId ?? input.erfNumber;
+      const resolvedTopK = input.topK ?? input.limit;
+
       const searchResult = await deps.bylawRagSearch(
         {
+          ...input,
           query,
           center: validCenter,
           radiusMeters: input.radiusMeters,
-          propertyId: input.propertyId,
+          propertyId: resolvedPropertyId,
+          erfNumber: input.erfNumber ?? input.propertyId,
           zoningCodes: input.zoningCodes,
-          topK: input.topK,
+          topK: resolvedTopK,
+          limit: resolvedTopK,
         },
         ctx
       );
@@ -128,9 +146,14 @@ export function createBylawRagSearchTool(
       const evidence: EvidenceItem[] = [];
       const summaryLines: string[] = [];
 
-      if (searchResult.bylaws.length > 0) {
+      const hybridBylaws = searchResult.bylaws ?? [];
+      const hybridWorkspace = searchResult.workspace ?? [];
+      const lexicalClauses = searchResult.clauses ?? [];
+      const lexicalWorkspace = searchResult.workspaceRecords ?? [];
+
+      if (hybridBylaws.length > 0) {
         summaryLines.push('Statutory bylaw matches:');
-        for (const hit of searchResult.bylaws) {
+        for (const hit of hybridBylaws) {
           const clauseLabel = hit.clauseRef || hit.id;
           summaryLines.push(`- [${hit.id}] ${clauseLabel} (${hit.title}): ${hit.excerpt.slice(0, 220)}`);
           evidence.push({
@@ -145,11 +168,31 @@ export function createBylawRagSearchTool(
             assertions: [`[${hit.id}] ${clauseLabel}: ${hit.title}`],
           });
         }
+      } else if (lexicalClauses.length > 0) {
+        summaryLines.push(`Matched ${lexicalClauses.length} statutory clause(s):`);
+        for (const clause of lexicalClauses) {
+          summaryLines.push(
+            `- ${clause.instrument} ${clause.sectionNumber} (${clause.title}): ${clause.excerpt.slice(0, 220)}`
+          );
+          evidence.push({
+            id: `${ctx.traceId}:bylaw:${clause.clauseCode}`,
+            source: `${clause.instrument} ${clause.sectionNumber}`,
+            sourceUrl: clause.sourceUrl || DEFAULT_STATUTORY_URL,
+            toolName: 'bylaw_rag_search',
+            capturedAt,
+            geometryType: 'none',
+            confidence: 'high',
+            tier: 1,
+            assertions: [
+              `${clause.instrument} ${clause.sectionNumber} (${clause.title}): ${clause.excerpt}`,
+            ],
+          });
+        }
       }
 
-      if (searchResult.workspace.length > 0) {
+      if (hybridWorkspace.length > 0) {
         summaryLines.push('Tenant workspace records:');
-        for (const hit of searchResult.workspace) {
+        for (const hit of hybridWorkspace) {
           const sourceType = hit.sourceType || 'workspace';
           const sourceId = hit.sourceId || hit.id;
           const distSuffix = hit.distanceMeters != null ? ` (${hit.distanceMeters}m away)` : '';
@@ -168,11 +211,35 @@ export function createBylawRagSearchTool(
             assertions: [`[${sourceType}:${sourceId}] ${hit.title}${distSuffix}`],
           });
         }
+      } else if (lexicalWorkspace.length > 0) {
+        summaryLines.push(`Matched ${lexicalWorkspace.length} workspace record(s):`);
+        for (const rec of lexicalWorkspace) {
+          const hasPoint = typeof rec.lat === 'number' && typeof rec.lng === 'number';
+          summaryLines.push(
+            `- [${rec.recordType}] Erf ${rec.propertyId} — ${rec.title}: ${rec.excerpt.slice(0, 220)}`
+          );
+          evidence.push({
+            id: `${ctx.traceId}:workspace:${rec.recordType}:${rec.id}`,
+            source: `workspace-${rec.recordType}`,
+            sourceUrl: `capewise://workspace/${rec.recordType}/${rec.id}`,
+            toolName: 'bylaw_rag_search',
+            capturedAt,
+            geometryType: hasPoint ? 'point' : 'none',
+            confidence: 'medium',
+            tier: 1,
+            assertions: [
+              `Erf ${rec.propertyId} [${rec.recordType}] ${rec.title}: ${rec.excerpt}`,
+            ],
+          });
+        }
       }
 
       if (summaryLines.length === 0) {
         summaryLines.push(`No matching statutory clauses or tenant workspace records found for "${query}".`);
       }
+
+      const bylawCount = hybridBylaws.length || lexicalClauses.length;
+      const workspaceCount = hybridWorkspace.length || lexicalWorkspace.length;
 
       return {
         content: [
@@ -183,8 +250,10 @@ export function createBylawRagSearchTool(
         annotations: {
           backend: searchResult.backend ?? 'hybrid-rag',
           latencyMs: searchResult.latencyMs ?? 0,
-          bylawCount: searchResult.bylaws.length,
-          workspaceCount: searchResult.workspace.length,
+          bylawCount,
+          clauseCount: bylawCount,
+          workspaceCount,
+          workspaceRecordCount: workspaceCount,
         },
       };
     },

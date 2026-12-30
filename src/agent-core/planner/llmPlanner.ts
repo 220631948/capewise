@@ -116,7 +116,7 @@ Available tools in the registry (all 23 registered tools):
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
 19. bylaw_rag_search: Hybrid semantic, lexical, and spatial RAG search over Cape Town statutory bylaws (DMS 2015, MPBL 2015, SPLUMA 2013, NHRA 1999) and tenant-scoped parcel notes, field observations, inspections, and statutory dossiers.
-   Input: { query: string, center?: [lng, lat], radiusMeters?: number, propertyId?: string, zoningCodes?: string[], topK?: number }
+   Input: { query: string, center?: [lng, lat], radiusMeters?: number, propertyId?: string, erfNumber?: string, zoningCodes?: string[], sectionRef?: string, topK?: number }
 20. valuation_estimate: Estimates indicative property market value from comparable sales and municipal roll inputs using distance-weighted ZAR/m² modeling (Tier-0).
    Input: { parcelAreaSqm: number, zoning?: string, municipality?: string, coordinates?: [lng, lat], recentSales?: Array<{ id: string, price: number, areaSqm: number, date: string, distanceMeter: number, zoning?: string, coordinates?: [lng, lat] }>, landValueZar?: number, improvementValueZar?: number, municipalValuationZar?: number, filterOptions?: { radiusMeters?: number, maxRecencyMonths?: number | null, sameZoningOnly?: boolean } }
 21. site_assembly_evaluate: Merges multi-parcel GeoJSON geometries and computes As-Is vs Proposed CoCT bulk envelopes (GLA, FAR, height, units, parking, GDV lift) (Tier-0).

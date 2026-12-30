@@ -291,6 +291,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
  *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
  *     daily tenant quotas.
+ *   - 2026-12-29 (Earth Observation live STAC wiring): Wired stacSentinelProvider
+ *     into contextRouteDeps for GET and POST /api/context/earth-observation,
+ *     replacing the inline null stub while preserving public inline route registration.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -689,6 +692,7 @@ import {
   createEarthObservationPostHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
+import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import {
   createListPropertyNotesHandler,
   createSavePropertyNoteHandler,
@@ -3976,9 +3980,7 @@ async function startServer() {
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
-    stacProvider: {
-      getParcelObservation: async () => null
-    },
+    stacProvider: stacSentinelProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -5019,7 +5021,11 @@ async function startServer() {
 
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
-      const isSuperAdmin = Boolean(identity?.isSuperAdmin);
+      const isSuperAdmin =
+        Boolean(identity?.isSuperAdmin) ||
+        identity?.role === 'super_admin' ||
+        decodedToken.role === 'super_admin' ||
+        decodedToken.isSuperAdmin === true;
 
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
@@ -5030,11 +5036,11 @@ async function startServer() {
             query: ragInput.query,
             tenantId: ragCtx.tenantId,
             scope: { uid: ragCtx.userId, isSuperAdmin },
-            propertyId: ragInput.propertyId,
+            propertyId: ragInput.propertyId ?? ragInput.erfNumber,
             zoningCodes: ragInput.zoningCodes,
             center: ragInput.center,
             radiusMeters: ragInput.radiusMeters,
-            topK: ragInput.topK,
+            topK: ragInput.topK ?? ragInput.limit,
           }),
         resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
@@ -5069,6 +5075,17 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    bylawRagSearch: async (ragInput, ragCtx, isSuperAdmin) =>
+      hybridSearch({
+        query: ragInput.query,
+        tenantId: ragCtx.tenantId,
+        scope: { uid: ragCtx.userId, isSuperAdmin },
+        propertyId: ragInput.propertyId ?? ragInput.erfNumber,
+        zoningCodes: ragInput.zoningCodes,
+        center: ragInput.center,
+        radiusMeters: ragInput.radiusMeters,
+        topK: ragInput.topK ?? ragInput.limit,
+      }),
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);

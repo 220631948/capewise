@@ -142,14 +142,21 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'section 99',
     'section 42',
     'setback departure',
+    'setback rule',
+    'setback rules',
     'setback',
     'departure',
+    'parcel notes',
+    'property notes',
     'field notes',
     'site notes',
+    'saved notes',
     'parcel history',
     'field history',
     'previous observations',
     'prior observations',
+    'field observations',
+    'inspection notes',
     'prior notes',
     'team notes',
     'workspace notes',
@@ -158,6 +165,7 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'floor factor',
     'coverage rule',
     'height rule',
+    'height rules',
   ],
 };
 
@@ -235,6 +243,23 @@ export function extractRadiusMeters(query: string): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function extractBylawHints(query: string): {
+  zoningCodes?: string[];
+  sectionRef?: string;
+} {
+  const zoningMatches = new Set<string>();
+  for (const m of query.matchAll(
+    /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi
+  )) {
+    zoningMatches.add(m[1].toUpperCase());
+  }
+  const secMatch = query.match(/\b((?:section|item)\s+\d+(?:\([a-z0-9]+\))?(?:-\d+)?)\b/i);
+  return {
+    ...(zoningMatches.size > 0 ? { zoningCodes: Array.from(zoningMatches) } : {}),
+    ...(secMatch ? { sectionRef: secMatch[1] } : {}),
+  };
 }
 
 export const DEFAULT_TAX_CAPEX_ZAR = 10_000_000;
@@ -477,23 +502,39 @@ export function plan(request: RunRequest): AgentPlan {
       });
     }
   } else if (intent === 'bylaw_rag_inquiry') {
-    const { erfNo } = extractErfAndSuburb(query, request);
+    const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    const { zoningCodes, sectionRef } = extractBylawHints(query);
+    const hasExplicitRadius =
+      request.radiusMeters !== undefined || extractRadiusMeters(query) !== undefined;
     const ragInput: Record<string, unknown> = {
       query,
       topK: 6,
+      includeBylaws: true,
+      includeWorkspaceNotes: true,
     };
-    if (center) {
-      ragInput.center = center;
-      ragInput.radiusMeters = radiusMeters;
+    if (zoningCodes) {
+      ragInput.zoningCodes = zoningCodes;
+    }
+    if (sectionRef) {
+      ragInput.sectionRef = sectionRef;
     }
     if (erfNo) {
       ragInput.propertyId = erfNo;
+      ragInput.erfNumber = erfNo;
+    }
+    if (suburb) {
+      ragInput.suburb = suburb;
+    }
+    if (center) {
+      ragInput.center = center;
+      ragInput.radiusMeters = hasExplicitRadius ? radiusMeters : 500;
     }
     steps.push({
       stepId: '1',
       toolName: 'bylaw_rag_search',
       input: ragInput,
-      rationale: 'Retrieve grounded DMS 2015 / MPBL / SPLUMA statutory clauses and tenant workspace history.',
+      rationale:
+        'Retrieve verified DMS 2015 / MPBL / SPLUMA statutory clauses and tenant-scoped workspace history via hybrid and spatial RAG.',
     });
   } else {
     return fallback(query, intent, undefined);

@@ -518,11 +518,11 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
             query: ragInput.query,
             tenantId: ragCtx.tenantId,
             scope: { uid: ragCtx.userId, isSuperAdmin },
-            propertyId: ragInput.propertyId,
+            propertyId: ragInput.propertyId ?? ragInput.erfNumber,
             zoningCodes: ragInput.zoningCodes,
             center: ragInput.center,
             radiusMeters: ragInput.radiusMeters,
-            topK: ragInput.topK,
+            topK: ragInput.topK ?? ragInput.limit,
           });
         },
         resolveHost,

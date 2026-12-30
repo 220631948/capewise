@@ -47,7 +47,7 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `hotspot_scan` | `/api/planning/hotspots` | `bounds` | Spatial hotspot detection |
 | `development_precedent` | `developmentPrecedentService` (DATA-021) | `erfNo, suburb, parcelSg26?` | Official CoCT building-plan approval history |
 | `heritage_lookup` | `hpozLiveAdapter` (DATA-022 `ODP_SPLIT_3`) | `center, yearBuilt?, structureAgeYears?` | Live HPOZ overlay + NHRA Section 34 review |
-| `bylaw_rag_search` | `hybridRetrievalService` (`rag` schema) | `query, sourceScope?, bylawCode?, zoneCode?, propertyId?, center?, radiusM?, limit?` | Hybrid pgvector + full-text + PostGIS spatial RAG over Cape Town bylaws and tenant-scoped workspace records |
+| `bylaw_rag_search` | `hybridRetrievalService` (`rag` schema) | `query, zoningCodes?, sectionRef?, propertyId?, erfNumber?, center?, radiusMeters?, topK?` | Hybrid pgvector + full-text + PostGIS spatial RAG over Cape Town bylaws (DMS 2015, MPBL, SPLUMA, NHRA) and tenant-scoped workspace records |
 
 ### Tier 3: AI / Evidence
 
