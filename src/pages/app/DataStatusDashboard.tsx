@@ -274,8 +274,8 @@ export const DataStatusDashboard: React.FC = () => {
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
-              <p className="text-surface-500 mt-1">Platform API liveness probe and curated spatial data integration catalog.</p>
+              <h1 className="text-2xl font-bold text-fg-primary tracking-tight">Source Health Dashboard</h1>
+              <p className="text-fg-secondary mt-1">Platform API liveness probe and curated spatial data integration catalog.</p>
               <p className="mt-2 max-w-2xl rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning">
                 <strong>Static integration catalog.</strong> Run Validations probes live backend reachability via <code className="font-mono">GET /api/health</code>. Source rows and validation logs below are a static reference manifest, not live upstream monitoring output.
               </p>
@@ -284,18 +284,18 @@ export const DataStatusDashboard: React.FC = () => {
               type="button"
               onClick={() => { void handleRunValidations(); }}
               disabled={isValidating}
-              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+              className="flex items-center gap-2 min-h-[44px] bg-elevated border border-border-control text-fg-primary px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
             >
               <RefreshCw className={`h-4 w-4 ${isValidating ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{isValidating ? 'Checking Health...' : 'Run Validations'}</span>
             </button>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-3">
+          <div className="bg-elevated border border-border-subtle rounded-xl p-5 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Activity className="h-5 w-5 text-primary-600" aria-hidden="true" />
-                <h2 className="font-semibold text-surface-900">Platform Backend Health (<code className="font-mono text-xs">GET /api/health</code>)</h2>
+                <h2 className="font-semibold text-fg-primary">Platform Backend Health (<code className="font-mono text-xs">GET /api/health</code>)</h2>
               </div>
               {backendHealth.status === 'ok' && (
                 <span className="inline-flex items-center gap-1.5 text-state-success bg-state-success-bg px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
@@ -313,7 +313,7 @@ export const DataStatusDashboard: React.FC = () => {
                 </span>
               )}
               {backendHealth.status === 'idle' && (
-                <span className="inline-flex items-center gap-1.5 text-surface-600 bg-surface-100 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1.5 text-fg-secondary bg-muted px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
                   Not Checked Yet
                 </span>
               )}
@@ -330,9 +330,9 @@ export const DataStatusDashboard: React.FC = () => {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="rounded-lg border border-surface-200 bg-surface-100/50 p-3">
-                <span className="block text-surface-500">Admin Services</span>
-                <span className="font-semibold text-surface-900">
+              <div className="rounded-lg border border-border-subtle bg-muted p-3">
+                <span className="block text-fg-secondary">Admin Services</span>
+                <span className="font-semibold text-fg-primary">
                   {backendHealth.hasAdmin === null
                     ? 'Unknown (run probe)'
                     : backendHealth.hasAdmin
@@ -340,13 +340,13 @@ export const DataStatusDashboard: React.FC = () => {
                       : 'Not Initialized'}
                 </span>
               </div>
-              <div className="rounded-lg border border-surface-200 bg-surface-100/50 p-3">
-                <span className="block text-surface-500">Runtime Mode</span>
-                <span className="font-semibold text-surface-900">{backendHealth.mode ?? 'Unknown'}</span>
+              <div className="rounded-lg border border-border-subtle bg-muted p-3">
+                <span className="block text-fg-secondary">Runtime Mode</span>
+                <span className="font-semibold text-fg-primary">{backendHealth.mode ?? 'Unknown'}</span>
               </div>
-              <div className="rounded-lg border border-surface-200 bg-surface-100/50 p-3">
-                <span className="block text-surface-500">Last Health Probe</span>
-                <span className="font-semibold text-surface-900">
+              <div className="rounded-lg border border-border-subtle bg-muted p-3">
+                <span className="block text-fg-secondary">Last Health Probe</span>
+                <span className="font-semibold text-fg-primary">
                   {backendHealth.checkedAt ? new Date(backendHealth.checkedAt).toLocaleString() : 'Not run yet'}
                 </span>
               </div>
@@ -434,19 +434,19 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Unavailable</span>
+                <span className="text-[10px] bg-muted text-fg-secondary px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Unavailable</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
-                   <h3 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h3>
-                   <p className="text-xs text-surface-500 leading-relaxed">
+                   <h3 className="text-sm font-bold text-fg-primary">Vector Tile Pipeline</h3>
+                   <p className="text-xs text-fg-secondary leading-relaxed">
                       On-demand vector tile recomputation is currently unavailable. A background tile pipeline has not been provisioned yet; this control will be enabled once the server pipeline is implemented.
                    </p>
                    <button
                      type="button"
                      disabled
                      aria-disabled="true"
-                     className="flex items-center gap-2 min-h-[36px] bg-surface-200 text-surface-500 px-4 py-2 rounded-lg text-xs font-bold cursor-not-allowed"
+                     className="flex items-center gap-2 min-h-[36px] bg-muted text-fg-secondary px-4 py-2 rounded-lg text-xs font-bold cursor-not-allowed"
                    >
                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Recompute wcgp_cadastre tiles (Unavailable)
                    </button>
