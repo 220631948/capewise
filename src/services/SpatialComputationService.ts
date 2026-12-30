@@ -143,11 +143,15 @@ import {
   coctMonthlyRates,
   checkValuationSanityZar,
   computeCoctRates,
+  computeMunicipalRatesSafe,
   type CoctWaterMeterSizeMm,
   type CoctRatesCategory,
+  type MunicipalRatesSafeCategory,
   type UtilityScheduleStatus,
   type ComputeCoctRatesInput,
   type ComputeCoctRatesResult,
+  type ComputeMunicipalRatesSafeInput,
+  type ComputeMunicipalRatesSafeResult,
   type ValuationSanityCheck,
 } from './municipalRatesService';
 
@@ -161,14 +165,18 @@ export {
   coctMonthlyRates,
   checkValuationSanityZar,
   computeCoctRates,
+  computeMunicipalRatesSafe,
 };
 
 export type {
   CoctWaterMeterSizeMm,
   CoctRatesCategory,
+  MunicipalRatesSafeCategory,
   UtilityScheduleStatus,
   ComputeCoctRatesInput,
   ComputeCoctRatesResult,
+  ComputeMunicipalRatesSafeInput,
+  ComputeMunicipalRatesSafeResult,
   ValuationSanityCheck,
 };
 
