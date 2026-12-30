@@ -12,8 +12,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  resolveParcelByErf,
+  CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
+} from '../../fixtures/cadastreDemoFixtures.ts';
+import {
+  resolveParcelByErf,
 } from '../../source_connectors/cctOpenDataClient.ts';
 import { HeritageService, handleHeritageRequest } from '../planning/HeritageService.ts';
 import { fetchLiveHeritageScreening } from '../statutoryDossierClient.ts';
@@ -92,11 +95,17 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(resolved, null, 'Null Island [0,0] geometry must be rejected');
   });
 
-  it('badges Tier-2 store hits with DEMO_FIXTURE_CADASTRE', async () => {
-    const resolved = await resolveParcelByErf('1029', {
+  it('badges explicitly injected Tier-2 store hits with DEMO_FIXTURE_CADASTRE and returns null by default', async () => {
+    const defaultResolved = await resolveParcelByErf('1029', {
       searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
     });
-    assert.ok(resolved, 'Tier-2 fixture Erf 1029 should resolve');
+    assert.strictEqual(defaultResolved, null, 'Default resolveParcelByErf must not fall back to demo fixtures');
+
+    const resolved = await resolveParcelByErf('1029', {
+      tier2Store: CADASTRE_PARCELS_STORE,
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.ok(resolved, 'Explicitly injected Tier-2 fixture Erf 1029 should resolve');
     assert.strictEqual(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
     assert.strictEqual(resolved.isDemoFixture, true);
     assert.strictEqual(resolved.erfNumber, '1029');

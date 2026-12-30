@@ -889,31 +889,35 @@ export function collectAllVectorFeatures(opts?: {
     });
   }
 
-  // CADASTRE_PARCELS_STORE seam (for deterministic offline; do not duplicate live query)
+  // CADASTRE_PARCELS_STORE seam (restricted strictly to explicit demo mode)
   try {
     // Lazy import to avoid cycle; require at runtime
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const cct = require('@/source_connectors/cctOpenDataClient') as { CADASTRE_PARCELS_STORE?: Array<{ id: string; coordinates: number[][][]; center: { lng: number; lat: number }; erfNumber: string; suburb: string; zoningCode: string; zoningDescription: string; municipality: string; valuationZar: number }> };
-    const store = cct.CADASTRE_PARCELS_STORE;
-    if (store) {
-      store.forEach((p) => {
-        features.push({
-          type: 'Feature',
-          id: p.id,
-          geometry: { type: 'Polygon', coordinates: p.coordinates } as unknown as GeoJSON.Geometry,
-          properties: {
-            OBJECTID: p.id,
-            ERF_NO: p.erfNumber,
-            SUBURB: p.suburb,
-            ZONING: p.zoningDescription,
-            ZONING_CODE: p.zoningCode,
-            MUNICIPALITY: p.municipality,
-            VALUATION: p.valuationZar,
-            category: 'cadastre',
-            layerId: 'wcgp-cadastre-vector'
-          }
+    const offline = require('@/services/offlineCadastreService') as { isSyntheticSeedHydrationAllowed?: () => boolean };
+    if (offline.isSyntheticSeedHydrationAllowed?.()) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fixtures = require('@/fixtures/cadastreDemoFixtures') as { CADASTRE_PARCELS_STORE?: Array<{ id: string; coordinates: number[][][]; center: { lng: number; lat: number }; erfNumber: string; suburb: string; zoningCode: string; zoningDescription: string; municipality: string; valuationZar: number }> };
+      const store = fixtures.CADASTRE_PARCELS_STORE;
+      if (store) {
+        store.forEach((p) => {
+          features.push({
+            type: 'Feature',
+            id: p.id,
+            geometry: { type: 'Polygon', coordinates: p.coordinates } as unknown as GeoJSON.Geometry,
+            properties: {
+              OBJECTID: p.id,
+              ERF_NO: p.erfNumber,
+              SUBURB: p.suburb,
+              ZONING: p.zoningDescription,
+              ZONING_CODE: p.zoningCode,
+              MUNICIPALITY: p.municipality,
+              VALUATION: p.valuationZar,
+              category: 'cadastre',
+              layerId: 'wcgp-cadastre-vector'
+            }
+          });
         });
-      });
+      }
     }
   } catch {
     // optional seam

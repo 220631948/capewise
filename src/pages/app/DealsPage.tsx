@@ -136,7 +136,7 @@ import {
   exportDealsJson,
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 import { useAuth } from '@/contexts/AuthContext';
 
 

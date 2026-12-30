@@ -47,8 +47,14 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import {
+  CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
+} from '@/fixtures/cadastreDemoFixtures';
+import {
+  getLiveErfRecord,
+  getLiveErfRecordById,
   resolveParcelByErf,
+  searchCCTParcels,
   type ResolvedStatutoryParcel,
 } from '@/source_connectors/cctOpenDataClient';
 import {
@@ -130,11 +136,21 @@ describe('resolveParcelByErf & statutory parcel resolution', () => {
     assert.equal(resolved.isDemoFixture, false);
   });
 
-  it('parses a Tier-2 fixture feature with explicit DEMO_FIXTURE_CADASTRE provenance', async () => {
-    const resolved = await resolveParcelByErf('1029', {
+  it('parses an explicitly injected Tier-2 fixture store with DEMO_FIXTURE_CADASTRE provenance and returns null by default', async () => {
+    const defaultResult = await resolveParcelByErf('1029', {
       searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
     });
-    assert.ok(resolved, 'Expected Tier-2 fixture Erf 1029 to resolve');
+    assert.equal(
+      defaultResult,
+      null,
+      'Production default resolveParcelByErf must not fall back to CADASTRE_PARCELS_STORE',
+    );
+
+    const resolved = await resolveParcelByErf('1029', {
+      tier2Store: CADASTRE_PARCELS_STORE,
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.ok(resolved, 'Expected explicitly injected Tier-2 fixture Erf 1029 to resolve');
     assert.equal(resolved.erfNumber, '1029');
     assert.equal(resolved.suburb, 'Cafda Village, Retreat');
     assert.equal(resolved.zoningCode, 'SR1');
@@ -142,6 +158,47 @@ describe('resolveParcelByErf & statutory parcel resolution', () => {
     assert.equal(resolved.municipalValuationZar, 1450000);
     assert.equal(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
     assert.equal(resolved.isDemoFixture, true);
+  });
+
+  it('live connector functions never return CADASTRE_PARCELS_STORE fixtures on upstream misses', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevApiBase = process.env.API_BASE_URL;
+    process.env.API_BASE_URL = 'http://localhost:3000';
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    try {
+      const searchResult = await searchCCTParcels('Retreat');
+      assert.deepEqual(
+        searchResult.features,
+        [],
+        'searchCCTParcels must not short-circuit with CADASTRE_PARCELS_STORE fixtures',
+      );
+
+      const coordsResult = await getLiveErfRecord(18.4720, -34.0580);
+      assert.equal(
+        coordsResult,
+        null,
+        'getLiveErfRecord must not hijack map clicks near demo fixture coordinates',
+      );
+
+      const byIdResult = await getLiveErfRecordById('1029');
+      assert.equal(
+        byIdResult,
+        null,
+        'getLiveErfRecordById must not return CADASTRE_PARCELS_STORE or synthetic fallback records',
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevApiBase === undefined) {
+        delete process.env.API_BASE_URL;
+      } else {
+        process.env.API_BASE_URL = prevApiBase;
+      }
+    }
   });
 
   it('returns null for empty input or empty FeatureCollection', async () => {

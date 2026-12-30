@@ -67,7 +67,8 @@ import {
   buildAlgoliaFilters,
   buildAuthHeaders,
 } from '@/lib/algolia';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
+import { isSyntheticSeedHydrationAllowed } from '@/services/offlineCadastreService';
 import { fetchWithAuthRetry, isAbortError } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
 
@@ -530,8 +531,8 @@ export function useOmniSearchController({
 
         if (isStale()) return;
 
-        // Direct Tier 2 cadastre match if Algolia/Proxy returned 0 results
-        if (hits.length === 0) {
+        // Direct Tier 2 demo fixture match restricted strictly to explicit demo mode
+        if (hits.length === 0 && isSyntheticSeedHydrationAllowed()) {
           const matchedParcels = CADASTRE_PARCELS_STORE.filter(
             (p) =>
               p.address.toLowerCase().includes(cleanQuery) ||

@@ -111,8 +111,8 @@ import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
   type CadastreParcelRecord,
-  type StatutoryParcelProvenance,
-} from '@/source_connectors/cctOpenDataClient';
+} from '@/fixtures/cadastreDemoFixtures';
+import type { StatutoryParcelProvenance } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';

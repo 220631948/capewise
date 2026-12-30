@@ -122,7 +122,7 @@ import {
   Columns3,
   GripVertical,
 } from 'lucide-react';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';

@@ -43,7 +43,7 @@ import { createRoot } from 'react-dom/client';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
-} from '@/source_connectors/cctOpenDataClient';
+} from '@/fixtures/cadastreDemoFixtures';
 
 interface DomEnv {
   dom: JSDOM;

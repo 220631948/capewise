@@ -498,7 +498,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
     assert.equal(await getOfflineRecordById('88002'), null);
   });
 
-  it('opens capewise-cadastre-offline-v2 with provenance/TTL indexes and lazily backfills precomputed fields on valid LIVE_SYNCED_CACHE records', async () => {
+  it('opens capewise-cadastre-offline-v3 with provenance/TTL indexes and lazily backfills precomputed fields on valid LIVE_SYNCED_CACHE records', async () => {
     await clearOfflineCadastre();
     forceInMemoryFallback(false);
 
@@ -569,7 +569,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       g.indexedDB = {
         open: (name: string, version: number) => {
           openedNames.push(name);
-          assert.equal(name, 'capewise-cadastre-offline-v2', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v2');
+          assert.equal(name, 'capewise-cadastre-offline-v3', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v3');
           assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
           const req: {
             result?: unknown;
@@ -686,7 +686,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       g.window = {};
       g.indexedDB = {
         open: (name: string, version: number) => {
-          assert.equal(name, 'capewise-cadastre-offline-v2', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v2');
+          assert.equal(name, 'capewise-cadastre-offline-v3', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v3');
           assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
           const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
           queueMicrotask(() => {
@@ -825,7 +825,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       g.window = {};
       g.indexedDB = {
         open: (name: string) => {
-          assert.equal(name, 'capewise-cadastre-offline-v2');
+          assert.equal(name, 'capewise-cadastre-offline-v3');
           const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
           queueMicrotask(() => {
             req.result = mockDB;
@@ -848,7 +848,10 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       // Second call in same session must not re-trigger deleteDatabase
       await initializeOfflineCadastre();
 
-      assert.deepEqual(deletedDbNames, ['capewise-cadastre-offline-v1']);
+      assert.deepEqual(deletedDbNames, [
+        'capewise-cadastre-offline-v1',
+        'capewise-cadastre-offline-v2',
+      ]);
       assert.deepEqual(deletedIdsByStore.records, ['cct-startup-stale']);
       assert.deepEqual(deletedIdsByStore.geometries, ['cct-startup-stale']);
       assert.equal(await getOfflineRecordById('cct-startup-stale'), null);
@@ -1341,7 +1344,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       g.window = {};
       g.indexedDB = {
         open: (name: string, version: number) => {
-          assert.equal(name, 'capewise-cadastre-offline-v2', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v2');
+          assert.equal(name, 'capewise-cadastre-offline-v3', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v3');
           assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
           const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
           queueMicrotask(() => {
@@ -1461,7 +1464,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       g.window = {};
       g.indexedDB = {
         open: (name: string, version: number) => {
-          assert.equal(name, 'capewise-cadastre-offline-v2', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v2');
+          assert.equal(name, 'capewise-cadastre-offline-v3', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v3');
           assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
           const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
           queueMicrotask(() => {
@@ -1561,7 +1564,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       g.window = {};
       g.indexedDB = {
         open: (name: string, version: number) => {
-          assert.equal(name, 'capewise-cadastre-offline-v2', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v2');
+          assert.equal(name, 'capewise-cadastre-offline-v3', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v3');
           assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
           const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
           queueMicrotask(() => {
@@ -1590,5 +1593,100 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       if (origIndexedDB === undefined) delete g.indexedDB;
       else g.indexedDB = origIndexedDB;
     }
+  });
+
+  it('geoJsonFeaturesToCadastreSeeds and hydrateLiveCadastreRecords fail closed on synthetic or demo-badged inputs', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+
+    const syntheticFeatures = [
+      {
+        type: 'Feature',
+        id: 1029,
+        geometry: { type: 'Point', coordinates: [18.472, -34.058] },
+        properties: {
+          OBJECTID: 1029,
+          TAG_VALUE: '1029',
+          Town_name: 'Cafda Village, Retreat',
+          recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        },
+      },
+      {
+        type: 'Feature',
+        id: 2045,
+        geometry: { type: 'Point', coordinates: [18.411, -33.908] },
+        properties: {
+          OBJECTID: 2045,
+          TAG_VALUE: '2045',
+          Town_name: 'Green Point',
+          dataProvenance: 'DEMO_FIXTURE_CADASTRE',
+        },
+      },
+      {
+        type: 'Feature',
+        id: 'wcgp-3112',
+        geometry: { type: 'Point', coordinates: [18.448, -33.927] },
+        properties: {
+          OBJECTID: 'wcgp-3112',
+          TAG_VALUE: '3112',
+          Town_name: 'Woodstock',
+        },
+      },
+      {
+        type: 'Feature',
+        id: 4501,
+        status: 'demo',
+        geometry: { type: 'Point', coordinates: [18.461, -33.962] },
+        properties: {
+          OBJECTID: 4501,
+          TAG_VALUE: '4501',
+          Town_name: 'Rondebosch',
+        },
+      },
+    ];
+
+    const rejectedSeeds = geoJsonFeaturesToCadastreSeeds(syntheticFeatures);
+    assert.deepEqual(
+      rejectedSeeds,
+      [],
+      'geoJsonFeaturesToCadastreSeeds must reject all synthetic/demo-badged GeoJSON features'
+    );
+
+    const syntheticRecords: CadastreSeedInput[] = [
+      {
+        id: 'cct-synth-1',
+        erfNumber: '1029',
+        suburb: 'Retreat',
+        address: '5 Retreat Road, Retreat',
+        zoningCode: 'SR1',
+        center: { lng: 18.472, lat: -34.058 },
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      },
+      {
+        id: 'wcgp-1029',
+        erfNumber: '1029',
+        suburb: 'Retreat',
+        address: '5 Retreat Road, Retreat',
+        zoningCode: 'SR1',
+        center: { lng: 18.472, lat: -34.058 },
+      },
+      {
+        id: 'cct-demo-2',
+        erfNumber: '2045',
+        suburb: 'Green Point',
+        address: '42 Somerset Road, Green Point',
+        zoningCode: 'GR4',
+        center: { lng: 18.411, lat: -33.908 },
+        ...({ isDemoFixture: true } as Record<string, unknown>),
+      },
+    ];
+
+    const hydratedCount = await hydrateLiveCadastreRecords(syntheticRecords, { useWorker: false });
+    assert.equal(
+      hydratedCount,
+      0,
+      'hydrateLiveCadastreRecords must return 0 hydrated rows for synthetic/demo-badged inputs'
+    );
+    assert.equal((await getOfflineCadastreStats()).recordCount, 0);
   });
 });

@@ -85,7 +85,8 @@ import { db } from '@/lib/firebase';
 import centroid from '@turf/centroid';
 
 const turf = { centroid };
-import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,

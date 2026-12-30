@@ -77,10 +77,12 @@ import {
 } from '../agent-core/index.ts';
 import {
   CADASTRE_PARCELS_STORE,
+  type CadastreParcelRecord,
+} from '../fixtures/cadastreDemoFixtures.ts';
+import {
   queryCCTParcelsByCoords,
   queryCCTZoningByCoords,
   searchCCTParcels,
-  type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
 import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
 import {

@@ -66,7 +66,7 @@ import type { Feature, MultiPolygon, Polygon, Position } from 'geojson';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
-} from '../../source_connectors/cctOpenDataClient';
+} from '../../fixtures/cadastreDemoFixtures';
 import {
   HeritageService,
   type HeritageCheckOptions,

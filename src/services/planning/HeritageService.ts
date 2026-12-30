@@ -66,7 +66,7 @@ import {
   HeritageZoneFeature,
   HeritageZoneProperties,
 } from '@/data/coctHeritageBoundaries';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 import {
   STATIC_HERITAGE_DATASET_ID,
   STATIC_HERITAGE_DATASET_VERSION_DATE,
