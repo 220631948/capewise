@@ -449,6 +449,30 @@ describe('boundedFetch shared guard', () => {
     controller.abort(new Error('client disconnect'));
     assert.equal(combined.aborted, true);
   });
+
+  it('supports json-only Response stubs while still enforcing maxBytes cap', async () => {
+    const okStub = {
+      ok: true,
+      status: 200,
+      json: async () => ({ type: 'FeatureCollection', features: [] }),
+    } as unknown as Response;
+    const parsed = await readBoundedJson<{ type: string; features: unknown[] }>(okStub, {
+      maxBytes: 1024,
+      label: 'Stub upstream',
+    });
+    assert.equal(parsed.type, 'FeatureCollection');
+    assert.deepEqual(parsed.features, []);
+
+    const oversizedStub = {
+      ok: true,
+      status: 200,
+      json: async () => ({ payload: 'x'.repeat(2048) }),
+    } as unknown as Response;
+    await assert.rejects(
+      () => readBoundedJson(oversizedStub, { maxBytes: 1024, label: 'Stub upstream' }),
+      /exceeded maximum response size of 1024 bytes/
+    );
+  });
 });
 
 describe('osm_query guards', () => {

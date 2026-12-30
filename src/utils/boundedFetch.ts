@@ -106,11 +106,11 @@ export function buildCombinedSignal(
   return AbortSignal.any([parentSignal, timeoutSignal]);
 }
 
-async function readBoundedText(
+async function assertContentLengthWithinCap(
   response: Response,
   maxBytes: number,
   label: string
-): Promise<string> {
+): Promise<void> {
   const rawContentLength = response.headers?.get?.('content-length');
   if (
     rawContentLength !== null &&
@@ -125,6 +125,14 @@ async function readBoundedText(
       throw new BoundedResponseTooLargeError(label, maxBytes);
     }
   }
+}
+
+async function readBoundedText(
+  response: Response,
+  maxBytes: number,
+  label: string
+): Promise<string> {
+  await assertContentLengthWithinCap(response, maxBytes, label);
 
   if (response.body && typeof response.body.getReader === 'function') {
     const reader = response.body.getReader();
@@ -171,6 +179,34 @@ export async function readBoundedJson<T = unknown>(
 ): Promise<T> {
   const maxBytes = options.maxBytes ?? MAX_RESPONSE_BYTES;
   const label = options.label ?? 'Upstream response';
+
+  const hasReadableBody =
+    Boolean(response.body) && typeof response.body?.getReader === 'function';
+  const hasTextReader = typeof response.text === 'function';
+
+  if (!hasReadableBody && !hasTextReader && typeof response.json === 'function') {
+    await assertContentLengthWithinCap(response, maxBytes, label);
+    let parsed: unknown;
+    try {
+      parsed = await response.json();
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        (err.name === 'AbortError' || err.name === 'TimeoutError')
+      ) {
+        throw err;
+      }
+      throw new BoundedJsonParseError(label);
+    }
+    const serialized = JSON.stringify(parsed);
+    if (
+      typeof serialized === 'string' &&
+      new TextEncoder().encode(serialized).byteLength > maxBytes
+    ) {
+      throw new BoundedResponseTooLargeError(label, maxBytes);
+    }
+    return parsed as T;
+  }
 
   const text = await readBoundedText(response, maxBytes, label);
 
