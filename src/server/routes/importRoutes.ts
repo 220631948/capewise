@@ -47,6 +47,16 @@
  *     columnMapping, fileName, createdAt, updatedAt }
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added opt-in `?view=summary` polling mode to
+ *     GET /api/import/:jobId/status, skipped Firestore `rows` subcollection
+ *     reads on summary cache misses, cached terminal hydrated Firestore jobs
+ *     in a per-router read-through cache, and stripped unused
+ *     `geometry.coordinates` from `enrichedRows` while preserving full GeoJSON
+ *     in `imported_geojson`.
+ *   - 2026-12-29: Replaced process-local stagedGisUploads and importJobs Maps with
+ *     tenant-scoped Firestore collections (gis_staged_uploads with chunked payloads
+ *     and import_jobs) with TTL expiration, fixed executeGisImportJob adminApp check,
+ *     and linked /api/import/gis/normalize enrichment to update the existing overlay-* layer.
  *   - 2026-12-24: Persisted tenant-scoped import jobs in Firestore
  *     `import_jobs` with chunked `rows` subcollection, added
  *     GET /api/import/history, and added Firestore fallback to
@@ -95,6 +105,9 @@ const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
 const IMPORT_JOB_ROWS_PER_CHUNK = 50;
 const IMPORT_JOB_CHUNK_MAX_BYTES = 200_000;
+const STAGED_UPLOAD_COLLECTION = 'gis_staged_uploads';
+const STAGED_UPLOAD_FEATURES_PER_CHUNK = 100;
+const STAGED_UPLOAD_CHUNK_MAX_BYTES = 200_000;
 const MAX_PARENT_ERROR_ROWS = 500;
 const DEFAULT_HISTORY_LIMIT = 20;
 const MAX_HISTORY_LIMIT = 50;
@@ -108,6 +121,14 @@ interface ImportErrorRow {
   status?: 'failed' | 'ambiguous';
 }
 
+interface CompactEnrichedRowGeometry {
+  type: GeoJSON.Geometry['type'];
+}
+
+type CompactEnrichedRowResult = Omit<EnrichedRowResult, 'geometry'> & {
+  geometry: CompactEnrichedRowGeometry | null;
+};
+
 interface ImportJob {
   jobId: string;
   ownerId: string;
@@ -119,13 +140,15 @@ interface ImportJob {
   ambiguousCount: number;
   failedCount: number;
   errorRows: ImportErrorRow[];
-  enrichedRows: EnrichedRowResult[];
+  enrichedRows: CompactEnrichedRowResult[];
   resultLayerId: string | null;
   warning: string | null;
   columnMapping: ImportColumnMapping | null;
   fileName: string | null;
   createdAt: number;
   updatedAt: number;
+  cachedAt?: number;
+  expiresAtMs?: number | null;
 }
 
 export interface ImportRouteDependencies {
@@ -134,6 +157,8 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
+  stagedUploadTtlMs?: number;
+  jobTtlMs?: number;
 }
 
 interface StagedGisUpload {
@@ -174,29 +199,42 @@ function normalizeColumnMapping(mapping: ImportColumnMapping | null | undefined)
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
-function chunkEnrichedRows(rows: EnrichedRowResult[]): EnrichedRowResult[][] {
-  const chunks: EnrichedRowResult[][] = [];
-  let current: EnrichedRowResult[] = [];
+function compactEnrichedRowGeometry(
+  row: EnrichedRowResult | CompactEnrichedRowResult,
+): CompactEnrichedRowResult {
+  return {
+    ...row,
+    geometry: row.geometry ? { type: row.geometry.type } : null,
+  };
+}
+
+function chunkJsonItems<T>(items: T[], maxItemsPerChunk: number, maxChunkBytes: number): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
   let currentBytes = 2; // "[]"
 
-  for (const row of rows) {
-    const rowBytes = Buffer.byteLength(JSON.stringify(row), 'utf8') + 1;
+  for (const item of items) {
+    const itemBytes = Buffer.byteLength(JSON.stringify(item), 'utf8') + 1;
     if (
       current.length > 0 &&
-      (current.length >= IMPORT_JOB_ROWS_PER_CHUNK || currentBytes + rowBytes > IMPORT_JOB_CHUNK_MAX_BYTES)
+      (current.length >= maxItemsPerChunk || currentBytes + itemBytes > maxChunkBytes)
     ) {
       chunks.push(current);
       current = [];
       currentBytes = 2;
     }
-    current.push(row);
-    currentBytes += rowBytes;
+    current.push(item);
+    currentBytes += itemBytes;
   }
 
   if (current.length > 0) {
     chunks.push(current);
   }
   return chunks;
+}
+
+function chunkEnrichedRows(rows: CompactEnrichedRowResult[]): CompactEnrichedRowResult[][] {
+  return chunkJsonItems(rows, IMPORT_JOB_ROWS_PER_CHUNK, IMPORT_JOB_CHUNK_MAX_BYTES);
 }
 
 function buildFeatureFromEnrichedRow(result: EnrichedRowResult): GeoJSON.Feature | null {
@@ -283,7 +321,11 @@ function serializeJobSummary(job: Pick<
   };
 }
 
-function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: EnrichedRowResult[]): ImportJob {
+function hydrateJobFromDoc(
+  docId: string,
+  data: Record<string, unknown>,
+  enrichedRows: CompactEnrichedRowResult[],
+): ImportJob {
   const statusRaw = typeof data.status === 'string' ? data.status : 'completed';
   const status: ImportJob['status'] =
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
@@ -314,12 +356,237 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
   };
 }
 
+function extractExpiresAtMs(data: Record<string, unknown>): number | null {
+  if (typeof data.expiresAtMs === 'number' && Number.isFinite(data.expiresAtMs)) {
+    return data.expiresAtMs;
+  }
+  return toFirestoreTimestampMillis(data.expiresAt, { allowString: true });
+}
+
+async function persistStagedGisUploadToFirestore(
+  db: import('firebase-admin/firestore').Firestore,
+  staged: StagedGisUpload,
+  ttlMs: number,
+): Promise<void> {
+  const uploadDocRef = db.collection(STAGED_UPLOAD_COLLECTION).doc(staged.uploadId);
+  const expiresAtMs = staged.createdAt + ttlMs;
+  const expiresAt = new Date(expiresAtMs);
+
+  const featureChunks = chunkJsonItems(
+    staged.features,
+    STAGED_UPLOAD_FEATURES_PER_CHUNK,
+    STAGED_UPLOAD_CHUNK_MAX_BYTES,
+  );
+  const invalidChunks = chunkJsonItems(
+    staged.invalidFeatures,
+    STAGED_UPLOAD_FEATURES_PER_CHUNK,
+    STAGED_UPLOAD_CHUNK_MAX_BYTES,
+  );
+
+  type ChunkWrite = { docId: string; payload: Record<string, unknown> };
+  const chunkWrites: ChunkWrite[] = [];
+
+  featureChunks.forEach((chunkFeatures, chunkIndex) => {
+    chunkWrites.push({
+      docId: `feature-chunk-${chunkIndex}`,
+      payload: {
+        kind: 'features',
+        chunkIndex,
+        featureCount: chunkFeatures.length,
+        ownerId: staged.ownerId,
+        tenantId: staged.tenantId,
+        featuresJson: JSON.stringify(chunkFeatures),
+        createdAt: FieldValue.serverTimestamp(),
+        expiresAt,
+        expiresAtMs,
+      },
+    });
+  });
+
+  invalidChunks.forEach((chunkInvalid, chunkIndex) => {
+    chunkWrites.push({
+      docId: `invalid-chunk-${chunkIndex}`,
+      payload: {
+        kind: 'invalid',
+        chunkIndex,
+        invalidCount: chunkInvalid.length,
+        ownerId: staged.ownerId,
+        tenantId: staged.tenantId,
+        invalidFeaturesJson: JSON.stringify(chunkInvalid),
+        createdAt: FieldValue.serverTimestamp(),
+        expiresAt,
+        expiresAtMs,
+      },
+    });
+  });
+
+  // Write chunk subcollection documents first so readers never observe a partial staged upload.
+  for (let start = 0; start < chunkWrites.length; start += FIRESTORE_BATCH_LIMIT) {
+    const slice = chunkWrites.slice(start, start + FIRESTORE_BATCH_LIMIT);
+    const batch = db.batch();
+    for (const item of slice) {
+      batch.set(uploadDocRef.collection('chunks').doc(item.docId), item.payload);
+    }
+    await batch.commit();
+  }
+
+  await uploadDocRef.set({
+    uploadId: staged.uploadId,
+    ownerId: staged.ownerId,
+    tenantId: staged.tenantId,
+    fileName: staged.fileName,
+    format: staged.format,
+    crs: staged.crs,
+    totalFeatureCount: staged.totalFeatureCount,
+    featureChunkCount: featureChunks.length,
+    invalidChunkCount: invalidChunks.length,
+    createdAt: staged.createdAt,
+    expiresAt,
+    expiresAtMs,
+    createdAtServer: FieldValue.serverTimestamp(),
+  });
+}
+
+async function deleteStagedGisUploadFromFirestore(
+  db: import('firebase-admin/firestore').Firestore,
+  uploadId: string,
+  chunkIds?: string[],
+): Promise<void> {
+  try {
+    const uploadDocRef = db.collection(STAGED_UPLOAD_COLLECTION).doc(uploadId);
+    let idsToDelete = chunkIds;
+    if (!idsToDelete) {
+      const chunksCol = uploadDocRef.collection('chunks');
+      if (typeof chunksCol.get === 'function') {
+        const snap = await chunksCol.get();
+        idsToDelete = snap.docs.map((d) => d.id);
+      } else {
+        idsToDelete = [];
+      }
+    }
+
+    for (let start = 0; start < idsToDelete.length; start += FIRESTORE_BATCH_LIMIT) {
+      const slice = idsToDelete.slice(start, start + FIRESTORE_BATCH_LIMIT);
+      const batch = db.batch();
+      if (typeof batch.delete === 'function') {
+        for (const chunkId of slice) {
+          batch.delete(uploadDocRef.collection('chunks').doc(chunkId));
+        }
+        await batch.commit();
+      } else {
+        for (const chunkId of slice) {
+          const chunkRef = uploadDocRef.collection('chunks').doc(chunkId);
+          if (typeof chunkRef.delete === 'function') {
+            await chunkRef.delete();
+          }
+        }
+      }
+    }
+
+    if (typeof uploadDocRef.delete === 'function') {
+      await uploadDocRef.delete();
+    }
+  } catch (err: unknown) {
+    console.warn(
+      '[IMPORT_GIS_STAGING] Best-effort staged upload cleanup failed:',
+      err instanceof Error ? err.message : 'unknown',
+    );
+  }
+}
+
+async function loadStagedGisUploadFromFirestore(
+  db: import('firebase-admin/firestore').Firestore,
+  uploadId: string,
+  callerTenantId: string,
+): Promise<{ staged: StagedGisUpload; chunkIds: string[] } | null> {
+  const uploadDocRef = db.collection(STAGED_UPLOAD_COLLECTION).doc(uploadId);
+  if (typeof uploadDocRef.get !== 'function') return null;
+  const snap = await uploadDocRef.get();
+  if (!snap.exists) return null;
+
+  const data = (snap.data() ?? {}) as Record<string, unknown>;
+  if (typeof data.tenantId !== 'string' || data.tenantId !== callerTenantId) {
+    return null;
+  }
+
+  const expiresAtMs = extractExpiresAtMs(data);
+  if (expiresAtMs !== null && expiresAtMs <= Date.now()) {
+    await deleteStagedGisUploadFromFirestore(db, uploadId);
+    return null;
+  }
+
+  const featureChunks: Array<{ index: number; items: NormalizedGisFeature[] }> = [];
+  const invalidChunks: Array<{ index: number; items: GisInvalidFeature[] }> = [];
+  const chunkIds: string[] = [];
+
+  const chunksCol = uploadDocRef.collection('chunks');
+  if (typeof chunksCol.get === 'function') {
+    const chunksSnap = await chunksCol.get();
+    for (const chunkDoc of chunksSnap.docs) {
+      chunkIds.push(chunkDoc.id);
+      const chunkData = (chunkDoc.data() ?? {}) as Record<string, unknown>;
+      const chunkIndex = Number(chunkData.chunkIndex ?? 0);
+      if (chunkData.kind === 'invalid' || typeof chunkData.invalidFeaturesJson === 'string') {
+        if (typeof chunkData.invalidFeaturesJson === 'string') {
+          try {
+            const parsed = JSON.parse(chunkData.invalidFeaturesJson) as GisInvalidFeature[];
+            if (Array.isArray(parsed)) invalidChunks.push({ index: chunkIndex, items: parsed });
+          } catch {
+            // Skip malformed chunk JSON
+          }
+        }
+      } else if (typeof chunkData.featuresJson === 'string') {
+        try {
+          const parsed = JSON.parse(chunkData.featuresJson) as NormalizedGisFeature[];
+          if (Array.isArray(parsed)) featureChunks.push({ index: chunkIndex, items: parsed });
+        } catch {
+          // Skip malformed chunk JSON
+        }
+      }
+    }
+  }
+
+  featureChunks.sort((a, b) => a.index - b.index);
+  invalidChunks.sort((a, b) => a.index - b.index);
+
+  const features = featureChunks.flatMap((c) => c.items);
+  const invalidFeatures = invalidChunks.flatMap((c) => c.items);
+  const createdAt = toFirestoreTimestampMillis(data.createdAt, { allowString: true }) ?? 0;
+
+  return {
+    chunkIds,
+    staged: {
+      uploadId: typeof data.uploadId === 'string' ? data.uploadId : snap.id,
+      ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
+      tenantId: data.tenantId,
+      fileName: typeof data.fileName === 'string' ? data.fileName : 'upload.geojson',
+      format: (typeof data.format === 'string' ? data.format : 'geojson') as SupportedGisFormat,
+      crs: (data.crs as GisCrsInfo) ?? {
+        name: 'WGS 84 (EPSG:4326)',
+        epsg: 'EPSG:4326',
+        reprojected: false,
+        southOriented: false,
+      },
+      totalFeatureCount:
+        typeof data.totalFeatureCount === 'number'
+          ? data.totalFeatureCount
+          : features.length + invalidFeatures.length,
+      features,
+      invalidFeatures,
+      createdAt,
+    },
+  };
+}
+
 async function persistImportJobToFirestore(
   db: import('firebase-admin/firestore').Firestore,
   job: ImportJob,
+  ttlMs: number = JOB_TTL_MS,
 ): Promise<void> {
   const jobDocRef = db.collection('import_jobs').doc(job.jobId);
   const chunks = chunkEnrichedRows(job.enrichedRows);
+  const expiresAtMs = job.updatedAt + ttlMs;
+  const expiresAt = new Date(expiresAtMs);
 
   // Persist chunked rows subcollection first so readers never see a parent doc with missing chunks.
   for (let start = 0; start < chunks.length; start += FIRESTORE_BATCH_LIMIT) {
@@ -334,6 +601,8 @@ async function persistImportJobToFirestore(
         tenantId: job.tenantId,
         rowsJson: JSON.stringify(chunkRows),
         createdAt: FieldValue.serverTimestamp(),
+        expiresAt,
+        expiresAtMs,
       });
     });
     await batch.commit();
@@ -357,6 +626,8 @@ async function persistImportJobToFirestore(
     rowChunkCount: chunks.length,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
+    expiresAt,
+    expiresAtMs,
     createdAtServer: FieldValue.serverTimestamp(),
     updatedAtServer: FieldValue.serverTimestamp(),
   });
@@ -366,6 +637,7 @@ async function loadImportJobFromFirestore(
   db: import('firebase-admin/firestore').Firestore,
   jobId: string,
   callerTenantId: string,
+  options?: { includeRows?: boolean },
 ): Promise<ImportJob | null> {
   const jobDocRef = db.collection('import_jobs').doc(jobId);
   if (typeof jobDocRef.get !== 'function') return null;
@@ -376,37 +648,60 @@ async function loadImportJobFromFirestore(
     return null;
   }
 
-  const enrichedRows: EnrichedRowResult[] = [];
-  const rowsCol = jobDocRef.collection('rows');
-  if (typeof rowsCol.get === 'function') {
-    const rowsSnap = await rowsCol.get();
-    const sortedDocs = [...rowsSnap.docs].sort((a, b) => {
-      const idxA = Number((a.data()?.chunkIndex as number | undefined) ?? 0);
-      const idxB = Number((b.data()?.chunkIndex as number | undefined) ?? 0);
-      return idxA - idxB;
-    });
-    for (const chunkDoc of sortedDocs) {
-      const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
-      if (typeof chunkData?.rowsJson === 'string') {
-        try {
-          const parsed = JSON.parse(chunkData.rowsJson) as EnrichedRowResult[];
-          if (Array.isArray(parsed)) enrichedRows.push(...parsed);
-        } catch {
-          // Skip malformed chunk JSON rather than failing the whole read.
+  const expiresAtMs = extractExpiresAtMs(data);
+  if (expiresAtMs !== null && expiresAtMs <= Date.now()) {
+    return null;
+  }
+
+  const includeRows = options?.includeRows ?? true;
+  const enrichedRows: CompactEnrichedRowResult[] = [];
+  if (includeRows) {
+    const rowsCol = jobDocRef.collection('rows');
+    if (typeof rowsCol.get === 'function') {
+      const rowsSnap = await rowsCol.get();
+      const sortedDocs = [...rowsSnap.docs].sort((a, b) => {
+        const idxA = Number((a.data()?.chunkIndex as number | undefined) ?? 0);
+        const idxB = Number((b.data()?.chunkIndex as number | undefined) ?? 0);
+        return idxA - idxB;
+      });
+      for (const chunkDoc of sortedDocs) {
+        const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
+        if (typeof chunkData?.rowsJson === 'string') {
+          try {
+            const parsed = JSON.parse(chunkData.rowsJson) as Array<EnrichedRowResult | CompactEnrichedRowResult>;
+            if (Array.isArray(parsed)) {
+              for (const row of parsed) {
+                enrichedRows.push(compactEnrichedRowGeometry(row));
+              }
+            }
+          } catch {
+            // Skip malformed chunk JSON rather than failing the whole read.
+          }
+        } else if (Array.isArray(chunkData?.rows)) {
+          for (const row of chunkData.rows as Array<EnrichedRowResult | CompactEnrichedRowResult>) {
+            enrichedRows.push(compactEnrichedRowGeometry(row));
+          }
         }
-      } else if (Array.isArray(chunkData?.rows)) {
-        enrichedRows.push(...(chunkData.rows as EnrichedRowResult[]));
       }
     }
   }
 
-  return hydrateJobFromDoc(snap.id, data, enrichedRows);
+  const hydrated = hydrateJobFromDoc(snap.id, data, enrichedRows);
+  if (expiresAtMs !== null) {
+    hydrated.expiresAtMs = expiresAtMs;
+  }
+  return hydrated;
 }
 
 export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
-  const importJobs = new Map<string, ImportJob>();
-  const stagedGisUploads = new Map<string, StagedGisUpload>();
+  const jobTtlMs = deps.jobTtlMs ?? JOB_TTL_MS;
+  const stagedUploadTtlMs = deps.stagedUploadTtlMs ?? STAGED_UPLOAD_TTL_MS;
+  const hasAdminApp = (): boolean => Boolean(deps.getAdminApp() || deps.adminApp);
+  const getPersistenceDb = (): import('firebase-admin/firestore').Firestore | null => {
+    if (!hasAdminApp()) return null;
+    return deps.getDb();
+  };
 
   // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
   const gisUploadTenantLimiter = createRateLimiter({
@@ -465,17 +760,19 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     req.file = undefined;
   }
 
-  // Cleanup stale in-memory jobs and staged GIS uploads periodically (persisted jobs remain in Firestore).
+  // Read-through cache strictly for terminal (completed/failed) fully hydrated Firestore jobs.
+  const hydratedJobCache = new Map<string, ImportJob>();
+
+  // Evict expired terminal job cache entries periodically.
   setInterval(() => {
     const now = Date.now();
-    for (const [jobId, job] of importJobs.entries()) {
-      if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
-    }
-    for (const [uploadId, staged] of stagedGisUploads.entries()) {
-      if (now - staged.createdAt > STAGED_UPLOAD_TTL_MS) stagedGisUploads.delete(uploadId);
+    for (const [jobId, job] of hydratedJobCache.entries()) {
+      const lastActiveAt = job.cachedAt ?? job.updatedAt;
+      const ttlExpired = now - lastActiveAt > jobTtlMs;
+      const docExpired = job.expiresAtMs !== undefined && job.expiresAtMs !== null && job.expiresAtMs <= now;
+      if (ttlExpired || docExpired) hydratedJobCache.delete(jobId);
     }
   }, 5 * 60 * 1000).unref();
-
   const csvSchema = z.object({
     rows: z
       .array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))
@@ -518,15 +815,17 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // Sort errorRows by row number for deterministic reporting
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
       .filter((f): f is GeoJSON.Feature => f !== null);
 
+    // Strip unused geometry.coordinates from enrichedRows after building full GeoJSON features for imported_geojson.
+    job.enrichedRows = enrichedResults.map(compactEnrichedRowGeometry);
+
     // ---- Phase 2: persist matched parcels (tenant-scoped Firestore layer) ----
-    const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) {
+    const db = getPersistenceDb();
+    if (!db) {
       job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
       job.warning = 'Persistence unavailable; rows validated and enriched but not written.';
       job.updatedAt = Date.now();
@@ -579,7 +878,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // ---- Phase 3: persist tenant-scoped import job record + chunked rows ----
     try {
-      await persistImportJobToFirestore(db, job);
+      await persistImportJobToFirestore(db, job, jobTtlMs);
     } catch (persistErr: unknown) {
       console.error('[IMPORT_CSV] Failed to persist import job history:', persistErr instanceof Error ? persistErr.message : 'unknown');
     }
@@ -627,15 +926,31 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: now,
       updatedAt: now,
     };
-    importJobs.set(jobId, job);
+
+    const initialDb = getPersistenceDb();
+    if (initialDb) {
+      try {
+        await persistImportJobToFirestore(initialDb, job, jobTtlMs);
+      } catch (persistErr: unknown) {
+        console.error('[IMPORT_CSV] Failed to persist initial job status:', persistErr instanceof Error ? persistErr.message : 'unknown');
+      }
+    }
 
     if (runAsync) {
-      void executeImportJob(job, rows, columnMapping).catch((err: unknown) => {
+      void executeImportJob(job, rows, columnMapping).catch(async (err: unknown) => {
         const message = err instanceof Error ? err.message : 'Import failed';
         job.status = 'failed';
         job.warning = 'Import failed unexpectedly.';
         job.updatedAt = Date.now();
         console.error('[IMPORT_CSV] Async job failed:', message);
+        const failDb = getPersistenceDb();
+        if (failDb) {
+          try {
+            await persistImportJobToFirestore(failDb, job, jobTtlMs);
+          } catch {
+            // Ignore secondary failure while recording job failure
+          }
+        }
       });
       return res.status(202).json(serializeJob(job));
     }
@@ -647,6 +962,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       const message = err instanceof Error ? err.message : 'Import failed';
       job.status = 'failed';
       job.updatedAt = Date.now();
+      const failDb = getPersistenceDb();
+      if (failDb) {
+        try {
+          await persistImportJobToFirestore(failDb, job, jobTtlMs);
+        } catch {
+          // Ignore secondary failure while recording job failure
+        }
+      }
       console.error('[IMPORT_CSV] Fatal:', message);
       return res.status(500).json({
         error: { code: 'IMPORT_FAILED', message: 'Import failed' },
@@ -674,6 +997,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       jobId: string | null;
       sourceFormat?: string;
       sourceCrs?: string;
+      featuresVersion?: number;
+      enrichmentStatus?: 'running' | 'completed' | 'failed';
     },
   ): Promise<void> {
     const layerDocRef = db.collection('imported_geojson').doc(layerId);
@@ -706,10 +1031,11 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       jobId: metadata.jobId,
       ...(metadata.sourceFormat ? { sourceFormat: metadata.sourceFormat } : {}),
       ...(metadata.sourceCrs ? { sourceCrs: metadata.sourceCrs } : {}),
+      ...(metadata.enrichmentStatus ? { enrichmentStatus: metadata.enrichmentStatus } : {}),
       featureCount: features.length,
       status: 'processed',
       featuresReady: true,
-      featuresVersion: 1,
+      featuresVersion: metadata.featuresVersion ?? 1,
       featuresUpdatedAt: FieldValue.serverTimestamp(),
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
@@ -726,6 +1052,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       invalidFeatures: GisInvalidFeature[];
     },
     columnMapping: ImportColumnMapping | undefined,
+    options?: {
+      targetLayerId?: string | null;
+      layerTitle?: string;
+    },
   ): Promise<void> {
     // Seed any pre-flight invalid features into the job error list
     for (const inv of staged.invalidFeatures) {
@@ -769,47 +1099,56 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     );
 
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
       .filter((f): f is GeoJSON.Feature => f !== null);
 
-    const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) {
+    // Strip unused geometry.coordinates from enrichedRows after building full GeoJSON features for imported_geojson.
+    job.enrichedRows = enrichedResults.map(compactEnrichedRowGeometry);
+
+    const db = getPersistenceDb();
+    if (!db) {
       job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
       job.warning = 'Persistence unavailable; GIS features validated and enriched but not written.';
       job.updatedAt = Date.now();
       return;
     }
 
-    const layerId = `import-layer-${job.jobId}`;
+    const layerId = options?.targetLayerId || `import-layer-${job.jobId}`;
     if (validFeatures.length > 0) {
-      const baseTitle = staged.fileName.replace(/\.[^/.]+$/, '') || `GIS import ${new Date().toISOString().slice(0, 10)}`;
+      const baseTitle =
+        options?.layerTitle ||
+        staged.fileName.replace(/\.[^/.]+$/, '') ||
+        `GIS import ${new Date().toISOString().slice(0, 10)}`;
       await persistLayerFeaturesChunked(db, layerId, validFeatures, {
         ownerId: job.ownerId,
         tenantId: job.tenantId,
         title: baseTitle,
         description: `Imported ${validFeatures.length} enriched parcel(s) from ${staged.format.toUpperCase()}${staged.crs.reprojected ? ` (reprojected from ${staged.crs.name})` : ''}`,
-        source: `gis-import-${staged.format}`,
+        source: options?.targetLayerId ? `overlay-${staged.format}` : `gis-import-${staged.format}`,
         jobId: job.jobId,
         sourceFormat: staged.format,
         sourceCrs: staged.crs.name,
+        featuresVersion: options?.targetLayerId ? 2 : 1,
+        enrichmentStatus: 'completed',
       });
       job.resultLayerId = layerId;
+    } else if (options?.targetLayerId) {
+      job.resultLayerId = options.targetLayerId;
     }
 
     job.status = job.errorRows.length > 0 && validFeatures.length === 0 ? 'failed' : 'completed';
     job.updatedAt = Date.now();
 
     try {
-      await persistImportJobToFirestore(db, job);
+      await persistImportJobToFirestore(db, job, jobTtlMs);
     } catch (persistErr: unknown) {
       console.error('[IMPORT_GIS] Failed to persist import job history:', persistErr instanceof Error ? persistErr.message : 'unknown');
     }
   }
 
-  // POST /api/import/gis/preview — parse, security-check, reproject, and stage GIS file for optional attribute mapping.
+  // POST /api/import/gis/preview — parse, security-check, reproject, and stage GIS file in Firestore for optional attribute mapping.
   router.post(
     '/api/import/gis/preview',
     gisUploadTenantLimiter,
@@ -834,6 +1173,17 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         });
       }
 
+      const db = getPersistenceDb();
+      if (!db) {
+        releaseUploadedBuffer(req);
+        return res.status(503).json({
+          error: {
+            code: 'PERSISTENCE_UNAVAILABLE',
+            message: 'Persistence unavailable; cannot stage GIS upload.',
+          },
+        });
+      }
+
       const callerUid = identity.uid;
       const callerTenantId = identity.tenantId || callerUid;
 
@@ -841,18 +1191,22 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         const parsed = await parseAndNormalizeGisUpload(file.buffer, file.originalname);
         const uploadId = `gis-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-        stagedGisUploads.set(uploadId, {
-          uploadId,
-          ownerId: callerUid,
-          tenantId: callerTenantId,
-          fileName: parsed.fileName,
-          format: parsed.format,
-          crs: parsed.crs,
-          totalFeatureCount: parsed.totalFeatureCount,
-          features: parsed.features,
-          invalidFeatures: parsed.invalidFeatures,
-          createdAt: Date.now(),
-        });
+        await persistStagedGisUploadToFirestore(
+          db,
+          {
+            uploadId,
+            ownerId: callerUid,
+            tenantId: callerTenantId,
+            fileName: parsed.fileName,
+            format: parsed.format,
+            crs: parsed.crs,
+            totalFeatureCount: parsed.totalFeatureCount,
+            features: parsed.features,
+            invalidFeatures: parsed.invalidFeatures,
+            createdAt: Date.now(),
+          },
+          stagedUploadTtlMs,
+        );
 
         return res.json({
           uploadId,
@@ -888,7 +1242,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     },
   );
 
-  // POST /api/import/gis/enrich — launch CoCT cadastre & zoning enrichment for a staged GIS upload.
+  // POST /api/import/gis/enrich — launch CoCT cadastre & zoning enrichment for a Firestore-staged GIS upload.
   router.post('/api/import/gis/enrich', gisUploadTenantLimiter, async (req: Request, res: Response) => {
     const parse = gisEnrichSchema.safeParse(req.body ?? {});
     if (!parse.success) {
@@ -905,12 +1259,31 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       });
     }
 
+    const db = getPersistenceDb();
+    if (!db) {
+      return res.status(503).json({
+        error: {
+          code: 'PERSISTENCE_UNAVAILABLE',
+          message: 'Persistence unavailable; cannot load staged GIS upload.',
+        },
+      });
+    }
+
     const callerUid = identity.uid;
     const callerTenantId = identity.tenantId || callerUid;
     const { uploadId, columnMapping, fileName, async: runAsync } = parse.data;
 
-    const staged = stagedGisUploads.get(uploadId);
-    if (!staged || staged.tenantId !== callerTenantId) {
+    let loaded: { staged: StagedGisUpload; chunkIds: string[] } | null = null;
+    try {
+      loaded = await loadStagedGisUploadFromFirestore(db, uploadId, callerTenantId);
+    } catch (err: unknown) {
+      console.error('[IMPORT_GIS_ENRICH] Failed to load staged upload:', err instanceof Error ? err.message : 'unknown');
+      return res.status(500).json({
+        error: { code: 'INTERNAL_ERROR', message: 'Failed to load staged GIS upload' },
+      });
+    }
+
+    if (!loaded) {
       return res.status(404).json({
         error: {
           code: 'UPLOAD_NOT_FOUND',
@@ -919,8 +1292,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       });
     }
 
-    // Consume staged upload immediately to free memory.
-    stagedGisUploads.delete(uploadId);
+    const { staged, chunkIds } = loaded;
+
+    // Consume staged upload immediately to free storage and prevent duplicate runs.
+    await deleteStagedGisUploadFromFirestore(db, uploadId, chunkIds);
 
     const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = Date.now();
@@ -944,15 +1319,25 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: now,
       updatedAt: now,
     };
-    importJobs.set(jobId, job);
+
+    try {
+      await persistImportJobToFirestore(db, job, jobTtlMs);
+    } catch (persistErr: unknown) {
+      console.error('[IMPORT_GIS_ENRICH] Failed to persist initial job status:', persistErr instanceof Error ? persistErr.message : 'unknown');
+    }
 
     if (runAsync) {
-      void executeGisImportJob(job, staged, columnMapping).catch((err: unknown) => {
+      void executeGisImportJob(job, staged, columnMapping).catch(async (err: unknown) => {
         const message = err instanceof Error ? err.message : 'GIS enrichment failed';
         job.status = 'failed';
         job.warning = 'GIS enrichment failed unexpectedly.';
         job.updatedAt = Date.now();
         console.error('[IMPORT_GIS_ENRICH] Async job failed:', message);
+        try {
+          await persistImportJobToFirestore(db, job, jobTtlMs);
+        } catch {
+          // Ignore secondary failure while recording job failure
+        }
       });
       return res.status(202).json(serializeJob(job));
     }
@@ -964,6 +1349,11 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       const message = err instanceof Error ? err.message : 'GIS enrichment failed';
       job.status = 'failed';
       job.updatedAt = Date.now();
+      try {
+        await persistImportJobToFirestore(db, job, jobTtlMs);
+      } catch {
+        // Ignore secondary failure while recording job failure
+      }
       console.error('[IMPORT_GIS_ENRICH] Fatal:', message);
       return res.status(500).json({
         error: { code: 'IMPORT_FAILED', message: 'GIS enrichment failed' },
@@ -1016,11 +1406,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           properties: f.properties,
         }));
 
-        const db = deps.getDb();
+        const db = getPersistenceDb();
         let layerId: string | null = null;
         let warning: string | null = null;
+        const enrichmentJobId = enrichWithCoct
+          ? `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+          : null;
 
-        if ((deps.getAdminApp() || deps.adminApp) && db) {
+        if (db) {
           layerId = `overlay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
           await persistLayerFeaturesChunked(db, layerId, geoFeatures, {
             ownerId: callerUid,
@@ -1028,17 +1421,17 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
             title: requestedName,
             description: `Normalized ${geoFeatures.length} feature(s) from ${parsed.format.toUpperCase()}${parsed.crs.reprojected ? ` (reprojected from ${parsed.crs.name})` : ''}`,
             source: `overlay-${parsed.format}`,
-            jobId: null,
+            jobId: enrichmentJobId,
             sourceFormat: parsed.format,
             sourceCrs: parsed.crs.name,
+            featuresVersion: 1,
+            ...(enrichWithCoct ? { enrichmentStatus: 'running' as const } : {}),
           });
         } else {
           warning = 'Persistence unavailable; layer normalized and validated but not written.';
         }
 
-        let enrichmentJobId: string | null = null;
-        if (enrichWithCoct) {
-          enrichmentJobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        if (enrichWithCoct && enrichmentJobId) {
           const now = Date.now();
           const job: ImportJob = {
             jobId: enrichmentJobId,
@@ -1052,14 +1445,21 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
             failedCount: 0,
             errorRows: [],
             enrichedRows: [],
-            resultLayerId: null,
+            resultLayerId: layerId,
             warning: null,
             columnMapping: normalizeColumnMapping(parsed.suggestedMapping),
             fileName: parsed.fileName,
             createdAt: now,
             updatedAt: now,
           };
-          importJobs.set(enrichmentJobId, job);
+
+          if (db) {
+            try {
+              await persistImportJobToFirestore(db, job, jobTtlMs);
+            } catch (persistErr: unknown) {
+              console.error('[IMPORT_GIS_NORMALIZE] Failed to persist initial job status:', persistErr instanceof Error ? persistErr.message : 'unknown');
+            }
+          }
 
           void executeGisImportJob(
             job,
@@ -1071,12 +1471,24 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
               invalidFeatures: parsed.invalidFeatures,
             },
             parsed.suggestedMapping,
-          ).catch((err: unknown) => {
+            {
+              targetLayerId: layerId,
+              layerTitle: requestedName,
+            },
+          ).catch(async (err: unknown) => {
             const message = err instanceof Error ? err.message : 'Background CoCT enrichment failed';
             job.status = 'failed';
             job.warning = 'Background CoCT enrichment failed unexpectedly.';
             job.updatedAt = Date.now();
             console.error('[IMPORT_GIS_NORMALIZE] Background enrichment failed:', message);
+            const failDb = getPersistenceDb();
+            if (failDb) {
+              try {
+                await persistImportJobToFirestore(failDb, job, jobTtlMs);
+              } catch {
+                // Ignore secondary failure while recording job failure
+              }
+            }
           });
         }
 
@@ -1131,16 +1543,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       : DEFAULT_HISTORY_LIMIT;
 
     const mergedById = new Map<string, ReturnType<typeof serializeJobSummary>>();
+    const nowMs = Date.now();
 
-    // Include active/recent in-memory jobs for the caller's tenant.
-    for (const job of importJobs.values()) {
-      if (job.tenantId === callerTenantId) {
-        mergedById.set(job.jobId, serializeJobSummary(job));
-      }
-    }
-
-    const db = deps.getDb();
-    if ((deps.getAdminApp() || deps.adminApp) && db) {
+    const db = getPersistenceDb();
+    if (db) {
       try {
         const colRef = db.collection('import_jobs');
         if (typeof colRef.where === 'function') {
@@ -1165,6 +1571,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           for (const docSnap of docs) {
             const data = docSnap.data() ?? {};
             if (data.tenantId !== callerTenantId) continue;
+            const expiresAtMs = extractExpiresAtMs(data);
+            if (expiresAtMs !== null && expiresAtMs <= nowMs) continue;
             const hydrated = hydrateJobFromDoc(docSnap.id, data, []);
             if (!mergedById.has(hydrated.jobId)) {
               mergedById.set(hydrated.jobId, serializeJobSummary(hydrated));
@@ -1186,7 +1594,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     return res.json({ jobs });
   });
 
-  // GET /api/import/:jobId/status — tenant-scoped poll for import progress with Firestore fallback.
+  // GET /api/import/:jobId/status — tenant-scoped poll for import progress backed by Firestore.
   router.get('/api/import/:jobId/status', async (req: Request, res: Response) => {
     const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
     const identity = authContext?.identity;
@@ -1198,20 +1606,39 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     const { jobId } = req.params;
     const normalizedId = Array.isArray(jobId) ? jobId[0] : jobId;
+    const viewParam = Array.isArray(req.query.view) ? req.query.view[0] : req.query.view;
+    const isSummaryView = viewParam === 'summary';
     const callerTenantId = identity.tenantId || identity.uid;
-    const inMemoryJob = importJobs.get(normalizedId);
-    if (inMemoryJob) {
-      if (inMemoryJob.tenantId !== callerTenantId) {
-        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+    const cachedJob = hydratedJobCache.get(normalizedId);
+    if (cachedJob) {
+      const now = Date.now();
+      const lastActiveAt = cachedJob.cachedAt ?? cachedJob.updatedAt;
+      const ttlExpired = now - lastActiveAt > jobTtlMs;
+      const docExpired = cachedJob.expiresAtMs !== undefined && cachedJob.expiresAtMs !== null && cachedJob.expiresAtMs <= now;
+      if (ttlExpired || docExpired) {
+        hydratedJobCache.delete(normalizedId);
+      } else {
+        if (cachedJob.tenantId !== callerTenantId) {
+          return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+        }
+        return res.json(isSummaryView ? serializeJobSummary(cachedJob) : serializeJob(cachedJob));
       }
-      return res.json(serializeJob(inMemoryJob));
     }
 
-    const db = deps.getDb();
-    if ((deps.getAdminApp() || deps.adminApp) && db) {
+    const db = getPersistenceDb();
+    if (db) {
       try {
-        const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId);
+        const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId, {
+          includeRows: !isSummaryView,
+        });
         if (persistedJob) {
+          if (isSummaryView) {
+            return res.json(serializeJobSummary(persistedJob));
+          }
+          // Cache fully hydrated terminal Firestore jobs in memory within jobTtlMs to avoid repeated chunk reads.
+          if (persistedJob.status === 'completed' || persistedJob.status === 'failed') {
+            hydratedJobCache.set(normalizedId, { ...persistedJob, cachedAt: Date.now() });
+          }
           return res.json(serializeJob(persistedJob));
         }
       } catch (err: unknown) {
