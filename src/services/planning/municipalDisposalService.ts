@@ -8,7 +8,7 @@
  *   via cctOpenDataClient, queries nearby MyCiTi stations and parking zones
  *   within a local EPSG:4326 bounding box, and orchestrates live
  *   HousingSuitabilityService, DevelopmentRightsService, UdzTaxService,
- *   and coctFY2025() rates underwriting.
+ *   and FY2026/27 post-SAPOA computeCoctRates() underwriting.
  *
  * RESPONSIBILITIES:
  *   - Parse and normalize raw ArcGIS table rows from `cct-property-disposals`
@@ -18,8 +18,9 @@
  *   - Mark unmatched erven explicitly as UNMATCHED_CADASTRE with Unavailable metrics
  *   - Query `cct-myciti-stations` and `cct-parking-zones` within a local bbox via
  *     queryOpenDatasetGeoJson and surface partial failures without dropping results
- *   - Compute permissible GFA, parking relief, Section 13quat UDZ eligibility,
- *     FY2025 municipal rates via coctFY2025(), and reserve price per bulk m²
+ *   - Compute permissible GFA (guarded by statutory DMS zone allowlist), parking relief,
+ *     Section 13quat UDZ eligibility, FY2026/27 municipal rates via computeCoctRates()
+ *     strictly on GV roll valuations, and reserve price per bulk m²
  *   - Build pre-filled AddDealDialog initialData for promotion into /app/deals
  *
  * ARCHITECTURE ROLE:
@@ -37,7 +38,7 @@
  *   - @/services/planning/HousingSuitabilityService
  *   - @/services/planning/DevelopmentRightsService
  *   - @/services/tax/UdzTaxService
- *   - @/services/municipalRatesService (coctFY2025)
+ *   - @/services/municipalRatesService (computeCoctRates)
  *
  * DATA FLOW:
  *   Input:
@@ -46,13 +47,18 @@
  *     MunicipalDisposalScreeningResult and pre-filled AddDealDialog initialData
  *
  * CHANGE NOTES:
+ *   - Updated 2026-12-29: Switched rates to computeCoctRates() FY2026/27 post-SAPOA strictly
+ *     on GV roll municipalValuationZar (no reserve-price fallback), added statutory DMS zone
+ *     allowlist to block public-zone fallback bulk rights, downgraded MATR finding to ESTIMATED,
+ *     and gated valuationTier on positive municipalValuationZar.
  *   - Created 2026-12-29 to embed municipal disposal screening inside /app/planning
  *     and /app/deals without adding new backend endpoints or top-level routes.
  *
  * AI AGENT NOTES:
  *   - Strictly enforce EPSG:4326 [longitude, latitude] and reject [0, 0] Null Island.
- *   - Always delegate FY2025 municipal rates to coctFY2025(); never hardcode factors.
- *   - Never fabricate zoning, extent, or reserve price — emit null so UI shows Unavailable.
+ *   - Always delegate FY2026/27 municipal rates to computeCoctRates(); never hardcode factors
+ *     or substitute auction reserve prices for General Valuation Roll values.
+ *   - Never fabricate zoning, extent, bulk rights on public zones, or reserve price — emit null so UI shows Unavailable.
  * ============================================================
  */
 
@@ -79,11 +85,14 @@ import {
   type DevelopmentRightsResult,
 } from '@/services/planning/DevelopmentRightsService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
-import { coctFY2025 } from '@/services/municipalRatesService';
+import {
+  computeCoctRates,
+  type CoctRatesCategory,
+  type ComputeCoctRatesResult,
+} from '@/services/municipalRatesService';
 import type { OpenDatasetFeaturePayload, OpenDatasetItem, OpenDatasetTableRow } from '@/types/openData';
 import type { HousingSuitabilityScore, HousingSuitabilityWeights } from '@/types/planning';
 import type { UdzEligibilityResult } from '@/types/tax';
-import type { ValuationMatrixResult } from '@/types/spatial';
 import type { AddDealDialogProps } from '@/components/deals/AddDealDialog';
 import type { SpatialFindingSnapshot } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
@@ -138,7 +147,7 @@ export interface MunicipalDisposalScreeningResult {
   parking: ParkingZoneSummary;
   developmentRights: DevelopmentRightsResult | null;
   udzEligibility: UdzEligibilityResult | null;
-  municipalRates: ValuationMatrixResult | null;
+  municipalRates: ComputeCoctRatesResult | null;
   reservePricePerBulkSqmZar: number | null;
   suitabilityScore: HousingSuitabilityScore | null;
   partialFailures: string[];
@@ -154,6 +163,63 @@ export interface ScreenDisposalParcelDeps {
   weights?: HousingSuitabilityWeights;
   radiusMeters?: number;
   signal?: AbortSignal;
+}
+
+/**
+ * Statutory CoCT DMS zones permitted to evaluate bulk development rights during
+ * municipal disposal screening. Public/restricted zones (OS2, TR2, CO1, UT) and
+ * unlisted zones are intentionally excluded to prevent fallback FAR fabrication.
+ */
+const STATUTORY_DMS_BULK_ZONE_ALLOWLIST = new Set<string>([
+  'SR1',
+  'SR2',
+  'GR1',
+  'GR2',
+  'GR3',
+  'GR4',
+  'GR5',
+  'GR6',
+  'GB1',
+  'GB2',
+  'GB3',
+  'GB4',
+  'GB5',
+  'GB6',
+  'GB7',
+  'MU1',
+  'MU2',
+  'MU3',
+]);
+
+function isAllowlistedDmsBulkZone(zoningCode: string | null): boolean {
+  if (!zoningCode) return false;
+  return STATUTORY_DMS_BULK_ZONE_ALLOWLIST.has(zoningCode.trim().toUpperCase());
+}
+
+/**
+ * Maps a CoCT DMS zoning code to a canonical FY2026/27 rating category for
+ * computeCoctRates(). Returns null for public/unmappable zones (e.g., OS2, TR2,
+ * CO1, UT, AG) so municipal rates fail closed instead of defaulting to residential.
+ */
+function mapZoningToRatesCategory(zoningCode: string | null): CoctRatesCategory | null {
+  if (!zoningCode) return null;
+  const upper = zoningCode.trim().toUpperCase();
+  if (!upper) return null;
+
+  if (/^(GI[12]|RI)(?:\b|[\s\-_/])/.test(upper) || /\b(GENERAL\s+INDUSTRIAL|RISK\s+INDUSTRY|INDUSTRIAL)\b/.test(upper)) {
+    return 'industrial';
+  }
+  if (
+    /^(GB[1-7]|MU[1-3]|LB[12])(?:\b|[\s\-_/])/.test(upper) ||
+    /\b(GENERAL\s+BUSINESS|LOCAL\s+BUSINESS|MIXED\s+USE|COMMERCIAL)\b/.test(upper)
+  ) {
+    return 'commercial';
+  }
+  if (/^(SR[12]|GR[1-6])(?:\b|[\s\-_/])/.test(upper) || /\b(SINGLE|GENERAL)\s+RESIDENTIAL\b/.test(upper)) {
+    return 'residential';
+  }
+
+  return null;
 }
 
 function pickField(row: OpenDatasetTableRow, candidates: string[]): unknown {
@@ -440,8 +506,9 @@ function buildUnmatchedResult(
 /**
  * Resolves a single municipal disposal erf on demand via cctOpenDataClient, validates
  * EPSG:4326 coordinates, queries nearby MyCiTi stations and parking zones within a
- * bounded local bbox, and computes live bulk rights, UDZ eligibility, FY2025 rates,
- * reserve price per bulk m², and HousingSuitabilityService scores.
+ * bounded local bbox, and computes live bulk rights (for statutory DMS zones), UDZ eligibility,
+ * FY2026/27 post-SAPOA rates on GV roll valuations, reserve price per bulk m², and
+ * HousingSuitabilityService scores.
  */
 export async function screenMunicipalDisposalParcel(
   disposal: MunicipalDisposalRecord,
@@ -559,7 +626,7 @@ export async function screenMunicipalDisposalParcel(
       : disposal.extentM2;
 
   const developmentRights =
-    zoningCode && extentM2 && extentM2 > 0
+    zoningCode && isAllowlistedDmsBulkZone(zoningCode) && extentM2 && extentM2 > 0
       ? DevelopmentRightsService.evaluateDevelopmentRights({
           zoningCode,
           erfAreaSqm: extentM2,
@@ -574,11 +641,19 @@ export async function screenMunicipalDisposalParcel(
     partialFailures.push('SARS Section 13quat UDZ boundary evaluation unavailable');
   }
 
-  const valuationBasisZar =
-    disposal.reservePriceZar ?? resolvedParcel.municipalValuationZar ?? null;
+  const municipalValuationZar =
+    typeof resolvedParcel.municipalValuationZar === 'number' &&
+    Number.isFinite(resolvedParcel.municipalValuationZar) &&
+    resolvedParcel.municipalValuationZar > 0
+      ? resolvedParcel.municipalValuationZar
+      : null;
+  const ratesCategory = mapZoningToRatesCategory(zoningCode);
   const municipalRates =
-    valuationBasisZar && valuationBasisZar > 0 && zoningCode
-      ? coctFY2025(valuationBasisZar, zoningCode)
+    municipalValuationZar !== null && ratesCategory !== null
+      ? computeCoctRates({
+          marketValueZar: municipalValuationZar,
+          category: ratesCategory,
+        })
       : null;
 
   const reservePricePerBulkSqmZar =
@@ -661,13 +736,13 @@ export function buildDealInitialDataFromDisposal(
     {
       id: `matr-disposal-${disposal.id}`,
       title: 'Municipal Land Disposal (MATR)',
-      tier: DataConfidenceTier.VERIFIED,
+      tier: DataConfidenceTier.ESTIMATED,
       source: 'City of Cape Town — Property Management Directorate (cct-property-disposals)',
       details: `Method: ${disposal.disposalMethod}. Reserve price: ${
         disposal.reservePriceZar
           ? `R ${disposal.reservePriceZar.toLocaleString('en-ZA')}`
           : 'Unavailable'
-      }.`,
+      }. MFMA Section 14(2) Council determinations and MATR 2008 approvals require verification.`,
       timestamp: nowIso,
     },
   ];
@@ -762,12 +837,17 @@ export function buildDealInitialDataFromDisposal(
     );
   }
   notesLines.push(
-    'Disclaimer: Advisory screening under City of Cape Town Open Data Policy, GV2025 valuation bands, and Municipal Asset Transfer Regulations (MATR).'
+    'Disclaimer: Advisory screening under City of Cape Town Open Data Policy, FY2026/27 post-SAPOA property rates tariffs, and Municipal Asset Transfer Regulations (MATR 2008) / MFMA Section 14(2).'
   );
 
   const isHighPriority =
     Boolean(screening?.udzEligibility?.isEligible) ||
     screening?.suitabilityScore?.tier === 'High Priority';
+
+  const hasVerifiedGvValuation =
+    typeof screening?.parcel?.municipalValuationZar === 'number' &&
+    Number.isFinite(screening.parcel.municipalValuationZar) &&
+    screening.parcel.municipalValuationZar > 0;
 
   return {
     projectName: `MATR Disposal — Erf ${erfLabel} (${suburbLabel})`,
@@ -781,7 +861,7 @@ export function buildDealInitialDataFromDisposal(
     coordinates: screening?.coordinates ?? undefined,
     areaSqm: screening?.extentM2 ?? undefined,
     areaTier: screening?.extentM2 ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE,
-    valuationTier: disposal.reservePriceZar
+    valuationTier: hasVerifiedGvValuation
       ? DataConfidenceTier.VERIFIED
       : DataConfidenceTier.UNAVAILABLE,
     spatialFindings,

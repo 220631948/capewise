@@ -7,7 +7,7 @@
  *   `cct-property-disposals` records by suburb, disposal method, and
  *   reserve price, resolves a single selected erf on demand via
  *   cctOpenDataClient, and displays live DevelopmentRightsService,
- *   UdzTaxService, coctFY2025(), and HousingSuitabilityService results
+ *   UdzTaxService, computeCoctRates() (FY2026/27 post-SAPOA), and HousingSuitabilityService results
  *   with 1-click promotion into AddDealDialog (/app/deals).
  *
  * RESPONSIBILITIES:
@@ -18,9 +18,9 @@
  *   - Resolve selected erf on demand, mark unmatched erven as UNMATCHED_CADASTRE
  *     with Unavailable metrics, and guard against out-of-order async responses
  *   - Render permissible GFA, parking relief, Section 13quat UDZ eligibility,
- *     FY2025 rates via coctFY2025(), reserve price per bulk m², and MCDA breakdown
+ *     FY2026/27 post-SAPOA rates via computeCoctRates(), reserve price per bulk m², and MCDA breakdown
  *   - Open pre-filled AddDealDialog wired to useDeals for /app/deals persistence
- *   - Display City of Cape Town Open Data Policy attribution and GV2025 / MATR disclaimers
+ *   - Display City of Cape Town Open Data Policy attribution and FY2026/27 / MATR disclaimers
  *
  * ARCHITECTURE ROLE:
  *   Embedded studio panel inside src/pages/app/PlanningPage.tsx (no new routes).
@@ -44,6 +44,8 @@
  *     Live disposal table, single-parcel underwriting card, and pre-filled DealRecord creation
  *
  * CHANGE NOTES:
+ *   - Updated 2026-12-29: Updated rates KPI tile, helper prompt, and disclaimers to
+ *     FY2026/27 post-SAPOA tariffs sourced strictly from GV roll valuations.
  *   - Created 2026-12-29 for embedded municipal disposal screening in /app/planning and /app/deals.
  *
  * AI AGENT NOTES:
@@ -446,10 +448,11 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
           </span>
         </div>
         <p className="text-[11px] text-fg-secondary leading-relaxed">
-          <strong>MATR &amp; GV2025 Notice:</strong> Municipal land disposals remain subject to the
-          Municipal Asset Transfer Regulations (MATR) and City of Cape Town Council approval. Municipal
-          rates estimates use City of Cape Town FY2025 / GV2025 valuation bands for indicative
-          screening only and do not constitute an official valuation certificate or bid confirmation.
+          <strong>MATR &amp; FY2026/27 Rates Notice:</strong> Municipal land disposals remain subject to the
+          Municipal Asset Transfer Regulations (MATR 2008), MFMA Section 14(2) Council determinations,
+          and City of Cape Town Council approval. Municipal rates estimates apply City of Cape Town
+          FY2026/27 post-SAPOA tariffs to General Valuation Roll values for indicative screening only
+          and do not constitute an official valuation certificate or bid confirmation.
         </p>
       </div>
 
@@ -935,17 +938,17 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
 
                     <div className="p-3 rounded-lg border border-border-default bg-muted/40">
                       <span className="text-[10px] uppercase font-bold text-fg-secondary block">
-                        Est. Monthly Rates (FY2025)
+                        Est. Monthly Rates (FY2026/27)
                       </span>
                       <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
                         {screeningResult.municipalRates
-                          ? `${formatZar(screeningResult.municipalRates.monthlyPropertyRatesZar)} / mo`
+                          ? `${formatZar(screeningResult.municipalRates.monthlyRatesZar)} / mo`
                           : 'Unavailable'}
                       </span>
                       <span className="text-[10px] text-fg-secondary block">
                         {screeningResult.municipalRates
-                          ? `${screeningResult.municipalRates.band.tier}`
-                          : 'Requires reserve price & zoning'}
+                          ? `${screeningResult.municipalRates.category.charAt(0).toUpperCase()}${screeningResult.municipalRates.category.slice(1)} (FY2026/27 post-SAPOA)`
+                          : 'Requires GV roll valuation & zoning'}
                       </span>
                     </div>
                   </div>
@@ -1091,9 +1094,10 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   <div className="pt-3 border-t border-border-default text-[11px] text-fg-secondary flex items-start gap-2">
                     <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-fg-secondary" aria-hidden="true" />
                     <p>
-                      Attribution: City of Cape Town Open Data Policy. GV2025 rates estimates and
-                      MATR disposal indicators are advisory only and must be verified against
-                      official municipal auction packs and title deeds.
+                      Attribution: City of Cape Town Open Data Policy. FY2026/27 post-SAPOA rates
+                      estimates and MATR disposal indicators are advisory only and must be verified
+                      against official municipal auction packs, General Valuation Roll records, and
+                      title deeds.
                     </p>
                   </div>
                 </div>
