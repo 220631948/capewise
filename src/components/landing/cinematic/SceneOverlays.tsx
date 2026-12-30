@@ -23,10 +23,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Switched Act IV Gardens demonstration rate to computeCoctRates (FY2026/27
- *     post-SAPOA uniform schedule) and updated Act I / Act IV copy accordingly.
+ *     post-SAPOA uniform schedule) via scroll-gated dynamic import of Turf-free
+ *     municipalRatesService (progress >= 0.45) with null-safe rendering.
  *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
  *   - 2026-12-21: Adjusted mobile top/bottom safe-zone padding and desktop bottom clearance for InteractionHUD and A11yManager.
- *   - 2026-12-29: Switched Act IV Gardens rate import to Turf-free municipalRatesService deferred until progress >= 0.45 with null fallback.
  * ============================================================
  */
 
@@ -146,9 +146,10 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   const isAct4 = progress >= 0.6 && progress <= 0.8;
 
   // Advisory Gardens Erf 1029 rate calculation using the lightweight
-  // FY2026/27 post-SAPOA uniform schedule (zero @turf/* bundle overhead).
-  // Load the Turf-free municipalRatesService dynamically only once scroll
-  // progress approaches Act IV (>= 0.45).
+  // FY2026/27 post-SAPOA uniform schedule (zero Turf bundle overhead).
+  // Load municipalRatesService dynamically only when scroll progress approaches
+  // Act IV (progress >= 0.45) so initial / load fetches zero rate-engine or
+  // Turf chunks.
   const shouldLoadGardensRate = progress >= 0.45;
   const [gardensRate, setGardensRate] = React.useState<ComputeCoctRatesResult | null>(null);
   React.useEffect(() => {
