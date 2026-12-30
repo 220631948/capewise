@@ -53,7 +53,18 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
-import { collection, query, where, getDocs, type Firestore, type Query, type DocumentData } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  where,
+  orderBy,
+  limit,
+  getDocs,
+  type Firestore,
+  type Query,
+  type DocumentData,
+  type OrderByDirection,
+} from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
@@ -70,11 +81,23 @@ export interface TenantFilterClause {
   value: string;
 }
 
+export interface TenantCollectionOrderBy {
+  field: string;
+  direction?: OrderByDirection;
+}
+
+export interface TenantCollectionQueryOptions {
+  orderBy?: TenantCollectionOrderBy;
+  limit?: number;
+}
+
 export interface UseTenantFirestoreCollectionOptions {
   collectionName: string;
   listenerPrefix: string;
   errorFallback: string;
   filters?: ReadonlyArray<TenantCollectionFilter>;
+  orderBy?: TenantCollectionOrderBy;
+  limit?: number;
   enabled?: boolean;
 }
 
@@ -116,6 +139,7 @@ export function buildTenantCollectionQuery(
   collectionName: string,
   tenantId: string,
   filters: ReadonlyArray<TenantCollectionFilter> = [],
+  queryOptions?: TenantCollectionQueryOptions,
 ): Query<DocumentData> {
   const clauses = buildTenantFilterClauses(tenantId, filters);
   const [tenantClause, ...extraClauses] = clauses;
@@ -125,6 +149,16 @@ export function buildTenantCollectionQuery(
   );
   for (const clause of extraClauses) {
     baseQ = query(baseQ, where(clause.field, '==', clause.value));
+  }
+  if (queryOptions?.orderBy?.field) {
+    baseQ = query(baseQ, orderBy(queryOptions.orderBy.field, queryOptions.orderBy.direction));
+  }
+  if (
+    typeof queryOptions?.limit === 'number' &&
+    Number.isFinite(queryOptions.limit) &&
+    queryOptions.limit > 0
+  ) {
+    baseQ = query(baseQ, limit(Math.floor(queryOptions.limit)));
   }
   return baseQ;
 }
@@ -145,7 +179,15 @@ function getErrorMessage(err: unknown, fallback: string): string {
 export function useTenantFirestoreCollection<T extends { id: string; updatedAt?: unknown }>(
   options: UseTenantFirestoreCollectionOptions,
 ): UseTenantFirestoreCollectionResult<T> {
-  const { collectionName, listenerPrefix, errorFallback, filters, enabled = true } = options;
+  const {
+    collectionName,
+    listenerPrefix,
+    errorFallback,
+    filters,
+    orderBy: orderByOption,
+    limit: limitCount,
+    enabled = true,
+  } = options;
   const { user = null } = useOptionalAuth() ?? {};
   const [items, setItems] = useState<T[]>([]);
   const [isLoading, setIsLoading] = useState(() => Boolean(user && enabled));
@@ -159,12 +201,42 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     [serializedFilters],
   );
 
+  const orderByField = orderByOption?.field ?? null;
+  const orderByDirection = orderByOption?.direction;
+  const normalizedLimit =
+    typeof limitCount === 'number' && Number.isFinite(limitCount) && limitCount > 0
+      ? Math.floor(limitCount)
+      : undefined;
+
+  const queryOptions = useMemo<TenantCollectionQueryOptions | undefined>(() => {
+    if (!orderByField && normalizedLimit === undefined) {
+      return undefined;
+    }
+    return {
+      ...(orderByField
+        ? {
+            orderBy: {
+              field: orderByField,
+              ...(orderByDirection ? { direction: orderByDirection } : {}),
+            },
+          }
+        : {}),
+      ...(normalizedLimit !== undefined ? { limit: normalizedLimit } : {}),
+    };
+  }, [orderByField, orderByDirection, normalizedLimit]);
+
   const fetchItems = useCallback(async () => {
     if (!user || !tenantId) return;
     setIsLoading(true);
     setError(null);
     try {
-      const baseQ = buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters);
+      const baseQ = buildTenantCollectionQuery(
+        db,
+        collectionName,
+        tenantId,
+        stableFilters,
+        queryOptions,
+      );
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
       setItems(mapAndSortSnapshotDocs<T>(snap));
     } catch (err: unknown) {
@@ -172,7 +244,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     } finally {
       setIsLoading(false);
     }
-  }, [user, tenantId, collectionName, stableFilters, errorFallback]);
+  }, [user, tenantId, collectionName, stableFilters, queryOptions, errorFallback]);
 
   useEffect(() => {
     if (!user || !enabled) {
@@ -183,17 +255,26 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     }
     setIsLoading(true);
     setError(null);
-  }, [user, enabled, tenantId, collectionName, serializedFilters]);
+  }, [user, enabled, tenantId, collectionName, serializedFilters, orderByField, orderByDirection, normalizedLimit]);
 
   const q = useMemo(
-    () => (enabled && user && tenantId ? buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters) : null),
-    [enabled, user, tenantId, collectionName, stableFilters],
+    () =>
+      enabled && user && tenantId
+        ? buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters, queryOptions)
+        : null,
+    [enabled, user, tenantId, collectionName, stableFilters, queryOptions],
   );
 
-  const scopeSegments = useMemo(
-    () => stableFilters.map((filter) => filter.value),
-    [stableFilters],
-  );
+  const scopeSegments = useMemo(() => {
+    const baseSegments = stableFilters.map((filter) => filter.value);
+    if (orderByField) {
+      baseSegments.push(`${orderByField}:${orderByDirection ?? 'asc'}`);
+    }
+    if (normalizedLimit !== undefined) {
+      baseSegments.push(`limit:${normalizedLimit}`);
+    }
+    return baseSegments;
+  }, [stableFilters, orderByField, orderByDirection, normalizedLimit]);
 
   const listenerId = enabled ? formatTenantListenerId(listenerPrefix, tenantId, scopeSegments) : '';
 

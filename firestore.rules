@@ -407,6 +407,21 @@ service cloud.firestore {
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
       allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+
+      match /payload/{docId} {
+        allow read: if isDocTenantMember();
+        allow create: if (isRequestOwnerMatch() || isTenantAdmin(request.resource.data.get('tenantId', '')))
+          && isRequestTenantMatch()
+          && getAfter(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == request.resource.data.get('tenantId', '');
+        allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged()
+          && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+        allow delete: if (resource != null && isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))))
+          || (resource == null && isAuth() && (
+            isSuperAdmin() ||
+            get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('ownerUid', '') == request.auth.uid ||
+            isTenantAdmin(get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', ''))
+          ));
+      }
     }
 
     // ─── Drawings ────────────────────────────────────────────────────

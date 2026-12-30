@@ -35,7 +35,9 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { db } from '@/lib/firebase';
 import {
+  buildTenantCollectionQuery,
   buildTenantFilterClauses,
   formatTenantListenerId,
 } from '../useTenantFirestoreCollection';
@@ -140,5 +142,43 @@ describe('formatTenantListenerId', () => {
       formatTenantListenerId('annotations', 'tenant-3', ['proj-1', 'target-9']),
       'annotations-tenant-3-proj-1-target-9',
     );
+  });
+});
+
+describe('buildTenantCollectionQuery', () => {
+  test('applies optional orderBy and limit constraints without altering base tenant filter', () => {
+    const baseQuery = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha') as unknown as {
+      _query: {
+        filters: Array<{ field: { segments: string[] }; value: { stringValue?: string } }>;
+        explicitOrderBy: Array<{ field: { segments: string[] }; dir: string }>;
+        limit: number | null;
+      };
+    };
+
+    assert.equal(baseQuery._query.filters.length, 1);
+    assert.deepEqual(baseQuery._query.filters[0].field.segments, ['tenantId']);
+    assert.equal(baseQuery._query.explicitOrderBy.length, 0);
+    assert.equal(baseQuery._query.limit, null);
+
+    const boundedQuery = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [{ field: 'projectId', value: 'proj-9' }],
+      { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
+    ) as unknown as {
+      _query: {
+        filters: Array<{ field: { segments: string[] }; value: { stringValue?: string } }>;
+        explicitOrderBy: Array<{ field: { segments: string[] }; dir: string }>;
+        limit: number | null;
+      };
+    };
+
+    assert.equal(boundedQuery._query.filters.length, 2);
+    assert.deepEqual(boundedQuery._query.filters[1].field.segments, ['projectId']);
+    assert.equal(boundedQuery._query.explicitOrderBy.length, 1);
+    assert.deepEqual(boundedQuery._query.explicitOrderBy[0].field.segments, ['updatedAt']);
+    assert.equal(boundedQuery._query.explicitOrderBy[0].dir, 'desc');
+    assert.equal(boundedQuery._query.limit, 25);
   });
 });
