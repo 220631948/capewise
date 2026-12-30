@@ -61,6 +61,11 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import {
+  resolveProvincialFarmByKeyOrName,
+  searchProvincialFarms,
+  type ProvincialFarmRecord,
+} from '@/services/provincialFarmService';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -90,6 +95,16 @@ export class WesternCapeProvider implements GeospatialDataProvider {
     }
   }
 
+  private static readonly PROVINCIAL_FARM_FIELD_DEFINITIONS: NonNullable<GeospatialLayerMetadata['fieldDefinitions']> = [
+    { name: 'PRCL_KEY', type: 'string', alias: 'SG 21-Digit Parcel Key' },
+    { name: 'FARM_NAME', type: 'string', alias: 'Farm Name' },
+    { name: 'PORTION_NO', type: 'string', alias: 'Portion Number' },
+    { name: 'RD_name', type: 'string', alias: 'Registration Division' },
+    { name: 'DISTRICT', type: 'string', alias: 'Magisterial District' },
+    { name: 'CSG_link', type: 'string', alias: 'Chief Surveyor-General Link' },
+    { name: 'AREA_M2', type: 'number', alias: 'Area (m²)' }
+  ];
+
   private createFallbackProvincialCadastreLayer(): DiscoveredGeospatialLayer {
     const metadata: GeospatialLayerMetadata = {
       id: 'wcg-provincial-cadastre',
@@ -108,11 +123,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       defaultColor: '#d97706',
       defaultOpacity: 0.8,
       tags: ['western-cape', 'farms', 'cadastre', 'agriculture', 'provincial'],
-      fieldDefinitions: [
-        { name: 'FARM_NAME', type: 'string', alias: 'Farm Name' },
-        { name: 'PORTION_NO', type: 'string', alias: 'Portion Number' },
-        { name: 'DISTRICT', type: 'string', alias: 'Magisterial District' }
-      ]
+      fieldDefinitions: [...WesternCapeProvider.PROVINCIAL_FARM_FIELD_DEFINITIONS]
     };
 
     return {
@@ -135,6 +146,18 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   }
 
   private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
+    const baseFields: NonNullable<GeospatialLayerMetadata['fieldDefinitions']> =
+      item.id === 'wcg-provincial-cadastre'
+        ? [...WesternCapeProvider.PROVINCIAL_FARM_FIELD_DEFINITIONS]
+        : [];
+    const existingNames = new Set(baseFields.map(f => f.name));
+    for (const fieldName of item.keyFields) {
+      if (!existingNames.has(fieldName)) {
+        baseFields.push({ name: fieldName, type: 'string', alias: fieldName });
+        existingNames.add(fieldName);
+      }
+    }
+
     const metadata: GeospatialLayerMetadata = {
       id: item.id,
       title: item.title,
@@ -151,7 +174,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       defaultColor: item.color,
       defaultOpacity: 0.8,
       tags: item.tags,
-      fieldDefinitions: item.keyFields.map(f => ({ name: f, type: 'string', alias: f }))
+      fieldDefinitions: baseFields
     };
 
     return {
@@ -237,5 +260,19 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       type: 'FeatureCollection',
       features: []
     };
+  }
+
+  /**
+   * Resolves a single Western Cape provincial farm portion by SG PRCL_KEY or FARM_NAME.
+   */
+  async lookupProvincialFarm(query: string): Promise<ProvincialFarmRecord | null> {
+    return resolveProvincialFarmByKeyOrName(query);
+  }
+
+  /**
+   * Searches Western Cape provincial farm portions by PRCL_KEY, FARM_NAME, RD_name, or DISTRICT.
+   */
+  async searchProvincialFarms(query: string, limit = 15): Promise<ProvincialFarmRecord[]> {
+    return searchProvincialFarms(query, limit);
   }
 }

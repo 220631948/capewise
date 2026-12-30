@@ -422,7 +422,14 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
+import { useOptionalAuth } from "@/contexts/AuthContext";
+import type {
+  SectionalSchemeRecord,
+  SectionalUnitRecord,
+  SectionalSchemeSummaryResponse,
+  SectionalSchemeDetailResponse,
+  PqIntegrityStatus,
+} from "@/types/sectionalTitle";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
@@ -446,7 +453,6 @@ import {
   useOverlayRegistry,
   forwardHudExclusiveExpandWindowEvent,
 } from "@/store/overlayRegistryStore";
-import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -620,7 +626,7 @@ import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
-import { MapStatusZone } from './map/MapStatusZone';
+import { MapStatusZone, MapTopLeftHud } from './map/MapStatusZone';
 import {
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
@@ -644,7 +650,7 @@ export {
  * requested the mode — so both the click handler and the post-mount flush share this
  * one mapping.
  */
-import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { applyDrawModeToControl, toMapboxDrawMode } from './map/mapDrawModeControl';
 import {
   parseImportLayerParam,
   mergeImportLayerIntoActiveLayers,
@@ -1577,11 +1583,11 @@ export const MapPage = () => {
     setParcelLookupError(null);
   }, [drawMode, setParcelLookupError]);
 
-  // === PBI-015: Sectional Title Unit Disambiguation ===
-  // The signing-in tenant's demo scheme was seeded on first sign-in
-  // (AuthContext). Enrich the selected parcel with its scheme so the
-  // RightDetailDrawer 'Scheme Units' tab mounts, and expose the unit
-  // roster for SectionalUnitsLayer's clustered markers.
+  // === Sectional Title Unit Disambiguation (Live PostgreSQL API) ===
+  // Resolve the selected parcel's sectional scheme via /api/parcels/:parcelId/sectional-scheme
+  // and fetch the authoritative unit roster + GV2025 roll valuations from
+  // /api/schemes/:schemeId/units for Pro-entitled users.
+  const optionalAuth = useOptionalAuth();
   const {
     isEntitled: sectionalRosterPurchased,
   } = useEntitlement({
@@ -1591,32 +1597,110 @@ export const MapPage = () => {
     featureKey: 'sectional-units',
   });
 
-  const sectionalSchemeRecord = useMemo(() => {
-    if (!selectedErf || !profile?.tenantId) return null;
-    try {
-      const parcelKey = String(
-        (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id
-      );
-      const scheme = sectionalTitleStore.getSchemeByParentErf(parcelKey, profile.tenantId);
-      if (!scheme) return null;
-      return { ...scheme, sections: sectionalTitleStore.getSectionsBySchemeId(scheme.id) };
-    } catch (err) {
-      console.warn('[MapPage] Sectional scheme resolution failed:', err);
-      return null;
-    }
-  }, [selectedErf, profile?.tenantId]);
-
-  const sectionalUnits = useMemo(
-    () => sectionalSchemeRecord?.sections ?? [],
-    [sectionalSchemeRecord]
-  );
-
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
   // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
   // unlocks the roster. Standard users without entitlement see the drawer
   // teaser and no unit markers.
   const sectionalRosterPro =
     (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
+
+  const [sectionalSchemeRecord, setSectionalSchemeRecord] = useState<
+    (SectionalSchemeRecord & {
+      sections: SectionalUnitRecord[];
+      pqSum?: number;
+      pqIntegrityStatus?: PqIntegrityStatus;
+      euaDisclaimer?: string;
+    }) | null
+  >(null);
+
+  useEffect(() => {
+    if (!selectedErf || !profile?.tenantId) {
+      setSectionalSchemeRecord(null);
+      return;
+    }
+
+    const parcelKey = String(
+      (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id ?? '',
+    ).trim();
+    if (!parcelKey) {
+      setSectionalSchemeRecord(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadSectionalScheme = async () => {
+      try {
+        const token = optionalAuth?.user ? await optionalAuth.user.getIdToken() : null;
+        const headers: Record<string, string> = token
+          ? { Authorization: `Bearer ${token}` }
+          : {};
+
+        const summaryRes = await fetch(
+          resolveApiUrl(`/api/parcels/${encodeURIComponent(parcelKey)}/sectional-scheme`),
+          { headers, signal: controller.signal },
+        );
+        if (!summaryRes.ok || cancelled) {
+          if (!cancelled) setSectionalSchemeRecord(null);
+          return;
+        }
+
+        const summary = (await summaryRes.json()) as SectionalSchemeSummaryResponse;
+        if (!summary.hasSectionalScheme || !summary.scheme || cancelled) {
+          if (!cancelled) setSectionalSchemeRecord(null);
+          return;
+        }
+
+        const baseScheme = summary.scheme;
+        if (!sectionalRosterPro) {
+          setSectionalSchemeRecord({ ...baseScheme, sections: [] });
+          return;
+        }
+
+        const zoningParam = selectedErf.zoning
+          ? `?zoning=${encodeURIComponent(String(selectedErf.zoning))}`
+          : '';
+        const unitsRes = await fetch(
+          resolveApiUrl(`/api/schemes/${encodeURIComponent(baseScheme.id)}/units${zoningParam}`),
+          { headers, signal: controller.signal },
+        );
+
+        if (cancelled) return;
+
+        if (unitsRes.ok) {
+          const detail = (await unitsRes.json()) as SectionalSchemeDetailResponse;
+          setSectionalSchemeRecord({
+            ...detail.scheme,
+            sections: detail.units ?? [],
+            pqSum: detail.pqSum,
+            pqIntegrityStatus: detail.pqIntegrityStatus,
+            euaDisclaimer: detail.euaDisclaimer,
+          });
+        } else {
+          // 402 ENTITLEMENT_REQUIRED or transient error: keep summary so drawer teaser renders
+          setSectionalSchemeRecord({ ...baseScheme, sections: [] });
+        }
+      } catch (err) {
+        if (!cancelled && !(err instanceof DOMException && err.name === 'AbortError')) {
+          console.warn('[MapPage] Sectional scheme API fetch failed:', err);
+          setSectionalSchemeRecord(null);
+        }
+      }
+    };
+
+    void loadSectionalScheme();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedErf, profile?.tenantId, sectionalRosterPro, optionalAuth?.user]);
+
+  const sectionalUnits = useMemo(
+    () => sectionalSchemeRecord?.sections ?? [],
+    [sectionalSchemeRecord]
+  );
 
   // Feature passed to RightDetailDrawer carries the scheme so the
   // 'Scheme Units' tab mounts for this parcel.
@@ -4362,6 +4446,15 @@ export const MapPage = () => {
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
 
+  const handleClearMeasurementDrawings = useCallback(() => {
+    try {
+      drawRef.current?.deleteAll();
+    } catch (err) {
+      console.warn('Failed to clear drawn measurement features:', err);
+    }
+    setLiveMeasurement(null);
+  }, [setLiveMeasurement]);
+
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
@@ -5794,7 +5887,7 @@ export const MapPage = () => {
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                setDrawMode={setDrawMode}
+                setDrawMode={handleModeChange}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}
@@ -5815,6 +5908,7 @@ export const MapPage = () => {
                 setSimilarParcelsState={setSimilarParcelsState}
                 liveMeasurement={liveMeasurement}
                 setLiveMeasurement={setLiveMeasurement}
+                onClearMeasurement={handleClearMeasurementDrawings}
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
@@ -5830,6 +5924,22 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                topLeftHudSlot={
+                  <MapTopLeftHud
+                    viewState={viewState}
+                    activeLayers={activeLayers}
+                    setActiveLayers={setActiveLayers}
+                  />
+                }
+                statusOverlaySlot={
+                  <Suspense fallback={null}>
+                    <MapCanvasStatusOverlay
+                      layout="flow"
+                      activeLayers={sourceManagerActiveLayers}
+                      hasSelection={Boolean(selectedErf) || showSpatialBuilder}
+                    />
+                  </Suspense>
+                }
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -6990,6 +7100,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
+                    mode={toMapboxDrawMode(drawMode)}
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
@@ -7347,9 +7458,6 @@ export const MapPage = () => {
             </Viewport>
                     </Suspense>
           )}
-          <Suspense fallback={null}>
-            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
-          </Suspense>
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
@@ -7424,8 +7532,6 @@ export const MapPage = () => {
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
-
-            <GuestMapTip />
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
