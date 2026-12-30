@@ -55,6 +55,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AlertTriangle } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { usePausableDismiss } from '@/hooks/usePausableDismiss';
 import { loadFirebaseModule } from '@/lib/firebaseLazy';
 import { invalidateTenantBrandingCache } from '@/services/branding/brandingCacheStore';
 import {
@@ -113,15 +114,16 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
     setTargetUser(null);
   }, []);
 
-  // Auto-dismiss toast
-  useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => {
-        setToast(null);
-      }, 6000);
-      return () => clearTimeout(timer);
-    }
-  }, [toast]);
+  const handleDismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
+  const toastDismiss = usePausableDismiss({
+    isOpen: Boolean(toast),
+    durationMs: toast?.type === 'error' ? Infinity : 6000,
+    onDismiss: handleDismissToast,
+    resetKey: toast?.message ?? null,
+  });
 
   const authUserUid = authUser?.uid ?? null;
   const authRoleRef = useRef<string | null>(null);
@@ -337,11 +339,11 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
         setExpiresAt(sessionState.expiresAt);
         setJustification(sessionState.justification);
         setTargetUser(target);
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('[VIEW_AS_START_ERROR]', err);
         clearLocalSession();
 
-        const errorMsg = err?.message || 'An unexpected View-As error occurred.';
+        const errorMsg = err instanceof Error && err.message ? err.message : 'An unexpected View-As error occurred.';
         setError(errorMsg);
         setToast({ message: errorMsg, type: 'error' });
         throw err;
@@ -382,11 +384,11 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
           }),
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[VIEW_AS_STOP_ERROR]', err);
       // Always clear local read-only View-As state even if the session had
       // already expired or been revoked server-side.
-      const errorMsg = err?.message || 'View-As session ended locally.';
+      const errorMsg = err instanceof Error && err.message ? err.message : 'View-As session ended locally.';
       setError(errorMsg);
       setToast({ message: errorMsg, type: 'error' });
     } finally {
@@ -434,12 +436,15 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
       {toast && (
         <InlineAlert
           id="impersonation-toast"
-          variant="error"
+          variant={toast.type === 'error' ? 'error' : 'success'}
           emphasis="solid"
           icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0" aria-hidden="true" />}
-          onDismiss={() => setToast(null)}
+          onDismiss={toastDismiss.dismiss}
           dismissLabel="Dismiss View-As notice"
+          keepOpen={toastDismiss.keepOpen}
+          onToggleKeepOpen={toast.type === 'error' ? undefined : toastDismiss.toggleKeepOpen}
           className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl max-w-sm"
+          {...toastDismiss.containerProps}
         >
           <span>{toast.message}</span>
         </InlineAlert>
