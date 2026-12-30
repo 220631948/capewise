@@ -45,6 +45,7 @@
  *     Layer addition callbacks, spreadsheet data sync, and browser file exports
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Disabled map overlay injection for tabular datasets, added explicit error state in preview pane, and replaced 0-record success/info toasts with warning toasts while surfacing destructive error toasts on upstream failures.
  *   - 2026-11-08: Added flex-wrap and min-h-[44px] touch target to category chips to prevent clipping "Civic & Community" (UI-004).
  *   - Multi-provider architecture: Unified Hub uniting CoCT, WCG, Earth Engine, and Open GeoJSON
  *   - Integrated GEE status check with honest unconfigured UI states and zero fake satellite data
@@ -87,6 +88,8 @@ import type { DiscoveredGeospatialLayer, ProviderHealthStatus } from '@/types/ge
 import {
   CURATED_OPEN_DATASETS,
   queryOpenDatasetGeoJson,
+  queryOpenDatasetTable,
+  tablePayloadToFeaturePayload,
   searchLiveArcGisHub,
   exportDatasetToGeoJson,
   exportDatasetToCsv
@@ -129,6 +132,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectingDataset, setInspectingDataset] = useState<OpenDatasetItem | null>(null);
   const [previewPayload, setPreviewPayload] = useState<OpenDatasetFeaturePayload | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<OpenDatasetItem[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
@@ -199,18 +203,34 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     }
   }, [activeTab, searchQuery, executeLiveSearch, loadEarthEngineData]);
 
+  const fetchDatasetPayload = async (
+    dataset: OpenDatasetItem,
+    limit: number
+  ): Promise<OpenDatasetFeaturePayload> => {
+    if (dataset.geometryType === 'table') {
+      const tablePayload = await queryOpenDatasetTable(dataset, { limit });
+      return tablePayloadToFeaturePayload(tablePayload);
+    }
+    return queryOpenDatasetGeoJson(dataset, { limit });
+  };
+
   // Load preview features when a dataset is selected for inspection
   const handleInspect = async (dataset: OpenDatasetItem) => {
     setInspectingDataset(dataset);
+    setPreviewPayload(null);
+    setPreviewError(null);
     setIsLoadingPreview(true);
     try {
-      const payload = await queryOpenDatasetGeoJson(dataset, { limit: 15 });
+      const payload = await fetchDatasetPayload(dataset, 15);
       setPreviewPayload(payload);
     } catch (err) {
+      const message =
+        err instanceof Error ? err.message : `Could not fetch live records for ${dataset.title}.`;
+      setPreviewError(message);
       toast({
         variant: 'destructive',
         title: 'Preview Failed',
-        description: `Could not fetch live features for ${dataset.title}.`
+        description: message
       });
     } finally {
       setIsLoadingPreview(false);
@@ -219,11 +239,32 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Add dataset to map
   const handleAddToMap = async (dataset: OpenDatasetItem) => {
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'warning',
+        title: 'Tabular Dataset',
+        description: `${dataset.title} has no map geometry. Open it in the Spreadsheet Workbench or export CSV instead.`
+      });
+      return;
+    }
+
     setActiveActionId(dataset.id);
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 100 });
+      }
+
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'No Map Features Returned',
+          description: `${dataset.title} returned 0 mappable features.`
+        });
+        return;
       }
 
       if (onAddDatasetToMap) {
@@ -232,14 +273,15 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
       toast({
         variant: 'success',
-        title: 'Layer Injected into Map Canvas',
+        title: 'Layer Added to Map',
         description: `Successfully loaded ${payload.recordCount} features from ${dataset.title}.`
       });
     } catch (err) {
       toast({
         variant: 'destructive',
-        title: 'Layer Ingestion Failed',
-        description: `Unable to project features from ${dataset.title}.`
+        title: 'Layer Load Failed',
+        description:
+          err instanceof Error ? err.message : `Unable to load features from ${dataset.title}.`
       });
     } finally {
       setActiveActionId(null);
@@ -250,9 +292,21 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const handleOpenSpreadsheet = async (dataset: OpenDatasetItem) => {
     setActiveActionId(dataset.id);
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 250 });
+        payload = await fetchDatasetPayload(dataset, 250);
+      }
+
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'No Rows Available',
+          description: `${dataset.title} returned 0 attribute rows.`
+        });
+        return;
       }
 
       if (onOpenInSpreadsheet) {
@@ -263,13 +317,14 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'info',
         title: 'Opened in Spreadsheet Workbench',
-        description: `Synced ${payload.recordCount} attributes into the data table viewer.`
+        description: `Synced ${payload.recordCount} rows into the data table viewer.`
       });
     } catch (err) {
       toast({
         variant: 'destructive',
         title: 'Spreadsheet Sync Failed',
-        description: `Failed to load attributes for ${dataset.title}.`
+        description:
+          err instanceof Error ? err.message : `Failed to load attributes for ${dataset.title}.`
       });
     } finally {
       setActiveActionId(null);
@@ -339,9 +394,20 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   // Export handlers
   const handleExportGeoJson = async (dataset: OpenDatasetItem) => {
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
+      }
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'Nothing to Export',
+          description: `${dataset.title} returned 0 records.`
+        });
+        return;
       }
       exportDatasetToGeoJson(payload);
       toast({
@@ -353,16 +419,27 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Export Failed',
-        description: 'Could not generate GeoJSON file.'
+        description: err instanceof Error ? err.message : 'Could not generate GeoJSON file.'
       });
     }
   };
 
   const handleExportCsv = async (dataset: OpenDatasetItem) => {
     try {
-      let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
+      let payload =
+        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
+          ? previewPayload
+          : null;
       if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
+        payload = await fetchDatasetPayload(dataset, 500);
+      }
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'Nothing to Export',
+          description: `${dataset.title} returned 0 attribute rows.`
+        });
+        return;
       }
       exportDatasetToCsv(payload);
       toast({
@@ -374,7 +451,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Export Failed',
-        description: 'Could not generate CSV file.'
+        description: err instanceof Error ? err.message : 'Could not generate CSV file.'
       });
     }
   };
@@ -386,7 +463,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       <DialogContent
         size="6xl"
         hideCloseButton
-        className="max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 rounded-2xl shadow-elevation-3 overflow-hidden p-0 gap-0"
+        className="max-h-[92vh] flex flex-col bg-canvas border-border-default rounded-2xl shadow-elevation-3 overflow-hidden p-0 gap-0"
       >
         <Tabs
           value={activeTab}
@@ -395,21 +472,21 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
           className="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
         {/* Modal Header */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-200 dark:border-surface-300 bg-surface-50/60 dark:bg-surface-100/60">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-border-default bg-elevated">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary-500/10 border border-primary-500/20 text-primary-600 dark:text-primary-400">
               <Globe className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
+                <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-fg-primary font-display">
                   CapeWise Open Geospatial Hub
                 </DialogTitle>
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success-bg text-state-success border border-state-success-border">
                   EPSG:4326 Boundary
                 </span>
               </div>
-              <DialogDescription className="text-xs sm:text-sm text-surface-400">
+              <DialogDescription className="text-xs sm:text-sm text-fg-secondary">
                 Authoritative City of Cape Town cadastre, Western Cape data, Google Earth Engine & custom spatial feeds.
               </DialogDescription>
             </div>
@@ -420,7 +497,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             <TabsList
               variant="segmented"
               aria-label="Open data portal sources"
-              className="bg-surface-50 dark:bg-surface-100 rounded-lg border border-surface-800"
+              className="bg-muted rounded-lg border border-border-default"
             >
               <TabsTrigger variant="segmented" value="curated" className="gap-1.5 px-2.5 text-xs">
                 <Database className="w-3.5 h-3.5" aria-hidden="true" />
@@ -443,7 +520,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
               type="button"
               onClick={onClose}
               aria-label="Close Open Data Explorer"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-secondary hover:text-fg-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -452,10 +529,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
         {/* Search & Category Filter Controls (Shown on curated and live-search tabs) */}
         {(activeTab === 'curated' || activeTab === 'live-search') && (
-          <div className="px-5 sm:px-8 py-4 border-b border-surface-800/80 bg-surface-900/50 space-y-3">
+          <div className="px-5 sm:px-8 py-4 border-b border-border-default bg-muted/60 space-y-3">
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" aria-hidden="true" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-secondary" aria-hidden="true" />
                 <input
                   type="search"
                   value={searchQuery}
@@ -465,7 +542,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       ? 'Filter by title, Erf, zoning, valuation, trees, water billing...'
                       : 'Search live City of Cape Town ArcGIS Online FeatureServers...'
                   }
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-surface-50 dark:bg-surface-100 border border-border-control rounded-xl text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-elevated border border-border-control rounded-xl text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
                 />
               </div>
               {activeTab === 'live-search' && (
@@ -473,7 +550,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                   type="button"
                   onClick={() => executeLiveSearch(searchQuery)}
                   disabled={isSearchingLive}
-                  className="min-h-[44px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-elevation-2 disabled:opacity-50"
+                  className="min-h-[44px] px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-elevation-2 disabled:opacity-50"
                 >
                   {isSearchingLive ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                   Query ArcGIS REST
@@ -491,8 +568,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     className={cn(
                       'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       selectedCategory === cat.id
-                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-elevation-1 font-semibold'
-                        : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
+                        ? 'bg-primary-fill text-fg-on-primary border border-primary-500/40 shadow-elevation-1 font-semibold'
+                        : 'text-fg-secondary hover:text-fg-primary hover:bg-elevated border border-transparent'
                     )}
                   >
                     {cat.label}
@@ -538,14 +615,14 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
               {/* Dataset Inspector / Preview Pane */}
               {inspectingDataset && (
-                <aside aria-label="Dataset attributes and metadata" className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-surface-50/70 dark:bg-surface-100/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]">
+                <aside aria-label="Dataset attributes and metadata" className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-border-default bg-elevated p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]">
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-3">
                       <div>
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-primary-400 font-bold">
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-primary-600 dark:text-primary-400 font-bold">
                           Dataset Inspection
                         </span>
-                        <h3 className="text-base font-bold text-white font-display">
+                        <h3 className="text-base font-bold text-fg-primary font-display">
                           {inspectingDataset.title}
                         </h3>
                       </div>
@@ -553,58 +630,70 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => setInspectingDataset(null)}
                         aria-label="Close inspection pane"
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-surface-400 hover:text-white rounded-lg"
+                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-fg-secondary hover:text-fg-primary hover:bg-muted rounded-lg"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <p className="text-xs text-surface-300 mb-4 leading-relaxed">
+                    <p className="text-xs text-fg-secondary mb-4 leading-relaxed">
                       {inspectingDataset.description}
                     </p>
 
                     {/* Metadata Badges */}
                     <div className="grid grid-cols-2 gap-2 mb-4">
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">Attribution</span>
-                        <span className="text-xs font-semibold text-white truncate block">{inspectingDataset.attribution}</span>
+                      <div className="p-2.5 rounded-lg bg-muted border border-border-default">
+                        <span className="text-[10px] text-fg-secondary block font-mono">Attribution</span>
+                        <span className="text-xs font-semibold text-fg-primary truncate block">{inspectingDataset.attribution}</span>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">Projection</span>
-                        <span className="text-xs font-mono font-semibold text-state-success">EPSG:4326 (WGS84)</span>
+                      <div className="p-2.5 rounded-lg bg-muted border border-border-default">
+                        <span className="text-[10px] text-fg-secondary block font-mono">
+                          {inspectingDataset.geometryType === 'table' ? 'Format' : 'Projection'}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-state-success">
+                          {inspectingDataset.geometryType === 'table'
+                            ? 'Tabular (Non-Spatial)'
+                            : 'EPSG:4326 (WGS84)'}
+                        </span>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">Update Cycle</span>
-                        <span className="text-xs font-semibold text-white">{inspectingDataset.updateCycle}</span>
+                      <div className="p-2.5 rounded-lg bg-muted border border-border-default">
+                        <span className="text-[10px] text-fg-secondary block font-mono">Update Cycle</span>
+                        <span className="text-xs font-semibold text-fg-primary">{inspectingDataset.updateCycle}</span>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">License</span>
-                        <span className="text-xs font-semibold text-surface-300 truncate block">{inspectingDataset.license}</span>
+                      <div className="p-2.5 rounded-lg bg-muted border border-border-default">
+                        <span className="text-[10px] text-fg-secondary block font-mono">License</span>
+                        <span className="text-xs font-semibold text-fg-primary truncate block">{inspectingDataset.license}</span>
                       </div>
                     </div>
 
                     {/* Live Sample Features Table */}
                     <div className="mb-4">
                       <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[11px] font-bold text-white uppercase font-mono flex items-center gap-1.5">
-                          <Database className="w-3 h-3 text-primary-400" />
+                        <span className="text-[11px] font-bold text-fg-primary uppercase font-mono flex items-center gap-1.5">
+                          <Database className="w-3 h-3 text-primary-600 dark:text-primary-400" />
                           Live Feature Sample ({previewPayload?.recordCount ?? 0} rows)
                         </span>
-                        {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-surface-400" />}
+                        {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-fg-secondary" />}
                       </div>
 
-                      <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-surface-900/80">
+                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas">
                         {isLoadingPreview ? (
-                          <div className="p-6 text-center text-xs text-surface-400 font-mono">
+                          <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...
                           </div>
+                        ) : previewError ? (
+                          <div role="alert" className="p-4 text-center text-xs text-state-error font-mono">
+                            Upstream request failed: {previewError}
+                          </div>
                         ) : !previewPayload || previewPayload.recordCount === 0 ? (
-                          <div className="p-6 text-center text-xs text-surface-500 font-mono">
-                            No geometry sample available in current viewport extent.
+                          <div className="p-6 text-center text-xs text-fg-secondary font-mono">
+                            {inspectingDataset.geometryType === 'table'
+                              ? 'No attribute rows returned for this table dataset.'
+                              : 'No spatial features returned for this dataset.'}
                           </div>
                         ) : (
                           <Table disableWrapper caption="Open Data Portal feature preview" className="w-full text-left text-[11px] font-mono">
-                            <thead className="bg-surface-50 dark:bg-surface-100 text-surface-600 sticky top-0 border-b border-surface-200 dark:border-surface-300">
+                            <thead className="bg-muted text-fg-secondary sticky top-0 border-b border-border-default">
                               <tr>
                                 {Object.keys(previewPayload.featureCollection.features[0]?.properties || {})
                                   .slice(0, 4)
@@ -613,13 +702,13 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                                   ))}
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-surface-800/40">
+                            <tbody className="divide-y divide-border-default">
                               {previewPayload.featureCollection.features.slice(0, 5).map((f, idx) => (
-                                <tr key={idx} className="hover:bg-surface-800/50">
+                                <tr key={idx} className="hover:bg-muted/60">
                                   {Object.values(f.properties || {})
                                     .slice(0, 4)
                                     .map((v: any, valIdx) => (
-                                      <td key={valIdx} className="p-2 whitespace-nowrap text-surface-300 truncate max-w-[120px]">
+                                      <td key={valIdx} className="p-2 whitespace-nowrap text-fg-primary truncate max-w-[120px]">
                                         {String(v ?? '—')}
                                       </td>
                                     ))}
@@ -633,13 +722,21 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="pt-4 border-t border-surface-800 space-y-2">
+                  <div className="pt-4 border-t border-border-default space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => handleAddToMap(inspectingDataset)}
-                        disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-elevation-2"
+                        disabled={
+                          inspectingDataset.geometryType === 'table' ||
+                          activeActionId === inspectingDataset.id
+                        }
+                        title={
+                          inspectingDataset.geometryType === 'table'
+                            ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
+                            : 'Add as interactive layer to MapLibre'
+                        }
+                        className="min-h-[44px] px-3 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-elevation-2 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Layers className="w-4 h-4" />
                         Add to Map
@@ -648,7 +745,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => handleOpenSpreadsheet(inspectingDataset)}
                         disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-surface-800 hover:bg-surface-700 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
+                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-default"
                       >
                         <TableIcon className="w-4 h-4 text-state-success" />
                         Spreadsheet
@@ -659,15 +756,15 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportGeoJson(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5 text-primary-400" />
+                        <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                         Download GeoJSON
                       </button>
                       <button
                         type="button"
                         onClick={() => handleExportCsv(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
                         Download CSV

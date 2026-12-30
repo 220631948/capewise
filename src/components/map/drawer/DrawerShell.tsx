@@ -26,6 +26,8 @@
  *           annotationCount, assembledParcelsCount, children
  *   Output: close button click, tab change
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('right-drawer') so closing
+ *     via button or Escape restores keyboard focus synchronously before unmount.
  *   - 2026-12-25: Validated activeTab against the rendered tabs list via
  *     resolveValidDrawerTab so Radix Tabs never receives an unavailable tab ID,
  *     notifying onTabChange when falling back; added mount-time scroll-to-top
@@ -54,6 +56,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
 import { DrawerTabBar } from './DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 
 const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
 
@@ -97,9 +100,23 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   className,
   children,
 }) => {
-  const handleClose = useCallback(() => setIsOpen(false), [setIsOpen]);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen,
+    overlayId: 'right-drawer',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+    fallbackFocus: fallbackFocusSelector,
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    setIsOpen(false);
+  }, [restoreFocus, setIsOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -126,8 +143,15 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
   return (
     <NonModalDrawer
+      ref={containerRef}
       open={isOpen}
-      onOpenChange={setIsOpen}
+      onOpenChange={(next) => {
+        if (!next) {
+          handleClose();
+        } else {
+          setIsOpen(true);
+        }
+      }}
       portal={false}
       showOverlay={false}
       fallbackFocusSelector={fallbackFocusSelector}

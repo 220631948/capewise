@@ -44,6 +44,8 @@
  *     Live score updates, server-rendered PDF blobs, cryptographic verification status
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('suitability-studio')
+ *     for synchronous keyboard focus restoration on close and Escape dismissal.
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
  *   - Replaced invalid dark:bg-surface-850 shades with canonical dark:bg-surface-800 tokens.
  *   - Strictly adheres to index.css design tokens (surface-*, primary-*, state-*).
@@ -68,8 +70,9 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { 
   Sliders, 
@@ -296,11 +299,28 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
     }
   };
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen,
+    overlayId: 'suitability-studio',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    onClose();
+  }, [restoreFocus, onClose]);
+
   return (
     <NonModalDrawer
+      ref={containerRef}
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) handleClose();
       }}
       portal={false}
       showOverlay={false}
@@ -323,7 +343,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               <div>
                 <div className="flex items-center gap-2">
                   <NonModalDrawerTitle asChild>
-                    <h2 className="text-sm font-bold text-surface-900">
+                    <h2
+                      ref={headingRef}
+                      tabIndex={-1}
+                      className="text-sm font-bold text-surface-900 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                    >
                       Spatial Suitability Studio
                     </h2>
                   </NonModalDrawerTitle>
@@ -352,7 +376,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               <RefreshCw className={`w-4 h-4 ${isEvaluating ? 'animate-spin text-primary-500' : ''}`} />
             </button>
             <button
-              onClick={onClose}
+              type="button"
+              onClick={handleClose}
               className="p-2 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
               aria-label="Close suitability drawer"
             >

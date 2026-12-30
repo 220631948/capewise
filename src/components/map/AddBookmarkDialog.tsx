@@ -226,7 +226,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
           <div className="pt-2 flex gap-3 justify-end">
             <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Cancel</Button>
-            <Button type="submit" disabled={!label.trim() || isSubmitting} className="bg-surface-900 text-white hover:bg-surface-800">
+            <Button type="submit" disabled={!label.trim() || isSubmitting} className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover">
                {isSubmitting ? 'Saving...' : 'Save Bookmark'}
             </Button>
           </div>

@@ -20,7 +20,7 @@
  *     latin woff2 under /assets/fonts/ — no third-party font origin, LPD-011 2026-10-13)
  *   - @theme block; @custom-variant dark; :root / .dark variables
  *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta/caption)
- *   - Elevation scale (--shadow-elevation-1/2/3 via var indirection, strengthened in .dark)
+ *   - Elevation & shadow scales (--shadow-elevation-1/2/3 and --shadow-2xs..2xl via var indirection, strengthened in .dark)
  *
  * DEPENDENCIES:
  *   - tailwindcss v4, self-hosted woff2 files in public/assets/fonts/ (no external import)
@@ -298,6 +298,9 @@
   --color-fg-placeholder: var(--fg-placeholder);
   --color-border-default: var(--border-default);
   --color-border-control: var(--border-control);
+  /* Non-inverting photographic/map overlay scrim tokens (always dark backdrop + light ink in both themes) */
+  --color-overlay-scrim: var(--overlay-scrim);
+  --color-overlay-fg: var(--overlay-fg);
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
@@ -387,6 +390,19 @@
   --shadow-elevation-2: var(--elevation-2);
   --shadow-elevation-3: var(--elevation-3);
 
+  /* Theme-adaptive Tailwind v4 default shadow scale — references :root/.dark
+     --shadow-color-* custom properties so Tailwind compiles each color stop as
+     var(--tw-shadow-color, var(--shadow-color-*)), preserving colored shadow
+     modifiers (e.g. shadow-md shadow-primary-600/20) while automatically
+     strengthening dark-mode depth across shadow-2xs..shadow-2xl. */
+  --shadow-2xs: 0 1px var(--shadow-color-2xs);
+  --shadow-xs: 0 1px 2px 0 var(--shadow-color-xs);
+  --shadow-sm: 0 1px 3px 0 var(--shadow-color-sm), 0 1px 2px -1px var(--shadow-color-sm-secondary);
+  --shadow-md: 0 4px 6px -1px var(--shadow-color-md), 0 2px 4px -2px var(--shadow-color-md-secondary);
+  --shadow-lg: 0 10px 15px -3px var(--shadow-color-lg), 0 4px 6px -4px var(--shadow-color-lg-secondary);
+  --shadow-xl: 0 20px 25px -5px var(--shadow-color-xl), 0 8px 10px -6px var(--shadow-color-xl-secondary);
+  --shadow-2xl: 0 25px 50px -12px var(--shadow-color-2xl);
+
   /* Canvas Z-Index tokens — structured spatial hierarchy
      Generates utilities: z-canvas, z-status, z-controls, z-banner, z-tool-strip, z-dock, z-drawer, z-tooltip, z-modal, z-toast
      plus legacy aliases (z-overlays, z-rail, z-dialog) for complete backward compatibility. */
@@ -474,6 +490,8 @@
   --fg-placeholder: #5A677A;
   --border-default: #CBD5E1;
   --border-control: #64748B;
+  --overlay-scrim: #0F172A;
+  --overlay-fg: #F8FAFC;
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -555,14 +573,31 @@
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.07), 0 4px 14px -2px rgb(0 0 0 / 0.10);
   --elevation-3: 0 8px 30px -5px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.05);
 
+  /* Theme-adaptive default shadow colors (light mode — subtle 0.06 to 0.12 alpha
+     aligned with --elevation-1/2/3; Tailwind wraps each stop with --tw-shadow-color). */
+  --shadow-color-2xs: rgb(0 0 0 / 0.06);
+  --shadow-color-xs: rgb(0 0 0 / 0.06);
+  --shadow-color-sm: rgb(0 0 0 / 0.08);
+  --shadow-color-sm-secondary: rgb(0 0 0 / 0.06);
+  --shadow-color-md: rgb(0 0 0 / 0.09);
+  --shadow-color-md-secondary: rgb(0 0 0 / 0.06);
+  --shadow-color-lg: rgb(0 0 0 / 0.10);
+  --shadow-color-lg-secondary: rgb(0 0 0 / 0.07);
+  --shadow-color-xl: rgb(0 0 0 / 0.11);
+  --shadow-color-xl-secondary: rgb(0 0 0 / 0.08);
+  --shadow-color-2xl: rgb(0 0 0 / 0.12);
+
+  /* Landing terrain hero inset glow token */
+  --terrain-depth-glow: inset 0 0 120px rgba(14, 152, 217, 0.06), inset 0 -60px 80px rgba(2, 6, 23, 0.5);
+
   /* Shared viewport HUD safe-area tokens (mobile <640px default) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
   --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 0.75rem);
   --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
-  --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-  --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-  --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
+  --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 3.5rem);
+  --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 3.5rem);
+  --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21.75rem);
 
   /* Static baseline scroll-padding fallbacks (WCAG 2.2 SC 2.4.11 / Technique C43)
      for first paint before React hydration and environments without ResizeObserver.
@@ -674,6 +709,8 @@
   --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
+  --overlay-scrim: #0F172A;
+  --overlay-fg: #F8FAFC;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -774,6 +811,20 @@
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.40), 0 1px 3px 1px rgb(0 0 0 / 0.30);
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.50), 0 4px 14px -2px rgb(0 0 0 / 0.40);
   --elevation-3: 0 8px 30px -5px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.25);
+
+  /* Theme-adaptive default shadow colors (dark mode — strengthened 0.40 to 0.55
+     primary alpha aligned with --elevation-1/2/3 for dark canvas & map contrast). */
+  --shadow-color-2xs: rgb(0 0 0 / 0.40);
+  --shadow-color-xs: rgb(0 0 0 / 0.40);
+  --shadow-color-sm: rgb(0 0 0 / 0.42);
+  --shadow-color-sm-secondary: rgb(0 0 0 / 0.30);
+  --shadow-color-md: rgb(0 0 0 / 0.45);
+  --shadow-color-md-secondary: rgb(0 0 0 / 0.35);
+  --shadow-color-lg: rgb(0 0 0 / 0.48);
+  --shadow-color-lg-secondary: rgb(0 0 0 / 0.38);
+  --shadow-color-xl: rgb(0 0 0 / 0.52);
+  --shadow-color-xl-secondary: rgb(0 0 0 / 0.40);
+  --shadow-color-2xl: rgb(0 0 0 / 0.55);
 }
 
 @utility style-text-balance {
@@ -1020,6 +1071,8 @@ body {
   --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
   --border-control: #94A3B8;
+  --overlay-scrim: #0F172A;
+  --overlay-fg: #F8FAFC;
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
@@ -1033,6 +1086,21 @@ body {
   --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
   --color-border-control: #94A3B8;
+  --color-overlay-scrim: #0F172A;
+  --color-overlay-fg: #F8FAFC;
+  /* Pin default shadow colors on .public-editorial so marketing pages keep
+     balanced editorial shadows and do not suffer unintended darkening under .dark. */
+  --shadow-color-2xs: rgb(0 0 0 / 0.05);
+  --shadow-color-xs: rgb(0 0 0 / 0.05);
+  --shadow-color-sm: rgb(0 0 0 / 0.10);
+  --shadow-color-sm-secondary: rgb(0 0 0 / 0.10);
+  --shadow-color-md: rgb(0 0 0 / 0.10);
+  --shadow-color-md-secondary: rgb(0 0 0 / 0.10);
+  --shadow-color-lg: rgb(0 0 0 / 0.10);
+  --shadow-color-lg-secondary: rgb(0 0 0 / 0.10);
+  --shadow-color-xl: rgb(0 0 0 / 0.10);
+  --shadow-color-xl-secondary: rgb(0 0 0 / 0.10);
+  --shadow-color-2xl: rgb(0 0 0 / 0.25);
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }
@@ -1097,9 +1165,7 @@ body {
 
 /* Terrain depth glow — applied to TerrainHeroMap wrapper */
 .terrain-depth-glow {
-  box-shadow:
-    inset 0 0 120px rgba(14, 152, 217, 0.06),
-    inset 0 -60px 80px rgba(2, 6, 23, 0.5);
+  box-shadow: var(--terrain-depth-glow);
 }
 
 /* GeoConnection animated dash — used in SpatialWorkflowStrip connectors */
