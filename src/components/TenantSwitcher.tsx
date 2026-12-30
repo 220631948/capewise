@@ -368,7 +368,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       align="start"
       sideOffset={8}
       aria-label="Available municipal workspaces"
-      className="w-64 max-h-72 overflow-y-auto z-modal rounded-xl bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-1"
+      className="w-64 max-h-72 overflow-y-auto z-modal rounded-xl bg-elevated border border-border-default p-1"
     >
       <DropdownMenuRadioGroup value={activeTenantId} onValueChange={handleSelectTenantById}>
         {isSuperAdmin && fetchedTenants.length > 0 ? (
@@ -387,13 +387,13 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                     className={cn(
                       "rounded-lg text-xs leading-none cursor-pointer",
                       isCur
-                        ? "bg-state-error/10 font-medium text-surface-900"
-                        : "text-surface-600 focus:text-surface-900"
+                        ? "bg-state-error/10 font-medium text-fg-primary"
+                        : "text-fg-secondary focus:text-fg-primary"
                     )}
                   >
                     <div className="flex flex-col min-w-0 py-0.5">
-                      <span className="truncate text-xs font-semibold text-surface-900">{ten.name}</span>
-                      <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                      <span className="truncate text-xs font-semibold text-fg-primary">{ten.name}</span>
+                      <span className="text-caption text-fg-secondary font-normal truncate mt-1">{ten.desc}</span>
                     </div>
                   </DropdownMenuRadioItem>
                 );
@@ -417,13 +417,13 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                 className={cn(
                   "rounded-lg text-xs leading-none cursor-pointer",
                   isCur
-                    ? "bg-state-success/10 font-medium text-surface-900"
-                    : "text-surface-600 focus:text-surface-900"
+                    ? "bg-state-success/10 font-medium text-fg-primary"
+                    : "text-fg-secondary focus:text-fg-primary"
                 )}
               >
                 <div className="flex flex-col min-w-0 py-0.5">
-                  <span className="truncate text-xs font-semibold text-surface-900">{ten.name}</span>
-                  <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                  <span className="truncate text-xs font-semibold text-fg-primary">{ten.name}</span>
+                  <span className="text-caption text-fg-secondary font-normal truncate mt-1">{ten.desc}</span>
                 </div>
               </DropdownMenuRadioItem>
             );
@@ -442,7 +442,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               type="button"
               disabled={isSwitching !== null}
               aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
-              className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
+              className="w-10 h-10 rounded-xl bg-muted border border-border-default text-state-success flex items-center justify-center cursor-pointer hover:bg-elevated hover:border-border-control focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
               title={activeTenant.name}
             >
               {isSwitching ? (
@@ -488,7 +488,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         >
           <div className="flex items-start gap-2 min-w-0">
             <AlertTriangle className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="text-[11px] leading-snug min-w-0 text-surface-700 dark:text-surface-300">
+            <p className="text-[11px] leading-snug min-w-0 text-fg-primary">
               <span className="block font-bold uppercase tracking-wider text-[10px] text-state-error">
                 Workspace switch did not take effect
               </span>
@@ -502,7 +502,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             type="button"
             onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
             disabled={isSwitching !== null}
-            className="min-h-6 self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            className="min-h-6 self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-muted px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSwitching === switchError.tenantId
               ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -513,7 +513,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       )}
 
       <div className="flex flex-col gap-1 mb-1 px-1">
-        <span className="text-[10px] uppercase font-bold tracking-widest text-surface-600 block font-mono">
+        <span className="text-[10px] uppercase font-bold tracking-widest text-fg-secondary block font-mono">
           Municipal Boundary
         </span>
       </div>
@@ -525,7 +525,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             disabled={isSwitching !== null}
             aria-describedby={switcherDescId}
             className={cn(
-              "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
+              "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-muted/80 border-border-default text-left text-xs text-fg-primary hover:bg-muted hover:border-border-control focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
               isSwitching ? "opacity-70 cursor-not-allowed" : ""
             )}
           >
@@ -540,15 +540,15 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                 )}
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="font-bold truncate text-surface-900 group-hover:text-surface-900 transition-colors text-xs leading-tight">
+                <span className="font-bold truncate text-fg-primary group-hover:text-fg-primary transition-colors text-xs leading-tight">
                   {activeTenant.name}
                 </span>
-                <span className="text-caption text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+                <span className="text-caption text-fg-secondary font-mono truncate leading-none mt-1 uppercase tracking-wider">
                   {isSuperAdmin ? 'Global Root Control' : `ID: ${activeTenant.id.substring(0, 15)}`}
                 </span>
               </div>
             </div>
-            <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} aria-hidden="true" />
+            <ChevronDown className={cn("w-4 h-4 text-fg-secondary group-hover:text-fg-primary transition-transform shrink-0", isOpen ? "rotate-180" : "")} aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
         {menuContent}

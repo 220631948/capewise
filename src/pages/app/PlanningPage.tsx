@@ -589,7 +589,7 @@ export const PlanningPage: React.FC = () => {
               Search Cape Town Erf or address
             </label>
             <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-surface-400 absolute left-3 pointer-events-none" aria-hidden />
+              <Search className="w-3.5 h-3.5 text-fg-secondary absolute left-3 pointer-events-none" aria-hidden />
               <ComboboxInput
                 id="planning-erf-search"
                 expanded={isErfDropdownOpen && (erfSearchResults.length > 0 || isSearchingErf)}
@@ -607,7 +607,7 @@ export const PlanningPage: React.FC = () => {
                   type="button"
                   onClick={handleClearErf}
                   aria-label="Clear selected Erf"
-                  className="absolute right-1.5 p-2 rounded text-surface-400 hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute right-1.5 p-2 rounded text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden />
                 </button>
@@ -634,14 +634,14 @@ export const PlanningPage: React.FC = () => {
                       <span className="font-semibold text-fg-primary">
                         Erf {item.erfNumber} {item.suburb ? `— ${item.suburb}` : ''}
                       </span>
-                      <span className="text-[11px] text-surface-500 truncate">
+                      <span className="text-[11px] text-fg-secondary truncate">
                         {item.address || item.allotmentArea || 'City of Cape Town'}
                       </span>
                     </ComboboxOption>
                   ))}
                 </ComboboxList>
                 {isSearchingErf && erfSearchResults.length === 0 && (
-                  <ComboboxStatus className="px-3 py-2.5 text-surface-500">
+                  <ComboboxStatus className="px-3 py-2.5 text-fg-secondary">
                     Searching Cape Town parcels…
                   </ComboboxStatus>
                 )}
@@ -651,7 +651,7 @@ export const PlanningPage: React.FC = () => {
 
           {/* Dynamic Suburb Directory Selector */}
           <div className="flex items-center gap-2 text-xs">
-            <label htmlFor="planning-district-select" className="text-surface-500 font-medium">
+            <label htmlFor="planning-district-select" className="text-fg-secondary font-medium">
               Suburb:
             </label>
             <select
