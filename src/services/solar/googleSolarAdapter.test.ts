@@ -234,9 +234,15 @@ describe('fetchGoogleSolarBuildingInsights', () => {
           reject(signal.reason ?? new DOMException('Timed out', 'TimeoutError'));
           return;
         }
-        signal.addEventListener('abort', () => {
-          reject(signal.reason ?? new DOMException('Timed out', 'TimeoutError'));
-        });
+        const keepAlive = setTimeout(() => {}, 5_000);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(keepAlive);
+            reject(signal.reason ?? new DOMException('Timed out', 'TimeoutError'));
+          },
+          { once: true },
+        );
       });
     };
 
