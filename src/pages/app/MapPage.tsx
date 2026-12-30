@@ -614,8 +614,8 @@ import {
 } from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 import { resolveMapGlyphsUrl } from '@/utils/mapGlyphsConfig';
-import { reportMapLibreError } from '@/utils/maplibreErrorClassifier';
 import type { MapResilienceSnapshot } from '@/hooks/useMapResilience';
+import type { MapResilienceHandle } from '@/components/map/MapResilienceShell';
 
 export {
   peekPlanningOverlayServices,
@@ -4409,7 +4409,7 @@ export const MapPage = () => {
     lastError: null,
     remountKey: 0,
   });
-  const [mapCanvasRemountKey, setMapCanvasRemountKey] = useState(0);
+  const mapResilienceRef = useRef<MapResilienceHandle | null>(null);
 
   const handleMapResilienceChange = useCallback((snapshot: MapResilienceSnapshot) => {
     setMapResilienceState((prev) => {
@@ -4428,25 +4428,32 @@ export const MapPage = () => {
   }, []);
 
   const handleRemountMapCanvas = useCallback(() => {
-    setMapResilienceState({
-      status: 'healthy',
-      isDegraded: false,
-      isContextLost: false,
-      lastError: null,
-      remountKey: 0,
-    });
     setIsMapReady(false);
-    setMapCanvasRemountKey((count) => count + 1);
+    if (mapResilienceRef.current) {
+      mapResilienceRef.current.triggerRemount();
+    } else {
+      setMapResilienceState({
+        status: 'healthy',
+        isDegraded: false,
+        isContextLost: false,
+        lastError: null,
+        remountKey: 0,
+      });
+    }
   }, [setIsMapReady]);
 
   const handleDismissMapDegradedBanner = useCallback(() => {
-    setMapResilienceState((prev) => ({
-      ...prev,
-      status: 'healthy',
-      isDegraded: false,
-      isContextLost: false,
-      lastError: null,
-    }));
+    if (mapResilienceRef.current) {
+      mapResilienceRef.current.clearDegradedState();
+    } else {
+      setMapResilienceState((prev) => ({
+        ...prev,
+        status: 'healthy',
+        isDegraded: false,
+        isContextLost: false,
+        lastError: null,
+      }));
+    }
   }, []);
 
   const handleViewportError = useCallback((err: any) => {
@@ -4458,19 +4465,12 @@ export const MapPage = () => {
       }
       return;
     }
-    const { classification } = reportMapLibreError('app-map', err);
-    if (classification.critical) {
-      setMapResilienceState((prev) => ({
-        ...prev,
-        status: prev.status === 'context-lost' ? 'context-lost' : 'degraded',
-        isDegraded: true,
-        lastError: {
-          category: classification.category,
-          message: classification.message,
-          timestamp: Date.now(),
-        },
-      }));
-      console.warn(`[MapLibre] Critical ${classification.category} error:`, classification.message);
+    const reportResult = mapResilienceRef.current?.reportMapError(err);
+    if (reportResult?.classification.critical) {
+      console.warn(
+        `[MapLibre] Critical ${reportResult.classification.category} error:`,
+        reportResult.classification.message,
+      );
       return;
     }
     if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
@@ -6313,7 +6313,7 @@ export const MapPage = () => {
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
                         onResilienceChange={handleMapResilienceChange}
-                        remountKey={mapCanvasRemountKey}
+                        resilienceRef={mapResilienceRef}
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
                       onMouseMove={handleMapMouseMove}

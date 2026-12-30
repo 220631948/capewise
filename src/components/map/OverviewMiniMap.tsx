@@ -30,6 +30,9 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wrapped mini-map body in shared MapResilienceShell
+ *     (surface="overview-mini-map", fallbackMode="compact"), replacing local
+ *     tileError/retryKey state with classified critical error recovery.
  *   - 2026-12-28: Collapse mini-map on basemap-flyout and viewpoints-3d-flyout
  *     exclusive-expand events.
  *   - 2026-12-27: Accept `isDarkSurface` to select `World_Dark_Gray_Base` tiles
@@ -51,10 +54,10 @@
  *   - Debounce extent updates during map pan.
  * ============================================================
  */
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import Map, { Source, Layer } from 'react-map-gl/maplibre';
 import '@/utils/maplibreConfig';
-import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Minimize2, Maximize2, Compass } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   useOverlayRegistry,
@@ -62,6 +65,8 @@ import {
 } from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
 import { resolveOverviewMiniMapTileUrl } from '@/pages/app/map/mapThemeSync';
+import { MapResilienceShell } from './MapResilienceShell';
+import type { MapLibreErrorReportResult } from '@/utils/maplibreErrorClassifier';
 
 const MIN_MINIMAP_WIDTH = 160;
 const MAX_MINIMAP_WIDTH = 400;
@@ -89,6 +94,156 @@ interface OverviewMiniMapProps {
   style?: React.CSSProperties;
 }
 
+interface OverviewMiniMapCanvasProps {
+  attachCanvas: (nextCanvas: EventTarget | null) => void;
+  reportMapError: (eventOrError: unknown) => MapLibreErrorReportResult;
+  remountKey: number;
+  isDegraded: boolean;
+  isMiniMapReady: boolean;
+  onMiniMapReadyChange: (ready: boolean) => void;
+  mainViewState: OverviewMiniMapProps['mainViewState'];
+  miniZoom: number;
+  miniMapStyle: unknown;
+  extentGeoJSON: unknown;
+  onMapClick: (e: { lngLat: { lng: number; lat: number } }) => void;
+}
+
+const OverviewMiniMapCanvas: React.FC<OverviewMiniMapCanvasProps> = ({
+  attachCanvas,
+  reportMapError,
+  remountKey,
+  isDegraded,
+  isMiniMapReady,
+  onMiniMapReadyChange,
+  mainViewState,
+  miniZoom,
+  miniMapStyle,
+  extentGeoJSON,
+  onMapClick,
+}) => {
+  useEffect(() => {
+    onMiniMapReadyChange(false);
+  }, [remountKey, onMiniMapReadyChange]);
+
+  const handleMapRef = useCallback(
+    (mapRef: unknown | null) => {
+      const canvas =
+        (mapRef as { getMap?: () => { getCanvas?: () => HTMLCanvasElement } } | null)
+          ?.getMap?.()
+          ?.getCanvas?.() ??
+        (mapRef as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
+        null;
+      attachCanvas(canvas);
+    },
+    [attachCanvas],
+  );
+
+  const handleLoad = useCallback(
+    (e: { target?: { getCanvas?: () => HTMLCanvasElement } }) => {
+      const canvas = e?.target?.getCanvas?.() ?? null;
+      canvas?.setAttribute?.('aria-label', 'Overview mini-map');
+      if (canvas) {
+        attachCanvas(canvas);
+      }
+      onMiniMapReadyChange(true);
+    },
+    [attachCanvas, onMiniMapReadyChange],
+  );
+
+  const handleError = useCallback(
+    (e: unknown) => {
+      reportMapError(e);
+    },
+    [reportMapError],
+  );
+
+  return (
+    <>
+      {!isMiniMapReady && !isDegraded && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 z-status flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
+        >
+          Loading overview tiles…
+        </div>
+      )}
+      <Map
+        key={remountKey}
+        ref={handleMapRef}
+        id="overview-mini-canvas"
+        latitude={mainViewState.latitude}
+        longitude={mainViewState.longitude}
+        zoom={miniZoom}
+        attributionControl={false}
+        locale={{ 'Map.Title': 'Overview mini-map' }}
+        mapStyle={miniMapStyle as never}
+        onLoad={handleLoad}
+        onError={handleError}
+        onClick={onMapClick}
+        // Ensure lightweight performance
+        interactive={true}
+        dragPan={true}
+        scrollZoom={true}
+        boxZoom={false}
+        doubleClickZoom={false}
+        keyboard={false}
+      >
+        {/* Outline of current viewport extent */}
+        {isMiniMapReady && extentGeoJSON && (
+          <Source id="overview-viewport-src" type="geojson" data={extentGeoJSON as never}>
+            <Layer
+              id="overview-viewport-fill"
+              type="fill"
+              filter={['==', ['get', 'type'], 'viewport']}
+              paint={{
+                'fill-color': '#ec4899',
+                'fill-opacity': 0.12
+              }}
+            />
+            <Layer
+              id="overview-viewport-line"
+              type="line"
+              filter={['==', ['get', 'type'], 'viewport']}
+              paint={{
+                'line-color': '#db2777',
+                'line-width': 2,
+                'line-dasharray': [2, 2]
+              }}
+            />
+
+            {/* fallback center or real center point marker */}
+            <Layer
+              id="overview-center-circle"
+              type="circle"
+              filter={['==', ['get', 'type'], 'center']}
+              paint={{
+                'circle-radius': 5,
+                'circle-color': '#ec4899',
+                'circle-stroke-color': '#ffffff',
+                'circle-stroke-width': 1.5
+              }}
+            />
+
+            {/* Fallback point for when BBox is not active */}
+            <Layer
+              id="overview-fallback-circle"
+              type="circle"
+              filter={['has', 'isFallback']}
+              paint={{
+                'circle-radius': 6,
+                'circle-color': '#0e98d9',
+                'circle-stroke-color': '#ffffff',
+                'circle-stroke-width': 2
+              }}
+            />
+          </Source>
+        )}
+      </Map>
+    </>
+  );
+};
+
 export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   mainViewState,
   viewportBBox,
@@ -102,8 +257,6 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const isOpen = useOverlayRegistry((s) => s.isMiniMapOpen);
   const setIsOpen = useOverlayRegistry((s) => s.setMiniMapOpen);
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
-  const [tileError, setTileError] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
   const darkSurface = isDarkSurface ?? mapTheme === 'dark-intelligence';
 
   const miniMapStyle = useMemo(() => {
@@ -134,24 +287,16 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
     };
   }, [getMapStyle, mapTheme, darkSurface]);
 
-  // Reset tile readiness when collapsed, and guard against stuck blank tiles when expanded
+  // Reset tile readiness when collapsed
   useEffect(() => {
     if (!isOpen) {
       setIsMiniMapReady(false);
-      setTileError(false);
-      return;
     }
-    setTileError(false);
-    const timeoutId = window.setTimeout(() => {
-      setIsMiniMapReady((ready) => {
-        if (!ready) {
-          setTileError(true);
-        }
-        return ready;
-      });
-    }, 6000);
-    return () => window.clearTimeout(timeoutId);
-  }, [isOpen, retryKey]);
+  }, [isOpen]);
+
+  const handleMiniMapRetry = useCallback(() => {
+    setIsMiniMapReady(false);
+  }, []);
   
   // Resizing state
   const [size, setSize] = useState({ width: 240, height: 180 });
@@ -383,129 +528,39 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
       {/* Mini-map Body */}
       {isOpen && (
-        <div className="flex-1 relative bg-muted">
-          {tileError ? (
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="minimap-tile-error"
-              className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center bg-muted text-fg-secondary"
-            >
-              <AlertTriangle className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
-              <p className="text-[11px] font-medium leading-tight">
-                Overview basemap tiles unavailable
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setTileError(false);
-                  setIsMiniMapReady(false);
-                  setRetryKey((k) => k + 1);
-                }}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-lg border border-border-default bg-elevated text-[11px] font-semibold text-fg-secondary hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                <span>Retry tiles</span>
-              </button>
-            </div>
-          ) : (
+        <MapResilienceShell
+          surface="overview-mini-map"
+          fallbackMode="compact"
+          onRetry={handleMiniMapRetry}
+          compactTitle="Overview basemap tiles unavailable"
+          compactRetryLabel="Retry tiles"
+          className="flex-1 bg-muted"
+        >
+          {({ attachCanvas, reportMapError, remountKey, snapshot }) => (
             <>
-              {!isMiniMapReady && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="absolute inset-0 z-status flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
-                >
-                  Loading overview tiles…
-                </div>
-              )}
-              <Map
-                key={retryKey}
-                id="overview-mini-canvas"
-                latitude={mainViewState.latitude}
-                longitude={mainViewState.longitude}
-                zoom={miniZoom}
-                attributionControl={false}
-                locale={{ 'Map.Title': 'Overview mini-map' }}
-                mapStyle={miniMapStyle}
-                onLoad={(e) => {
-                  e.target?.getCanvas?.()?.setAttribute('aria-label', 'Overview mini-map');
-                  setIsMiniMapReady(true);
-                  setTileError(false);
-                }}
-                onError={() => {
-                  setTileError(true);
-                }}
-                onClick={handleMapClick}
-                // Ensure lightweight performance
-                interactive={true}
-                dragPan={true}
-                scrollZoom={true}
-                boxZoom={false}
-                doubleClickZoom={false}
-                keyboard={false}
-              >
-                {/* Outline of current viewport extent */}
-                {isMiniMapReady && extentGeoJSON && (
-                  <Source id="overview-viewport-src" type="geojson" data={extentGeoJSON}>
-                    <Layer
-                      id="overview-viewport-fill"
-                      type="fill"
-                      filter={['==', ['get', 'type'], 'viewport']}
-                      paint={{
-                        'fill-color': '#ec4899',
-                        'fill-opacity': 0.12
-                      }}
-                    />
-                    <Layer
-                      id="overview-viewport-line"
-                      type="line"
-                      filter={['==', ['get', 'type'], 'viewport']}
-                      paint={{
-                        'line-color': '#db2777',
-                        'line-width': 2,
-                        'line-dasharray': [2, 2]
-                      }}
-                    />
-                    
-                    {/* fallback center or real center point marker */}
-                    <Layer
-                      id="overview-center-circle"
-                      type="circle"
-                      filter={['==', ['get', 'type'], 'center']}
-                      paint={{
-                        'circle-radius': 5,
-                        'circle-color': '#ec4899',
-                        'circle-stroke-color': '#ffffff',
-                        'circle-stroke-width': 1.5
-                      }}
-                    />
-                    
-                    {/* Fallback point for when BBox is not active */}
-                    <Layer
-                      id="overview-fallback-circle"
-                      type="circle"
-                      filter={['has', 'isFallback']}
-                      paint={{
-                        'circle-radius': 6,
-                        'circle-color': '#0e98d9',
-                        'circle-stroke-color': '#ffffff',
-                        'circle-stroke-width': 2
-                      }}
-                    />
-                  </Source>
-                )}
-              </Map>
+              <OverviewMiniMapCanvas
+                attachCanvas={attachCanvas}
+                reportMapError={reportMapError}
+                remountKey={remountKey}
+                isDegraded={snapshot.isDegraded}
+                isMiniMapReady={isMiniMapReady}
+                onMiniMapReadyChange={setIsMiniMapReady}
+                mainViewState={mainViewState}
+                miniZoom={miniZoom}
+                miniMapStyle={miniMapStyle}
+                extentGeoJSON={extentGeoJSON}
+                onMapClick={handleMapClick}
+              />
+
+              {/* Compass / Center Overlay Badge on Map */}
+              <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default shadow-md">
+                <span className="text-[11px] font-mono tabular-nums text-fg-secondary font-medium">
+                  COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
+                </span>
+              </div>
             </>
           )}
-
-          {/* Compass / Center Overlay Badge on Map */}
-          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default shadow-md">
-            <span className="text-[11px] font-mono tabular-nums text-fg-secondary font-medium">
-              COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
-            </span>
-          </div>
-        </div>
+        </MapResilienceShell>
       )}
     </div>
   );

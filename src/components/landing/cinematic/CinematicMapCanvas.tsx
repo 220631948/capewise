@@ -35,7 +35,8 @@ import React, {
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
-import { useMapResilience } from '@/hooks/useMapResilience';
+import { MapResilienceShell } from '@/components/map/MapResilienceShell';
+import type { MapLibreErrorReportResult } from '@/utils/maplibreErrorClassifier';
 import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
@@ -64,16 +65,304 @@ const ZONING_DEFAULT_COLOR = '#94a3b8';
 
 const INITIAL_POSE = CINEMATIC_KEYFRAMES[0].camera;
 
+interface CinematicMapViewportProps {
+  attachCanvas: (nextCanvas: EventTarget | null) => void;
+  reportMapError: (eventOrError: unknown) => MapLibreErrorReportResult;
+  remountKey: number;
+  mapRef: React.MutableRefObject<maplibregl.Map | null>;
+  isReadyRef: React.MutableRefObject<boolean>;
+  interactiveRef: React.MutableRefObject<boolean>;
+  onReadyRef: React.MutableRefObject<(() => void) | undefined>;
+  setupTerrainAndSourcesRef: React.MutableRefObject<(() => void) | null>;
+  onMapReady: () => void;
+}
+
+const CinematicMapViewport: React.FC<CinematicMapViewportProps> = ({
+  attachCanvas,
+  reportMapError,
+  remountKey,
+  mapRef,
+  isReadyRef,
+  interactiveRef,
+  onReadyRef,
+  setupTerrainAndSourcesRef,
+  onMapReady,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container,
+      style: {
+        version: 8,
+        sources: {
+          'esri-dark-gray': {
+            type: 'raster',
+            tiles: [
+              'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+            ],
+            tileSize: 256,
+            attribution: 'Esri Dark Gray',
+          },
+          'esri-dark-gray-labels': {
+            type: 'raster',
+            tiles: [
+              'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+            ],
+            tileSize: 256,
+            attribution: 'Esri Reference',
+          },
+          'aws-terrarium-dem': {
+            type: 'raster-dem',
+            tiles: [
+              'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+            ],
+            encoding: 'terrarium',
+            tileSize: 256,
+            maxzoom: 15,
+          },
+          'aws-terrarium-dem-hillshade': {
+            type: 'raster-dem',
+            tiles: [
+              'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+            ],
+            encoding: 'terrarium',
+            tileSize: 256,
+            maxzoom: 15,
+          },
+          'openfreemap-buildings': {
+            type: 'vector',
+            url: 'https://tiles.openfreemap.org/planet',
+            attribution: 'Buildings © OpenStreetMap contributors via OpenFreeMap',
+          },
+          'hero-parcels': {
+            type: 'geojson',
+            data: heroSceneData.parcels,
+          },
+          'hero-flows': {
+            type: 'geojson',
+            data: heroSceneData.flows,
+          },
+        },
+        layers: [
+          {
+            id: 'esri-dark-gray-base',
+            type: 'raster',
+            source: 'esri-dark-gray',
+            paint: { 'raster-opacity': 0.88 },
+          },
+          {
+            id: 'terrain-hillshade',
+            type: 'hillshade',
+            source: 'aws-terrarium-dem-hillshade',
+            paint: {
+              'hillshade-shadow-color': '#030712',
+              'hillshade-highlight-color': '#38bdf8',
+              'hillshade-accent-color': '#0e98d9',
+              'hillshade-exaggeration': 0.65,
+            },
+          },
+          {
+            id: 'hero-buildings-fill',
+            type: 'fill-extrusion',
+            source: 'openfreemap-buildings',
+            'source-layer': 'building',
+            minzoom: 13,
+            paint: {
+              'fill-extrusion-color': '#1e293b',
+              'fill-extrusion-height': ['get', 'render_height'],
+              'fill-extrusion-base': ['get', 'render_min_height'],
+              'fill-extrusion-opacity': 0.65,
+            },
+          },
+          {
+            id: 'hero-parcels-fill',
+            type: 'fill',
+            source: 'hero-parcels',
+            paint: {
+              'fill-color': [
+                'match',
+                ['get', 'zoning'],
+                'MU',
+                ZONING_COLOR.MU,
+                'GB1',
+                ZONING_COLOR.GB1,
+                'GR1',
+                ZONING_COLOR.GR1,
+                'SR2',
+                ZONING_COLOR.SR2,
+                'GN1',
+                ZONING_COLOR.GN1,
+                ZONING_DEFAULT_COLOR,
+              ],
+              'fill-opacity': 0.35,
+            },
+          },
+          {
+            id: 'hero-parcels-stroke',
+            type: 'line',
+            source: 'hero-parcels',
+            paint: {
+              'line-color': '#ffffff',
+              'line-width': 0.5,
+              'line-opacity': 0.4,
+            },
+          },
+          {
+            id: 'hero-flow-lines',
+            type: 'line',
+            source: 'hero-flows',
+            paint: {
+              'line-color': '#f59e0b',
+              'line-width': 1.5,
+              'line-opacity': 0.6,
+              'line-dasharray': [2, 4],
+            },
+          },
+          {
+            id: 'hero-labels',
+            type: 'raster',
+            source: 'esri-dark-gray-labels',
+            paint: { 'raster-opacity': 0.9 },
+          },
+        ],
+      },
+      center: [INITIAL_POSE.lng, INITIAL_POSE.lat],
+      zoom: INITIAL_POSE.zoom,
+      pitch: INITIAL_POSE.pitch,
+      bearing: INITIAL_POSE.bearing,
+      attributionControl: false,
+    });
+
+    // Initially disable interactive gestures for cinematic scroll control
+    if (!interactiveRef.current) {
+      map.boxZoom.disable();
+      map.scrollZoom.disable();
+      map.dragPan.disable();
+      map.dragRotate.disable();
+      map.keyboard.disable();
+      map.doubleClickZoom.disable();
+      map.touchZoomRotate.disable();
+    }
+
+    // Accessibility guard: ensure attribution links do not leak into Tab sequence
+    const stripFocusability = (root: HTMLElement) => {
+      root
+        .querySelectorAll<HTMLElement>('a[href], button, summary, input, select, textarea')
+        .forEach((el) => el.setAttribute('tabindex', '-1'));
+    };
+    map.keyboard.disable();
+    map.getContainer().setAttribute('tabindex', '-1');
+    const cv = map.getCanvasContainer().querySelector('canvas');
+    if (cv) cv.setAttribute('tabindex', '-1');
+    stripFocusability(container);
+
+    const focusGuard = new MutationObserver(() => stripFocusability(container));
+    focusGuard.observe(container, { childList: true, subtree: true });
+
+    // Handle 3D terrain activation on style load
+    const setupTerrainAndSources = () => {
+      try {
+        if (!map.getTerrain() && map.getSource('aws-terrarium-dem')) {
+          map.setTerrain({
+            source: 'aws-terrarium-dem',
+            exaggeration: 1.25,
+          });
+        }
+
+        // Mount analysis ring layer if ring data exists
+        if (heroSceneData.rings && !map.getSource('hero-analysis-ring')) {
+          map.addSource('hero-analysis-ring', {
+            type: 'geojson',
+            data: heroSceneData.rings,
+          });
+          map.addLayer(
+            {
+              id: 'hero-analysis-ring-fill',
+              type: 'fill',
+              source: 'hero-analysis-ring',
+              layout: { visibility: 'none' },
+              paint: {
+                'fill-color': '#f59e0b',
+                'fill-opacity': 0.08,
+              },
+            },
+            'hero-labels'
+          );
+          map.addLayer(
+            {
+              id: 'hero-analysis-ring-stroke',
+              type: 'line',
+              source: 'hero-analysis-ring',
+              layout: { visibility: 'none' },
+              paint: {
+                'line-color': '#f59e0b',
+                'line-width': 2,
+                'line-opacity': 0.7,
+              },
+            },
+            'hero-labels'
+          );
+        }
+      } catch {
+        // ignore potential load race conditions
+      }
+
+      if (!isReadyRef.current) {
+        isReadyRef.current = true;
+        onMapReady();
+        onReadyRef.current?.();
+      }
+    };
+
+    const handleMapError = (event: unknown) => {
+      reportMapError(event);
+    };
+
+    setupTerrainAndSourcesRef.current = setupTerrainAndSources;
+    map.on('load', setupTerrainAndSources);
+    map.on('styledata', setupTerrainAndSources);
+    map.on('error', handleMapError);
+
+    attachCanvas(map.getCanvas() ?? null);
+    mapRef.current = map;
+
+    return () => {
+      isReadyRef.current = false;
+      setupTerrainAndSourcesRef.current = null;
+      focusGuard.disconnect();
+      map.off('error', handleMapError);
+      attachCanvas(null);
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [
+    attachCanvas,
+    interactiveRef,
+    isReadyRef,
+    mapRef,
+    onMapReady,
+    onReadyRef,
+    remountKey,
+    reportMapError,
+    setupTerrainAndSourcesRef,
+  ]);
+
+  return <div ref={containerRef} aria-hidden="true" className="h-full w-full" />;
+};
+
 export const CinematicMapCanvas = ({
   onReady,
   interactive = false,
   className = '',
   ref,
 }: CinematicMapCanvasProps) => {
-    const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
     const isReadyRef = useRef<boolean>(false);
-    const [isMapReady, setIsMapReady] = useState<boolean>(false);
+    const [, setIsMapReady] = useState<boolean>(false);
 
     // Current active layers
     const layerStateRef = useRef<CinematicLayerState>({
@@ -169,7 +458,7 @@ export const CinematicMapCanvas = ({
         flyToPose,
         setLayerState,
         setInteractionMode,
-        resetToTimeline: (progress: number) => {
+        resetToTimeline: (_progress: number) => {
           // Handled via external controller
         },
       }),
@@ -182,266 +471,38 @@ export const CinematicMapCanvas = ({
     onReadyRef.current = onReady;
     const setupTerrainAndSourcesRef = useRef<(() => void) | null>(null);
 
-    const { attachCanvas, remountKey } = useMapResilience({
-      surface: 'cinematic-map',
-      onContextRestored: () => {
-        setupTerrainAndSourcesRef.current?.();
-      },
-    });
+    const handleMapReady = useCallback(() => {
+      setIsMapReady(true);
+    }, []);
 
-    useEffect(() => {
-      const container = containerRef.current;
-      if (!container || mapRef.current) return;
-
-      const map = new maplibregl.Map({
-        container,
-        style: {
-          version: 8,
-          sources: {
-            'esri-dark-gray': {
-              type: 'raster',
-              tiles: [
-                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-              ],
-              tileSize: 256,
-              attribution: 'Esri Dark Gray',
-            },
-            'esri-dark-gray-labels': {
-              type: 'raster',
-              tiles: [
-                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-              ],
-              tileSize: 256,
-              attribution: 'Esri Reference',
-            },
-            'aws-terrarium-dem': {
-              type: 'raster-dem',
-              tiles: [
-                'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-              ],
-              encoding: 'terrarium',
-              tileSize: 256,
-              maxzoom: 15,
-            },
-            'aws-terrarium-dem-hillshade': {
-              type: 'raster-dem',
-              tiles: [
-                'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-              ],
-              encoding: 'terrarium',
-              tileSize: 256,
-              maxzoom: 15,
-            },
-            'openfreemap-buildings': {
-              type: 'vector',
-              url: 'https://tiles.openfreemap.org/planet',
-              attribution: 'Buildings © OpenStreetMap contributors via OpenFreeMap',
-            },
-            'hero-parcels': {
-              type: 'geojson',
-              data: heroSceneData.parcels,
-            },
-            'hero-flows': {
-              type: 'geojson',
-              data: heroSceneData.flows,
-            },
-          },
-          layers: [
-            {
-              id: 'esri-dark-gray-base',
-              type: 'raster',
-              source: 'esri-dark-gray',
-              paint: { 'raster-opacity': 0.88 },
-            },
-            {
-              id: 'terrain-hillshade',
-              type: 'hillshade',
-              source: 'aws-terrarium-dem-hillshade',
-              paint: {
-                'hillshade-shadow-color': '#030712',
-                'hillshade-highlight-color': '#38bdf8',
-                'hillshade-accent-color': '#0e98d9',
-                'hillshade-exaggeration': 0.65,
-              },
-            },
-            {
-              id: 'hero-buildings-fill',
-              type: 'fill-extrusion',
-              source: 'openfreemap-buildings',
-              'source-layer': 'building',
-              minzoom: 13,
-              paint: {
-                'fill-extrusion-color': '#1e293b',
-                'fill-extrusion-height': ['get', 'render_height'],
-                'fill-extrusion-base': ['get', 'render_min_height'],
-                'fill-extrusion-opacity': 0.65,
-              },
-            },
-            {
-              id: 'hero-parcels-fill',
-              type: 'fill',
-              source: 'hero-parcels',
-              paint: {
-                'fill-color': [
-                  'match',
-                  ['get', 'zoning'],
-                  'MU',
-                  ZONING_COLOR.MU,
-                  'GB1',
-                  ZONING_COLOR.GB1,
-                  'GR1',
-                  ZONING_COLOR.GR1,
-                  'SR2',
-                  ZONING_COLOR.SR2,
-                  'GN1',
-                  ZONING_COLOR.GN1,
-                  ZONING_DEFAULT_COLOR,
-                ],
-                'fill-opacity': 0.35,
-              },
-            },
-            {
-              id: 'hero-parcels-stroke',
-              type: 'line',
-              source: 'hero-parcels',
-              paint: {
-                'line-color': '#ffffff',
-                'line-width': 0.5,
-                'line-opacity': 0.4,
-              },
-            },
-            {
-              id: 'hero-flow-lines',
-              type: 'line',
-              source: 'hero-flows',
-              paint: {
-                'line-color': '#f59e0b',
-                'line-width': 1.5,
-                'line-opacity': 0.6,
-                'line-dasharray': [2, 4],
-              },
-            },
-            {
-              id: 'hero-labels',
-              type: 'raster',
-              source: 'esri-dark-gray-labels',
-              paint: { 'raster-opacity': 0.9 },
-            },
-          ],
-        },
-        center: [INITIAL_POSE.lng, INITIAL_POSE.lat],
-        zoom: INITIAL_POSE.zoom,
-        pitch: INITIAL_POSE.pitch,
-        bearing: INITIAL_POSE.bearing,
-        attributionControl: false,
-      });
-
-      // Initially disable interactive gestures for cinematic scroll control
-      if (!interactiveRef.current) {
-        map.boxZoom.disable();
-        map.scrollZoom.disable();
-        map.dragPan.disable();
-        map.dragRotate.disable();
-        map.keyboard.disable();
-        map.doubleClickZoom.disable();
-        map.touchZoomRotate.disable();
-      }
-
-      // Accessibility guard: ensure attribution links do not leak into Tab sequence
-      const stripFocusability = (root: HTMLElement) => {
-        root
-          .querySelectorAll<HTMLElement>('a[href], button, summary, input, select, textarea')
-          .forEach((el) => el.setAttribute('tabindex', '-1'));
-      };
-      map.keyboard.disable();
-      map.getContainer().setAttribute('tabindex', '-1');
-      const cv = map.getCanvasContainer().querySelector('canvas');
-      if (cv) cv.setAttribute('tabindex', '-1');
-      stripFocusability(container);
-
-      const focusGuard = new MutationObserver(() => stripFocusability(container));
-      focusGuard.observe(container, { childList: true, subtree: true });
-
-      // Handle 3D terrain activation on style load
-      const setupTerrainAndSources = () => {
-        try {
-          if (!map.getTerrain() && map.getSource('aws-terrarium-dem')) {
-            map.setTerrain({
-              source: 'aws-terrarium-dem',
-              exaggeration: 1.25,
-            });
-          }
-
-          // Mount analysis ring layer if ring data exists
-          if (heroSceneData.rings && !map.getSource('hero-analysis-ring')) {
-            map.addSource('hero-analysis-ring', {
-              type: 'geojson',
-              data: heroSceneData.rings,
-            });
-            map.addLayer(
-              {
-                id: 'hero-analysis-ring-fill',
-                type: 'fill',
-                source: 'hero-analysis-ring',
-                layout: { visibility: 'none' },
-                paint: {
-                  'fill-color': '#f59e0b',
-                  'fill-opacity': 0.08,
-                },
-              },
-              'hero-labels'
-            );
-            map.addLayer(
-              {
-                id: 'hero-analysis-ring-stroke',
-                type: 'line',
-                source: 'hero-analysis-ring',
-                layout: { visibility: 'none' },
-                paint: {
-                  'line-color': '#f59e0b',
-                  'line-width': 2,
-                  'line-opacity': 0.7,
-                },
-              },
-              'hero-labels'
-            );
-          }
-        } catch {
-          // ignore potential load race conditions
-        }
-
-        if (!isReadyRef.current) {
-          isReadyRef.current = true;
-          setIsMapReady(true);
-          onReadyRef.current?.();
-        }
-      };
-
-      setupTerrainAndSourcesRef.current = setupTerrainAndSources;
-      map.on('load', setupTerrainAndSources);
-      map.on('styledata', setupTerrainAndSources);
-
-      attachCanvas(map.getCanvas() ?? null);
-      mapRef.current = map;
-
-      return () => {
-        isReadyRef.current = false;
-        setupTerrainAndSourcesRef.current = null;
-        focusGuard.disconnect();
-        attachCanvas(null);
-        map.remove();
-        mapRef.current = null;
-      };
-    }, [attachCanvas, remountKey]);  
+    const handleContextRestored = useCallback(() => {
+      setupTerrainAndSourcesRef.current?.();
+    }, []);
 
     return (
-      <div
-        ref={containerRef}
+      <MapResilienceShell
+        surface="cinematic-map"
+        fallbackMode="backdrop"
         aria-hidden="true"
+        onContextRestored={handleContextRestored}
         className={`fixed! inset-0 h-screen w-screen z-0 overflow-hidden ${
           interactive ? 'pointer-events-auto' : 'pointer-events-none'
         } ${className}`}
-      />
+      >
+        {({ attachCanvas, reportMapError, remountKey }) => (
+          <CinematicMapViewport
+            attachCanvas={attachCanvas}
+            reportMapError={reportMapError}
+            remountKey={remountKey}
+            mapRef={mapRef}
+            isReadyRef={isReadyRef}
+            interactiveRef={interactiveRef}
+            onReadyRef={onReadyRef}
+            setupTerrainAndSourcesRef={setupTerrainAndSourcesRef}
+            onMapReady={handleMapReady}
+          />
+        )}
+      </MapResilienceShell>
     );
   };
 
