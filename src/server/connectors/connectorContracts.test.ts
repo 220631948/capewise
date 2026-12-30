@@ -168,3 +168,92 @@ test('runOpenAqV3SchemaProbe passes on authentic v3 payloads and fails on v2 sch
   assert.equal(latestOutcome?.status, 'failed');
   assert.match(latestOutcome?.detail ?? '', /Zod validation failed/);
 });
+
+test('runOpenAqV3SchemaProbe uses shared v3 query builder without sort/order, selects eligible station, and bypasses cache', async () => {
+  const nowMs = Date.parse('2026-12-30T12:00:00.000Z');
+  const freshIso = '2026-12-30T11:00:00.000Z';
+  const staleIso = '2026-12-28T09:00:00.000Z';
+  const seenUrls: string[] = [];
+
+  const mockFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    seenUrls.push(url);
+    if (url.includes('/v3/locations?')) {
+      return new Response(
+        JSON.stringify({
+          results: [
+            // Closer but only temperature sensor -> ineligible
+            {
+              id: 5001,
+              name: 'Weather Only Station',
+              coordinates: { latitude: -33.9249, longitude: 18.4241 },
+              datetimeLast: { utc: freshIso },
+              sensors: [{ id: 1, parameter: { id: 99, name: 'temperature', units: 'c' } }],
+            },
+            // Closer but stale -> ineligible
+            {
+              id: 5002,
+              name: 'Stale Pollutant Station',
+              coordinates: { latitude: -33.925, longitude: 18.4241 },
+              datetimeLast: { utc: staleIso },
+              sensors: [{ id: 2, parameter: { id: 2, name: 'pm25', units: 'µg/m³' } }],
+            },
+            // Eligible station -> should be probed for /latest
+            {
+              id: 5003,
+              name: 'Eligible Cape Town Station',
+              coordinates: { latitude: -33.93, longitude: 18.4241 },
+              datetimeLast: { utc: freshIso },
+              sensors: [{ id: 3, parameter: { id: 2, name: 'pm25', units: 'µg/m³' } }],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        results: [
+          {
+            datetime: { utc: freshIso },
+            value: 10.2,
+            sensorsId: 3,
+            locationsId: 5003,
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const firstRun = await runOpenAqV3SchemaProbe({
+    apiKey: 'probe-test-key',
+    nowMs,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(firstRun.length, 2);
+  assert.ok(firstRun.every((o) => o.status === 'passed'));
+
+  const locationsUrl = new URL(seenUrls[0]);
+  assert.equal(locationsUrl.pathname, '/v3/locations');
+  assert.equal(locationsUrl.searchParams.get('coordinates'), '-33.9249,18.4241');
+  assert.equal(locationsUrl.searchParams.get('radius'), '25000');
+  assert.equal(Number(locationsUrl.searchParams.get('limit')), 25);
+  assert.equal(locationsUrl.searchParams.has('sort'), false, 'probe must not send legacy sort param');
+  assert.equal(locationsUrl.searchParams.has('order'), false, 'probe must not send legacy order param');
+  assert.match(seenUrls[1], /\/v3\/locations\/5003\/latest$/);
+
+  // Second run at the same coordinates must hit /v3/locations again (never read from cache)
+  const secondRun = await runOpenAqV3SchemaProbe({
+    apiKey: 'probe-test-key',
+    nowMs: nowMs + 1_000,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(secondRun.length, 2);
+  assert.ok(secondRun.every((o) => o.status === 'passed'));
+  assert.equal(
+    seenUrls.filter((u) => u.includes('/v3/locations?')).length,
+    2,
+    'contract probe must always bypass discovery cache',
+  );
+});
