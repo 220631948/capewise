@@ -56,7 +56,7 @@ export interface ScrubbableSentryBreadcrumb {
 
 export interface ScrubbableSentryUser {
   id?: string | number | null;
-  ip_address?: string;
+  ip_address?: string | null;
   email?: string;
   username?: string;
 }

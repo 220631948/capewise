@@ -133,7 +133,7 @@ export async function lookupSolarInsights(
       reason: 'null-island',
       provider: 'google-solar',
       center: [lng, lat],
-      message: 'SpatialThresholdFailure: Null-Island [0,0] rejected for solar lookup.',
+      message: 'Invalid coordinates: [0,0] is not a valid Cape Town location for solar lookup.',
       tier: 1,
       retrievedAt,
     };
