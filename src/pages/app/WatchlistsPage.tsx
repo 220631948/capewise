@@ -1346,15 +1346,15 @@ export const WatchlistsPage = ({
         >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
-             <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
+             <h2 className="text-lg font-semibold text-fg-primary border-b border-border-subtle pb-2">Your Watchlists</h2>
              {visibleWatchlists.length === 0 ? (
-               <div className="text-center py-6 px-4 bg-surface-50 border border-surface-200 rounded-lg space-y-4">
+               <div className="text-center py-6 px-4 bg-elevated border border-border-subtle rounded-lg space-y-4">
                   <div>
-                    <Bell className="h-8 w-8 text-surface-400 mx-auto mb-2" aria-hidden="true" />
-                    <p className="text-sm text-surface-600">No watchlists configured yet.</p>
+                    <Bell className="h-8 w-8 text-fg-secondary mx-auto mb-2" aria-hidden="true" />
+                    <p className="text-sm text-fg-secondary">No watchlists configured yet.</p>
                   </div>
                   <div className="space-y-2 text-left">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 text-center">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-fg-secondary text-center">
                       Start from a template
                     </p>
                     {STARTER_WATCHLIST_TEMPLATES.map((template) => (
