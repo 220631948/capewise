@@ -30,6 +30,8 @@
  *   Output: DOM assertions on rendered header links, buttons, and router state
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Expose MutationObserver, Element, SVGElement, EventTarget, and
+ *     NodeFilter on globalThis in setupDom() for Radix UI primitive compatibility.
  *   - 2026-12-21: Created to cover guest header CTA replacement and auth gating.
  *
  * AI AGENT NOTES:
@@ -44,7 +46,6 @@ import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { User } from 'firebase/auth';
 import { terminate } from 'firebase/firestore';
-import { AppLayout } from '../AppLayout';
 import { db } from '@/lib/firebase';
 import { AuthContext } from '@/contexts/AuthContext';
 import { ProfileContext, type ProfileContextValue } from '@/contexts/useProfile';
@@ -68,7 +69,12 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
     navigator: g.navigator,
     matchMedia: g.matchMedia,
     HTMLElement: g.HTMLElement,
+    Element: g.Element,
     Node: g.Node,
+    SVGElement: g.SVGElement,
+    EventTarget: g.EventTarget,
+    NodeFilter: g.NodeFilter,
+    MutationObserver: g.MutationObserver,
     Event: g.Event,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
@@ -98,7 +104,12 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
   Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true, writable: true });
   g.matchMedia = dom.window.matchMedia;
   g.HTMLElement = dom.window.HTMLElement;
+  g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.SVGElement = dom.window.SVGElement;
+  g.EventTarget = dom.window.EventTarget;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.MutationObserver = dom.window.MutationObserver;
   g.Event = dom.window.Event;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -117,7 +128,12 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
       Object.defineProperty(g, 'navigator', { value: prev.navigator, configurable: true, writable: true });
       g.matchMedia = prev.matchMedia;
       g.HTMLElement = prev.HTMLElement;
+      g.Element = prev.Element;
       g.Node = prev.Node;
+      g.SVGElement = prev.SVGElement;
+      g.EventTarget = prev.EventTarget;
+      g.NodeFilter = prev.NodeFilter;
+      g.MutationObserver = prev.MutationObserver;
       g.Event = prev.Event;
       g.MouseEvent = prev.MouseEvent;
       g.KeyboardEvent = prev.KeyboardEvent;
@@ -191,7 +207,10 @@ describe('AppLayout guest and authenticated header CTAs', () => {
     onRouteChange?: (loc: { pathname: string; state: unknown }) => void;
   } = {}) {
     env = setupDom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { AppLayout }] = await Promise.all([
+      import('react-dom/client'),
+      import('../AppLayout'),
+    ]);
     const root = createRoot(env.container);
     unmountRoot = async () => {
       await act(async () => {
