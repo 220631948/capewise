@@ -521,6 +521,67 @@ describe('FirmsFireProvider — fail-loud propagation, stale fallback, 0-km dist
     assert.strictEqual(result.data.wuiRiskTier, 'EXTREME');
   });
 
+  it('preserves real acq_datetime and acq_date from /api/context/fires without fabricating current timestamps', async () => {
+    process.env.API_BASE_URL = 'https://capewise.test';
+    const provider = new FirmsFireProvider();
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              id: 'hotspot-datetime',
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.42, -33.92] },
+              properties: {
+                acq_datetime: '2026-11-05T08:15:00.000Z',
+                acq_date: '2026-11-05',
+                bright_ti4: 342.5,
+                brightness: 342.5,
+                confidence: 'high',
+                satellite: 'N20',
+              },
+            },
+            {
+              id: 'hotspot-date-only',
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.43, -33.93] },
+              properties: {
+                acq_date: '2026-11-04',
+                bright_ti4: 311.0,
+                confidence: 'nominal',
+                satellite: 'NPP',
+              },
+            },
+            {
+              id: 'hotspot-no-timestamp',
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.44, -33.94] },
+              properties: {
+                brightness: 325.0,
+                confidence: 'low',
+                satellite: 'VIIRS_NOAA20',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const hotspots = await provider.fetchActiveHotspots();
+    assert.strictEqual(hotspots.length, 3);
+    assert.strictEqual(hotspots[0].acquisitionDate, '2026-11-05T08:15:00.000Z');
+    assert.strictEqual(hotspots[0].brightnessKelvin, 342.5);
+    assert.strictEqual(hotspots[1].acquisitionDate, '2026-11-04');
+    assert.strictEqual(hotspots[1].brightnessKelvin, 311.0);
+    assert.strictEqual(
+      hotspots[2].acquisitionDate,
+      null,
+      'missing timestamps must remain null rather than fabricating new Date().toISOString()',
+    );
+  });
+
   it('probes the fires endpoint live in checkHealth and reports offline, degraded, and ready with measured latency', async () => {
     const provider = new FirmsFireProvider();
 

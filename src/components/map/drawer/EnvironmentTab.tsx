@@ -32,6 +32,9 @@
  *   - ./types (DrawerTabComponentProps)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Attached Firebase Bearer Authorization header to
+ *     POST /api/environmental/risk and unwrapped { data } response envelopes
+ *     for WildfireRiskCard.
  *   - 2026-12-25: Migrated wildfire risk fetch to shared useParcelAsyncFetch hook
  *     so wildfireAssessment clears immediately on missing coordinates, parcel
  *     switches, and failed/empty responses with AbortController cancellation.
@@ -65,6 +68,7 @@ import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryC
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
+import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
@@ -147,14 +151,26 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       deps: [sg26Code, wildfireLng, wildfireLat, wildfireRetryTick],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) {
+          headers['Authorization'] = `Bearer ${idToken}`;
+        }
         const res = await fetch('/api/environmental/risk', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: wildfireCoords }),
           signal,
         });
         if (!res.ok) return null;
-        const data = (await res.json()) as EnvironmentalRiskResult | null;
+        const payload = (await res.json()) as
+          | { data?: EnvironmentalRiskResult | null }
+          | EnvironmentalRiskResult
+          | null;
+        const data =
+          payload && typeof payload === 'object' && 'data' in payload
+            ? (payload?.data ?? null)
+            : (payload as EnvironmentalRiskResult | null);
         return data && typeof data === 'object' ? data : null;
       },
     });

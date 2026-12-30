@@ -28,7 +28,9 @@
  *   Output: EnvironmentalRiskResult with bounded FIRMS evidence.
  *
  * CHANGE NOTES:
- *   - Defaults to the existing server-brokered FIRMS endpoint, avoiding browser secrets.
+ *   - 2026-12-30: Uses shared server-side in-process FIRMS loader by default
+ *     (eliminating relative loopback URLs), combines acq_date/acq_time and reads
+ *     bright_ti4, and excludes active 72h hotspots from historicalFiresWithin5Km.
  *   - Missing or unavailable upstream data yields null score and UNAVAILABLE tier.
  *
  * AI AGENT NOTES:
@@ -38,6 +40,13 @@
  */
 
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
+import {
+  FirmsLoaderError,
+  IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT,
+  buildFirmsIsoDatetime,
+  loadFirmsRecords,
+  type FirmsNormalizedRecord,
+} from '@/server/services/firmsLoader';
 import { haversineKilometersLngLat } from '@/utils/haversine';
 import type {
   EnvironmentalRiskQuery,
@@ -51,7 +60,6 @@ const ACTIVE_WINDOW_HOURS = 72;
 const HISTORICAL_WINDOW_YEARS = 5;
 const PROXIMITY_RADIUS_KM = 10;
 const HISTORICAL_RADIUS_KM = 5;
-const FIRMS_ENDPOINT = process.env.FIRMS_API_URL || '/api/context/fires';
 const FIRMS_ATTRIBUTION = new FirmsFireProvider().defaultAttribution;
 
 export interface WildfireRiskDependencies {
@@ -133,12 +141,14 @@ function normalizeHotspot(raw: Record<string, unknown>, index: number): FirmsHot
   ];
   const longitude = parseNumber(coordinates[0]);
   const latitude = parseNumber(coordinates[1]);
-  const acquisitionDate = String(
-    properties.acq_datetime
-      ?? properties.acq_date
-      ?? properties.acquisitionDate
-      ?? '',
-  );
+  const explicitDatetime =
+    typeof properties.acq_datetime === 'string' && properties.acq_datetime.trim()
+      ? properties.acq_datetime.trim()
+      : typeof properties.acquisitionDate === 'string' && properties.acquisitionDate.trim()
+        ? properties.acquisitionDate.trim()
+        : null;
+  const acquisitionDate =
+    explicitDatetime ?? buildFirmsIsoDatetime(properties.acq_date, properties.acq_time) ?? '';
   if (
     longitude === undefined ||
     latitude === undefined ||
@@ -155,9 +165,23 @@ function normalizeHotspot(raw: Record<string, unknown>, index: number): FirmsHot
     id: String(raw.id ?? properties.id ?? `firms-${index}`),
     coordinates: [longitude, latitude],
     confidence: properties.confidence === undefined ? undefined : String(properties.confidence),
-    brightnessKelvin: parseNumber(properties.brightness ?? properties.brightness_kelvin),
+    brightnessKelvin: parseNumber(
+      properties.brightness ?? properties.bright_ti4 ?? properties.brightness_kelvin,
+    ),
     acquisitionDate,
     satellite: properties.satellite === undefined ? undefined : String(properties.satellite),
+  };
+}
+
+function recordToHotspot(record: FirmsNormalizedRecord, index: number): FirmsHotspot | null {
+  if (!record.acq_datetime) return null;
+  return {
+    id: `firms-${index}`,
+    coordinates: [record.longitude, record.latitude],
+    confidence: record.confidence,
+    brightnessKelvin: record.bright_ti4 ?? record.brightness,
+    acquisitionDate: record.acq_datetime,
+    satellite: record.satellite,
   };
 }
 
@@ -241,33 +265,60 @@ export async function queryWildfireRisk(
   }
 
   const now = dependencies.now?.() ?? new Date();
-  const endpoint = dependencies.endpoint ?? FIRMS_ENDPOINT;
-  const fetchImpl = dependencies.fetchImpl ?? fetch;
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const signal = AbortSignal.timeout(timeoutMs);
-
-  let response: Response;
-  try {
-    response = await fetchImpl(endpoint, { signal });
-  } catch (error) {
-    if (
-      signal.aborted
-      || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
-    ) {
-      return unavailableResult(query, now, endpoint, 'timeout');
-    }
-    return unavailableResult(query, now, endpoint, 'upstream_error');
-  }
-  if (!response.ok) return unavailableResult(query, now, endpoint, 'upstream_error');
+  const configuredEndpoint =
+    dependencies.endpoint?.trim() || process.env.FIRMS_API_URL?.trim() || undefined;
+  const useHttpOverride = Boolean(configuredEndpoint || dependencies.fetchImpl);
+  const endpoint = configuredEndpoint ?? IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT;
 
   let hotspots: FirmsHotspot[];
-  try {
-    hotspots = parseResponse(await readBoundedResponse(response), response.headers.get('content-type'));
-  } catch (error) {
-    if (error instanceof EnvironmentalRiskUpstreamError) {
-      return unavailableResult(query, now, endpoint, error.reason);
+  if (useHttpOverride) {
+    const fetchImpl = dependencies.fetchImpl ?? fetch;
+    const signal = AbortSignal.timeout(timeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, { signal });
+    } catch (error) {
+      if (
+        signal.aborted
+        || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
+      ) {
+        return unavailableResult(query, now, endpoint, 'timeout');
+      }
+      return unavailableResult(query, now, endpoint, 'upstream_error');
     }
-    return unavailableResult(query, now, endpoint, 'invalid_response');
+    if (!response.ok) return unavailableResult(query, now, endpoint, 'upstream_error');
+
+    try {
+      hotspots = parseResponse(await readBoundedResponse(response), response.headers.get('content-type'));
+    } catch (error) {
+      if (error instanceof EnvironmentalRiskUpstreamError) {
+        return unavailableResult(query, now, endpoint, error.reason);
+      }
+      return unavailableResult(query, now, endpoint, 'invalid_response');
+    }
+  } else {
+    try {
+      const records = await loadFirmsRecords({
+        timeoutMs,
+        maxBytes: MAX_RESPONSE_BYTES,
+      });
+      hotspots = records
+        .map((record, index) => recordToHotspot(record, index))
+        .filter((hotspot): hotspot is FirmsHotspot => hotspot !== null);
+    } catch (error) {
+      if (error instanceof FirmsLoaderError) {
+        const reason: EnvironmentalRiskResult['unavailableReason'] =
+          error.reason === 'timeout'
+            ? 'timeout'
+            : error.reason === 'invalid_response'
+              ? 'invalid_response'
+              : 'upstream_error';
+        return unavailableResult(query, now, endpoint, reason);
+      }
+      return unavailableResult(query, now, endpoint, 'upstream_error');
+    }
   }
 
   const activeSince = now.getTime() - ACTIVE_WINDOW_HOURS * 60 * 60 * 1000;
@@ -283,7 +334,7 @@ export async function queryWildfireRisk(
   const historicalFiresWithin5Km = hotspots.filter((hotspot) => {
     const acquiredAt = Date.parse(hotspot.acquisitionDate);
     return Number.isFinite(acquiredAt)
-      && acquiredAt <= now.getTime()
+      && acquiredAt < activeSince
       && acquiredAt >= historicalSince
       && haversineKilometersLngLat(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
   }).length;

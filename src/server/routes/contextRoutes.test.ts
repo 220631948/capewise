@@ -709,8 +709,52 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order and attac
     assert.equal(body.features.length, 2, 'the malformed row must be skipped');
     assert.deepEqual(body.features[0].geometry.coordinates, [18.40, -33.90], 'Point coordinates must be [lon, lat]');
     assert.equal(body.features[0].properties.brightness, 305.2);
+    assert.equal(body.features[0].properties.bright_ti4, 305.2);
     assert.equal(body.features[0].properties.confidence, 'high');
     assert.equal(body.features[0].properties.satellite, 'VIIRS_NOAA20');
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
+});
+
+test('fires emits acq_date, acq_time, acq_datetime, bright_ti4, brightness, confidence, and satellite for every parsed CSV row', async () => {
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const csv = [
+      'latitude,longitude,bright_ti4,acq_date,acq_time,satellite,confidence',
+      '-33.925,18.4105,341.2,2026-11-05,0815,N20,high',
+      '-34.10,19.20,298.4,2026-11-05,45,NPP,nominal',
+    ].join('\n');
+    stubHandlerFetch([{ status: 200, text: csv }]);
+
+    const res = await client('/api/context/fires');
+    assert.equal(res.status, 200);
+    const body: any = await res.json();
+    assert.equal(body.type, 'FeatureCollection');
+    assert.equal(body.features.length, 2);
+    assert.deepEqual(body.features[0], {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [18.4105, -33.925] },
+      properties: {
+        acq_date: '2026-11-05',
+        acq_time: '0815',
+        acq_datetime: '2026-11-05T08:15:00.000Z',
+        bright_ti4: 341.2,
+        brightness: 341.2,
+        confidence: 'high',
+        satellite: 'N20',
+      },
+    });
+    assert.deepEqual(body.features[1].properties, {
+      acq_date: '2026-11-05',
+      acq_time: '45',
+      acq_datetime: '2026-11-05T00:45:00.000Z',
+      bright_ti4: 298.4,
+      brightness: 298.4,
+      confidence: 'nominal',
+      satellite: 'NPP',
+    });
   } finally {
     delete process.env.FIRMS_MAP_KEY;
   }
