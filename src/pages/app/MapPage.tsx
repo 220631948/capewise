@@ -529,6 +529,17 @@ import { findCapeTownViewpoint, type Viewpoint } from "./map/capeTownViewpoints"
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import {
+  computeViewportAggregates,
+  extractScopedParcelFeatures,
+  isValidWgs84Point,
+  normalizeParcelLookupKey,
+  normalizeSuburbLookupKey,
+  scrubParcelProperties,
+  type CachedParcelFocusTarget,
+  type MarketChatViewportStats,
+} from "@/utils/marketChatViewport";
+import { computeValidatedSuburbBbox, fetchSuburbForAreaId } from "@/utils/suburbLookup";
 import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection, type SelectionMode } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
@@ -1244,7 +1255,15 @@ export const MapPage = () => {
 
   // Handler for adding dynamic Open Data / Provider layers into MapLibre
   const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
-    if (!payload?.featureCollection?.features?.length) return;
+    if (dataset?.geometryType === 'table') return;
+    const rawFeatures = payload?.featureCollection?.features;
+    if (!Array.isArray(rawFeatures) || rawFeatures.length === 0) return;
+    const spatialFeatures = rawFeatures.filter((f: any) => Boolean(f?.geometry));
+    if (spatialFeatures.length === 0) return;
+    const safeCollection: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: spatialFeatures,
+    };
     setInjectedOpenDataLayers(prev => {
       const filtered = prev.filter(l => l.id !== dataset.id);
       return [...filtered, {
@@ -1252,7 +1271,7 @@ export const MapPage = () => {
         title: dataset.title,
         color: dataset.color || '#0e98d9',
         geometryType: dataset.geometryType || 'polygon',
-        data: payload.featureCollection,
+        data: safeCollection,
         provenance: (dataset.provenance || 'live_external_layer') as any,
         attribution: dataset.attribution || dataset.metadata?.attribution || 'City of Cape Town Open Data',
         license: dataset.license || dataset.metadata?.license || 'City of Cape Town Open Data Policy',
@@ -1261,7 +1280,7 @@ export const MapPage = () => {
       }];
     });
     try {
-      const bbox = turf.bbox(payload.featureCollection);
+      const bbox = turf.bbox(safeCollection);
       mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 50, maxZoom: 16 });
     } catch {
       // Bounds fit fallback
@@ -1274,8 +1293,9 @@ export const MapPage = () => {
 
   // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
   // loads that verified CoCT open-data layer onto the map on first mount, so a story chapter
-  // hands the visitor the working layer, not just a picture. Runs once; unknown/failed ids are
-  // dropped silently — the map simply opens on its default state.
+  // hands the visitor the working layer, not just a picture. Runs once; if the upstream server
+  // is unreachable or returns no spatial features, displays a non-blocking warning toast while
+  // keeping the guest map usable.
   const deepLinkDatasetRef = useRef<string | null>(null);
   useEffect(() => {
     if (deepLinkDatasetRef.current !== null) return;
@@ -1284,12 +1304,38 @@ export const MapPage = () => {
     if (!requested) return;
     const dataset = getOpenDatasetById(requested);
     if (!dataset) return;
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'warning',
+        title: 'Tabular Dataset Cannot Be Mapped',
+        description: `${dataset.title} is a tabular dataset. Open the Open Data Explorer to view it in the spreadsheet.`,
+      });
+      return;
+    }
     let cancelled = false;
     queryOpenDatasetGeoJson(dataset, { limit: 120 })
-      .then((payload) => { if (!cancelled) handleAddDatasetToMap(dataset, payload); })
-      .catch(() => { /* layer stays unloaded; guest map still usable */ });
+      .then((payload) => {
+        if (cancelled) return;
+        if (payload.recordCount === 0) {
+          toast({
+            variant: 'warning',
+            title: 'Dataset Unavailable',
+            description: `${dataset.title} returned no map features from the upstream service.`,
+          });
+          return;
+        }
+        handleAddDatasetToMap(dataset, payload);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        toast({
+          variant: 'warning',
+          title: 'Dataset Unavailable',
+          description: `Could not load ${dataset.title} because the upstream map server is unreachable.`,
+        });
+      });
     return () => { cancelled = true; };
-  }, [handleAddDatasetToMap, location.search]);
+  }, [handleAddDatasetToMap, location.search, toast]);
 
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
@@ -5476,25 +5522,136 @@ export const MapPage = () => {
     return center ? [center.lng, center.lat] : undefined;
   }, [isRightRailOpen, rightRailCameraKey]);
 
-  const rightRailViewportStats = useMemo(() => {
+  const marketChatParcelCacheRef = useRef<Map<string, CachedParcelFocusTarget>>(new Map());
+  const marketChatSuburbCacheRef = useRef<Map<string, [number, number]>>(new Map());
+
+  const extractAndCacheMarketChatViewport = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) return [] as Record<string, unknown>[];
+    const extracted = extractScopedParcelFeatures(map, scrubParcelProperties);
+    for (const [key, target] of extracted.parcelTargets.entries()) {
+      marketChatParcelCacheRef.current.set(key, target);
+    }
+    for (const [key, centroid] of extracted.suburbCentroids.entries()) {
+      marketChatSuburbCacheRef.current.set(key, centroid);
+    }
+    return extracted.features;
+  }, []);
+
+  const rightRailViewportStats = useMemo<MarketChatViewportStats>(() => {
     const center = rightRailCameraKey ? mapRef.current?.getCenter() : undefined;
-    return {
+    const features = isRightRailOpen ? extractAndCacheMarketChatViewport() : [];
+    return computeViewportAggregates(features, {
       center: [center?.lng, center?.lat] as [number | undefined, number | undefined],
       zoom: mapRef.current?.getZoom(),
       visibleBounds: mapRef.current?.getBounds()?.toArray(),
       activeLayers,
-      message: 'Aggregated stats for current visible bounds based on active map layers.',
-    };
-  }, [rightRailCameraKey, activeLayers]);
+    });
+  }, [rightRailCameraKey, isRightRailOpen, activeLayers, extractAndCacheMarketChatViewport]);
 
   const handleGetVisibleFeatures = useCallback(() => {
-    const map = mapRef.current?.getMap();
-    if (!map) return [];
-    const features = map.queryRenderedFeatures();
-    return features
-      .map((f: any) => f.properties || {})
-      .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
-  }, []);
+    return extractAndCacheMarketChatViewport();
+  }, [extractAndCacheMarketChatViewport]);
+
+  const handleFocusMarketChatParcel = useCallback(
+    ({ id, label }: { id: string; label?: string }) => {
+      const lookupKey = normalizeParcelLookupKey(id);
+      if (!lookupKey) {
+        return { ok: false, message: 'Parcel reference is empty.' };
+      }
+
+      // Refresh from current rendered features first so active viewport geometry is preferred
+      extractAndCacheMarketChatViewport();
+      const target = marketChatParcelCacheRef.current.get(lookupKey);
+
+      if (!target) {
+        return {
+          ok: false,
+          message: `Parcel ${label || id} is not in the current viewport or recent cache. Pan or zoom closer to locate it.`,
+        };
+      }
+
+      const fallbackCenter: [number, number] =
+        target.center && isValidWgs84Point(target.center[0], target.center[1])
+          ? target.center
+          : [viewStateRef.current.longitude, viewStateRef.current.latitude];
+
+      const record: ParcelRecord = {
+        id: target.id as ParcelRecord['id'],
+        erfNumber: target.erfNumber,
+        allotmentArea: target.suburb || 'Cape Town',
+        suburb: target.suburb || undefined,
+        zoning: target.zoning || undefined,
+        address: target.address || null,
+        valuationZar: target.valuationZar,
+        areaSqm: target.areaSqm,
+        center: { lng: fallbackCenter[0], lat: fallbackCenter[1] },
+        geometry: target.geometry,
+        parcelFeature: target.geometry
+          ? {
+              type: 'Feature',
+              id: target.id,
+              geometry: target.geometry,
+              properties: target.properties,
+            }
+          : undefined,
+        properties: target.properties as ParcelRecord['properties'],
+      };
+
+      setSelectedErf(record);
+      zoomToParcelRecordPolygon(record);
+      return { ok: true };
+    },
+    [extractAndCacheMarketChatViewport, setSelectedErf, zoomToParcelRecordPolygon]
+  );
+
+  const handleFocusMarketChatSuburb = useCallback(
+    async ({ name, label }: { name: string; label?: string }) => {
+      const lookupKey = normalizeSuburbLookupKey(name);
+      if (!lookupKey) {
+        return { ok: false, message: 'Suburb reference is empty.' };
+      }
+
+      extractAndCacheMarketChatViewport();
+      const cachedCentroid = marketChatSuburbCacheRef.current.get(lookupKey);
+      if (cachedCentroid && isValidWgs84Point(cachedCentroid[0], cachedCentroid[1])) {
+        mapRef.current?.flyTo({
+          center: cachedCentroid,
+          zoom: 14.5,
+          duration: 1200,
+          padding: dynamicCameraPadding,
+        });
+        return { ok: true };
+      }
+
+      try {
+        const lookup = await fetchSuburbForAreaId(name);
+        const geom = lookup.suburb?.geometry;
+        if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
+          const bboxResult = computeValidatedSuburbBbox(geom);
+          if (bboxResult.ok && mapRef.current) {
+            const [minLng, minLat, maxLng, maxLat] = bboxResult.bbox;
+            mapRef.current.fitBounds(
+              [
+                [minLng, minLat],
+                [maxLng, maxLat],
+              ],
+              { padding: dynamicCameraPadding, maxZoom: 15, duration: 1200 }
+            );
+            return { ok: true };
+          }
+        }
+      } catch {
+        // Fall through to safe non-blocking notice
+      }
+
+      return {
+        ok: false,
+        message: `Suburb ${label || name} is not cached in the current extent.`,
+      };
+    },
+    [dynamicCameraPadding, extractAndCacheMarketChatViewport]
+  );
 
   const handleGetExportMapContext = useCallback((): ExportMapContext => {
     const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
@@ -7952,6 +8109,8 @@ export const MapPage = () => {
                 activeLayers={activeLayers}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}
+                onFocusParcel={handleFocusMarketChatParcel}
+                onFocusSuburb={handleFocusMarketChatSuburb}
               />
               </Suspense>
               )}
