@@ -53,6 +53,11 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import {
+  buildCombinedSignal,
+  createAbortError,
+  readBoundedJson,
+} from '../../utils/boundedFetch';
 
 export const ODP_SPLIT_3_HPOZ_URL =
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
@@ -143,6 +148,7 @@ export interface HpozLiveDeps {
   timeoutMs?: number;
   endpoint?: string;
   bypassCache?: boolean;
+  signal?: AbortSignal;
 }
 
 interface LiveCacheEntry {
@@ -606,6 +612,10 @@ export function evaluateHeritageAgainstFeatures(
 export async function fetchLiveHpozFeatures(
   deps: HpozLiveDeps = {}
 ): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
+  if (deps.signal?.aborted) {
+    throw createAbortError(deps.signal.reason, 'HPOZ live query aborted');
+  }
+
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
   const nowMs = nowDate.getTime();
@@ -631,21 +641,25 @@ export async function fetchLiveHpozFeatures(
   });
 
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+  const fetchInit: RequestInit = {
     method: 'GET',
     headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
+    fetchInit.signal = buildCombinedSignal(timeoutMs, deps.signal);
+  } else if (deps.signal) {
+    fetchInit.signal = deps.signal;
+  }
+
+  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, fetchInit);
   if (!res.ok) {
     throw new Error(`HPOZ live upstream HTTP ${res.status}`);
   }
-  const rawText = await res.text();
 
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
-  }
-
-  const parsed = JSON.parse(rawText);
+  const parsed = await readBoundedJson<unknown>(res, {
+    maxBytes: MAX_RESPONSE_BYTES,
+    label: 'HPOZ live response',
+  });
   const features = parseLiveHpozGeoJson(parsed);
   if (features.length === 0) {
     throw new Error('HPOZ live endpoint returned zero valid polygons');
@@ -686,6 +700,9 @@ export async function evaluateHeritageLive(
       nowDate
     );
   } catch (err) {
+    if (deps.signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : String(err);
     return evaluateHeritageAgainstFeatures(
       lngLat,

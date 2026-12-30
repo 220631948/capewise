@@ -67,7 +67,11 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
-import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
+import {
+  MAX_RESPONSE_BYTES,
+  buildCombinedSignal,
+  readBoundedJson,
+} from './boundedFetch';
 
 export interface OsmQueryInput {
   query: string;
@@ -101,12 +105,36 @@ const MAX_TIMEOUT_SECONDS = 60;
 const DEFAULT_MAX_ELEMENTS = 50;
 const MAX_ELEMENTS = 500;
 export const MAX_OVERPASS_QUERY_LENGTH = 2_000;
+export const MAX_OVERPASS_MAXSIZE_BYTES = MAX_RESPONSE_BYTES;
 
 const CAPE_TOWN_LAT_MIN = -34.6;
 const CAPE_TOWN_LAT_MAX = -33.3;
 const CAPE_TOWN_LNG_MIN = 18.1;
 const CAPE_TOWN_LNG_MAX = 19.3;
 const MAX_AROUND_RADIUS_METERS = 50_000;
+
+const STRING_TOKEN_START = '\u0001';
+const STRING_TOKEN_END = '\u0002';
+const CAPE_TOWN_AREA_TAG_KEYS = new Set([
+  'name',
+  'name:en',
+  'official_name',
+  'alt_name',
+  'int_name',
+]);
+const ELEMENT_QUERY_PREFIX_RE = /^(?:node|way|relation|nwr|nw|nr|wr)\b/i;
+const SET_ASSIGNMENT_RE = /->\s*\.([A-Za-z_][A-Za-z0-9_]*)\s*$/;
+const BBOX_FILTER_RE =
+  /\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/g;
+const AROUND_FILTER_RE =
+  /\(\s*around\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/gi;
+const AREA_REF_RE = /\(\s*area(?:\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?\s*\)/gi;
+
+interface ScannedOverpassQuery {
+  sanitized: string;
+  origOffsets: number[];
+  strings: string[];
+}
 
 function isWithinCapeTownLat(lat: number): boolean {
   return Number.isFinite(lat) && lat >= CAPE_TOWN_LAT_MIN && lat <= CAPE_TOWN_LAT_MAX;
@@ -116,87 +144,507 @@ function isWithinCapeTownLng(lng: number): boolean {
   return Number.isFinite(lng) && lng >= CAPE_TOWN_LNG_MIN && lng <= CAPE_TOWN_LNG_MAX;
 }
 
-function assertBoundedCapeTownOverpassQuery(query: string): void {
+function assertCapeTownBbox(
+  south: number,
+  west: number,
+  north: number,
+  east: number
+): void {
+  if (
+    !Number.isFinite(south) ||
+    !Number.isFinite(west) ||
+    !Number.isFinite(north) ||
+    !Number.isFinite(east) ||
+    south >= north ||
+    west >= east
+  ) {
+    throw new Error(
+      'osm_query bounding box must contain ordered finite coordinates (south < north, west < east)'
+    );
+  }
+
+  if (
+    !isWithinCapeTownLat(south) ||
+    !isWithinCapeTownLat(north) ||
+    !isWithinCapeTownLng(west) ||
+    !isWithinCapeTownLng(east)
+  ) {
+    throw new Error(
+      'osm_query bounding box must fall within the Cape Town metro envelope'
+    );
+  }
+}
+
+function assertCapeTownAround(radius: number, lat: number, lon: number): void {
+  if (!Number.isFinite(radius) || radius <= 0 || radius > MAX_AROUND_RADIUS_METERS) {
+    throw new Error(
+      `osm_query around radius must be between 1 and ${MAX_AROUND_RADIUS_METERS} meters`
+    );
+  }
+  if (!isWithinCapeTownLat(lat) || !isWithinCapeTownLng(lon)) {
+    throw new Error(
+      'osm_query around filter coordinates must fall within the Cape Town metro envelope'
+    );
+  }
+}
+
+function scanOverpassQuery(query: string): ScannedOverpassQuery {
+  const outChars: string[] = [];
+  const origOffsets: number[] = [];
+  const strings: string[] = [];
+
+  const pushChar = (ch: string, offset: number): void => {
+    outChars.push(ch);
+    origOffsets.push(offset);
+  };
+
+  let i = 0;
+  while (i < query.length) {
+    const ch = query[i];
+    const next = i + 1 < query.length ? query[i + 1] : '';
+
+    if (ch === '/' && next === '/') {
+      const start = i;
+      i += 2;
+      while (i < query.length && query[i] !== '\n') {
+        i += 1;
+      }
+      pushChar(' ', start);
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      const start = i;
+      i += 2;
+      let closed = false;
+      while (i + 1 < query.length) {
+        if (query[i] === '*' && query[i + 1] === '/') {
+          i += 2;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) {
+        throw new Error('osm_query Overpass QL contains an unclosed block comment');
+      }
+      pushChar(' ', start);
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i += 1;
+      let decoded = '';
+      let closed = false;
+      while (i < query.length) {
+        const c = query[i];
+        if (c === '\\') {
+          if (i + 1 >= query.length) {
+            break;
+          }
+          const escaped = query[i + 1];
+          if (escaped === 'n') {
+            decoded += '\n';
+          } else if (escaped === 't') {
+            decoded += '\t';
+          } else if (escaped === 'r') {
+            decoded += '\r';
+          } else {
+            decoded += escaped;
+          }
+          i += 2;
+          continue;
+        }
+        if (c === quote) {
+          i += 1;
+          closed = true;
+          break;
+        }
+        decoded += c;
+        i += 1;
+      }
+      if (!closed) {
+        throw new Error('osm_query Overpass QL contains an unclosed string literal');
+      }
+      const tokenIndex = strings.length;
+      strings.push(decoded);
+      const token = `${STRING_TOKEN_START}${tokenIndex}${STRING_TOKEN_END}`;
+      for (let t = 0; t < token.length; t += 1) {
+        pushChar(token[t], -1);
+      }
+      continue;
+    }
+
+    pushChar(ch, i);
+    i += 1;
+  }
+
+  const sanitized = outChars.join('');
+
+  const stack: string[] = [];
+  for (let idx = 0; idx < sanitized.length; idx += 1) {
+    const c = sanitized[idx];
+    if (c === '(' || c === '[' || c === '{') {
+      stack.push(c);
+    } else if (c === ')' || c === ']' || c === '}') {
+      const expected = c === ')' ? '(' : c === ']' ? '[' : '{';
+      if (stack.pop() !== expected) {
+        throw new Error('osm_query Overpass QL has unbalanced delimiters');
+      }
+    }
+  }
+  if (stack.length > 0) {
+    throw new Error('osm_query Overpass QL has unbalanced delimiters');
+  }
+
+  return { sanitized, origOffsets, strings };
+}
+
+function resolveTokenOrIdentifier(raw: string, strings: readonly string[]): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.startsWith(STRING_TOKEN_START) &&
+    trimmed.endsWith(STRING_TOKEN_END)
+  ) {
+    const idx = Number(trimmed.slice(1, -1));
+    return Number.isInteger(idx) && idx >= 0 && idx < strings.length
+      ? strings[idx]
+      : '';
+  }
+  return trimmed;
+}
+
+function extractBracketBlocks(segment: string): string[] {
+  const blocks: string[] = [];
+  let i = 0;
+  while (i < segment.length) {
+    if (segment[i] === '[') {
+      const closeIdx = segment.indexOf(']', i + 1);
+      if (closeIdx === -1) {
+        break;
+      }
+      blocks.push(segment.slice(i + 1, closeIdx));
+      i = closeIdx + 1;
+    } else {
+      i += 1;
+    }
+  }
+  return blocks;
+}
+
+function isCapeTownAreaStatement(
+  stmt: string,
+  strings: readonly string[]
+): boolean {
+  const withoutAssignment = stmt.replace(SET_ASSIGNMENT_RE, '').trim();
+
+  if (/^area\s*\(\s*3600079604\s*\)$/i.test(withoutAssignment)) {
+    return true;
+  }
+
+  if (!/^area\s*\[/i.test(withoutAssignment)) {
+    return false;
+  }
+
+  const blocks = extractBracketBlocks(withoutAssignment);
+  if (blocks.length === 0) {
+    return false;
+  }
+
+  let hasPositiveCapeTownMatch = false;
+
+  for (const block of blocks) {
+    const match = block.match(/^\s*([^\s!=~]+)\s*(!=|!~|=|~)\s*(.+?)\s*$/);
+    if (!match) {
+      continue;
+    }
+    const key = resolveTokenOrIdentifier(match[1], strings).trim().toLowerCase();
+    const operator = match[2];
+    const value = resolveTokenOrIdentifier(match[3], strings).trim();
+
+    if (!CAPE_TOWN_AREA_TAG_KEYS.has(key)) {
+      continue;
+    }
+    if (operator === '!=' || operator === '!~') {
+      return false;
+    }
+    if (operator === '=') {
+      if (/^(?:city\s+of\s+)?cape\s+town$/i.test(value)) {
+        hasPositiveCapeTownMatch = true;
+      }
+    } else if (operator === '~') {
+      if (/^\^?(?:city\s+of\s+)?cape\s+town\$?$/i.test(value)) {
+        hasPositiveCapeTownMatch = true;
+      }
+    }
+  }
+
+  return hasPositiveCapeTownMatch;
+}
+
+function trimUnmatchedTrailingClosers(stmt: string): string {
+  let out = stmt.trim();
+  while (out.length > 0) {
+    const last = out[out.length - 1];
+    if (last === ')' || last === '}') {
+      const open = last === ')' ? '(' : '{';
+      let openCount = 0;
+      let closeCount = 0;
+      for (let i = 0; i < out.length; i += 1) {
+        if (out[i] === open) openCount += 1;
+        else if (out[i] === last) closeCount += 1;
+      }
+      if (closeCount > openCount) {
+        out = out.slice(0, -1).trimEnd();
+        continue;
+      }
+    }
+    break;
+  }
+  return out;
+}
+
+export function assertBoundedCapeTownOverpassQuery(
+  query: string,
+  defaultTimeoutSeconds: number = DEFAULT_TIMEOUT_SECONDS
+): string {
   if (query.length > MAX_OVERPASS_QUERY_LENGTH) {
     throw new Error(
       `osm_query Overpass QL exceeds maximum length of ${MAX_OVERPASS_QUERY_LENGTH} characters`
     );
   }
 
-  let hasValidCapeTownScope = false;
+  const { sanitized, origOffsets, strings } = scanOverpassQuery(query);
 
-  const bboxPatterns = [
-    /\[bbox\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]/gi,
-    /\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/g,
-  ];
+  let pos = 0;
+  while (pos < sanitized.length && /\s/.test(sanitized[pos])) {
+    pos += 1;
+  }
 
-  for (const pattern of bboxPatterns) {
-    for (const match of query.matchAll(pattern)) {
-      const south = Number(match[1]);
-      const west = Number(match[2]);
-      const north = Number(match[3]);
-      const east = Number(match[4]);
+  let hasGlobalCapeTownBbox = false;
+  let hasTimeoutDirective = false;
+  let hasMaxsizeDirective = false;
+  let headerSemicolonOrigIndex: number | null = null;
+  let bodyStart = 0;
 
-      if (
-        !Number.isFinite(south) ||
-        !Number.isFinite(west) ||
-        !Number.isFinite(north) ||
-        !Number.isFinite(east) ||
-        south >= north ||
-        west >= east
-      ) {
-        throw new Error(
-          'osm_query bounding box must contain ordered finite coordinates (south < north, west < east)'
+  if (pos < sanitized.length && sanitized[pos] === '[') {
+    let cursor = pos;
+    while (cursor < sanitized.length) {
+      while (cursor < sanitized.length && /\s/.test(sanitized[cursor])) {
+        cursor += 1;
+      }
+      if (sanitized[cursor] !== '[') {
+        break;
+      }
+      const closeIdx = sanitized.indexOf(']', cursor + 1);
+      if (closeIdx === -1) {
+        throw new Error('osm_query Overpass QL header contains an unclosed directive');
+      }
+      const directiveBody = sanitized.slice(cursor + 1, closeIdx);
+      const colonIdx = directiveBody.indexOf(':');
+      if (colonIdx === -1) {
+        throw new Error('osm_query Overpass QL header directive must use [key:value] syntax');
+      }
+      const key = directiveBody.slice(0, colonIdx).trim().toLowerCase();
+      const rawVal = directiveBody.slice(colonIdx + 1).trim();
+      const resolvedVal = resolveTokenOrIdentifier(rawVal, strings).trim();
+
+      if (key === 'timeout') {
+        if (!/^[+-]?\d+(?:\.\d+)?$/.test(resolvedVal)) {
+          throw new Error(
+            `osm_query [timeout:...] directive must be a numeric value between 1 and ${MAX_TIMEOUT_SECONDS} seconds`
+          );
+        }
+        const parsedTimeout = Number(resolvedVal);
+        if (
+          !Number.isFinite(parsedTimeout) ||
+          parsedTimeout <= 0 ||
+          parsedTimeout > MAX_TIMEOUT_SECONDS
+        ) {
+          throw new Error(
+            `osm_query [timeout:...] directive must be between 1 and ${MAX_TIMEOUT_SECONDS} seconds`
+          );
+        }
+        hasTimeoutDirective = true;
+      } else if (key === 'maxsize') {
+        if (!/^[+-]?\d+$/.test(resolvedVal)) {
+          throw new Error(
+            `osm_query [maxsize:...] directive must be an integer between 1 and ${MAX_OVERPASS_MAXSIZE_BYTES} bytes`
+          );
+        }
+        const parsedMaxsize = Number(resolvedVal);
+        if (
+          !Number.isFinite(parsedMaxsize) ||
+          parsedMaxsize <= 0 ||
+          parsedMaxsize > MAX_OVERPASS_MAXSIZE_BYTES
+        ) {
+          throw new Error(
+            `osm_query [maxsize:...] directive must be between 1 and ${MAX_OVERPASS_MAXSIZE_BYTES} bytes`
+          );
+        }
+        hasMaxsizeDirective = true;
+      } else if (key === 'bbox') {
+        const parts = resolvedVal.split(',').map((p) => p.trim());
+        if (parts.length !== 4 || parts.some((p) => !/^[+-]?\d+(?:\.\d+)?$/.test(p))) {
+          throw new Error(
+            'osm_query [bbox:...] directive must contain four finite coordinates (south,west,north,east)'
+          );
+        }
+        assertCapeTownBbox(
+          Number(parts[0]),
+          Number(parts[1]),
+          Number(parts[2]),
+          Number(parts[3])
         );
+        hasGlobalCapeTownBbox = true;
+      }
+
+      cursor = closeIdx + 1;
+    }
+
+    while (cursor < sanitized.length && /\s/.test(sanitized[cursor])) {
+      cursor += 1;
+    }
+    if (sanitized[cursor] !== ';') {
+      throw new Error('osm_query Overpass QL header directives must terminate with ";"');
+    }
+    headerSemicolonOrigIndex = origOffsets[cursor] >= 0 ? origOffsets[cursor] : null;
+    bodyStart = cursor + 1;
+  }
+
+  const body = sanitized.slice(bodyStart);
+
+  // Reject any inline [timeout:...], [maxsize:...], or [bbox:...] directives outside the header.
+  for (const block of extractBracketBlocks(body)) {
+    const inlineDirective = block.match(/^\s*(timeout|maxsize|bbox)\s*:/i);
+    if (inlineDirective) {
+      throw new Error(
+        `osm_query [${inlineDirective[1].toLowerCase()}:...] directive is only allowed in the query header`
+      );
+    }
+  }
+
+  const boundCapeTownAreas = new Set<string>();
+  let elementQueryCount = 0;
+
+  for (const rawSegment of body.split(';')) {
+    let stmt = rawSegment.trim();
+    while (
+      stmt.length > 0 &&
+      (stmt[0] === '(' || stmt[0] === '{' || stmt[0] === '}' || stmt[0] === '-' || stmt[0] === '+')
+    ) {
+      stmt = stmt.slice(1).trimStart();
+    }
+
+    if (stmt.length === 0) {
+      continue;
+    }
+
+    // Closing a union block: e.g. ")" or ")->.set"
+    if (stmt.startsWith(')')) {
+      const unionAssign = stmt.match(SET_ASSIGNMENT_RE);
+      boundCapeTownAreas.delete(unionAssign ? unionAssign[1] : '_');
+      continue;
+    }
+
+    stmt = trimUnmatchedTrailingClosers(stmt);
+    if (stmt.length === 0) {
+      continue;
+    }
+
+    const assignMatch = stmt.match(SET_ASSIGNMENT_RE);
+    const targetSet = assignMatch ? assignMatch[1] : '_';
+
+    let hasValidBboxInStmt = false;
+    for (const match of stmt.matchAll(BBOX_FILTER_RE)) {
+      assertCapeTownBbox(
+        Number(match[1]),
+        Number(match[2]),
+        Number(match[3]),
+        Number(match[4])
+      );
+      hasValidBboxInStmt = true;
+    }
+
+    let hasValidAroundInStmt = false;
+    for (const match of stmt.matchAll(AROUND_FILTER_RE)) {
+      assertCapeTownAround(
+        Number(match[1]),
+        Number(match[2]),
+        Number(match[3])
+      );
+      hasValidAroundInStmt = true;
+    }
+
+    if (/^area(?:\s|\[|\()/i.test(stmt)) {
+      if (isCapeTownAreaStatement(stmt, strings)) {
+        boundCapeTownAreas.add(targetSet);
+      } else {
+        boundCapeTownAreas.delete(targetSet);
+      }
+      continue;
+    }
+
+    if (ELEMENT_QUERY_PREFIX_RE.test(stmt)) {
+      elementQueryCount += 1;
+
+      let hasBoundCapeTownAreaInStmt = false;
+      for (const match of stmt.matchAll(AREA_REF_RE)) {
+        const refSet = match[1] ?? '_';
+        if (boundCapeTownAreas.has(refSet)) {
+          hasBoundCapeTownAreaInStmt = true;
+        }
       }
 
       if (
-        !isWithinCapeTownLat(south) ||
-        !isWithinCapeTownLat(north) ||
-        !isWithinCapeTownLng(west) ||
-        !isWithinCapeTownLng(east)
+        !hasGlobalCapeTownBbox &&
+        !hasValidBboxInStmt &&
+        !hasValidAroundInStmt &&
+        !hasBoundCapeTownAreaInStmt
       ) {
         throw new Error(
-          'osm_query bounding box must fall within the Cape Town metro envelope'
+          'osm_query requires a Cape Town bounding box, bounded around filter, or bound Cape Town area clause on every element query statement'
         );
       }
 
-      hasValidCapeTownScope = true;
+      boundCapeTownAreas.delete(targetSet);
+      continue;
+    }
+
+    // Non-output statements that write to a set clear any prior area binding on that set.
+    if (!/^out\b/i.test(stmt)) {
+      boundCapeTownAreas.delete(targetSet);
     }
   }
 
-  const aroundPattern =
-    /\(\s*around\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/gi;
-  for (const match of query.matchAll(aroundPattern)) {
-    const radius = Number(match[1]);
-    const lat = Number(match[2]);
-    const lon = Number(match[3]);
-
-    if (!Number.isFinite(radius) || radius <= 0 || radius > MAX_AROUND_RADIUS_METERS) {
-      throw new Error(
-        `osm_query around radius must be between 1 and ${MAX_AROUND_RADIUS_METERS} meters`
-      );
-    }
-    if (!isWithinCapeTownLat(lat) || !isWithinCapeTownLng(lon)) {
-      throw new Error(
-        'osm_query around filter coordinates must fall within the Cape Town metro envelope'
-      );
-    }
-    hasValidCapeTownScope = true;
-  }
-
-  const hasCapeTownArea =
-    /\barea\s*\[[^\]]*(?:cape\s+town|city\s+of\s+cape\s+town)[^\]]*\]/i.test(query) ||
-    /\barea\s*\(\s*3600079604\s*\)/.test(query);
-  if (hasCapeTownArea) {
-    hasValidCapeTownScope = true;
-  }
-
-  if (!hasValidCapeTownScope) {
+  if (!hasGlobalCapeTownBbox && elementQueryCount === 0) {
     throw new Error(
       'osm_query requires a Cape Town bounding box, around filter, or Cape Town area clause'
     );
   }
+
+  const clampedDefaultTimeout = Math.min(
+    Math.max(Math.round(defaultTimeoutSeconds), 1),
+    MAX_TIMEOUT_SECONDS
+  );
+  const injectedDirectives =
+    `${hasTimeoutDirective ? '' : `[timeout:${clampedDefaultTimeout}]`}` +
+    `${hasMaxsizeDirective ? '' : `[maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}]`}`;
+
+  if (injectedDirectives.length === 0) {
+    return query;
+  }
+
+  if (headerSemicolonOrigIndex !== null) {
+    return (
+      query.slice(0, headerSemicolonOrigIndex) +
+      injectedDirectives +
+      query.slice(headerSemicolonOrigIndex)
+    );
+  }
+
+  return `${injectedDirectives};${query}`;
 }
 
 async function overpassFetch(
@@ -234,14 +682,6 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       throw new Error('osm_query requires a non-empty Overpass QL `query` string');
     }
 
-    assertBoundedCapeTownOverpassQuery(query);
-
-    if (ctx.signal?.aborted) {
-      const abortErr = new Error('osm_query aborted');
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-
     const timeoutSeconds = Math.min(
       Math.max(input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS, 1),
       MAX_TIMEOUT_SECONDS
@@ -251,6 +691,14 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       MAX_ELEMENTS
     );
     const timeoutMs = timeoutSeconds * 1000;
+
+    const normalizedQuery = assertBoundedCapeTownOverpassQuery(query, timeoutSeconds);
+
+    if (ctx.signal?.aborted) {
+      const abortErr = new Error('osm_query aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
 
     let payload: OverpassResponse | undefined;
     let sourceUrl = '';
@@ -266,7 +714,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
         payload = await overpassFetch(
           deps.fetch,
           endpoint,
-          query,
+          normalizedQuery,
           timeoutMs,
           ctx.signal
         );

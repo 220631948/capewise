@@ -154,6 +154,7 @@ export function createCctFeatureTools(
           polygonJson: input.polygonJson,
           outFields: [...CCT_PARCEL_OUT_FIELDS],
           maxFeatures: input.maxFeatures ?? 50,
+          signal: ctx.signal,
         },
         fetcher
       );
@@ -196,7 +197,7 @@ export function createCctFeatureTools(
     ): Promise<ToolResult> => {
       const fc = await queryFeatureServer(
         COCT_FEATURE_ENDPOINTS.zoning,
-        { center: input.lngLat, maxFeatures: 5 },
+        { center: input.lngLat, maxFeatures: 5, signal: ctx.signal },
         fetcher
       );
       const zoneCode =
@@ -246,6 +247,7 @@ export function createCctFeatureTools(
           center: input.lngLat,
           outFields: [...CCT_PARCEL_OUT_FIELDS],
           maxFeatures: input.maxFeatures ?? 10,
+          signal: ctx.signal,
         },
         fetcher
       );

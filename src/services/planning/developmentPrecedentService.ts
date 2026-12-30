@@ -49,6 +49,14 @@ import type {
   DevelopmentPrecedentSummary,
 } from '@/types/developmentPrecedent';
 import { validateWgs84Bbox, type Wgs84Bbox } from '../../utils/coordinateGuards';
+import {
+  BoundedJsonParseError,
+  BoundedResponseTooLargeError,
+  MAX_RESPONSE_BYTES,
+  buildCombinedSignal,
+  createAbortError,
+  readBoundedJson,
+} from '../../utils/boundedFetch';
 
 export const BUILDING_PLAN_REGISTER_URL =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query';
@@ -65,7 +73,6 @@ const BUILDING_PLAN_LICENCE =
 const REGISTER_COVERAGE = 'Published register coverage: submission dates from 2007-03-06 to 2026-06-23';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
-const MAX_RESPONSE_BYTES = 2_000_000;
 
 export const DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE =
   'Statutory development precedent: the City of Cape Town building-plan register records plans the City approved. ' +
@@ -96,6 +103,7 @@ export interface DevelopmentPrecedentDependencies {
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  signal?: AbortSignal;
 }
 
 export interface DevelopmentPrecedentQuery {
@@ -275,31 +283,29 @@ function buildResult(params: {
   };
 }
 
-async function readBoundedJson(
+async function readPrecedentPayload(
   response: Response,
 ): Promise<{ features?: ArcGisFeature[] }> {
-  const contentLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
-    throw new DevelopmentPrecedentUpstreamError(
-      'invalid_response',
-      'Building-plan register response exceeded the size limit.',
-    );
-  }
-  const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
-    throw new DevelopmentPrecedentUpstreamError(
-      'invalid_response',
-      'Building-plan register response exceeded the size limit.',
-    );
-  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new DevelopmentPrecedentUpstreamError(
-      'invalid_response',
-      'Building-plan register returned a non-JSON response.',
-    );
+    parsed = await readBoundedJson<unknown>(response, {
+      maxBytes: MAX_RESPONSE_BYTES,
+      label: 'Building-plan register response',
+    });
+  } catch (error) {
+    if (error instanceof BoundedResponseTooLargeError) {
+      throw new DevelopmentPrecedentUpstreamError(
+        'invalid_response',
+        'Building-plan register response exceeded the size limit.',
+      );
+    }
+    if (error instanceof BoundedJsonParseError) {
+      throw new DevelopmentPrecedentUpstreamError(
+        'invalid_response',
+        'Building-plan register returned a non-JSON response.',
+      );
+    }
+    throw error;
   }
   if (!parsed || typeof parsed !== 'object') {
     throw new DevelopmentPrecedentUpstreamError(
@@ -366,12 +372,22 @@ export async function queryDevelopmentPrecedent(
     f: 'json',
   });
 
+  if (deps.signal?.aborted) {
+    throw createAbortError(deps.signal.reason, 'Development precedent query aborted');
+  }
+
   let payload: { features?: ArcGisFeature[] };
   try {
-    const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
+    const fetchInit: RequestInit = {
       headers: { Accept: 'application/json' },
-    });
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
+      fetchInit.signal = buildCombinedSignal(timeoutMs, deps.signal);
+    } else if (deps.signal) {
+      fetchInit.signal = deps.signal;
+    }
+
+    const response = await fetchImpl(`${endpoint}?${params.toString()}`, fetchInit);
 
     if (!response.ok) {
       throw new DevelopmentPrecedentUpstreamError(
@@ -380,8 +396,11 @@ export async function queryDevelopmentPrecedent(
       );
     }
 
-    payload = await readBoundedJson(response);
+    payload = await readPrecedentPayload(response);
   } catch (error) {
+    if (deps.signal?.aborted) {
+      throw error;
+    }
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return buildResult({
         query,
@@ -508,13 +527,19 @@ export async function queryBuildingPlanApprovalsInBbox(
     f: 'json',
   });
 
+  if (deps.signal?.aborted) {
+    throw createAbortError(deps.signal.reason, 'Building-plan bbox query aborted');
+  }
+
   let payload: { features?: ArcGisFeature[] };
   try {
     const fetchInit: RequestInit = {
       headers: { Accept: 'application/json' },
     };
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
-      fetchInit.signal = AbortSignal.timeout(timeoutMs);
+      fetchInit.signal = buildCombinedSignal(timeoutMs, deps.signal);
+    } else if (deps.signal) {
+      fetchInit.signal = deps.signal;
     }
 
     const response = await fetchImpl(`${endpoint}?${params.toString()}`, fetchInit);
@@ -524,8 +549,11 @@ export async function queryBuildingPlanApprovalsInBbox(
         `Building-plan register responded with HTTP ${response.status}.`,
       );
     }
-    payload = await readBoundedJson(response);
+    payload = await readPrecedentPayload(response);
   } catch (error) {
+    if (deps.signal?.aborted) {
+      throw error;
+    }
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return {
         records: [],

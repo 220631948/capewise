@@ -65,7 +65,9 @@ import {
   readBoundedJson,
 } from '../tools/boundedFetch';
 import {
+  MAX_OVERPASS_MAXSIZE_BYTES,
   MAX_OVERPASS_QUERY_LENGTH,
+  assertBoundedCapeTownOverpassQuery,
   createOsmQueryTool,
 } from '../tools/osmQuery';
 import { createStacSentinelNdviTool } from '../tools/stacSentinelNdvi';
@@ -73,6 +75,20 @@ import {
   MAX_GEOCODER_QUERY_LENGTH,
   createOsmGeocoderTool,
 } from '../tools/osmGeocoder';
+import { COCT_FEATURE_ENDPOINTS, queryFeatureServer } from '../tools/arcGisQuery';
+import { createCctFeatureTools } from '../tools/cctFeatureTools';
+import { createCctComparablesTool } from '../tools/cctComparables';
+import { createDevelopmentPrecedentTool } from '../tools/developmentPrecedent';
+import { createHeritageLookupTool } from '../tools/heritageLookup';
+import {
+  queryBuildingPlanApprovalsInBbox,
+  queryDevelopmentPrecedent,
+} from '../../services/planning/developmentPrecedentService';
+import {
+  clearLiveHpozCache,
+  evaluateHeritageLive,
+  fetchLiveHpozFeatures,
+} from '../../services/planning/hpozLiveAdapter';
 import type {
   AgentEngineDeps,
   AgentToolContext,
@@ -566,6 +582,134 @@ describe('osm_query guards', () => {
       assert.equal(res.evidence[0].source, 'osm');
     }
   });
+
+  it('rejects Cape Town coordinates or area clauses hidden in comments or quoted tag strings', async () => {
+    let fetchCalls = 0;
+    const tool = createOsmQueryTool(
+      makeDeps(async () => {
+        fetchCalls += 1;
+        return new Response('{"elements":[]}');
+      })
+    );
+
+    const bypassQueries = [
+      '[out:json];// (-33.93,18.41,-33.91,18.43)\nnode["amenity"="cafe"];out;',
+      '[out:json];/* [bbox:-33.93,18.41,-33.91,18.43] */node["amenity"="cafe"];out;',
+      '[out:json];/* area["name"="Cape Town"] */node["amenity"="cafe"];out;',
+      '[out:json];node["amenity"="cafe"]/*(around:500,-33.9249,18.4241)*/;out;',
+      '[out:json];node["name"="(-33.93,18.41,-33.91,18.43)"];out;',
+      '[out:json];node["note"="(around:500,-33.9249,18.4241)"];out;',
+      '[out:json];node["note"="[bbox:-33.93,18.41,-33.91,18.43]"];out;',
+      '[out:json];node["note"="area(3600079604)"];out;',
+      "[out:json];node['name'='(-33.93,18.41,-33.91,18.43)'];out;",
+    ];
+
+    for (const query of bypassQueries) {
+      await assert.rejects(
+        async () => {
+          await tool.handler({ query }, baseCtx);
+        },
+        /Cape Town/,
+        `expected comment/string bypass to be rejected: ${query}`
+      );
+    }
+    assert.equal(fetchCalls, 0);
+  });
+
+  it('rejects unbound Cape Town area clauses, wrong set refs, and partially unbounded unions', async () => {
+    let fetchCalls = 0;
+    const tool = createOsmQueryTool(
+      makeDeps(async () => {
+        fetchCalls += 1;
+        return new Response('{"elements":[]}');
+      })
+    );
+
+    const unboundQueries = [
+      '[out:json];area["name"="Cape Town"]->.a;node["amenity"="cafe"];out;',
+      '[out:json];area(3600079604);node["amenity"="cafe"];out;',
+      '[out:json];area["name"="Cape Town"]->.a;node["amenity"="cafe"](area.b);out;',
+      '[out:json];area["name"="Cape Town"]->.a;(node["amenity"="cafe"](area.a);way["building"];);out;',
+      '[out:json];node["amenity"="cafe"](area.a);area["name"="Cape Town"]->.a;out;',
+      '[out:json];area["name"="Cape Town"]->.a;area["name"="London"]->.a;node["amenity"="cafe"](area.a);out;',
+      '[out:json];area["name"!="Cape Town"]->.a;node["amenity"="cafe"](area.a);out;',
+      '[out:json];area["name"~"Cape Town|London"]->.a;node["amenity"="cafe"](area.a);out;',
+      '[out:json];(nwr["amenity"="cafe"](-33.93,18.41,-33.91,18.43);wr["building"];);out;',
+    ];
+
+    for (const query of unboundQueries) {
+      await assert.rejects(
+        async () => {
+          await tool.handler({ query }, baseCtx);
+        },
+        /Cape Town/,
+        `expected unbound/partial query to be rejected: ${query}`
+      );
+    }
+    assert.equal(fetchCalls, 0);
+  });
+
+  it('rejects excessive or inline [timeout:...] and [maxsize:...] directives and injects bounded defaults', async () => {
+    let fetchCalls = 0;
+    const capturedBodies: string[] = [];
+
+    const tool = createOsmQueryTool(
+      makeDeps(async (_url, init) => {
+        fetchCalls += 1;
+        capturedBodies.push(String(init?.body ?? ''));
+        return new Response('{"elements":[]}', { status: 200 });
+      })
+    );
+
+    const badDirectiveQueries = [
+      '[out:json][timeout:3600];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
+      '[out:json][timeout:61];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
+      '[out:json][timeout:0];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
+      `[out:json][maxsize:100000000];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;`,
+      `[out:json][maxsize:${MAX_OVERPASS_MAXSIZE_BYTES + 1}];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;`,
+      '[out:json][maxsize:0];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
+      '[out:json];node[timeout:3600](-33.93,18.41,-33.91,18.43);out;',
+    ];
+
+    for (const query of badDirectiveQueries) {
+      await assert.rejects(
+        async () => {
+          await tool.handler({ query }, baseCtx);
+        },
+        /timeout|maxsize/i,
+        `expected bad directive to be rejected: ${query}`
+      );
+    }
+    assert.equal(fetchCalls, 0);
+
+    // Omitted directives get bounded defaults injected into header
+    await tool.handler(
+      {
+        query: '[out:json];node["amenity"="cafe"](-33.93,18.41,-33.91,18.43);out;',
+        timeoutSeconds: 25,
+      },
+      baseCtx
+    );
+    const firstSent = new URLSearchParams(capturedBodies[0]).get('data') ?? '';
+    assert.ok(firstSent.includes('[timeout:25]'), `expected injected timeout: ${firstSent}`);
+    assert.ok(
+      firstSent.includes(`[maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}]`),
+      `expected injected maxsize: ${firstSent}`
+    );
+
+    // Headerless query gets a prepended bounded directive header
+    const normalizedNoHeader = assertBoundedCapeTownOverpassQuery(
+      'area(3600079604);node["amenity"="cafe"](area);out;',
+      20
+    );
+    assert.ok(
+      normalizedNoHeader.startsWith(`[timeout:20][maxsize:${MAX_OVERPASS_MAXSIZE_BYTES}];`)
+    );
+
+    // Valid explicit directives are preserved verbatim
+    const explicit = '[out:json][timeout:15][maxsize:500000][bbox:-33.95,18.40,-33.90,18.45];(node["amenity"="cafe"];way["amenity"="cafe"];);out;';
+    assert.equal(assertBoundedCapeTownOverpassQuery(explicit, 30), explicit);
+  });
 });
 
 describe('stac_sentinel_ndvi guards', () => {
@@ -758,5 +902,220 @@ describe('osm_geocoder guards', () => {
     const res = await tool.handler({ query: 'Cape Town' }, baseCtx);
     assert.equal(res.evidence.length, 1);
     assert.match(res.evidence[0].assertions[0], /Cape Town/);
+  });
+});
+
+function createOversizedStreamResponse(chunkSize: number, totalChunks: number): {
+  response: Response;
+  getChunksPulled: () => number;
+} {
+  let chunksPulled = 0;
+  const chunk = new Uint8Array(chunkSize).fill(97); // 'a'
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      chunksPulled += 1;
+      if (chunksPulled <= totalChunks) {
+        controller.enqueue(chunk);
+      } else {
+        controller.close();
+      }
+    },
+  });
+  return {
+    response: new Response(stream, { status: 200 }),
+    getChunksPulled: () => chunksPulled,
+  };
+}
+
+describe('ArcGIS FeatureServer & CoCT tool bounded fetch and AbortSignal guards', () => {
+  it('queryFeatureServer rejects streamed >2 MB responses before JSON.parse and aborts on params.signal', async () => {
+    const { response, getChunksPulled } = createOversizedStreamResponse(600_000, 10);
+    await assert.rejects(
+      () =>
+        queryFeatureServer(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          { center: [18.4241, -33.9249] },
+          async () => response
+        ),
+      /exceeded maximum response size/
+    );
+    assert.ok(
+      getChunksPulled() < 10,
+      `stream should cancel early after exceeding 2 MB, pulled ${getChunksPulled()} chunks`
+    );
+
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | null | undefined;
+    await assert.rejects(
+      () =>
+        queryFeatureServer(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          { center: [18.4241, -33.9249], signal: controller.signal },
+          async (_url, init) => {
+            seenSignal = init?.signal;
+            assert.ok(seenSignal, 'combined AbortSignal must be passed to fetch');
+            assert.equal(seenSignal.aborted, false);
+            controller.abort();
+            assert.equal(seenSignal.aborted, true, 'combined signal must abort immediately');
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            throw err;
+          }
+        ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+  });
+
+  it('cct_parcels, cct_zoning, cct_valuations, and cct_comparables forward ctx.signal and abort cleanly', async () => {
+    const makeAbortingFetch = (controller: AbortController) => {
+      let seenSignal: AbortSignal | null | undefined;
+      const fetcher = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        seenSignal = init?.signal;
+        assert.ok(seenSignal, 'signal must be passed to fetch');
+        controller.abort();
+        assert.equal(seenSignal.aborted, true, 'combined signal must reflect ctx.signal abort');
+        const err = new Error('caller aborted');
+        err.name = 'AbortError';
+        throw err;
+      }) as unknown as typeof fetch;
+      return fetcher;
+    };
+
+    const featureCases: Array<{ name: string; input: Record<string, unknown> }> = [
+      { name: 'cct_parcels', input: { lngLat: [18.4241, -33.9249] } },
+      { name: 'cct_zoning', input: { lngLat: [18.4241, -33.9249] } },
+      { name: 'cct_valuations', input: { lngLat: [18.4241, -33.9249] } },
+    ];
+
+    for (const tc of featureCases) {
+      const controller = new AbortController();
+      const tools = createCctFeatureTools(makeAbortingFetch(controller));
+      const tool = tools.find((t) => t.name === tc.name);
+      assert.ok(tool, `expected tool ${tc.name}`);
+
+      await assert.rejects(
+        async () => {
+          await tool.handler(tc.input, { ...baseCtx, signal: controller.signal });
+        },
+        (err: unknown) => err instanceof Error && err.name === 'AbortError',
+        `${tc.name} must abort cleanly on ctx.signal cancellation`
+      );
+    }
+
+    const compController = new AbortController();
+    const compTool = createCctComparablesTool(makeAbortingFetch(compController));
+    await assert.rejects(
+      async () => {
+        await compTool.handler(
+          { center: [18.4241, -33.9249], radiusMeters: 500 },
+          { ...baseCtx, signal: compController.signal }
+        );
+      },
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+      'cct_comparables must abort cleanly on ctx.signal cancellation'
+    );
+  });
+});
+
+describe('Planning adapters (development_precedent & heritage_lookup) streaming bounds and AbortSignal guards', () => {
+  it('development_precedent forwards ctx.signal and rethrows caller abort instead of masking as UPSTREAM_UNAVAILABLE', async () => {
+    const controller = new AbortController();
+    const tool = createDevelopmentPrecedentTool(
+      makeDeps(async (_url, init) => {
+        assert.ok(init?.signal, 'signal must be passed to fetch');
+        controller.abort();
+        assert.equal(init.signal.aborted, true, 'combined signal must reflect ctx.signal abort');
+        const err = new Error('caller aborted');
+        err.name = 'AbortError';
+        throw err;
+      })
+    );
+
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          { erfNo: '20488', suburb: 'HUNTERS CREEK' },
+          { ...baseCtx, signal: controller.signal }
+        );
+      },
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+  });
+
+  it('queryDevelopmentPrecedent and queryBuildingPlanApprovalsInBbox enforce streaming 2 MB caps without Content-Length', async () => {
+    const stream1 = createOversizedStreamResponse(600_000, 10);
+    const precedentRes = await queryDevelopmentPrecedent(
+      { erfNumber: '20488', suburb: 'HUNTERS CREEK' },
+      { fetchImpl: async () => stream1.response }
+    );
+    assert.equal(precedentRes.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(precedentRes.unavailableReason, 'invalid_response');
+    assert.ok(
+      stream1.getChunksPulled() < 10,
+      `developmentPrecedent must cancel stream early, pulled ${stream1.getChunksPulled()} chunks`
+    );
+
+    const stream2 = createOversizedStreamResponse(600_000, 10);
+    const bboxRes = await queryBuildingPlanApprovalsInBbox(
+      [18.4, -33.95, 18.45, -33.9],
+      { fetchImpl: async () => stream2.response }
+    );
+    assert.equal(bboxRes.unavailableReason, 'invalid_response');
+    assert.ok(
+      stream2.getChunksPulled() < 10,
+      `queryBuildingPlanApprovalsInBbox must cancel stream early, pulled ${stream2.getChunksPulled()} chunks`
+    );
+  });
+
+  it('heritage_lookup forwards ctx.signal and rethrows caller abort while preserving fail-soft fallback on upstream failure', async () => {
+    clearLiveHpozCache();
+
+    const controller = new AbortController();
+    const tool = createHeritageLookupTool(
+      makeDeps(async (_url, init) => {
+        assert.ok(init?.signal, 'signal must be passed to fetch');
+        controller.abort();
+        assert.equal(init.signal.aborted, true, 'combined signal must reflect ctx.signal abort');
+        const err = new Error('caller aborted');
+        err.name = 'AbortError';
+        throw err;
+      })
+    );
+
+    await assert.rejects(
+      async () => {
+        await tool.handler(
+          { center: [18.4135, -33.921] },
+          { ...baseCtx, signal: controller.signal }
+        );
+      },
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+
+    // Non-aborted upstream failure still falls back to static promulgated boundaries
+    const fallback = await evaluateHeritageLive([18.4135, -33.921], undefined, {
+      fetchImpl: async () => new Response('Service Unavailable', { status: 503 }),
+      bypassCache: true,
+    });
+    assert.equal(fallback.dataSource, 'cct-hpoz-static-seed');
+    assert.match(fallback.liveFallbackReason ?? '', /503/);
+  });
+
+  it('fetchLiveHpozFeatures enforces its 3 MB cap while streaming chunks instead of buffering res.text()', async () => {
+    clearLiveHpozCache();
+    const { response, getChunksPulled } = createOversizedStreamResponse(800_000, 10);
+
+    await assert.rejects(
+      () =>
+        fetchLiveHpozFeatures({
+          fetchImpl: async () => response,
+          bypassCache: true,
+        }),
+      /exceeded maximum response size of 3000000 bytes/
+    );
+    assert.ok(
+      getChunksPulled() < 10,
+      `fetchLiveHpozFeatures must cancel stream early past 3 MB, pulled ${getChunksPulled()} chunks`
+    );
   });
 });

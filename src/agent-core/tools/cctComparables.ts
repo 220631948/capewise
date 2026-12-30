@@ -228,6 +228,7 @@ export function createCctComparablesTool(
             'LU_LGL_STS_DSCR',
           ],
           maxFeatures,
+          signal: ctx.signal,
         },
         fetcher
       );

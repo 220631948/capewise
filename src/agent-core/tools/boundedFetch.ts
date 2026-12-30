@@ -32,6 +32,7 @@
  *   Output: Parsed JSON payload within byte cap, or combined AbortSignal.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Re-exported shared implementation from src/utils/boundedFetch.ts.
  *   - 2026-12-28: Initial shared bounded fetch helper for agent-core egress tools.
  *
  * AI AGENT NOTES:
@@ -40,102 +41,12 @@
  * ============================================================
  */
 
-export const MAX_RESPONSE_BYTES = 2_000_000;
-
-export interface ReadBoundedJsonOptions {
-  maxBytes?: number;
-  label?: string;
-}
-
-/**
- * Combines a per-request timeout signal with an optional caller AbortSignal
- * using AbortSignal.any so cancellation propagates immediately.
- */
-export function buildCombinedSignal(
-  timeoutMs: number,
-  parentSignal?: AbortSignal
-): AbortSignal {
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  if (!parentSignal) {
-    return timeoutSignal;
-  }
-  return AbortSignal.any([parentSignal, timeoutSignal]);
-}
-
-async function readBoundedText(
-  response: Response,
-  maxBytes: number,
-  label: string
-): Promise<string> {
-  const rawContentLength = response.headers?.get?.('content-length');
-  if (
-    rawContentLength !== null &&
-    rawContentLength !== undefined &&
-    rawContentLength.trim() !== ''
-  ) {
-    const contentLength = Number(rawContentLength);
-    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      throw new Error(
-        `${label} exceeded maximum response size of ${maxBytes} bytes`
-      );
-    }
-  }
-
-  if (response.body && typeof response.body.getReader === 'function') {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    const chunks: string[] = [];
-    let totalBytes = 0;
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
-        if (value) {
-          totalBytes += value.byteLength;
-          if (totalBytes > maxBytes) {
-            await reader.cancel().catch(() => undefined);
-            throw new Error(
-              `${label} exceeded maximum response size of ${maxBytes} bytes`
-            );
-          }
-          chunks.push(decoder.decode(value, { stream: true }));
-        }
-      }
-      chunks.push(decoder.decode());
-      return chunks.join('');
-    } finally {
-      reader.releaseLock();
-    }
-  }
-
-  const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > maxBytes) {
-    throw new Error(
-      `${label} exceeded maximum response size of ${maxBytes} bytes`
-    );
-  }
-  return text;
-}
-
-/**
- * Reads an HTTP Response body enforcing a strict byte ceiling before calling
- * JSON.parse, mirroring the bounded JSON pattern used by planning services.
- */
-export async function readBoundedJson<T = unknown>(
-  response: Response,
-  options: ReadBoundedJsonOptions = {}
-): Promise<T> {
-  const maxBytes = options.maxBytes ?? MAX_RESPONSE_BYTES;
-  const label = options.label ?? 'Upstream response';
-
-  const text = await readBoundedText(response, maxBytes, label);
-
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error(`${label} returned invalid JSON`);
-  }
-}
+export {
+  MAX_RESPONSE_BYTES,
+  BoundedResponseTooLargeError,
+  BoundedJsonParseError,
+  buildCombinedSignal,
+  createAbortError,
+  readBoundedJson,
+  type ReadBoundedJsonOptions,
+} from '../../utils/boundedFetch';

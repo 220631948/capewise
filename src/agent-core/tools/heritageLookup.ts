@@ -106,6 +106,7 @@ export function createHeritageLookupTool(
         {
           fetchImpl: deps.fetch,
           now: deps.now,
+          signal: ctx.signal,
         }
       );
 
