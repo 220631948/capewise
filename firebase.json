@@ -126,6 +126,60 @@
         ]
       },
       {
+        "source": "/app/map",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/map3d",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/heritage",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/suburbs",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/areas/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/parcel/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
         "source": "/**",
         "headers": [
           {

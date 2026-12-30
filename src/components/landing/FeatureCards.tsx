@@ -36,6 +36,8 @@
  *   Output: Rendered feature grid with interactive CTAs
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added three guest-reachable discovery cards for /second-dwelling,
+ *     /str-screener, and /app/suburbs with advisory-only copy and >=44px CTAs.
  *   - 2026-10-09 truthfulness pass: third-party product names removed from the
  *     H2 and card titles. "ArcGIS Pro" names a desktop product with no
  *     integration here — the reality is Turf.js plus an Esri REST/FeatureServer
@@ -116,6 +118,9 @@ import {
   FileSpreadsheet,
   Building2,
   Globe,
+  Home,
+  KeyRound,
+  MapPin,
   ArrowRight,
 } from "lucide-react";
 import { Link } from "react-router";
@@ -238,6 +243,54 @@ const FEATURES: FeatureItem[] = [
     accent: "emerald",
     iconBg: "bg-accent-emerald-500/10",
     iconColor: "text-accent-emerald-400",
+  },
+  {
+    icon: Home,
+    title: "Second-Dwelling Feasibility Screener",
+    desc: "Screen Cape Town residential parcels for advisory second-dwelling permissions, floor-area envelopes, and boundary setbacks under the City's Development Management Scheme. Indicative screening only — confirm with a registered town planner or the City.",
+    badge: "Public Screener",
+    href: "/second-dwelling",
+    ctaText: "Open Second-Dwelling Screener",
+    techMeta: [
+      { label: "DMS 2015 Advisory", color: "primary" },
+      { label: "SR1 / GR Zones", color: "cyan" },
+      { label: "Guest Access", color: "emerald" },
+    ],
+    accent: "primary",
+    iconBg: "bg-primary-500/10",
+    iconColor: "text-primary-400",
+  },
+  {
+    icon: KeyRound,
+    title: "Short-Term Rental Compliance Screener",
+    desc: "Review advisory transient-guest and short-term letting rules for Cape Town residential zoning categories and body-corporate considerations before listing. Advisory screening only — not a statutory determination.",
+    badge: "Public Screener",
+    href: "/str-screener",
+    ctaText: "Open STR Screener",
+    techMeta: [
+      { label: "DMS 2015 Rules", color: "amber" },
+      { label: "Residential Zoning", color: "primary" },
+      { label: "Guest Access", color: "emerald" },
+    ],
+    accent: "amber",
+    iconBg: "bg-accent-amber-500/10",
+    iconColor: "text-accent-amber-400",
+  },
+  {
+    icon: MapPin,
+    title: "Cape Town Suburb Directory",
+    desc: "Browse Cape Town suburbs and area profiles directly as a guest, with links into the interactive parcel map and environmental overlays. Coverage depends on loaded open datasets.",
+    badge: "Guest Directory",
+    href: "/app/suburbs",
+    ctaText: "Browse Suburb Directory",
+    techMeta: [
+      { label: "Suburb Profiles", color: "cyan" },
+      { label: "Guest Preview", color: "emerald" },
+      { label: "Open Map Links", color: "primary" },
+    ],
+    accent: "cyan",
+    iconBg: "bg-accent-cyan-500/10",
+    iconColor: "text-accent-cyan-400",
   },
 ];
 

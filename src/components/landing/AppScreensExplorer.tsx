@@ -36,6 +36,8 @@
  *   Output: Rendered module showcase with live metrics, key capabilities, and CTAs
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated heritage-env (/app/heritage) to isAuthGated: false
+ *     with "Live Public Access" badge to match public guest route access.
  *   - 2026-10-17: Created as part of the landing page comprehensive product overhaul.
  *   - Adheres strictly to design tokens (surface-950/surface-900, primary-500, state tokens).
  *   - Links to authenticated routes are explicitly labeled with sign-in requirements.
@@ -248,9 +250,9 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     category: "Site Constraints",
     icon: ShieldAlert,
     accentColor: "border-fynbos-green/40 text-accent-emerald-400 bg-fynbos-green/10",
-    badgeLabel: "Specialist Suite",
+    badgeLabel: "Live Public Access",
     route: "/app/heritage",
-    isAuthGated: true,
+    isAuthGated: false,
     headline: "NHRA Section 34 & Environmental Catchment Constraint Mapping",
     description:
       "Screen properties for National Heritage Resources Act (NHRA) Section 34 demolition permit requirements (>60-year building structures), City of Cape Town 1:100-year catchment flood lines, Critical Biodiversity Areas (CBA/ESA), and coastal setback buffers.",
