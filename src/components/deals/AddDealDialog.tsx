@@ -749,8 +749,8 @@ const AddDealDialogInner: React.FC<
           </div>
 
           {/* Statutory Compliance Footer Banner */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-900/60 border border-surface-800 text-[10px] text-surface-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
+          <div className="flex items-center gap-2 p-2 rounded-lg bg-muted/60 border border-border-default text-[10px] text-fg-secondary">
+            <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
             <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>
 

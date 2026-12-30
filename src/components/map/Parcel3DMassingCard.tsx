@@ -174,7 +174,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </p>
           </div>
           <div className="flex flex-col items-end shrink-0">
-            <span className="px-2.5 py-1 rounded-lg bg-surface-900 text-primary-400 font-mono text-sm font-bold shadow-xs">
+            <span className="px-2.5 py-1 rounded-lg bg-primary-fill text-fg-on-primary font-mono text-sm font-bold shadow-xs">
               {baseZoneParams.code}
             </span>
           </div>

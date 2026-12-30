@@ -34,6 +34,9 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional "Include STR Hospitality Appendix" toggle for
+ *     TIER_2_FEASIBILITY dossiers, forwarded to POST /dossier/compile without adding
+ *     any runtime service or PDF engine imports.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -66,6 +69,7 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
@@ -117,6 +121,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   initialProfile = 'TIER_2_FEASIBILITY',
 }) => {
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [includeStrAppendix, setIncludeStrAppendix] = useState<boolean>(false);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -163,7 +168,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
       : null;
   const formattedPlanLabel = subscriptionPlanId
-    ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
+    ? subscriptionPlanId === 'free'
+      ? 'Free Pilot'
+      : subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
     : 'Workspace';
 
   useEffect(() => {
@@ -204,6 +211,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               opportunityScore,
               departuresCount,
               hardBlockers,
+              ...(selectedProfile === 'TIER_2_FEASIBILITY' && includeStrAppendix
+                ? { strHospitality: { enabled: true } }
+                : {}),
             }),
           }
         );
@@ -248,7 +258,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     return () => {
       controller.abort();
     };
-  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
+  }, [isOpen, feature, selectedProfile, includeStrAppendix, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
 
   if (!isOpen) return null;
 
@@ -482,6 +492,27 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             </button>
           </div>
 
+          {selectedProfile === 'TIER_2_FEASIBILITY' && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 min-h-[44px]">
+              <label
+                htmlFor="include-str-appendix-checkbox"
+                className="flex-1 cursor-pointer"
+              >
+                <span className="block text-xs font-semibold text-surface-900">
+                  Include Short-Term Rental (STR) Compliance &amp; Rates Appendix
+                </span>
+                <span className="block text-[11px] text-surface-600">
+                  Appends DMS 2015 hospitality screening, Item 137 parking, and FY2026/27 residential-to-commercial rates delta.
+                </span>
+              </label>
+              <Checkbox
+                id="include-str-appendix-checkbox"
+                checked={includeStrAppendix}
+                onCheckedChange={(checked) => setIncludeStrAppendix(checked === true)}
+              />
+            </div>
+          )}
+
           {isGenerating ? (
             <div className="py-12 text-center space-y-3" role="status" aria-busy="true">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
@@ -511,20 +542,62 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span>Checking 24-hour parcel access status…</span>
                 </div>
               ) : effectiveIsEntitled ? (
-                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
-                    <div>
-                      <span className="font-bold">24-Hour Parcel Access Active</span>
-                      <span className="text-[10px] block text-state-success/80">
-                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
-                      </span>
+                isSubscriptionEntitled && subscriptionPlanId === 'free' ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    data-testid="free-pilot-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">Free Pilot Export Quota Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
+                            ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} Free Pilot exports remaining this monthly cycle`
+                            : 'Free Pilot monthly dossier export quota active'}
+                        </span>
+                      </div>
                     </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      FREE PILOT
+                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
-                    UNLOCKED
-                  </span>
-                </div>
+                ) : isSubscriptionEntitled ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    data-testid="subscription-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">{formattedPlanLabel} Workspace Subscription Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
+                            ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} monthly workspace exports remaining`
+                            : `Included with your ${formattedPlanLabel} workspace plan`}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">24-Hour Parcel Access Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                )
               ) : subscriptionQuotaExhausted ? (
                 <div
                   className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning space-y-2"

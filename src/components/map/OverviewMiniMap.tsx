@@ -30,6 +30,8 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Collapse mini-map on basemap-flyout and viewpoints-3d-flyout
+ *     exclusive-expand events.
  *   - 2026-12-27: Accept `isDarkSurface` to select `World_Dark_Gray_Base` tiles
  *     for dark basemaps as well as dark-intelligence themes, and switched the
  *     coordinate pill to semantic theme tokens (`bg-elevated`, `border-border-default`,
@@ -158,7 +160,14 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const resizeRef = useRef<{ pointerId: number; target: HTMLDivElement | null; startX: number; startY: number; startW: number; startH: number } | null>(null);
 
   useHudExclusiveExpandSubscription((source) => {
-    if (source === 'map-controller' || source === 'fab-menu' || source === 'time-series') {
+    if (
+      source === 'map-controller' ||
+      source === 'fab-menu' ||
+      source === 'time-series' ||
+      source === 'basemap-flyout' ||
+      source === 'viewpoints-3d-flyout' ||
+      source === 'camera-pad-flyout'
+    ) {
       setIsOpen(false);
     }
   });

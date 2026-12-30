@@ -49,6 +49,12 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added "Draft with AI" MPRA Section 49 motivation button backed
+ *     by ValuationAppealService.draftMpraObjectionMotivation with deterministic
+ *     fallback and toast feedback.
+ *   - 2026-12-29: Added explicit historical-schedule notice explaining that appeal
+ *     simulations still use FY2025 band math (R 300,000 exemption) for GV2025 objection
+ *     packet compatibility while /rates models FY2026/27 post-SAPOA uniform factors.
  *   - 2026-12-24: Added URL `erf` query parameter support so ParcelDetailPage's
  *     "Request Valuation Audit" action pre-loads the parcel automatically.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
@@ -78,6 +84,7 @@ import {
   Save,
   FolderOpen,
   AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -190,6 +197,7 @@ export const ValuationAppealsPage: React.FC = () => {
   );
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isDraftingMotivation, setIsDraftingMotivation] = useState(false);
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -385,6 +393,38 @@ export const ValuationAppealsPage: React.FC = () => {
     );
   };
 
+  const handleDraftMotivation = async () => {
+    if (!hasVerifiedRollValuation || !analysis || isDraftingMotivation) return;
+    setIsDraftingMotivation(true);
+    try {
+      const result = await ValuationAppealService.draftMpraObjectionMotivation(analysis, {
+        formType,
+        proposedValuationOverrideZar: effectiveProposedValue,
+        selectedGroundCodes: selectedGrounds,
+        selectedComparables: analysis.comparableEvidence.slice(0, 3),
+      });
+      setMotivationText(result.text);
+      if (result.source === 'gemini') {
+        toast({
+          title: 'Objection Motivation Drafted (Gemini AI)',
+          description: 'Server-mediated MPRA Section 49 draft generated from verified anomaly evidence.',
+        });
+      } else if (result.source === 'fallback') {
+        toast({
+          title: 'Objection Motivation Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based MPRA Section 49 template (AI unavailable or unauthenticated).',
+        });
+      } else {
+        toast({
+          title: 'Objection Motivation Drafted (Fallback)',
+          description: 'Generated using rule-based MPRA Section 49 template.',
+        });
+      }
+    } finally {
+      setIsDraftingMotivation(false);
+    }
+  };
+
   const handleGeneratePacket = async () => {
     if (!analysis || !proposedRates) {
       toast({
@@ -569,6 +609,35 @@ export const ValuationAppealsPage: React.FC = () => {
             </p>
             <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
               City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
+            </p>
+          </div>
+        </div>
+
+        {/* Historical Tariff Schedule Disclosure */}
+        <div
+          role="note"
+          aria-label="Historical FY2025 Rate Schedule Notice"
+          data-testid="appeals-fy2025-schedule-notice"
+          className="mb-6 flex items-start gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-surface-800"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-state-warning" aria-hidden="true" />
+          <div>
+            <p className="font-semibold text-surface-900">
+              Historical FY2025 Band Math Active for GV2025 Objection Packets
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-surface-700">
+              Rate impact simulations on this page intentionally use historical City of Cape Town
+              FY2025 band math (including the R 300,000 residential exemption) to preserve
+              compatibility with existing GV2025 MPRA Section 49 objection packets. To model current
+              FY2026/27 post-SAPOA uniform rating factors (with the R 620,000 residential exemption
+              threshold), use the{' '}
+              <Link
+                to="/rates"
+                className="font-semibold text-primary-700 underline underline-offset-2 hover:text-primary-600 dark:text-primary-300 dark:hover:text-primary-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                FY2026/27 Rates Calculator (/rates)
+              </Link>
+              .
             </p>
           </div>
         </div>
@@ -901,7 +970,15 @@ export const ValuationAppealsPage: React.FC = () => {
                 Proposed Valuation & Rate Impact Simulation
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory rates.
+                Adjust proposed market valuation to simulate City of Cape Town historical FY2025
+                band rates (for FY2026/27 post-SAPOA uniform factors, use{' '}
+                <Link
+                  to="/rates"
+                  className="font-medium text-primary-700 underline underline-offset-2 hover:text-primary-600 dark:text-primary-300 dark:hover:text-primary-200"
+                >
+                  /rates
+                </Link>
+                ).
               </p>
 
               <div className="mt-4 space-y-4">
@@ -1005,15 +1082,30 @@ export const ValuationAppealsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
-                    Objection Motivation Summary
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400">
+                      Objection Motivation Summary
+                    </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleDraftMotivation()}
+                      disabled={!hasVerifiedRollValuation || !analysis || isDraftingMotivation}
+                      aria-busy={isDraftingMotivation}
+                      className="min-h-[36px] text-xs font-semibold gap-1.5"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                      <span>{isDraftingMotivation ? 'Drafting…' : 'Draft with AI'}</span>
+                    </Button>
+                  </div>
                   <textarea
                     id={motivationTextareaId}
-                    rows={3}
+                    rows={6}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
-                    className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    placeholder="Draft or enter MPRA Section 49 objection motivation..."
+                    className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
 
