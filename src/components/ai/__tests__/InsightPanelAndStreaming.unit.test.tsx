@@ -205,7 +205,11 @@ test('InsightPanel cancels stale /api/maps/* calls on parcel switch, reacts to a
     );
   }) as typeof fetch;
 
-  geminiService.streamParcelInsights = ((feature: any, _context: any, options?: any) => {
+  geminiService.streamParcelInsights = ((
+    feature: { id?: string | number },
+    _context: unknown,
+    options?: { provider?: string },
+  ) => {
     streamCalls.push({ parcelId: String(feature.id), provider: options?.provider });
     if (shouldNextStreamFail) {
       shouldNextStreamFail = false;
@@ -218,12 +222,12 @@ test('InsightPanel cancels stale /api/maps/* calls on parcel switch, reacts to a
     id: 'parcel-A',
     erfNumber: '100',
     center: { lat: -33.92, lng: 18.42 },
-  } as any;
+  } as unknown as Parameters<typeof InsightPanel>[0]['feature'];
   const parcelB = {
     id: 'parcel-B',
     erfNumber: '200',
     center: { lat: -33.95, lng: 18.45 },
-  } as any;
+  } as unknown as Parameters<typeof InsightPanel>[0]['feature'];
 
   try {
     // 1. Render Parcel A (requests pending in batch 0)
