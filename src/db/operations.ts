@@ -57,7 +57,7 @@ const SQL_HEALTH_TTL_MS = 30_000;
 // Performs a lightweight SELECT 1 health check (cached) so the app fails fast
 // when SQL_HOST is set but PostgreSQL isn't reachable, rather than on the first
 // query. Returns false when SQL_HOST is unset (Firestore-only mode).
-const isSqlActive = async (): Promise<boolean> => {
+export const isSqlActive = async (): Promise<boolean> => {
   if (!process.env.SQL_HOST) return false;
 
   const now = Date.now();
@@ -77,15 +77,27 @@ const isSqlActive = async (): Promise<boolean> => {
 
 // Phase C (Task 1): verified requester scope for read-side ownership.
 // super_admin sees all rows; everyone else sees only rows stamped with
-// their own uid. Deny-by-default: rows with an empty userUid never match.
+// their own uid (and matching tenantId when tenant-scoped).
+// Deny-by-default: rows with an empty userUid never match.
 export interface RequesterScope {
   uid: string;
   isSuperAdmin: boolean;
+  tenantId?: string;
 }
 
-export function applyRequesterScope<T extends { userUid?: string | null }>(rows: T[], scope: RequesterScope): T[] {
+export function applyRequesterScope<T extends { userUid?: string | null; tenantId?: string | null }>(
+  rows: T[],
+  scope: RequesterScope
+): T[] {
   if (scope.isSuperAdmin) return rows;
-  return rows.filter((row) => (row.userUid || '') === scope.uid);
+  return rows.filter((row) => {
+    const ownerMatches = (row.userUid || '') === scope.uid;
+    if (!ownerMatches) return false;
+    if (scope.tenantId && row.tenantId && row.tenantId !== scope.tenantId) {
+      return false;
+    }
+    return true;
+  });
 }
 
 // 1. Sync Firebase UID and email user to SQL DB
@@ -580,4 +592,482 @@ export async function savePropertyLead(
   }
 
   return { id: docId, firestoreId: docId };
+}
+
+// ============================================================
+// 9. Lexical + Spatial Workspace Search (SQL + Firestore fallback)
+// ============================================================
+
+export type WorkspaceRecordType = 'property_note' | 'field_observation' | 'field_inspection';
+
+export interface WorkspaceSearchParams {
+  query: string;
+  propertyId?: string;
+  center?: [number, number]; // EPSG:4326 [lng, lat]
+  radiusMeters?: number;
+  limit?: number;
+}
+
+export interface WorkspaceRecordHit {
+  id: string;
+  recordType: WorkspaceRecordType;
+  propertyId: string;
+  tenantId: string;
+  userUid: string;
+  title: string;
+  excerpt: string;
+  riskRating?: string | null;
+  observedLandUse?: string | null;
+  buildingCondition?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  distanceMeters?: number | null;
+  score: number;
+  createdAt?: string | null;
+  [extraKey: string]: unknown;
+}
+
+function tokenizeForLexical(text: string): string[] {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length >= 2);
+}
+
+function buildTrigrams(text: string): Set<string> {
+  const norm = `  ${(text || '').toLowerCase().replace(/\s+/g, ' ').trim()} `;
+  const grams = new Set<string>();
+  for (let i = 0; i <= norm.length - 3; i += 1) {
+    grams.add(norm.slice(i, i + 3));
+  }
+  return grams;
+}
+
+function trigramSimilarity(a: string, b: string): number {
+  const ga = buildTrigrams(a);
+  const gb = buildTrigrams(b);
+  if (ga.size === 0 || gb.size === 0) return 0;
+  let intersection = 0;
+  for (const gram of ga) {
+    if (gb.has(gram)) intersection += 1;
+  }
+  const union = ga.size + gb.size - intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+function haversineMeters(a: [number, number], b: [number, number]): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6_371_000;
+  const dLat = toRad(b[1] - a[1]);
+  const dLng = toRad(b[0] - a[0]);
+  const lat1 = toRad(a[1]);
+  const lat2 = toRad(b[1]);
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function scoreFirestoreRecord(
+  query: string,
+  haystack: string,
+  propertyId: string,
+  targetPropertyId?: string
+): number {
+  const tokens = tokenizeForLexical(query);
+  const lowerHaystack = haystack.toLowerCase();
+  let tokenMatches = 0;
+  for (const token of tokens) {
+    if (lowerHaystack.includes(token)) {
+      tokenMatches += 1;
+    }
+  }
+  const tokenScore = tokens.length > 0 ? tokenMatches / tokens.length : 0;
+  const trgmScore = query.trim().length >= 3 ? trigramSimilarity(query, haystack.slice(0, 400)) : 0;
+  const exactPropertyBoost =
+    targetPropertyId && propertyId && propertyId.toLowerCase() === targetPropertyId.toLowerCase()
+      ? 0.5
+      : 0;
+  return Number((tokenScore * 0.7 + trgmScore * 0.3 + exactPropertyBoost).toFixed(4));
+}
+
+function parseOptionalCoord(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Searches tenant-scoped workspace records (`property_notes`,
+ * `field_observations`, `field_inspections`) using PostgreSQL `tsvector` +
+ * `pg_trgm` + optional PostGIS `ST_DWithin` when SQL is active, and degrades
+ * cleanly to Firestore keyword + trigram + Haversine matching when SQL is
+ * inactive. Enforces strict `tenantId` isolation and `RequesterScope` on
+ * every returned row.
+ */
+export async function searchWorkspaceRecords(
+  params: WorkspaceSearchParams,
+  firestoreDb: any,
+  scope: RequesterScope
+): Promise<{ records: WorkspaceRecordHit[]; backend: 'postgres' | 'firestore-fallback' }> {
+  const safeLimit = Math.min(Math.max(1, Math.floor(params.limit ?? 8)), 25);
+  const queryText = (params.query || '').trim().slice(0, 500);
+  const targetPropertyId = params.propertyId?.trim() || undefined;
+  const tenantId = scope.tenantId?.trim() || '';
+
+  // Deny-by-default: non-super-admin without a verified uid cannot search.
+  if (!scope.isSuperAdmin && !scope.uid) {
+    return { records: [], backend: 'firestore-fallback' };
+  }
+
+  const hasCenter =
+    Array.isArray(params.center) &&
+    params.center.length === 2 &&
+    Number.isFinite(params.center[0]) &&
+    Number.isFinite(params.center[1]) &&
+    !(Math.abs(params.center[0]) < 0.001 && Math.abs(params.center[1]) < 0.001);
+  const radiusMeters =
+    hasCenter && typeof params.radiusMeters === 'number' && params.radiusMeters > 0
+      ? Math.min(params.radiusMeters, 50_000)
+      : undefined;
+
+  if (await isSqlActive()) {
+    try {
+      const hits = await sqlDb.transaction(async (tx) => {
+        // Defense-in-depth RLS session binding
+        if (tenantId) {
+          await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
+        }
+
+        const results: WorkspaceRecordHit[] = [];
+
+        // 1. property_notes (lexical tsvector)
+        const noteRows = await tx.execute(sql`
+          SELECT
+            pn.id::text AS id,
+            pn.property_id AS "propertyId",
+            pn.tenant_id AS "tenantId",
+            u.uid AS "userUid",
+            pn.title AS title,
+            pn.content AS excerpt,
+            pn.created_at AS "createdAt",
+            (
+              CASE
+                WHEN ${queryText} <> '' THEN
+                  coalesce(ts_rank_cd(
+                    setweight(to_tsvector('english', coalesce(pn.title, '')), 'A') ||
+                    setweight(to_tsvector('english', coalesce(pn.property_id, '')), 'B') ||
+                    setweight(to_tsvector('english', coalesce(pn.content, '')), 'C'),
+                    websearch_to_tsquery('english', ${queryText})
+                  ), 0)
+                ELSE 0
+              END
+              + CASE WHEN ${targetPropertyId ?? ''} <> '' AND lower(pn.property_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
+            )::double precision AS score
+          FROM public.property_notes pn
+          INNER JOIN public.users u ON u.id = pn.user_id
+          WHERE pn.is_archived = false
+            AND (${scope.isSuperAdmin} OR pn.tenant_id = ${tenantId})
+            AND (${targetPropertyId ?? ''} = '' OR lower(pn.property_id) = lower(${targetPropertyId ?? ''}))
+            AND (
+              ${queryText} = ''
+              OR (
+                setweight(to_tsvector('english', coalesce(pn.title, '')), 'A') ||
+                setweight(to_tsvector('english', coalesce(pn.property_id, '')), 'B') ||
+                setweight(to_tsvector('english', coalesce(pn.content, '')), 'C')
+              ) @@ websearch_to_tsquery('english', ${queryText})
+              OR (${targetPropertyId ?? ''} <> '' AND lower(pn.property_id) = lower(${targetPropertyId ?? ''}))
+            )
+          ORDER BY score DESC, pn.created_at DESC
+          LIMIT ${safeLimit}
+        `);
+
+        for (const row of (noteRows.rows ?? []) as Array<Record<string, unknown>>) {
+          results.push({
+            id: String(row.id ?? ''),
+            recordType: 'property_note',
+            propertyId: String(row.propertyId ?? ''),
+            tenantId: String(row.tenantId ?? ''),
+            userUid: String(row.userUid ?? ''),
+            title: String(row.title ?? 'Parcel Note'),
+            excerpt: String(row.excerpt ?? ''),
+            score: Number(row.score ?? 0),
+            createdAt: row.createdAt ? String(row.createdAt) : null,
+          });
+        }
+
+        // 2. field_observations (lexical + optional PostGIS ST_DWithin)
+        const obsRows = await tx.execute(sql`
+          SELECT
+            fo.id::text AS id,
+            fo.property_id AS "propertyId",
+            fo.tenant_id AS "tenantId",
+            u.uid AS "userUid",
+            fo.observation_text AS excerpt,
+            fo.risk_rating AS "riskRating",
+            fo.lat AS lat,
+            fo.lng AS lng,
+            fo.created_at AS "createdAt",
+            (
+              CASE
+                WHEN ${queryText} <> '' THEN
+                  coalesce(ts_rank_cd(
+                    setweight(to_tsvector('english', coalesce(fo.property_id, '') || ' ' || coalesce(fo.risk_rating, '')), 'A') ||
+                    setweight(to_tsvector('english', coalesce(fo.observation_text, '')), 'B'),
+                    websearch_to_tsquery('english', ${queryText})
+                  ), 0)
+                ELSE 0
+              END
+              + CASE WHEN ${targetPropertyId ?? ''} <> '' AND lower(fo.property_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
+            )::double precision AS score,
+            CASE
+              WHEN ${hasCenter} AND fo.lat ~ '^-?[0-9]+(\\.[0-9]+)?$' AND fo.lng ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN
+                ST_Distance(
+                  ST_SetSRID(ST_MakePoint(fo.lng::double precision, fo.lat::double precision), 4326)::geography,
+                  ST_SetSRID(ST_MakePoint(${hasCenter ? params.center![0] : 0}, ${hasCenter ? params.center![1] : 0}), 4326)::geography
+                )
+              ELSE NULL
+            END AS "distanceMeters"
+          FROM public.field_observations fo
+          INNER JOIN public.users u ON u.id = fo.user_id
+          WHERE (${scope.isSuperAdmin} OR fo.tenant_id = ${tenantId})
+            AND (${targetPropertyId ?? ''} = '' OR lower(fo.property_id) = lower(${targetPropertyId ?? ''}))
+            AND (
+              NOT ${Boolean(hasCenter && radiusMeters)}
+              OR (
+                fo.lat ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                AND fo.lng ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                AND ST_DWithin(
+                  ST_SetSRID(ST_MakePoint(fo.lng::double precision, fo.lat::double precision), 4326)::geography,
+                  ST_SetSRID(ST_MakePoint(${hasCenter ? params.center![0] : 0}, ${hasCenter ? params.center![1] : 0}), 4326)::geography,
+                  ${radiusMeters ?? 0}
+                )
+              )
+            )
+            AND (
+              ${queryText} = ''
+              OR (
+                setweight(to_tsvector('english', coalesce(fo.property_id, '') || ' ' || coalesce(fo.risk_rating, '')), 'A') ||
+                setweight(to_tsvector('english', coalesce(fo.observation_text, '')), 'B')
+              ) @@ websearch_to_tsquery('english', ${queryText})
+              OR (${targetPropertyId ?? ''} <> '' AND lower(fo.property_id) = lower(${targetPropertyId ?? ''}))
+              OR ${Boolean(hasCenter && radiusMeters)}
+            )
+          ORDER BY score DESC, fo.created_at DESC
+          LIMIT ${safeLimit}
+        `);
+
+        for (const row of (obsRows.rows ?? []) as Array<Record<string, unknown>>) {
+          results.push({
+            id: String(row.id ?? ''),
+            recordType: 'field_observation',
+            propertyId: String(row.propertyId ?? ''),
+            tenantId: String(row.tenantId ?? ''),
+            userUid: String(row.userUid ?? ''),
+            title: `Field Observation (Risk: ${String(row.riskRating ?? 'unspecified')})`,
+            excerpt: String(row.excerpt ?? ''),
+            riskRating: row.riskRating ? String(row.riskRating) : null,
+            lat: parseOptionalCoord(row.lat),
+            lng: parseOptionalCoord(row.lng),
+            distanceMeters: row.distanceMeters != null ? Number(row.distanceMeters) : null,
+            score: Number(row.score ?? 0),
+            createdAt: row.createdAt ? String(row.createdAt) : null,
+          });
+        }
+
+        // 3. field_inspections (lexical + optional PostGIS ST_DWithin)
+        const inspRows = await tx.execute(sql`
+          SELECT
+            fi.id AS id,
+            fi.parcel_id AS "propertyId",
+            fi.tenant_id AS "tenantId",
+            fi.surveyor_user_id AS "userUid",
+            fi.observed_land_use AS "observedLandUse",
+            fi.building_condition AS "buildingCondition",
+            coalesce(fi.notes, fi.qa_notes, fi.observed_land_use, fi.access_status) AS excerpt,
+            fi.lat AS lat,
+            fi.lng AS lng,
+            fi.created_at AS "createdAt",
+            (
+              CASE
+                WHEN ${queryText} <> '' THEN
+                  coalesce(ts_rank_cd(
+                    setweight(to_tsvector('english', coalesce(fi.parcel_id, '') || ' ' || coalesce(fi.observed_land_use, '')), 'A') ||
+                    setweight(to_tsvector('english', coalesce(fi.building_condition, '') || ' ' || coalesce(fi.access_status, '')), 'B') ||
+                    setweight(to_tsvector('english', coalesce(fi.notes, '') || ' ' || coalesce(fi.qa_notes, '')), 'C'),
+                    websearch_to_tsquery('english', ${queryText})
+                  ), 0)
+                ELSE 0
+              END
+              + CASE WHEN ${targetPropertyId ?? ''} <> '' AND lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
+            )::double precision AS score,
+            CASE
+              WHEN ${hasCenter} AND fi.lat ~ '^-?[0-9]+(\\.[0-9]+)?$' AND fi.lng ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN
+                ST_Distance(
+                  ST_SetSRID(ST_MakePoint(fi.lng::double precision, fi.lat::double precision), 4326)::geography,
+                  ST_SetSRID(ST_MakePoint(${hasCenter ? params.center![0] : 0}, ${hasCenter ? params.center![1] : 0}), 4326)::geography
+                )
+              ELSE NULL
+            END AS "distanceMeters"
+          FROM public.field_inspections fi
+          WHERE (${scope.isSuperAdmin} OR fi.tenant_id = ${tenantId})
+            AND (${targetPropertyId ?? ''} = '' OR lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}))
+            AND (
+              NOT ${Boolean(hasCenter && radiusMeters)}
+              OR (
+                fi.lat ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                AND fi.lng ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                AND ST_DWithin(
+                  ST_SetSRID(ST_MakePoint(fi.lng::double precision, fi.lat::double precision), 4326)::geography,
+                  ST_SetSRID(ST_MakePoint(${hasCenter ? params.center![0] : 0}, ${hasCenter ? params.center![1] : 0}), 4326)::geography,
+                  ${radiusMeters ?? 0}
+                )
+              )
+            )
+            AND (
+              ${queryText} = ''
+              OR (
+                setweight(to_tsvector('english', coalesce(fi.parcel_id, '') || ' ' || coalesce(fi.observed_land_use, '')), 'A') ||
+                setweight(to_tsvector('english', coalesce(fi.building_condition, '') || ' ' || coalesce(fi.access_status, '')), 'B') ||
+                setweight(to_tsvector('english', coalesce(fi.notes, '') || ' ' || coalesce(fi.qa_notes, '')), 'C')
+              ) @@ websearch_to_tsquery('english', ${queryText})
+              OR (${targetPropertyId ?? ''} <> '' AND lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}))
+              OR ${Boolean(hasCenter && radiusMeters)}
+            )
+          ORDER BY score DESC, fi.created_at DESC
+          LIMIT ${safeLimit}
+        `);
+
+        for (const row of (inspRows.rows ?? []) as Array<Record<string, unknown>>) {
+          results.push({
+            id: String(row.id ?? ''),
+            recordType: 'field_inspection',
+            propertyId: String(row.propertyId ?? ''),
+            tenantId: String(row.tenantId ?? ''),
+            userUid: String(row.userUid ?? ''),
+            title: `Field Inspection (${String(row.observedLandUse ?? row.buildingCondition ?? 'site record')})`,
+            excerpt: String(row.excerpt ?? ''),
+            observedLandUse: row.observedLandUse ? String(row.observedLandUse) : null,
+            buildingCondition: row.buildingCondition ? String(row.buildingCondition) : null,
+            lat: parseOptionalCoord(row.lat),
+            lng: parseOptionalCoord(row.lng),
+            distanceMeters: row.distanceMeters != null ? Number(row.distanceMeters) : null,
+            score: Number(row.score ?? 0),
+            createdAt: row.createdAt ? String(row.createdAt) : null,
+          });
+        }
+
+        return applyRequesterScope(results, scope)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, safeLimit);
+      });
+
+      return { records: hits, backend: 'postgres' };
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Workspace lexical search failed in SQL, falling back to Firestore:', sqlErr);
+    }
+  }
+
+  // Firestore fallback when SQL is inactive or unreachable
+  if (!firestoreDb || typeof firestoreDb.collection !== 'function') {
+    return { records: [], backend: 'firestore-fallback' };
+  }
+
+  const collected: WorkspaceRecordHit[] = [];
+
+  const fetchCollection = async (
+    collectionName: string,
+    recordType: WorkspaceRecordType,
+    propertyField: string
+  ) => {
+    try {
+      let ref: any = firestoreDb.collection(collectionName);
+      if (targetPropertyId) {
+        ref = ref.where(propertyField, '==', targetPropertyId);
+      } else if (!scope.isSuperAdmin && tenantId) {
+        ref = ref.where('tenantId', '==', tenantId);
+      }
+      const snapshot = await ref.get();
+      snapshot.forEach((doc: any) => {
+        const data = (typeof doc.data === 'function' ? doc.data() : doc) || {};
+        if (recordType === 'property_note' && data.isArchived) return;
+
+        const rowTenant = String(data.tenantId ?? '');
+        if (!scope.isSuperAdmin && tenantId && rowTenant && rowTenant !== tenantId) {
+          return;
+        }
+
+        const propId = String(data[propertyField] ?? data.propertyId ?? data.parcelId ?? '');
+        const userUid = String(data.userUid ?? data.ownerUid ?? data.surveyorUserId ?? '');
+        const title =
+          recordType === 'property_note'
+            ? String(data.title ?? 'Parcel Note')
+            : recordType === 'field_observation'
+              ? `Field Observation (Risk: ${String(data.riskRating ?? 'unspecified')})`
+              : `Field Inspection (${String(data.observedLandUse ?? data.buildingCondition ?? 'site record')})`;
+        const excerpt =
+          recordType === 'property_note'
+            ? String(data.content ?? '')
+            : recordType === 'field_observation'
+              ? String(data.observationText ?? '')
+              : String(data.notes ?? data.qaNotes ?? data.observedLandUse ?? data.accessStatus ?? '');
+
+        const lat = parseOptionalCoord(data.lat);
+        const lng = parseOptionalCoord(data.lng);
+        let distanceMeters: number | null = null;
+        if (hasCenter && radiusMeters !== undefined) {
+          if (lat === null || lng === null) {
+            if (!targetPropertyId || propId.toLowerCase() !== targetPropertyId.toLowerCase()) {
+              return;
+            }
+          } else {
+            distanceMeters = haversineMeters(params.center!, [lng, lat]);
+            if (distanceMeters > radiusMeters) {
+              return;
+            }
+          }
+        }
+
+        const haystack = `${propId} ${title} ${excerpt} ${data.observedLandUse ?? ''} ${data.riskRating ?? ''}`;
+        const score = scoreFirestoreRecord(queryText, haystack, propId, targetPropertyId);
+        if (queryText.length > 0 && score <= 0 && (!targetPropertyId || propId.toLowerCase() !== targetPropertyId.toLowerCase())) {
+          return;
+        }
+
+        collected.push({
+          ...data,
+          id: String(doc.id ?? data.id ?? ''),
+          recordType,
+          propertyId: propId,
+          tenantId: rowTenant,
+          userUid,
+          title,
+          excerpt,
+          riskRating: data.riskRating ?? null,
+          observedLandUse: data.observedLandUse ?? null,
+          buildingCondition: data.buildingCondition ?? null,
+          lat,
+          lng,
+          distanceMeters,
+          score,
+          createdAt: data.createdAt ? String(data.createdAt) : null,
+        });
+      });
+    } catch (fsErr) {
+      console.error(`[DB-FS-ERROR] Firestore fallback failed for ${collectionName}:`, fsErr);
+    }
+  };
+
+  await Promise.all([
+    fetchCollection('property_notes', 'property_note', 'propertyId'),
+    fetchCollection('field_observations', 'field_observation', 'propertyId'),
+    fetchCollection('field_inspections', 'field_inspection', 'parcelId'),
+  ]);
+
+  const scoped = applyRequesterScope(collected, scope)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, safeLimit);
+
+  return { records: scoped, backend: 'firestore-fallback' };
 }
