@@ -172,3 +172,113 @@ describe('InviteEmailService webhook URL validation', () => {
     assert.deepEqual(calls, ['http://127.0.0.1:4555/webhook']);
   });
 });
+
+describe('InviteEmailService.sendPasswordResetEmail', () => {
+  const RESET_PAYLOAD = {
+    toEmail: 'analyst@example.invalid',
+    resetLink: 'https://capewise.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=SECRET_OOB',
+    targetUid: 'uid-analyst-1',
+    tenantId: 'tenant-alpha',
+    requestedByEmail: 'admin@example.invalid',
+    kind: 'password_reset' as const,
+  };
+
+  it('dispatches via Resend and omits raw resetLink from Firestore /mail outbox metadata', async () => {
+    const fetchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const outboxWrites: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const fakeDb = {
+      collection: () => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            outboxWrites.push({ id, data });
+          },
+        }),
+      }),
+    };
+
+    const svc = new InviteEmailService({
+      db: fakeDb,
+      env: { RESEND_API_KEY: 're_test_key' },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        fetchCalls.push({
+          url: String(url),
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        });
+        return new Response(JSON.stringify({ id: 'msg_1' }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const result = await svc.sendPasswordResetEmail(RESET_PAYLOAD);
+    assert.equal(result.dispatched, true);
+    assert.equal(result.channel, 'resend');
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(fetchCalls[0].url, 'https://api.resend.com/emails');
+    assert.deepEqual(fetchCalls[0].body.to, ['analyst@example.invalid']);
+
+    assert.equal(outboxWrites.length, 1);
+    const metadata = outboxWrites[0].data.metadata as Record<string, unknown>;
+    assert.equal(metadata.type, 'password_reset');
+    assert.equal(metadata.channel, 'resend');
+    assert.equal(metadata.resetLink, undefined);
+    assert.equal(metadata.inviteLink, undefined);
+    assert.equal(outboxWrites[0].data.message, undefined);
+    assert.ok(!JSON.stringify(outboxWrites[0].data).includes('SECRET_OOB'));
+  });
+
+  it('queues message in Firestore /mail when no external provider is configured and omits raw link from metadata', async () => {
+    const outboxWrites: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const fakeDb = {
+      collection: () => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            outboxWrites.push({ id, data });
+          },
+        }),
+      }),
+    };
+
+    const svc = new InviteEmailService({
+      db: fakeDb,
+      env: {},
+    });
+
+    const result = await svc.sendPasswordResetEmail({
+      ...RESET_PAYLOAD,
+      kind: 'admin_invite',
+      role: 'standard_user',
+      displayName: 'New Analyst',
+    });
+    assert.equal(result.dispatched, true);
+    assert.equal(result.channel, 'firestore_mail_queue');
+    assert.equal(outboxWrites.length, 1);
+    const metadata = outboxWrites[0].data.metadata as Record<string, unknown>;
+    assert.equal(metadata.type, 'admin_invite_setup');
+    assert.equal(metadata.resetLink, undefined);
+    assert.equal(metadata.inviteLink, undefined);
+    assert.ok(!JSON.stringify(metadata).includes('SECRET_OOB'));
+    assert.ok(outboxWrites[0].data.message, 'Firestore mail queue must include message for Trigger Email');
+  });
+
+  it('fails closed when no delivery channel is configured and never leaks resetLink in upstream errors', async () => {
+    const noChannelSvc = new InviteEmailService({ db: null, env: {} });
+    await assert.rejects(
+      () => noChannelSvc.sendPasswordResetEmail(RESET_PAYLOAD),
+      /No out-of-band email delivery channel is configured/
+    );
+
+    const failingResendSvc = new InviteEmailService({
+      db: null,
+      env: { RESEND_API_KEY: 're_test_key' },
+      fetchImpl: (async () =>
+        new Response(`upstream echo ${RESET_PAYLOAD.resetLink}`, { status: 502 })) as typeof fetch,
+    });
+    await assert.rejects(
+      () => failingResendSvc.sendPasswordResetEmail(RESET_PAYLOAD),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.ok(!err.message.includes('SECRET_OOB'), 'thrown error must never include raw resetLink');
+        return true;
+      }
+    );
+  });
+});

@@ -437,8 +437,14 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       createImpersonateHandler,
       createStopImpersonationHandler,
       createForcePasswordResetHandler,
+      createAdminInviteHandler,
     } = await import('../src/server/routes/adminTargetHandlers');
     const { validateViewAsSessionRecord } = await import('../src/server/viewAsSession');
+    const { AuditLogService, InMemoryAuditLogStore } = await import(
+      '../src/services/audit/AuditLogService'
+    );
+    const rateLimitModule = await import('express-rate-limit');
+    const rateLimit = rateLimitModule.default;
 
     const users: Record<
       string,
@@ -487,12 +493,19 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     };
 
     const sessions = new Map<string, any>();
+    const auditStore = new InMemoryAuditLogStore();
+    const auditService = new AuditLogService(auditStore, 'test-security-regression-salt-2026');
     const sideEffects = {
       impersonationLogs: [] as any[],
       auditEvents: [] as any[],
       revokedUids: [] as string[],
       resetLinks: [] as string[],
+      dispatchedResetEmails: [] as Array<{ toEmail: string; resetLink: string; targetUid: string }>,
+      createdUsers: [] as Array<{ uid: string; email: string }>,
+      dispatchedInviteEmails: [] as Array<{ toEmail: string; resetLink: string; targetUid: string }>,
     };
+    let failResetDispatch = false;
+    let failInviteDispatch = false;
 
     const authDeps = {
       verifyToken: async (token: string) => {
@@ -573,10 +586,106 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
         sideEffects.revokedUids.push(uid);
       },
       generatePasswordResetLink: async (email) => {
-        const link = `https://example.test/reset?email=${encodeURIComponent(email)}`;
+        const link = `https://example.test/reset?email=${encodeURIComponent(email)}&oobCode=SECRET_RESET_TOKEN`;
         sideEffects.resetLinks.push(link);
         return link;
       },
+      sendPasswordResetEmail: async (payload) => {
+        if (failResetDispatch) {
+          throw new Error(`SMTP upstream failure while sending ${payload.resetLink}`);
+        }
+        sideEffects.dispatchedResetEmails.push({
+          toEmail: payload.toEmail,
+          resetLink: payload.resetLink,
+          targetUid: payload.targetUid,
+        });
+        return {
+          dispatched: true,
+          channel: 'resend',
+          outboxId: `password_reset_${payload.targetUid}`,
+        };
+      },
+      logAuditEvent: async (entry) => {
+        await auditService.logEvent({
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            justification: entry.justification,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        });
+      },
+    });
+
+    const adminInviteHandler = createAdminInviteHandler({
+      isInitialized: () => true,
+      createUser: async ({ email }) => {
+        const uid = `invited-${sideEffects.createdUsers.length + 1}`;
+        sideEffects.createdUsers.push({ uid, email });
+        return { uid };
+      },
+      setCustomUserClaims: async () => {},
+      recordInvite: async () => {},
+      recordTenantUser: async () => {},
+      generatePasswordResetLink: async (email) =>
+        `https://example.test/invite-setup?email=${encodeURIComponent(email)}&oobCode=SECRET_INVITE_TOKEN`,
+      sendInviteSetupEmail: async (payload) => {
+        if (failInviteDispatch) {
+          throw new Error(`Webhook error echoing ${payload.resetLink}`);
+        }
+        sideEffects.dispatchedInviteEmails.push({
+          toEmail: payload.toEmail,
+          resetLink: payload.resetLink,
+          targetUid: payload.targetUid,
+        });
+        return {
+          dispatched: true,
+          channel: 'webhook',
+          outboxId: `admin_invite_${payload.targetUid}`,
+        };
+      },
+      logAuditEvent: async (entry) => {
+        await auditService.logEvent({
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid ?? undefined,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            requestedRole: entry.requestedRole,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        });
+      },
+    });
+
+    const testInviteLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 5,
+      message: { success: false, error: 'Too many admin write requests, try again later.', code: 'RATE_LIMITED' },
     });
 
     const app = express();
@@ -589,6 +698,12 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       '/api/admin/force-password-reset',
       createRequireRole(['tenant_admin', 'owner'], authDeps),
       forceResetHandler
+    );
+    app.post(
+      '/api/admin/invite',
+      createRequireRole(['tenant_admin', 'owner'], authDeps),
+      testInviteLimiter,
+      adminInviteHandler
     );
 
     const server = http.createServer(app);
@@ -615,12 +730,26 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     };
 
     try {
-      // 0. Missing justification returns 400 with zero side effects
+      // 0. Missing or oversized justification returns 400 with zero side effects
       const noJust = await postJson('/api/impersonate', 'tenant-admin-1', {
         targetUid: 'standard-user-1',
       });
       assert.equal(noJust.status, 400);
       assert.equal(noJust.body.code, 'JUSTIFICATION_REQUIRED');
+
+      const noJustReset = await postJson('/api/admin/force-password-reset', 'tenant-admin-1', {
+        uid: 'standard-user-1',
+      });
+      assert.equal(noJustReset.status, 400);
+      assert.equal(noJustReset.body.code, 'JUSTIFICATION_REQUIRED');
+      assert.equal(noJustReset.body.resetLink, undefined);
+
+      const longJustReset = await postJson('/api/admin/force-password-reset', 'tenant-admin-1', {
+        uid: 'standard-user-1',
+        justification: 'x'.repeat(501),
+      });
+      assert.equal(longJustReset.status, 400);
+      assert.equal(longJustReset.body.code, 'JUSTIFICATION_TOO_LONG');
 
       // 1. tenant_admin and owner targeting same-tenant super_admin variants -> 403 on all 3 routes
       for (const caller of ['tenant-admin-1', 'owner-1']) {
@@ -637,22 +766,40 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
           });
           assert.equal(imp2.status, 403, `${caller} -> ${target} on /api/auth/impersonate must be 403`);
 
-          const rst = await postJson('/api/admin/force-password-reset', caller, { uid: target });
+          const rst = await postJson('/api/admin/force-password-reset', caller, {
+            uid: target,
+            justification: 'SUP-100: security check',
+          });
           assert.equal(rst.status, 403, `${caller} -> ${target} on /api/admin/force-password-reset must be 403`);
+          assert.equal(rst.body.resetLink, undefined);
         }
       }
 
       // 2. Null-tenant caller targeting null-tenant super_admin -> 403
       const nullReset = await postJson('/api/admin/force-password-reset', 'null-tenant-admin', {
         uid: 'null-super-1',
+        justification: 'SUP-101: null-tenant attempt',
       });
       assert.equal(nullReset.status, 403);
+      assert.equal(nullReset.body.resetLink, undefined);
 
       // Verify zero side effects occurred during all denied requests
       assert.equal(sideEffects.impersonationLogs.length, 0);
       assert.equal(sessions.size, 0);
       assert.equal(sideEffects.revokedUids.length, 0);
       assert.equal(sideEffects.resetLinks.length, 0);
+      assert.equal(sideEffects.dispatchedResetEmails.length, 0);
+
+      // Every denied force-password-reset call must have recorded an audit entry
+      const deniedResetAudits = await auditStore.queryEntries({
+        action: 'auth.password_reset_forced',
+        outcome: 'denied',
+      });
+      assert.equal(deniedResetAudits.length, 7, 'all 7 denied force-password-reset attempts must be audited');
+      for (const entry of deniedResetAudits) {
+        assert.ok(entry.actor.ipHash && entry.actor.ipHash !== '127.0.0.1', 'audit entry must store salted IP hash');
+        assert.equal(entry.metadata?.deliveryChannel, null);
+      }
 
       // 3. Same-tenant standard_user targets succeed for tenant_admin and owner with View-As token (no customToken)
       for (const caller of ['tenant-admin-1', 'owner-1']) {
@@ -695,15 +842,47 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
         assert.equal(imp2.status, 200);
         assert.equal(imp2.body.customToken, undefined);
 
+        const dispatchBefore = sideEffects.dispatchedResetEmails.length;
         const rst = await postJson('/api/admin/force-password-reset', caller, {
           uid: 'standard-user-1',
+          justification: 'SUP-203: user locked out after device loss',
         });
         assert.equal(rst.status, 200);
         assert.equal(rst.body.success, true);
-        assert.ok(typeof rst.body.resetLink === 'string');
+        assert.equal(rst.body.resetLink, undefined, 'force-password-reset must never return resetLink inline');
+        assert.equal(rst.body.emailDispatched, true);
+        assert.equal(rst.body.deliveryChannel, 'resend');
+        assert.equal(typeof rst.body.message, 'string');
+        assert.equal(
+          sideEffects.dispatchedResetEmails.length,
+          dispatchBefore + 1,
+          'out-of-band email dispatcher must be invoked'
+        );
+        assert.equal(
+          sideEffects.dispatchedResetEmails[dispatchBefore].toEmail,
+          'user@shared.test',
+          'out-of-band reset email must be sent to target email'
+        );
       }
 
-      // 4. super_admin caller continues to succeed against any target
+      // Verify success audit entries for force-password-reset mask email, hash IP, and omit raw resetLink
+      const successResetAudits = await auditStore.queryEntries({
+        action: 'auth.password_reset_forced',
+        outcome: 'success',
+      });
+      assert.equal(successResetAudits.length, 2);
+      for (const entry of successResetAudits) {
+        assert.equal(entry.tenantId, 'tenant_shared');
+        assert.equal(entry.metadata?.targetUid, 'standard-user-1');
+        assert.equal(entry.metadata?.targetEmail, 'u***@shared.test');
+        assert.equal(entry.metadata?.deliveryChannel, 'resend');
+        assert.ok(
+          !JSON.stringify(entry).includes('SECRET_RESET_TOKEN'),
+          'audit log entry must never contain raw resetLink'
+        );
+      }
+
+      // 4. super_admin caller continues to succeed against any target without inline resetLink
       const superImp = await postJson('/api/impersonate', 'super-admin-1', {
         targetUid: 'null-super-1',
         justification: 'SUP-300: platform verification',
@@ -714,20 +893,141 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
 
       const superRst = await postJson('/api/admin/force-password-reset', 'super-admin-1', {
         uid: 'null-super-1',
+        justification: 'SUP-301: platform admin key rotation',
       });
       assert.equal(superRst.status, 200);
+      assert.equal(superRst.body.resetLink, undefined);
+      assert.equal(superRst.body.emailDispatched, true);
+
+      // 5. Email dispatch failure on /api/admin/force-password-reset returns 500 without leaking resetLink
+      failResetDispatch = true;
+      const failedReset = await postJson('/api/admin/force-password-reset', 'tenant-admin-1', {
+        uid: 'standard-user-1',
+        justification: 'SUP-302: dispatch failure test',
+      });
+      failResetDispatch = false;
+      assert.equal(failedReset.status, 500);
+      assert.equal(failedReset.body.resetLink, undefined);
+      assert.ok(
+        !JSON.stringify(failedReset.body).includes('SECRET_RESET_TOKEN'),
+        'error response must never leak raw resetLink'
+      );
+
+      // 6. POST /api/admin/invite enforces tenant/role checks, dispatches out-of-band, audits, and rate limits
+      const crossTenantInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'newbie@other.test',
+        displayName: 'Other User',
+        role: 'standard_user',
+        tenantId: 'tenant_other',
+      });
+      assert.equal(crossTenantInvite.status, 403);
+      assert.equal(crossTenantInvite.body.inviteLink, undefined);
+
+      const escalateInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'escalate@shared.test',
+        displayName: 'Escalate User',
+        role: 'super_admin',
+        tenantId: 'tenant_shared',
+      });
+      assert.equal(escalateInvite.status, 403);
+      assert.equal(escalateInvite.body.inviteLink, undefined);
+
+      const okInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'newmember@shared.test',
+        displayName: 'New Member',
+        role: 'standard_user',
+        tenantId: 'tenant_shared',
+      });
+      assert.equal(okInvite.status, 200);
+      assert.equal(okInvite.body.success, true);
+      assert.equal(okInvite.body.inviteLink, undefined, '/api/admin/invite must never return inviteLink inline');
+      assert.equal(okInvite.body.emailDispatched, true);
+      assert.equal(okInvite.body.deliveryChannel, 'webhook');
+      assert.equal(sideEffects.dispatchedInviteEmails.length, 1);
+      assert.equal(sideEffects.dispatchedInviteEmails[0].toEmail, 'newmember@shared.test');
+
+      const inviteSuccessAudits = await auditStore.queryEntries({
+        action: 'admin.user.invited',
+        outcome: 'success',
+      });
+      assert.equal(inviteSuccessAudits.length, 1);
+      assert.equal(inviteSuccessAudits[0].metadata?.targetEmail, 'n***@shared.test');
+      assert.equal(inviteSuccessAudits[0].metadata?.deliveryChannel, 'webhook');
+      assert.ok(
+        !JSON.stringify(inviteSuccessAudits[0]).includes('SECRET_INVITE_TOKEN'),
+        'invite audit log entry must never contain raw inviteLink'
+      );
+
+      const inviteDeniedAudits = await auditStore.queryEntries({
+        action: 'admin.user.invited',
+        outcome: 'denied',
+      });
+      assert.equal(inviteDeniedAudits.length, 2, 'cross-tenant and role-escalation invites must be audited');
+
+      // Email dispatch failure on /api/admin/invite returns 500 without leaking inviteLink
+      failInviteDispatch = true;
+      const failedInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'failmember@shared.test',
+        displayName: 'Fail Member',
+        role: 'standard_user',
+        tenantId: 'tenant_shared',
+      });
+      failInviteDispatch = false;
+      assert.equal(failedInvite.status, 500);
+      assert.equal(failedInvite.body.inviteLink, undefined);
+      assert.ok(
+        !JSON.stringify(failedInvite.body).includes('SECRET_INVITE_TOKEN'),
+        'invite error response must never leak raw inviteLink'
+      );
+
+      // Rate limiter enforces 429 after max requests
+      await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'fifth@shared.test',
+        role: 'standard_user',
+        tenantId: 'tenant_shared',
+      });
+      const rateLimitedInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'sixth@shared.test',
+        role: 'standard_user',
+        tenantId: 'tenant_shared',
+      });
+      assert.equal(rateLimitedInvite.status, 429);
+      assert.equal(rateLimitedInvite.body.code, 'RATE_LIMITED');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 
-  it('server.ts wires impersonateHandler, stopImpersonationHandler, and force-password-reset through adminTargetHandlers with zero custom-token minting', () => {
+  it('server.ts wires impersonateHandler, stopImpersonationHandler, force-password-reset, and /api/admin/invite with out-of-band delivery, audit logging, and adminWriteLimiter', () => {
     const src = readRepoFile('server.ts');
     assert.match(src, /createImpersonateHandler/);
     assert.match(src, /createStopImpersonationHandler/);
     assert.match(src, /createForcePasswordResetHandler/);
+    assert.match(src, /createAdminInviteHandler/);
     assert.match(src, /createViewAsSessionValidator/);
     assert.match(src, /\/api\/view-as\/tenant-dashboard/);
+    assert.match(
+      src,
+      /app\.post\(\s*'\/api\/admin\/invite'\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,\s*adminWriteLimiter/,
+      'POST /api/admin/invite must mount adminWriteLimiter'
+    );
+    assert.match(
+      src,
+      /app\.post\(\s*'\/api\/admin\/force-password-reset'\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,\s*adminWriteLimiter/,
+      'POST /api/admin/force-password-reset must mount adminWriteLimiter'
+    );
+    const handlersSrc = readRepoFile('src/server/routes/adminTargetHandlers.ts');
+    assert.ok(
+      !/res\.json\(\s*\{[^}]*\b(?:inviteLink|resetLink)\b/.test(handlersSrc),
+      'adminTargetHandlers.ts must not return raw inviteLink or resetLink in JSON responses'
+    );
+    const inviteIdx = src.indexOf("app.post('/api/admin/invite'");
+    assert.ok(inviteIdx !== -1, '/api/admin/invite must be mounted in server.ts');
+    const inviteSection = src.slice(inviteIdx, inviteIdx + 1800);
+    assert.ok(
+      !/res\.json\(\s*\{[^}]*\b(?:inviteLink|resetLink)\b/.test(inviteSection),
+      '/api/admin/invite must not return raw inviteLink or resetLink in JSON responses'
+    );
   });
 });
 

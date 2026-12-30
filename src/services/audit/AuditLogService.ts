@@ -40,6 +40,8 @@ export type AuditAction =
   | 'auth.rejected'
   | 'auth.impersonate_start'
   | 'auth.impersonate_stop'
+  | 'auth.password_reset_forced'
+  | 'admin.user.invited'
   | 'invite.create'
   | 'invite.validate'
   | 'invite.redeem'
@@ -147,7 +149,7 @@ export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt
   return createHash('sha256').update(`${cleanIp}:${salt}`).digest('hex').slice(0, 32);
 }
 
-const SENSITIVE_KEY_REGEX = /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential)/i;
+const SENSITIVE_KEY_REGEX = /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential|resetLink|inviteLink)/i;
 
 /**
  * Mask an email-shaped string to `first***@domain`.

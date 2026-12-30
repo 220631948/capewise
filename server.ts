@@ -637,9 +637,12 @@ import {
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
 import {
+  createAdminInviteHandler,
   createForcePasswordResetHandler,
   createImpersonateHandler,
   createStopImpersonationHandler,
+  type AdminInviteAuditEntry,
+  type ForcePasswordResetAuditEntry,
   type ImpersonationLogEntry,
 } from './src/server/routes/adminTargetHandlers.ts';
 import { createViewAsSessionValidator } from './src/server/viewAsSession.ts';
@@ -2836,74 +2839,156 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
-
-    const { email, displayName, role, tenantId } = req.body;
-
+  const writeAdminInviteAuditEvent = async (entry: AdminInviteAuditEntry) => {
     try {
-      if (!isSuper && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
-      }
-
-      // Role allowlist: unknown roles are rejected outright, and only a
-      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
-      if (!role || !ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
-      }
-      if (!isSuper && role === 'super_admin') {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
-      }
-
-      // 1. Create user without password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        displayName,
-        emailVerified: false,
-      });
-
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-
-      // 3. Log invite in /adminInvites collection
-      await db.collection('adminInvites').doc(user.uid).set({
-        email,
-        role,
-        tenantId,
-        invitedBy: decodedToken.uid,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 4. Record the user in tenant mapping
-      await db.collection('tenantUsers').doc(user.uid).set({
-        tenantId,
-        role,
-        email,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
-
-      res.json({ success: true, inviteLink, message: "User invited successfully" });
-    } catch (err) {
-      console.error('Invite Error', err);
-      sendSafeError(res, err);
+      await getAuditLogService().logEvent(
+        {
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid ?? undefined,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            requestedRole: entry.requestedRole,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[ADMIN_INVITE_AUDIT] Failed to record AuditLogService entry:', auditErr instanceof Error ? auditErr.name : 'AuditError');
     }
+  };
+
+  const adminInviteHandler = createAdminInviteHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    createUser: (input) => getAdminAuth()!.createUser(input),
+    setCustomUserClaims: (uid, claims) => getAdminAuth()!.setCustomUserClaims(uid, claims),
+    recordInvite: async (uid, record) => {
+      await getDb()!.collection('adminInvites').doc(uid).set({
+        ...record,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+    recordTenantUser: async (uid, record) => {
+      await getDb()!.collection('tenantUsers').doc(uid).set({
+        ...record,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+    generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
+    sendInviteSetupEmail: async (payload) => {
+      const emailService = new InviteEmailService({ db: getDb() });
+      return emailService.sendPasswordResetEmail({
+        toEmail: payload.toEmail,
+        resetLink: payload.resetLink,
+        targetUid: payload.targetUid,
+        tenantId: payload.tenantId,
+        requestedByEmail: payload.requestedByEmail,
+        kind: 'admin_invite',
+        role: payload.role,
+        displayName: payload.displayName,
+      });
+    },
+    logAuditEvent: writeAdminInviteAuditEvent,
   });
+
+  const logDeniedInviteRoleEscalation = (req: express.Request, email: unknown, role: string) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    return writeAdminInviteAuditEvent({
+      action: 'admin.user.invited',
+      outcome: 'denied',
+      adminUid: decodedToken.uid,
+      adminEmail: identity.email ?? decodedToken.email ?? null,
+      adminRole: identity.role ?? null,
+      tenantId: identity.tenantId ?? null,
+      targetUid: null,
+      targetEmail: typeof email === 'string' && email.trim() ? email.trim() : null,
+      requestedRole: role,
+      deliveryChannel: null,
+      ip: req.ip ?? null,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+      reason: 'role_escalation_forbidden',
+    });
+  };
+
+  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res, next) => {
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const { email, role } = (req.body ?? {}) as { email?: string; role?: string };
+
+    // Role allowlist: unknown roles are rejected outright, and only a
+    // super_admin may mint super_admin (domain-global per AGENTS.md 3).
+    const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+    if (!role || !ASSIGNABLE_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Invalid role: must be standard_user, tenant_admin, or super_admin' });
+    }
+    if (!isSuper && role === 'super_admin') {
+      await logDeniedInviteRoleEscalation(req, email, role);
+      return res.status(403).json({ error: 'Forbidden: Only super_admin can assign super_admin' });
+    }
+
+    return adminInviteHandler(req, res, next);
+  });
+
+  const writeForcePasswordResetAuditEvent = async (entry: ForcePasswordResetAuditEntry) => {
+    try {
+      await getAuditLogService().logEvent(
+        {
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            justification: entry.justification,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[FORCE_PASSWORD_RESET_AUDIT] Failed to record AuditLogService entry:', auditErr instanceof Error ? auditErr.name : 'AuditError');
+    }
+  };
 
   const forcePasswordResetHandler = createForcePasswordResetHandler({
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
     revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
+    sendPasswordResetEmail: async (payload) => {
+      const emailService = new InviteEmailService({ db: getDb() });
+      return emailService.sendPasswordResetEmail({
+        toEmail: payload.toEmail,
+        resetLink: payload.resetLink,
+        targetUid: payload.targetUid,
+        tenantId: payload.tenantId,
+        requestedByEmail: payload.requestedByEmail,
+        kind: 'password_reset',
+      });
+    },
+    logAuditEvent: writeForcePasswordResetAuditEvent,
   });
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);

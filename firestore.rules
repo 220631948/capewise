@@ -670,6 +670,11 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Outbound Mail Outbox (server Admin SDK / Trigger Email only) ─
+    match /mail/{mailId} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Staged GIS Uploads (server Admin SDK only) ──────────────────
     match /gis_staged_uploads/{uploadId} {
       allow read, write: if false; // Server-only via Admin SDK
