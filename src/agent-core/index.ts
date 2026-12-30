@@ -57,10 +57,11 @@ export function createEngine(deps: AgentEngineDeps): AgentEngine {
 }
 
 export { AgentEngine };
-export { createDefaultRegistry, findTool } from './tools/registry';
+export { createDefaultRegistry, findTool, REGISTERED_TOOL_NAMES } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export { createBylawRagSearchTool } from './tools/bylawRagSearch';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';

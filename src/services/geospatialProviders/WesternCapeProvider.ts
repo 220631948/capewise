@@ -30,6 +30,7 @@
  *   - @/types/geospatialProvider (DiscoveredGeospatialLayer, GeospatialLayerMetadata)
  *   - @/types/openData (OpenDatasetItem)
  *   - @/services/openDataCatalogService (getOpenDatasetById, queryOpenDatasetGeoJson)
+ *   - @/registry/gisEndpoints (WCG_SERVICES)
  *   - @/services/provincialFarmService (resolveProvincialFarmByKeyOrName, searchProvincialFarms, ProvincialFarmRecord)
  *   - geojson (FeatureCollection)
  *
@@ -40,6 +41,7 @@
  *     DiscoveredGeospatialLayer descriptors and EPSG:4326 GeoJSON features
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated fallback cadastre layer URL and checkHealth() probe from retired /server/ to live /server2/rest/services.
  *   - Extensible provider architecture implementation for Western Cape Government
  *   - Extracted shared Open Data mapping, health checks, discovery, and metadata lookup to OpenDataGeospatialProvider
  *   - Added SG21 provincial farm field definitions and lookup/search delegation
@@ -61,6 +63,7 @@ import {
   getOpenDatasetById,
   queryOpenDatasetGeoJson
 } from '@/services/openDataCatalogService';
+import { WCG_SERVICES } from '@/registry/gisEndpoints';
 import {
   resolveProvincialFarmByKeyOrName,
   searchProvincialFarms,
@@ -84,7 +87,7 @@ export class WesternCapeProvider extends OpenDataGeospatialProvider<'western_cap
       spatialCoverage: 'Western Cape Province, South Africa',
       defaultOpacity: 0.8,
       health: {
-        testUrl: 'https://gis.westerncape.gov.za/server/rest/services?f=json',
+        testUrl: WCG_SERVICES.healthProbeUrl,
         degradedMessagePrefix: 'Western Cape GIS proxy returned HTTP',
         readyMessage: 'Western Cape Spatial Data Warehouse responsive',
         offlineFallbackMessage: 'Unable to reach Western Cape GIS servers'
@@ -140,7 +143,7 @@ export class WesternCapeProvider extends OpenDataGeospatialProvider<'western_cap
       geometryKind: 'polygon',
       renderType: 'vector_geojson',
       metadata,
-      serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
+      serviceUrl: WCG_SERVICES.planningCadastre.url,
       isConfigured: true,
       featureCountEstimate: '1,200,000 features',
       featured: false
