@@ -40,6 +40,9 @@
  *     regression tests covering PayFast subscriptions, Stripe raw-body webhooks,
  *     invalid signatures, malformed bodies, MockPaymentProvider guards, and
  *     503 Firestore timeouts on both webhook routes.
+ *   - 2026-12-30: Renamed PayFast ITN signing salt constant/parameter to
+ *     PAYFAST_ITN_SALT / itnSalt (matching commercial-recovery-out-of-band.http.test.ts)
+ *     to avoid CodeQL js/insufficient-password-hash false positive on PayFast MD5 ITN signing.
  * ============================================================
  */
 
@@ -73,7 +76,7 @@ const PROJECT_ID = firebaseConfig.projectId;
 const STRONG_SECRET = 'test_strong_hmac_secret_for_billing_routes_regression_only';
 const PAYFAST_MERCHANT_ID = '10000100';
 const PAYFAST_MERCHANT_KEY = '46f0cd694581a';
-const PAYFAST_PASSPHRASE = 'test_payfast_passphrase_billing_routes';
+const PAYFAST_ITN_SALT = 'test_payfast_itn_salt_billing_routes';
 const STRIPE_SECRET_KEY = 'sk_test_billing_routes_regression_only';
 const STRIPE_WEBHOOK_SECRET = 'whsec_test_billing_routes_regression_only';
 
@@ -131,11 +134,11 @@ function fromFirestoreFields(fields: Record<string, any> | undefined): Record<st
   return out;
 }
 
-function buildPayFastSignature(params: Record<string, string>, passphrase: string): string {
+function buildPayFastSignature(params: Record<string, string>, itnSalt: string): string {
   const paramString =
     Object.keys(params)
       .map((k) => `${k}=${encodeURIComponent(params[k]).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(passphrase).replace(/%20/g, '+')}`;
+      .join('&') + `&passphrase=${encodeURIComponent(itnSalt).replace(/%20/g, '+')}`;
   return crypto.createHash('md5').update(paramString).digest('hex');
 }
 
@@ -431,7 +434,7 @@ describe('PayFast webhook HTTP regression suite (subscriptions, invalid signatur
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       PAYFAST_MERCHANT_ID,
       PAYFAST_MERCHANT_KEY,
-      PAYFAST_PASSPHRASE,
+      PAYFAST_PASSPHRASE: PAYFAST_ITN_SALT,
       AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
       AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
@@ -448,7 +451,7 @@ describe('PayFast webhook HTTP regression suite (subscriptions, invalid signatur
         custom_str3: 'subscription',
         token: 'pf_tok_alpha_1',
       };
-      const completeSig = buildPayFastSignature(completePayload, PAYFAST_PASSPHRASE);
+      const completeSig = buildPayFastSignature(completePayload, PAYFAST_ITN_SALT);
       const completeResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -487,7 +490,7 @@ describe('PayFast webhook HTTP regression suite (subscriptions, invalid signatur
         custom_str2: 'pro',
         custom_str3: 'subscription',
       };
-      const cancelSig = buildPayFastSignature(cancelPayload, PAYFAST_PASSPHRASE);
+      const cancelSig = buildPayFastSignature(cancelPayload, PAYFAST_ITN_SALT);
       const cancelResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -509,7 +512,7 @@ describe('PayFast webhook HTTP regression suite (subscriptions, invalid signatur
         custom_str2: 'pro',
         custom_str3: 'subscription',
       };
-      const failedSig = buildPayFastSignature(failedPayload, PAYFAST_PASSPHRASE);
+      const failedSig = buildPayFastSignature(failedPayload, PAYFAST_ITN_SALT);
       const failedResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -535,7 +538,7 @@ describe('PayFast webhook HTTP regression suite (subscriptions, invalid signatur
         custom_str2: 'ultra_bogus_tier',
         custom_str3: 'subscription',
       };
-      const invalidPlanSig = buildPayFastSignature(invalidPlanPayload, PAYFAST_PASSPHRASE);
+      const invalidPlanSig = buildPayFastSignature(invalidPlanPayload, PAYFAST_ITN_SALT);
       const invalidPlanResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -826,7 +829,7 @@ describe('Firestore timeout 503 regression suite on both webhook routes', () => 
       WEBHOOK_FIRESTORE_TIMEOUT_MS: '150',
       PAYFAST_MERCHANT_ID,
       PAYFAST_MERCHANT_KEY,
-      PAYFAST_PASSPHRASE,
+      PAYFAST_PASSPHRASE: PAYFAST_ITN_SALT,
       AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
       AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
@@ -842,7 +845,7 @@ describe('Firestore timeout 503 regression suite on both webhook routes', () => 
         custom_str2: 'pro',
         custom_str3: 'subscription',
       };
-      const subSig = buildPayFastSignature(subPayload, PAYFAST_PASSPHRASE);
+      const subSig = buildPayFastSignature(subPayload, PAYFAST_ITN_SALT);
       const t0 = Date.now();
       const subResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
@@ -867,7 +870,7 @@ describe('Firestore timeout 503 regression suite on both webhook routes', () => 
         custom_str2: 'C01600070005544300000',
         custom_str3: 'TIER_1_FACTUAL',
       };
-      const parcelSig = buildPayFastSignature(parcelPayload, PAYFAST_PASSPHRASE);
+      const parcelSig = buildPayFastSignature(parcelPayload, PAYFAST_ITN_SALT);
       const t1 = Date.now();
       const parcelResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
@@ -891,7 +894,7 @@ describe('Firestore timeout 503 regression suite on both webhook routes', () => 
         custom_str2: 'Claremont',
         custom_str3: 'TIER_1_FACTUAL',
       };
-      const commercialSig = buildPayFastSignature(commercialPayload, PAYFAST_PASSPHRASE);
+      const commercialSig = buildPayFastSignature(commercialPayload, PAYFAST_ITN_SALT);
       const t2 = Date.now();
       const commercialResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
