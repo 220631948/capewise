@@ -40,6 +40,9 @@
  *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
  *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
  *     /api/proxy contract, which is not yet documented for agent use.
+ *   - 2026-12-30: Accept optional caller AbortSignal in FeatureQueryParams
+ *     and compose it with the timeout signal via AbortSignal.any (with a
+ *     safe AbortController fallback when AbortSignal.any is unavailable).
  *
  * AI AGENT NOTES:
  *   - ArcGIS REST returns [x, y] = [lng, lat] when outSR=4326; never
@@ -105,6 +108,65 @@ export interface FeatureQueryParams {
   outFields?: string[];
   maxFeatures?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+interface ComposedAbortSignal {
+  signal?: AbortSignal;
+  cleanup: () => void;
+}
+
+function composeAbortSignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal
+): ComposedAbortSignal {
+  const timeoutSignal =
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function' &&
+    timeoutMs > 0
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+
+  if (callerSignal && timeoutSignal) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+      return {
+        signal: AbortSignal.any([callerSignal, timeoutSignal]),
+        cleanup: () => {},
+      };
+    }
+
+    if (typeof AbortController !== 'undefined') {
+      const controller = new AbortController();
+      if (callerSignal.aborted) {
+        controller.abort(callerSignal.reason);
+        return { signal: controller.signal, cleanup: () => {} };
+      }
+      if (timeoutSignal.aborted) {
+        controller.abort(timeoutSignal.reason);
+        return { signal: controller.signal, cleanup: () => {} };
+      }
+
+      const onCallerAbort = () => controller.abort(callerSignal.reason);
+      const onTimeoutAbort = () => controller.abort(timeoutSignal.reason);
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      timeoutSignal.addEventListener('abort', onTimeoutAbort, { once: true });
+
+      return {
+        signal: controller.signal,
+        cleanup: () => {
+          callerSignal.removeEventListener('abort', onCallerAbort);
+          timeoutSignal.removeEventListener('abort', onTimeoutAbort);
+        },
+      };
+    }
+
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  return {
+    signal: callerSignal ?? timeoutSignal,
+    cleanup: () => {},
+  };
 }
 
 export async function queryFeatureServer(
@@ -146,20 +208,25 @@ export async function queryFeatureServer(
   }
 
   const timeoutMs = params.timeoutMs ?? DEFAULT_FEATURE_QUERY_TIMEOUT_MS;
+  const { signal, cleanup } = composeAbortSignal(timeoutMs, params.signal);
   const fetchInit: RequestInit = {
     headers: { Accept: 'application/geo+json, application/json' },
   };
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
-    fetchInit.signal = AbortSignal.timeout(timeoutMs);
+  if (signal) {
+    fetchInit.signal = signal;
   }
 
-  const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
-  if (!response.ok) {
-    throw new Error(
-      `FeatureServer query failed (${response.status}): ${response.statusText}`
-    );
+  try {
+    const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
+    if (!response.ok) {
+      throw new Error(
+        `FeatureServer query failed (${response.status}): ${response.statusText}`
+      );
+    }
+    return (await response.json()) as FeatureCollection;
+  } finally {
+    cleanup();
   }
-  return (await response.json()) as FeatureCollection;
 }
 
 export { assertValidCenter };
