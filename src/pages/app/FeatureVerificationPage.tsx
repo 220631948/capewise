@@ -473,7 +473,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex gap-3">
@@ -494,7 +494,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-canvas p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
                   <div>
                     <p className="text-surface-600 uppercase tracking-widest text-caption font-bold mb-1">WORKSPACE PROFILE</p>
                     <p><span className="text-surface-600">Name:</span> <strong className="text-surface-900 capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
@@ -553,7 +553,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -581,7 +581,7 @@ export const FeatureVerificationPage: React.FC = () => {
                         <button
                           key={p.bit}
                           onClick={() => toggleBit(p.value)}
-                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
+                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-canvas border-surface-200'}`}
                         >
                           <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
                             BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
@@ -640,7 +640,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -659,7 +659,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 {auditLogs.length > 0 && (
                   <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
                     {auditLogs.map((log, i) => (
-                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-surface-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
+                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-canvas/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-primary-600 font-bold">{log.adminEmail}</span>
@@ -680,7 +680,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   <button 
                     onClick={runImpersonationAudit}
                     disabled={isAuditing}
-                    className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
+                    className="bg-canvas border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-canvas hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
                   >
                     {isAuditing ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -700,7 +700,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -726,7 +726,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     value={osintQuery}
                     onChange={(e) => setOsintQuery(e.target.value)}
                     rows={2}
-                    className="w-full text-xs font-mono p-3 border border-border-control bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
+                    className="w-full text-xs font-mono p-3 border border-border-control bg-canvas/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
                   />
                 </div>
 
@@ -797,7 +797,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
+                className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
               >
                 <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
                   <div className="flex gap-3">
@@ -831,7 +831,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {/* CHART INJECTIONS */}
-                <div className="h-64 border border-surface-200 bg-surface-50 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                <div className="h-64 border border-surface-200 bg-canvas rounded-xl overflow-hidden p-4 relative font-mono text-xs">
                   <AccessibleChartContainer
                     label="Predictive analytics and temporal charting line chart"
                     summary={`Compares Baseline Model index and ${analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} from ${PREDICTIVE_SURVEYS[0].year} to ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].year}, reaching ${analyticMode === 'precinct' ? PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].precinct : PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].commercial}% versus ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].baseline}% baseline.`}
@@ -894,7 +894,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </AccessibleChartContainer>
                 </div>
 
-                <div className="bg-surface-50 rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
+                <div className="bg-canvas rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
                   <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold text-surface-900 leading-none mb-1">Decadal Prediction (2020 - 2030)</p>
@@ -912,7 +912,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -941,7 +941,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   <p className="text-[10px] uppercase font-bold tracking-wider text-surface-600 mt-4 block">
                     ORGANIZATION SYNC FEED
                   </p>
-                  <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-surface-50 text-xs">
+                  <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-canvas text-xs">
                     {collabFeed.map((feed, i) => (
                       <div key={`collab-feed-${feed}-${i}`} className="p-3 flex items-center justify-between font-mono">
                         <span className="text-surface-700 font-medium">{feed}</span>
@@ -978,7 +978,7 @@ export const FeatureVerificationPage: React.FC = () => {
         <div className="lg:col-span-4 space-y-8">
           
           {/* Subsystem State Checklist */}
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
+          <div className="bg-canvas rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center justify-between">
               State Synchronisation
               <Activity className="w-4 h-4 text-primary-500" />
@@ -992,7 +992,7 @@ export const FeatureVerificationPage: React.FC = () => {
               {Object.keys(checklist).map(key => {
                 const status = checklist[key];
                 return (
-                  <div key={key} className="flex items-center justify-between p-3 bg-surface-50 border border-surface-200/60 rounded-xl">
+                  <div key={key} className="flex items-center justify-between p-3 bg-canvas border border-surface-200/60 rounded-xl">
                     <span className="text-surface-600 capitalize text-[11px] font-bold">
                       {key.replace(/_/g, ' ')}
                     </span>

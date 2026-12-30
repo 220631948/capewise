@@ -179,7 +179,7 @@ export const DataStatusDashboard: React.FC = () => {
 
   return (
     <>
-      <div className="flex-1 overflow-y-auto bg-surface-50 p-6">
+      <div className="flex-1 overflow-y-auto bg-canvas p-6">
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex items-center justify-between">
             <div>
@@ -193,32 +193,32 @@ export const DataStatusDashboard: React.FC = () => {
             <button
               type="button"
               onClick={handleRunValidations}
-              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+              className="flex items-center gap-2 min-h-[44px] bg-canvas border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" /> Run Validations
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
+            <div className="bg-canvas p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Active Live Sources</span>
                <div className="text-3xl font-bold text-state-success flex items-center gap-2">
                  {activeLiveSources} <CheckCircle2 className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
+            <div className="bg-canvas p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
                <span className="text-state-warning text-sm font-medium">Degraded Sources</span>
                <div className="text-3xl font-bold text-state-warning flex items-center gap-2">
                  {degradedSources} <AlertTriangle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
+            <div className="bg-canvas p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
                <span className="text-state-error text-sm font-medium">Failed Sources</span>
                <div className="text-3xl font-bold text-state-error flex items-center gap-2">
                  {failedSources} <AlertCircle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
+            <div className="bg-canvas p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Pending Integrations</span>
                <div className="text-3xl font-bold text-surface-400 flex items-center gap-2">
                  {pendingSources} <Clock className="h-6 w-6" />
@@ -226,8 +226,8 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
-            <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
+          <div className="bg-canvas border border-surface-200 rounded-xl overflow-hidden shadow-sm">
+            <div className="px-5 py-4 border-b border-surface-200 bg-canvas">
                <h2 className="font-semibold text-surface-900">Configured Sources & Integrations</h2>
             </div>
             <div className="divide-y divide-surface-200">
@@ -277,8 +277,8 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
           </div>
           
-          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
-             <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
+          <div className="bg-canvas border border-surface-200 rounded-xl overflow-hidden shadow-sm">
+             <div className="px-5 py-4 border-b border-surface-200 bg-canvas flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
                 <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
@@ -331,14 +331,14 @@ export const DataStatusDashboard: React.FC = () => {
              </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
-             <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
+          <div className="bg-canvas border border-surface-200 rounded-xl overflow-hidden shadow-sm">
+             <div className="px-5 py-4 border-b border-surface-200 bg-canvas">
                 <h2 className="font-semibold text-surface-900">Recent Validation Logs</h2>
              </div>
              <div className="p-0">
                <table className="w-full text-sm text-left tabular-nums">
                   <caption className="sr-only">Data source validation log with timestamp, source, validation type, result and message.</caption>
-                  <thead className="bg-surface-50 text-surface-500 text-xs uppercase font-semibold">
+                  <thead className="bg-canvas text-surface-500 text-xs uppercase font-semibold">
                     <tr>
                       <th scope="col" className="px-5 py-3">Timestamp</th>
                       <th scope="col" className="px-5 py-3">Source</th>
@@ -349,14 +349,14 @@ export const DataStatusDashboard: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-surface-100">
                     {/* Removed openaerialmap error log */}
-                    <tr className="hover:bg-surface-50">
+                    <tr className="hover:bg-canvas">
                       <td className="px-5 py-3 whitespace-nowrap text-surface-500">{new Date().toLocaleString()}</td>
                       <td className="px-5 py-3 font-medium text-surface-900">cct_land_parcels</td>
                       <td className="px-5 py-3 text-surface-600">Fetch Success</td>
                       <td className="px-5 py-3"><span className="text-state-success font-medium">Verified</span></td>
                       <td className="px-5 py-3 text-surface-600 truncate max-w-sm">REST API replied with valid GeoJSON schema.</td>
                     </tr>
-                    <tr className="hover:bg-surface-50">
+                    <tr className="hover:bg-canvas">
                       <td className="px-5 py-3 whitespace-nowrap text-surface-500">{new Date(Date.now() - 300000).toLocaleString()}</td>
                       <td className="px-5 py-3 font-medium text-surface-900">osm_geofabrik_sa</td>
                       <td className="px-5 py-3 text-surface-600">Geometry Check</td>

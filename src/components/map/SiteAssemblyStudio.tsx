@@ -552,7 +552,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 transition-colors ${
                 isCurrent
                   ? 'bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-800'
-                  : 'bg-surface-50 border-surface-200'
+                  : 'bg-canvas border-surface-200'
               }`}
             >
               <div className="min-w-0 flex-1">
@@ -594,7 +594,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   if (parcels.length === 0) {
     return (
-      <div className="flex flex-col p-6 bg-surface-50 rounded-xl border border-surface-200 space-y-4">
+      <div className="flex flex-col p-6 bg-canvas rounded-xl border border-surface-200 space-y-4">
         <div className="flex flex-col items-center justify-center text-center">
           <div className="w-12 h-12 rounded-full bg-primary-100 dark:bg-primary-950/60 flex items-center justify-center text-primary-500 mb-3">
             <Building2 className="w-6 h-6" />
@@ -624,7 +624,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full bg-surface-50 text-surface-900 overflow-hidden">
+    <div className="flex flex-col h-full bg-canvas text-surface-900 overflow-hidden">
       <Tabs
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as 'bulk' | 'ai' | 'parcels')}
@@ -808,7 +808,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     setCustomHeight(null);
                     setCustomCoverage(null);
                   }}
-                  className="w-full text-xs py-2 px-3 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                  className="w-full text-xs py-2 px-3 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                 >
                   {AVAILABLE_ZONING_CODES.map((code) => (
                     <option key={code} value={code}>
@@ -926,7 +926,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('landAcquisitionCostZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
@@ -946,7 +946,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('salesRatePerSqmZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
@@ -966,7 +966,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('hardConstructionCostPerSqmZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
@@ -986,7 +986,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('developmentChargesZar', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
@@ -1007,7 +1007,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('professionalFeesPercent', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
 
@@ -1028,14 +1028,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       onChange={(e) =>
                         handleProformaFieldChange('contingencyPercent', e.target.value)
                       }
-                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                      className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Live Proforma Output Summary */}
                 <div className="pt-2.5 border-t border-surface-200 grid grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-surface-200">
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
                       Gross Dev. Value
                     </span>
@@ -1047,7 +1047,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-surface-200">
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
                       Total Dev. Cost
                     </span>
@@ -1059,7 +1059,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-surface-200">
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
                       Net Dev. Profit
                     </span>
@@ -1075,7 +1075,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-surface-200">
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
                       Residual Land Value
                     </span>
@@ -1091,7 +1091,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-surface-200">
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
                       Profit on Cost
                     </span>
@@ -1107,7 +1107,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
+                  <div className="p-2.5 rounded-lg bg-canvas border border-surface-200">
                     <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
                       Profit on GDV
                     </span>
@@ -1162,7 +1162,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     placeholder={`e.g. ${proposedScenario.zoningCode} Conservative Case`}
                     value={scenarioTitle}
                     onChange={(e) => setScenarioTitle(e.target.value)}
-                    className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
+                    className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-canvas border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                   />
 
                   <div className="flex items-center gap-2">

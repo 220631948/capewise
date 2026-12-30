@@ -288,7 +288,7 @@ const SortableTaskItem = ({
                 value={editStatus}
                 onChange={(e) => setEditStatus(e.target.value as Task['status'])}
                 aria-label="Edit task status"
-                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-canvas border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="todo">To Do</option>
                 <option value="in_progress">In Progress</option>
@@ -303,7 +303,7 @@ const SortableTaskItem = ({
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
-                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-canvas border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -342,8 +342,8 @@ const SortableTaskItem = ({
       className={cn(
         "flex flex-col sm:flex-row sm:items-center gap-3 p-3 transition-all mb-1 group relative",
         isDragging ? "border-primary-500 shadow-md ring-2 ring-primary-500/20" : "hover:border-surface-300",
-        isDone ? "bg-surface-50/50 opacity-80" : "bg-surface-50 shadow-sm",
-        isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-surface-50/30" : "border-l-4 border-l-transparent",
+        isDone ? "bg-canvas/50 opacity-80" : "bg-canvas shadow-sm",
+        isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-canvas/30" : "border-l-4 border-l-transparent",
         !isSubtask && subtaskCount > 0 && "border-l-primary-500"
       )}
     >
@@ -713,7 +713,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
         </div>
 
         {isCreating && (
-          <Card className="p-5 bg-surface-50 border-primary-100 shadow-xl border-2">
+          <Card className="p-5 bg-canvas border-primary-100 shadow-xl border-2">
             <form onSubmit={handleCreateTask} className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-primary-900">
@@ -761,7 +761,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                     value={newTaskStatus}
                     onChange={(e) => setNewTaskStatus(e.target.value as Task['status'])}
                     aria-label="New task status"
-                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-canvas border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="todo">To Do</option>
                     <option value="in_progress">In Progress</option>
@@ -776,7 +776,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
-                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-canvas border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -812,9 +812,9 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
 
       {/* Filter & Sort Controls */}
       {!isLoading && !error && localTasks.length > 0 && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 p-3 rounded-xl border border-surface-200">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-canvas p-3 rounded-xl border border-surface-200">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div className="flex items-center gap-1.5 p-1 bg-canvas rounded-lg border border-surface-200">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
                 <button 
                   key={f}
@@ -822,7 +822,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
-                      ? "bg-surface-50 text-primary-600 shadow-sm ring-1 ring-surface-200" 
+                      ? "bg-canvas text-primary-600 shadow-sm ring-1 ring-surface-200" 
                       : "text-surface-400 hover:text-surface-600"
                   )}
                 >
@@ -831,7 +831,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div className="flex items-center gap-1.5 p-1 bg-canvas rounded-lg border border-surface-200">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
                 <button 
                   key={p}
@@ -839,7 +839,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 
-                      ? "bg-surface-50 text-state-warning shadow-sm ring-1 ring-surface-200" 
+                      ? "bg-canvas text-state-warning shadow-sm ring-1 ring-surface-200" 
                       : "text-surface-400 hover:text-surface-600"
                   )}
                 >
@@ -852,7 +852,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
              <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-[11px] font-medium bg-canvas border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >
@@ -873,7 +873,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           errorTitle="Failed to load tasks"
           isEmpty={visibleTasks.length === 0 && !isCreating}
           emptyFallback={
-            <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
+            <div className="text-center p-12 bg-canvas border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
               <CheckSquare className="w-12 h-12 text-surface-300 mx-auto mb-3" />
               <h2 className="text-sm font-semibold text-surface-900">No tasks yet</h2>
               <p className="text-xs text-surface-600 mt-1 mb-4">Add tasks to keep track of your work.</p>
@@ -884,7 +884,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           }
         >
           {rootTasks.length === 0 && tasks.length > 0 ? (
-            <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
+            <div className="text-center p-12 text-surface-500 bg-canvas rounded-xl">
                <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
                <p className="text-sm">No tasks match your current filters.</p>
                <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">

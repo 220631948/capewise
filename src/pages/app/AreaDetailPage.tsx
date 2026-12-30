@@ -431,9 +431,9 @@ export const AreaDetailPage = () => {
     <Tabs
       value={activeTab}
       onValueChange={setActiveTab}
-      className="flex flex-col h-full bg-surface-50"
+      className="flex flex-col h-full bg-canvas"
     >
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+      <header className="bg-canvas border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -456,7 +456,7 @@ export const AreaDetailPage = () => {
               <Link
                 to={mapHref}
                 aria-label={`View on map: ${displayAreaName}`}
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 bg-surface-50 text-xs font-medium text-surface-700 hover:bg-surface-100 hover:text-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 bg-canvas text-xs font-medium text-surface-700 hover:bg-surface-100 hover:text-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
               >
                 <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>View on map</span>
@@ -543,7 +543,7 @@ export const AreaDetailPage = () => {
                 <Link
                   to="/sign-up"
                   state={{ from: location }}
-                  className="inline-flex items-center justify-center min-h-[44px] px-3 py-2 rounded-lg border border-surface-300 bg-surface-50 hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                  className="inline-flex items-center justify-center min-h-[44px] px-3 py-2 rounded-lg border border-surface-300 bg-canvas hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                 >
                   Create account
                 </Link>
@@ -561,7 +561,7 @@ export const AreaDetailPage = () => {
           )}
 
           {isLoadingSuburb ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-4 space-y-2">
+            <div className="bg-canvas rounded-lg border border-surface-200 p-4 space-y-2">
               <Skeleton className="h-4 w-48" />
               <Skeleton className="h-3 w-80" />
             </div>
@@ -597,7 +597,7 @@ export const AreaDetailPage = () => {
             )
           )}
 
-          <TabsContent value="overview" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="overview" className="mt-0 bg-canvas rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                <div className="flex flex-wrap items-center justify-between gap-2">
                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                    <Info className="w-5 h-5 text-surface-400" />
@@ -649,7 +649,7 @@ export const AreaDetailPage = () => {
                </div>
           </TabsContent>
 
-          <TabsContent value="planning" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="planning" className="mt-0 bg-canvas rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <AreaSpatialSummaryPanel
                 areaName={displayAreaName}
                 tabContext="planning"
@@ -662,7 +662,7 @@ export const AreaDetailPage = () => {
                 }}
               />
           </TabsContent>
-          <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="market" className="mt-0 bg-canvas rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                {matchedSuburb ? (
                  <div className="space-y-6">
                    <div className="flex flex-wrap items-center justify-between gap-2">
@@ -706,11 +706,11 @@ export const AreaDetailPage = () => {
                )}
           </TabsContent>
 
-          <TabsContent value="env" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="env" className="mt-0 bg-canvas rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <EnvironmentalSummaryCard featureId={areaId} />
           </TabsContent>
 
-          <TabsContent value="infrastructure" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="infrastructure" className="mt-0 bg-canvas rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <AreaSpatialSummaryPanel
                 areaName={displayAreaName}
                 tabContext="infrastructure"
@@ -723,7 +723,7 @@ export const AreaDetailPage = () => {
                 }}
               />
           </TabsContent>
-          <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="projects" className="mt-0 bg-canvas rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
@@ -765,7 +765,7 @@ export const AreaDetailPage = () => {
                       <Link
                         to="/sign-up"
                         state={{ from: location }}
-                        className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-lg border border-surface-300 bg-surface-50 hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                        className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-lg border border-surface-300 bg-canvas hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                       >
                         Create account
                       </Link>
@@ -813,7 +813,7 @@ export const AreaDetailPage = () => {
                               </p>
                             )}
                             {bookmark.notes && (
-                              <div className="rounded-md bg-surface-50 border border-surface-200 px-3 py-2 text-xs text-surface-700">
+                              <div className="rounded-md bg-canvas border border-surface-200 px-3 py-2 text-xs text-surface-700">
                                 <span className="font-semibold text-surface-600">Notes: </span>
                                 {bookmark.notes}
                               </div>
@@ -822,7 +822,7 @@ export const AreaDetailPage = () => {
                           <Link
                             to={`/app/projects/${projectId}`}
                             aria-label={`Open project: ${projectTitle}`}
-                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 bg-surface-50 text-xs font-medium text-surface-700 hover:bg-surface-100 hover:text-primary-700 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 bg-canvas text-xs font-medium text-surface-700 hover:bg-surface-100 hover:text-primary-700 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                           >
                             <span>Open project</span>
                             <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
