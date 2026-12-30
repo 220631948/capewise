@@ -43,6 +43,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added client-side WGS84 coordinate pin short-circuit via parseCoordinateQuery()
+ *     at the start of searchSuggestions so decimal-degree and DMS lookups return a selectable
+ *     coordinate-pin ParcelRecord locally without calling searchCCTParcels or geocodeAddress
+ *     and without setting authNotice for guest users.
  *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
  *   - 2026-12-28: Forwarded combined internal + caller AbortSignal to searchCCTParcels and
  *     geocodeAddress, published finalized local matches before awaiting remote responses, and
@@ -98,11 +102,50 @@ import {
   type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
 import { isAbortError } from '@/utils/apiConfig';
-import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
+import {
+  parseCoordinateQuery,
+  parseErfQuery,
+  searchMunicipalAreas,
+  generateSyntheticErfRecord,
+} from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
+
+type InstantParcelRecord = ParcelRecord & {
+  _isInstantCadastre?: boolean;
+  isOffline?: boolean;
+  recordProvenance?: OfflineCadastreRecordProvenance;
+  syncedAt?: number | string;
+  isStale?: boolean;
+};
+
+interface CCTFeatureProperties {
+  OBJECTID?: string | number;
+  ERF_NMBR?: string;
+  PRTY_NMBR?: string;
+  ERF_NO?: string;
+  erf_number?: string;
+  TAG_VALUE?: string;
+  ALLOTMENT_AREA?: string;
+  ADRS_STRT_NAME?: string;
+  ADRS_STRT_NO?: string | number;
+  ADRS_SBRB?: string;
+  address?: string;
+  STR_NAME?: string;
+  ADR_NO?: string | number;
+  LU_STR_NAME_TYPE?: string;
+  OFC_SBRB_NAME?: string;
+  Town_name?: string;
+  MUNICNAME?: string;
+  ZONING?: string;
+  zoning?: string;
+  SG26_CODE?: string;
+  [key: string]: unknown;
+}
+
+type CCTSearchFeature = GeoJSON.Feature<GeoJSON.Geometry, CCTFeatureProperties>;
 
 /** Normalize and guard coordinates; returns null for Null Island / out-of-range / NaN. */
 function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number } | null {
@@ -177,8 +220,8 @@ function finalizeSuggestions(
       const aLive = a.status === 'live' ? 1 : 0;
       const bLive = b.status === 'live' ? 1 : 0;
       if (aLive !== bLive) return bLive - aLive;
-      const aInstant = (a as any)._isInstantCadastre ? 1 : 0;
-      const bInstant = (b as any)._isInstantCadastre ? 1 : 0;
+      const aInstant = (a as InstantParcelRecord)._isInstantCadastre ? 1 : 0;
+      const bInstant = (b as InstantParcelRecord)._isInstantCadastre ? 1 : 0;
       if (aInstant !== bInstant) return bInstant - aInstant;
       // Preserve relative score ranking for instant cadastre records
       if (aInstant === 1 && bInstant === 1) return 0;
@@ -206,16 +249,21 @@ function buildOfflineParcelRecord(
     return null;
   }
   const isStale = isOfflineRecordStale(offlineRecord);
-  const geomType = offlineGeom?.type || 'Polygon';
-  const coordinates = (offlineGeom?.coordinates as any) || [[
-    [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
-    [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat - 0.0003],
-    [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat + 0.0003],
-    [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat + 0.0003],
-    [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003]
-  ]];
+  const fallbackPolygon: GeoJSON.Polygon = {
+    type: 'Polygon',
+    coordinates: [[
+      [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
+      [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat - 0.0003],
+      [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat + 0.0003],
+      [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat + 0.0003],
+      [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003]
+    ]],
+  };
+  const geometry: GeoJSON.Geometry = offlineGeom
+    ? ({ type: offlineGeom.type, coordinates: offlineGeom.coordinates } as GeoJSON.Geometry)
+    : fallbackPolygon;
 
-  return {
+  const record: InstantParcelRecord = {
     id: offlineRecord.id,
     erfNumber: offlineRecord.erfNumber,
     allotmentArea: offlineRecord.allotmentArea,
@@ -229,11 +277,11 @@ function buildOfflineParcelRecord(
     zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
     lastValuation: offlineRecord.valuationZar,
     areaSqm: offlineRecord.extentM2,
-    geometry: { type: geomType, coordinates } as any,
+    geometry,
     parcelFeature: {
       type: 'Feature',
       id: offlineRecord.objectId || offlineRecord.id,
-      geometry: { type: geomType, coordinates },
+      geometry,
       properties: {
         OBJECTID: typeof offlineRecord.objectId === 'number' ? offlineRecord.objectId : 0,
         TAG_VALUE: offlineRecord.erfNumber,
@@ -259,13 +307,46 @@ function buildOfflineParcelRecord(
     isStale,
     _isInstantCadastre: isLiveSynced,
     isOffline: true
-  } as any;
+  };
+  return record;
+}
+
+function buildCoordinatePinRecord(
+  coords: { lat: number; lng: number },
+  rawQuery: string,
+): ParcelRecord {
+  const formattedCoords = `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`;
+  return {
+    id: `coord-pin-${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}`,
+    erfNumber: 'Coordinate Pin',
+    allotmentArea: 'GPS Coordinate',
+    suburb: 'GPS Coordinate',
+    address: formattedCoords,
+    center: { lat: coords.lat, lng: coords.lng },
+    geometry: {
+      type: 'Point',
+      coordinates: [coords.lng, coords.lat],
+    },
+    status: 'coordinate_pin',
+    properties: {
+      isCoordinatePin: true,
+      rawQuery: rawQuery.trim(),
+      lng: coords.lng,
+      lat: coords.lat,
+    },
+  };
 }
 
 function parcelRecordToLiveSeed(record: ParcelRecord): CadastreSeedInput | null {
   if (!record || !record.center) return null;
   const status = String((record as { status?: unknown }).status ?? '').toLowerCase();
-  if (status === 'demo' || status === 'cached_offline' || status === 'geocode' || status === 'municipal_area') {
+  if (
+    status === 'demo' ||
+    status === 'cached_offline' ||
+    status === 'geocode' ||
+    status === 'municipal_area' ||
+    status === 'coordinate_pin'
+  ) {
     return null;
   }
   const lng = Number(record.center.lng);
@@ -375,7 +456,7 @@ export function useErfSearch() {
         const erfNum = erfId.replace('erf-direct-', '');
         return generateSyntheticErfRecord(erfNum);
       }
-      if (erfId.startsWith('geocode-')) {
+      if (erfId.startsWith('geocode-') || erfId.startsWith('coord-pin-')) {
         const cachedInSearchResults = results.find(r => r.id === erfId);
         if (cachedInSearchResults) return cachedInSearchResults;
         return null;
@@ -494,9 +575,9 @@ export function useErfSearch() {
       }
 
       return null;
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fetch details failed:", err);
-      setError(err.message || "Failed to load ERF details.");
+      setError(err instanceof Error && err.message ? err.message : "Failed to load ERF details.");
       return null;
     } finally {
       setIsSearching(false);
@@ -516,8 +597,8 @@ export function useErfSearch() {
        // Prioritize live open data layer search
        const liveData = await searchCCTParcels(erfNumber);
        if (liveData && liveData.features) {
-          const parsed = (liveData.features.map((f: any) => {
-             const props = f.properties;
+          const parsed = (liveData.features.map((f: CCTSearchFeature) => {
+             const props = f.properties || {};
              let lat = 0, lng = 0;
              const centroid = f.geometry ? turf.centroid(f) : null;
              if (centroid) {
@@ -563,9 +644,9 @@ export function useErfSearch() {
       const snap = await getDocs(q);
       const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ParcelRecord));
       setResults(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Search failed:", err);
-      setError(err.message || "Search operation failed.");
+      setError(err instanceof Error && err.message ? err.message : "Search operation failed.");
     } finally {
       setIsSearching(false);
     }
@@ -617,6 +698,15 @@ export function useErfSearch() {
     setError(null);
 
     try {
+      const coordinateMatch = parseCoordinateQuery(searchTerm);
+      if (coordinateMatch) {
+        if (isStale()) return;
+        const pinRecord = buildCoordinatePinRecord(coordinateMatch, searchTerm);
+        setAuthNotice((prev) => (prev === null ? prev : null));
+        setResults([pinRecord]);
+        return;
+      }
+
       const online = isBrowserOnline();
       const erfQueryMatch = parseErfQuery(searchTerm);
 
@@ -647,8 +737,8 @@ export function useErfSearch() {
                   void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
                 }
                 return liveData.features
-                  .map((f: any) => {
-                    const props = f.properties;
+                  .map((f: CCTSearchFeature) => {
+                    const props = f.properties || {};
                     let lat = 0, lng = 0;
                     const centroid = f.geometry ? turf.centroid(f) : null;
                     if (centroid) {
@@ -766,7 +856,7 @@ export function useErfSearch() {
               isStale: isStaleRecord,
               _isInstantCadastre: isLiveSynced,
               isOffline: true
-            } as any;
+            } as InstantParcelRecord;
           }).filter(Boolean) as ParcelRecord[];
 
           localRecords = [...localRecords, ...offlineRecords];
@@ -854,7 +944,7 @@ export function useErfSearch() {
                   recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
                 }
               }
-            } as any;
+            } as InstantParcelRecord;
           }).filter(Boolean) as ParcelRecord[]);
           localRecords = [...localRecords, ...tier2Records];
         }
