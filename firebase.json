@@ -162,6 +162,33 @@
         ]
       },
       {
+        "source": "/app/services/billing",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/services/arrears",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
+        "source": "/app/services/valuations",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "index, follow"
+          }
+        ]
+      },
+      {
         "source": "/app/areas/**",
         "headers": [
           {
