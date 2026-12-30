@@ -35,6 +35,10 @@
  *   Output: PASS/FAIL report on stdout; exit 0 on clean pass, exit 1 on failure
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Extended gate to ban bare `Section 13 zoning certificate` strings,
+ *     validate `CoCT MPBL Item <N>` references against `DMS_SCHEDULE_3_ZONE_USE_ITEMS`
+ *     and `DMS_SCHEDULE_3_SUPPORTING_ITEMS`, and audit `data/statutory/coct-dms-2015.json`
+ *     zone-to-item mappings with positive and negative self-tests.
  *   - 2026-12-28: Created alongside `src/services/permitwise/statutoryCitationRegistry.ts`.
  * ============================================================
  */
@@ -52,6 +56,11 @@ export const MPBL_MAX_SECTION = 142;
 
 export const REGISTRY_REL_PATH = 'src/services/permitwise/statutoryCitationRegistry.ts';
 export const PERMITWISE_DIR_REL_PATH = 'src/services/permitwise';
+export const DMS_SCHEDULE_REL_PATH = 'data/statutory/coct-dms-2015.json';
+
+export const DEFAULT_ALLOWED_DMS_ITEMS = new Set([
+  14, 21, 22, 24, 26, 34, 40, 46, 48, 50, 55, 59, 63, 67, 83, 86, 89, 126, 137, 139,
+]);
 
 /**
  * Known invalid statutory citations and false legal claims that must never
@@ -97,6 +106,11 @@ export const BANNED_STATUTORY_PATTERNS = [
     id: 'misapplied-mpbl-39',
     label: 'MPBL s39 (not formal pre-application consultation; use MPBL Section 70)',
     regex: /\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*39\b/i,
+  },
+  {
+    id: 'misapplied-section-13-zoning-certificate',
+    label: 'Section 13 zoning certificate (MPBL Section 13 governs MSDF adoption; zoning certificates/clearances fall under MPBL Section 137)',
+    regex: /\bSection\s+13\s+zoning\s+certificate\b/i,
   },
 ];
 
@@ -243,9 +257,138 @@ export function extractMpblSectionsFromLine(line) {
 }
 
 /**
- * Scan source text for banned statutory patterns and invalid/unallowlisted MPBL section numbers.
+ * Extract allowlisted DMS Schedule 3 zone-to-item mappings and supporting Item numbers
+ * from `statutoryCitationRegistry.ts`.
  */
-export function scanContentForStatutoryViolations(relPath, content, allowedMpblSections) {
+export function extractAllowedDmsSchedule3ZoneItemsFromRegistry(registrySource) {
+  const zoneUseItems = new Map();
+  const supportingItems = new Set();
+
+  const mapMatch = registrySource.match(
+    /export\s+const\s+DMS_SCHEDULE_3_ZONE_USE_ITEMS[\s\S]*?Object\.freeze\(\s*\{([\s\S]*?)\}\s*\)/
+  );
+  if (mapMatch) {
+    const entryRegex = /\b([A-Z]{2,3}\d?)\s*:\s*(\d+)\b/g;
+    for (const m of mapMatch[1].matchAll(entryRegex)) {
+      zoneUseItems.set(m[1], Number(m[2]));
+    }
+  }
+
+  const supportMatch = registrySource.match(
+    /export\s+const\s+DMS_SCHEDULE_3_SUPPORTING_ITEMS[\s\S]*?Object\.freeze\(\s*\[([^\]]*)\]\s*\)/
+  );
+  if (supportMatch) {
+    for (const raw of supportMatch[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+      const num = Number(raw);
+      if (Number.isInteger(num) && num > 0) {
+        supportingItems.add(num);
+      }
+    }
+  }
+
+  const allowedItems = new Set([...zoneUseItems.values(), ...supportingItems]);
+  return { zoneUseItems, supportingItems, allowedItems };
+}
+
+/**
+ * Extract DMS Schedule 3 `CoCT MPBL Item <N>` / `MPBL Item <N>` references from a single line of code.
+ */
+export function extractDmsSchedule3ItemsFromLine(line) {
+  const items = [];
+  const itemRegex = /\b(?:CoCT\s+)?MPBL\s+(?:Schedule\s+3\s*(?:\(DMS\)\s*)?)?Item\s+(\d+)\b/gi;
+  for (const match of line.matchAll(itemRegex)) {
+    const item = Number(match[1]);
+    if (Number.isInteger(item)) {
+      items.push({ item, raw: match[0] });
+    }
+  }
+  return items;
+}
+
+/**
+ * Validate every zone's use-entry `sectionReference` in `data/statutory/coct-dms-2015.json`
+ * against the allowlisted `DMS_SCHEDULE_3_ZONE_USE_ITEMS` map.
+ */
+export function scanDmsScheduleZoneItems(scheduleDoc, zoneUseItems, relPath = DMS_SCHEDULE_REL_PATH) {
+  const violations = [];
+  const zones = scheduleDoc?.zones;
+  if (!zones || typeof zones !== 'object') {
+    violations.push({
+      file: relPath,
+      line: 1,
+      kind: 'INVALID_DMS_SCHEDULE',
+      ruleId: 'dms-schedule3-zone-items',
+      message: 'DMS schedule JSON is missing `zones` object',
+      text: '',
+    });
+    return violations;
+  }
+
+  const tiers = [
+    ['primaryUses', 'a'],
+    ['additionalUses', 'b'],
+    ['consentUses', 'c'],
+  ];
+
+  for (const [zoneCode, zone] of Object.entries(zones)) {
+    const expectedItem = zoneUseItems.get(zoneCode);
+    if (expectedItem === undefined) {
+      violations.push({
+        file: relPath,
+        line: 1,
+        kind: 'UNMAPPED_DMS_ZONE',
+        ruleId: 'dms-schedule3-zone-items',
+        message: `Zone "${zoneCode}" is not allowlisted in DMS_SCHEDULE_3_ZONE_USE_ITEMS`,
+        text: zoneCode,
+      });
+      continue;
+    }
+
+    for (const [tier, expectedSuffix] of tiers) {
+      const entries = Array.isArray(zone?.[tier]) ? zone[tier] : [];
+      for (const entry of entries) {
+        const ref = typeof entry?.sectionReference === 'string' ? entry.sectionReference : '';
+        const match = ref.match(/^CoCT MPBL Item (\d+)\(([a-c])\)/);
+        if (!match) {
+          violations.push({
+            file: relPath,
+            line: 1,
+            kind: 'INVALID_DMS_ITEM_FORMAT',
+            ruleId: 'dms-schedule3-zone-items',
+            message: `Zone ${zoneCode} ${tier} "${entry?.useName}" has malformed sectionReference "${ref}"`,
+            text: ref,
+          });
+          continue;
+        }
+        const actualItem = Number(match[1]);
+        const actualSuffix = match[2];
+        if (actualItem !== expectedItem || actualSuffix !== expectedSuffix) {
+          violations.push({
+            file: relPath,
+            line: 1,
+            kind: 'DMS_ZONE_ITEM_MISMATCH',
+            ruleId: 'dms-schedule3-zone-items',
+            message: `Zone ${zoneCode} ${tier} "${entry?.useName}" cites Item ${actualItem}(${actualSuffix}) instead of verified DMS Schedule 3 Item ${expectedItem}(${expectedSuffix})`,
+            text: ref,
+          });
+        }
+      }
+    }
+  }
+
+  return violations;
+}
+
+/**
+ * Scan source text for banned statutory patterns, invalid/unallowlisted MPBL section numbers,
+ * and unallowlisted DMS Schedule 3 `CoCT MPBL Item <N>` citations.
+ */
+export function scanContentForStatutoryViolations(
+  relPath,
+  content,
+  allowedMpblSections,
+  allowedDmsItems = DEFAULT_ALLOWED_DMS_ITEMS
+) {
   const violations = [];
   const stripped = stripCommentsPreserveLines(content);
   const lines = stripped.split(/\r?\n/);
@@ -288,6 +431,20 @@ export function scanContentForStatutoryViolations(relPath, content, allowedMpblS
         });
       }
     }
+
+    const dmsItemRefs = extractDmsSchedule3ItemsFromLine(line);
+    for (const ref of dmsItemRefs) {
+      if (!allowedDmsItems.has(ref.item)) {
+        violations.push({
+          file: relPath,
+          line: lineNum,
+          kind: 'UNALLOWLISTED_DMS_ITEM',
+          ruleId: 'dms-schedule3-item-allowlist',
+          message: `DMS Schedule 3 Item ${ref.item} is not allowlisted in statutoryCitationRegistry.ts ("${ref.raw}")`,
+          text: line.trim().slice(0, 140),
+        });
+      }
+    }
   });
 
   return violations;
@@ -322,7 +479,11 @@ export function discoverPermitwiseSourceFiles(repoRoot = REPO_ROOT) {
  * Built-in positive and negative self-test proving the gate detects synthetic bad
  * citations and accepts verified citations (mirroring verify-citation-drift.mjs).
  */
-export function runSelfTest(allowedMpblSections) {
+export function runSelfTest(
+  allowedMpblSections,
+  allowedDmsItems = DEFAULT_ALLOWED_DMS_ITEMS,
+  zoneUseItems = new Map([['GR4', 40], ['GB1', 59]])
+) {
   const badSamples = [
     { name: 'MPBL §161', sample: "const s = 'City of Cape Town Municipal Planning By-Law MPBL §161';" },
     { name: 'DMS Section 161', sample: "const s = 'DMS Section 161: Slopes exceeding 25%';" },
@@ -330,11 +491,37 @@ export function runSelfTest(allowedMpblSections) {
     { name: 'CoCT Transport By-Law', sample: "const s = 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law';" },
     { name: 'uncompensated land surrender', sample: "const s = 'requiring uncompensated land surrender prior to approval';" },
     { name: 'out-of-range MPBL Section 999', sample: "const s = 'MPBL Section 999';" },
+    { name: 'Section 13 zoning certificate', sample: "const s = 'does not constitute a formal Section 13 zoning certificate';" },
+    { name: 'wrong DMS Item 41(c)', sample: "const s = 'CoCT MPBL Item 41(c)';" },
+    { name: 'wrong DMS Item 78(a)', sample: "const s = 'CoCT MPBL Item 78(a)';" },
   ];
 
   const badResults = badSamples.map(({ name, sample }) => {
-    const hits = scanContentForStatutoryViolations('synthetic-bad.ts', sample, allowedMpblSections);
+    const hits = scanContentForStatutoryViolations(
+      'synthetic-bad.ts',
+      sample,
+      allowedMpblSections,
+      allowedDmsItems
+    );
     return { name, detected: hits.length > 0 };
+  });
+
+  const syntheticBadScheduleHits = scanDmsScheduleZoneItems(
+    {
+      zones: {
+        GR4: {
+          primaryUses: [],
+          additionalUses: [],
+          consentUses: [{ useName: 'Hotel', sectionReference: 'CoCT MPBL Item 41(c)' }],
+        },
+      },
+    },
+    zoneUseItems,
+    'synthetic-dms.json'
+  );
+  badResults.push({
+    name: 'DMS zone-to-item mismatch (GR4 -> Item 41)',
+    detected: syntheticBadScheduleHits.length > 0,
   });
 
   const validSample = [
@@ -343,19 +530,40 @@ export function runSelfTest(allowedMpblSections) {
     "const c = 'Constitution Section 25(2)-(3), Roads Ordinance 19 of 1976, and MPBL Sections 49, 50, and 66';",
     "const d = 'CoCT MPBL Schedule 3 (DMS) Item 126 & National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)';",
     "const e = 'MPBL Section 70 and MPBL Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)';",
+    "const f = 'CoCT MPBL Item 40(c) and CoCT MPBL Item 59(a) and CoCT MPBL Item 24(a) and CoCT DMS Item 137';",
+    ...(allowedMpblSections.has(137) ? ["const g = 'MPBL Section 137 zoning certificate';"] : []),
   ].join('\n');
 
-  const validHits = scanContentForStatutoryViolations('synthetic-good.ts', validSample, allowedMpblSections);
+  const validHits = scanContentForStatutoryViolations(
+    'synthetic-good.ts',
+    validSample,
+    allowedMpblSections,
+    allowedDmsItems
+  );
+  const syntheticGoodScheduleHits = scanDmsScheduleZoneItems(
+    {
+      zones: {
+        GR4: {
+          primaryUses: [],
+          additionalUses: [],
+          consentUses: [{ useName: 'Hotel', sectionReference: 'CoCT MPBL Item 40(c)' }],
+        },
+      },
+    },
+    zoneUseItems,
+    'synthetic-dms-good.json'
+  );
+  const allValidHits = [...validHits, ...syntheticGoodScheduleHits];
 
   const positiveControlOk = badResults.every((r) => r.detected);
-  const negativeControlOk = validHits.length === 0;
+  const negativeControlOk = allValidHits.length === 0;
 
   return {
     ok: positiveControlOk && negativeControlOk,
     positiveControlOk,
     negativeControlOk,
     badResults,
-    validHits,
+    validHits: allValidHits,
   };
 }
 
@@ -397,20 +605,31 @@ export function verifyStatutoryCitations(repoRoot = REPO_ROOT) {
   const registrySource = readFileSync(registryAbsPath, 'utf8');
   const { allowed: allowedMpblSections, outOfRange: registryOutOfRange } =
     extractAllowedMpblSectionsFromRegistry(registrySource);
+  const { zoneUseItems, allowedItems: allowedDmsItems } =
+    extractAllowedDmsSchedule3ZoneItemsFromRegistry(registrySource);
 
   const scannedFiles = discoverPermitwiseSourceFiles(repoRoot);
   const violations = [];
 
   for (const relPath of scannedFiles) {
     const content = readFileSync(resolve(repoRoot, relPath), 'utf8');
-    violations.push(...scanContentForStatutoryViolations(relPath, content, allowedMpblSections));
+    violations.push(
+      ...scanContentForStatutoryViolations(relPath, content, allowedMpblSections, allowedDmsItems)
+    );
   }
 
-  const selfTest = runSelfTest(allowedMpblSections);
+  const dmsScheduleAbsPath = resolve(repoRoot, DMS_SCHEDULE_REL_PATH);
+  if (existsSync(dmsScheduleAbsPath) && zoneUseItems.size > 0) {
+    const scheduleDoc = JSON.parse(readFileSync(dmsScheduleAbsPath, 'utf8'));
+    violations.push(...scanDmsScheduleZoneItems(scheduleDoc, zoneUseItems, DMS_SCHEDULE_REL_PATH));
+  }
+
+  const selfTest = runSelfTest(allowedMpblSections, allowedDmsItems, zoneUseItems);
   const packageRegistration = verifyPackageScriptRegistration(repoRoot);
 
   const ok =
     allowedMpblSections.size > 0 &&
+    zoneUseItems.size > 0 &&
     registryOutOfRange.length === 0 &&
     violations.length === 0 &&
     selfTest.ok &&
@@ -420,6 +639,8 @@ export function verifyStatutoryCitations(repoRoot = REPO_ROOT) {
     ok,
     error: null,
     allowedMpblSections,
+    allowedDmsItems,
+    zoneUseItems,
     registryOutOfRange,
     scannedFiles,
     violations,

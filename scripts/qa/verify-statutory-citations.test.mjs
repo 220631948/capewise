@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import {
   extractAllowedMpblSectionsFromRegistry,
   scanContentForStatutoryViolations,
+  scanDmsScheduleZoneItems,
   runSelfTest,
   verifyStatutoryCitations,
 } from './verify-statutory-citations.mjs';
@@ -45,8 +46,8 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
     assert.ok(result.scannedFiles.length > 0);
   });
 
-  test('fails closed on negative fixtures containing banned citations and false claims', () => {
-    const allowed = new Set([42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99]);
+  test('fails closed on negative fixtures containing banned citations, wrong DMS Items, and false claims', () => {
+    const allowed = new Set([42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]);
 
     const negativeCases = [
       { label: 'MPBL §161', code: "const s = 'City of Cape Town Municipal Planning By-Law MPBL §161';" },
@@ -59,6 +60,9 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
       { label: 'MPBL 2015 s38', code: "const s = 'CoCT MPBL 2015 s38';" },
       { label: 'out-of-range MPBL Section 143', code: "const s = 'MPBL Section 143';" },
       { label: 'unallowlisted MPBL Section 12', code: "const s = 'MPBL Section 12';" },
+      { label: 'Section 13 zoning certificate', code: "const s = 'not a formal Section 13 zoning certificate';" },
+      { label: 'wrong DMS Item 41(c)', code: "const s = 'CoCT MPBL Item 41(c)';" },
+      { label: 'wrong DMS Item 78(a)', code: "const s = 'CoCT MPBL Item 78(a)';" },
     ];
 
     for (const { label, code } of negativeCases) {
@@ -68,6 +72,37 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
         `Expected gate to detect negative fixture "${label}"`
       );
     }
+
+    const zoneMap = new Map([['GR4', 40], ['GB1', 59]]);
+    const badScheduleViolations = scanDmsScheduleZoneItems(
+      {
+        zones: {
+          GR4: {
+            primaryUses: [],
+            additionalUses: [],
+            consentUses: [{ useName: 'Hotel', sectionReference: 'CoCT MPBL Item 41(c)' }],
+          },
+        },
+      },
+      zoneMap,
+      'synthetic-bad-dms.json'
+    );
+    assert.ok(badScheduleViolations.length > 0, 'Expected wrong DMS Schedule 3 zone Item to fail');
+
+    const goodScheduleViolations = scanDmsScheduleZoneItems(
+      {
+        zones: {
+          GR4: {
+            primaryUses: [],
+            additionalUses: [],
+            consentUses: [{ useName: 'Hotel', sectionReference: 'CoCT MPBL Item 40(c)' }],
+          },
+        },
+      },
+      zoneMap,
+      'synthetic-good-dms.json'
+    );
+    assert.strictEqual(goodScheduleViolations.length, 0);
   });
 
   test('extractAllowedMpblSectionsFromRegistry flags out-of-range section numbers', () => {

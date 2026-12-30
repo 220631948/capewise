@@ -11,15 +11,22 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DMS_2015_RULES_MATRIX,
   STATUTORY_DISCLAIMER,
   resolveStatutoryUseName,
+  type RegulatoryStatus,
 } from '@/services/permitwise/dms2015RulesMatrix';
 import {
   computeStrRatesShock,
   screenStrCompliance,
 } from '@/services/permitwise/strComplianceScreener';
 import {
+  evaluateStrHospitalityCompliance,
+  type StrComplianceStatus,
+} from '@/services/permitwise/StrHospitalityComplianceService';
+import {
   buildStrScreenerPath,
+  parseStrGuests,
   parseStrResident,
   parseStrRooms,
   parseStrValuation,
@@ -30,6 +37,15 @@ import {
   COCT_COMMERCIAL_CLEARANCE_APPROVED,
   WD_STAT_01_NO_PI_CLEARED,
 } from '@/config/complianceFlags';
+
+const STATUS_TO_PATHWAY: Record<StrComplianceStatus, RegulatoryStatus | 'ZONING_UNAVAILABLE'> = {
+  PERMITTED_PRIMARY: 'PRIMARY_RIGHT',
+  PERMITTED_ADDITIONAL: 'ADDITIONAL_USE',
+  CONSENT_USE_REQUIRED: 'CONSENT_REQUIRED',
+  REZONING_OR_DEPARTURE_REQUIRED: 'REZONING_REQUIRED',
+  PROHIBITED: 'REZONING_REQUIRED',
+  ZONING_UNAVAILABLE: 'ZONING_UNAVAILABLE',
+};
 
 describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
   it('resolves Airbnb and short-term rental aliases to canonical accommodation uses without false collisions', () => {
@@ -57,13 +73,40 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
     assert.strictEqual(resolveStatutoryUseName('instruction'), 'Place of instruction');
   });
 
-  it('classifies SR1 inputs into ADDITIONAL_USE, CONSENT_REQUIRED, and REZONING_REQUIRED with plain-English citations', () => {
-    const bnb = screenStrCompliance({ zoneCode: 'SR1', guestRooms: 2, residentOperator: true });
+  it('classifies SR1 inputs accurately with DMS Item 24(a), 30-day rule, and plain-English citations', () => {
+    const bnb = screenStrCompliance({
+      zoneCode: 'SR1',
+      guestRooms: 2,
+      payingGuests: 4,
+      residentOperator: true,
+    });
     assert.strictEqual(bnb.pathway, 'ADDITIONAL_USE');
     assert.strictEqual(bnb.canonicalUseName, 'Bed and breakfast establishment');
     assert.strictEqual(bnb.statutoryCitation, 'CoCT MPBL Item 21(b)');
     assert.ok(bnb.conditions.some((c) => c.includes('6 paying guests')));
+    assert.ok(bnb.conditions.some((c) => c.includes('30 consecutive days')));
     assert.strictEqual(bnb.disclaimer, STATUTORY_DISCLAIMER);
+    assert.ok(bnb.safeHarborNotice.includes('MPBL Section 137'));
+
+    // Exceeding 6 paying guests with only 2 rooms rejects Additional Use B&B under DMS Item 24(a)
+    const exceedGuests = screenStrCompliance({
+      zoneCode: 'SR1',
+      guestRooms: 2,
+      payingGuests: 7,
+      residentOperator: true,
+    });
+    assert.strictEqual(exceedGuests.pathway, 'CONSENT_REQUIRED');
+    assert.strictEqual(exceedGuests.canonicalUseName, 'Guest house');
+    assert.strictEqual(exceedGuests.applicationType, 'Section 42(i) Consent Use');
+    assert.strictEqual(exceedGuests.statutoryCitation, 'CoCT MPBL Item 21(c)');
+    assert.ok(
+      exceedGuests.conditions.some((c) => c.includes('DMS Item 24(a)') && c.includes('6 paying guests')),
+      'Must cite DMS Item 24(a) 6 paying guests cap'
+    );
+    assert.ok(
+      exceedGuests.conditions.some((c) => c.includes('30 consecutive days')),
+      'Must cite 30-consecutive-day transient-guest rule'
+    );
 
     const consentByRooms = screenStrCompliance({
       zoneCode: 'SR1',
@@ -83,30 +126,102 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
     assert.strictEqual(consentNonResident.pathway, 'CONSENT_REQUIRED');
     assert.strictEqual(consentNonResident.applicationType, 'Section 42(i) Consent Use');
 
-    const rezoning = screenStrCompliance({
+    // > 6 rooms on SR1 stays Consent Use (Guest house) with explicit town-planner scale confirmation (no fabricated 6-room statutory cutoff)
+    const scaleConfirm = screenStrCompliance({
       zoneCode: 'SR1',
       guestRooms: 7,
       residentOperator: true,
     });
-    assert.strictEqual(rezoning.pathway, 'REZONING_REQUIRED');
-    assert.strictEqual(rezoning.applicationType, 'Section 42(a) Rezoning Application');
-    assert.strictEqual(rezoning.statutoryCitation, 'CoCT MPBL Section 42(a)');
+    assert.strictEqual(scaleConfirm.pathway, 'CONSENT_REQUIRED');
+    assert.strictEqual(scaleConfirm.canonicalUseName, 'Guest house');
+    assert.strictEqual(scaleConfirm.applicationType, 'Section 42(i) Consent Use');
+    assert.strictEqual(scaleConfirm.statutoryCitation, 'CoCT MPBL Item 21(c)');
+    assert.ok(
+      scaleConfirm.conditions.some((c) => /town[- ]planner/i.test(c)),
+      'Must flag town-planner scale confirmation for > 6 rooms'
+    );
 
-    for (const res of [bnb, consentByRooms, consentNonResident, rezoning]) {
+    for (const res of [bnb, exceedGuests, consentByRooms, consentNonResident, scaleConfirm]) {
       const combined = [
         res.pathwayLabel,
         res.statutoryCitation,
         res.applicationType ?? '',
         res.summary,
+        res.safeHarborNotice,
         ...res.conditions,
       ].join(' ');
       assert.ok(!combined.includes('§'), `Plain-English citation violated in: ${combined}`);
     }
   });
 
+  it('fails closed to ZONING_UNAVAILABLE on empty or unrecognized zoneCode instead of defaulting to SR1', () => {
+    for (const badZone of ['', '   ', 'UNKNOWN_ZONE_99']) {
+      const res = screenStrCompliance({
+        zoneCode: badZone,
+        guestRooms: 2,
+        payingGuests: 4,
+        residentOperator: true,
+      });
+      assert.strictEqual(res.pathway, 'ZONING_UNAVAILABLE', `Expected ZONING_UNAVAILABLE for "${badZone}"`);
+      assert.strictEqual(res.parking, null);
+      assert.notStrictEqual(res.zoneCode, 'SR1');
+    }
+  });
+
+  it('maintains 100% parity with evaluateStrHospitalityCompliance across all 22+ DMS 2015 zones and never returns PRIMARY for GR3-GR6 or LB1-LB2', () => {
+    const allZones = Object.keys(DMS_2015_RULES_MATRIX);
+    assert.ok(allZones.length >= 22, `Expected at least 22 zones, got ${allZones.length}`);
+
+    const nonPrimaryZones = new Set(['GR3', 'GR4', 'GR5', 'GR6', 'LB1', 'LB2']);
+    const scenarios = [
+      { guestRooms: 2, payingGuests: 4, residentOperator: true },
+      { guestRooms: 2, payingGuests: 7, residentOperator: true },
+      { guestRooms: 4, payingGuests: 8, residentOperator: false },
+      { guestRooms: 8, payingGuests: 16, residentOperator: false },
+    ];
+
+    for (const zoneCode of allZones) {
+      for (const s of scenarios) {
+        const screenerRes = screenStrCompliance({
+          zoneCode,
+          guestRooms: s.guestRooms,
+          payingGuests: s.payingGuests,
+          residentOperator: s.residentOperator,
+        });
+        const engineRes = evaluateStrHospitalityCompliance({
+          zoningCode: zoneCode,
+          guestBedrooms: s.guestRooms,
+          payingGuests: s.payingGuests,
+          residentOperator: s.residentOperator,
+          parkingZone: 'Standard',
+        });
+
+        assert.strictEqual(
+          screenerRes.pathway,
+          STATUS_TO_PATHWAY[engineRes.status],
+          `Parity mismatch on ${zoneCode} (${JSON.stringify(s)}): screener=${screenerRes.pathway}, engine=${engineRes.status}`
+        );
+
+        if (nonPrimaryZones.has(zoneCode)) {
+          assert.notStrictEqual(
+            screenerRes.pathway,
+            'PRIMARY_RIGHT',
+            `Zone ${zoneCode} must never return PRIMARY_RIGHT`
+          );
+          assert.notStrictEqual(
+            engineRes.status,
+            'PERMITTED_PRIMARY',
+            `Zone ${zoneCode} must never return PERMITTED_PRIMARY`
+          );
+        }
+      }
+    }
+  });
+
   it('screens non-SR1 zones from DMS_2015_RULES_MATRIX accurately', () => {
     const gb4 = screenStrCompliance({ zoneCode: 'GB4', guestRooms: 8, residentOperator: false });
     assert.strictEqual(gb4.pathway, 'PRIMARY_RIGHT');
+    assert.strictEqual(gb4.statutoryCitation, 'CoCT MPBL Item 59(a)');
 
     const gr2Consent = screenStrCompliance({
       zoneCode: 'GR2',
@@ -114,13 +229,15 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
       residentOperator: false,
     });
     assert.strictEqual(gr2Consent.pathway, 'CONSENT_REQUIRED');
+    assert.strictEqual(gr2Consent.statutoryCitation, 'CoCT MPBL Item 40(c)');
 
-    const gr2Rezone = screenStrCompliance({
+    const gr2Large = screenStrCompliance({
       zoneCode: 'GR2',
       guestRooms: 8,
       residentOperator: false,
     });
-    assert.strictEqual(gr2Rezone.pathway, 'REZONING_REQUIRED');
+    assert.strictEqual(gr2Large.pathway, 'CONSENT_REQUIRED');
+    assert.strictEqual(gr2Large.statutoryCitation, 'CoCT MPBL Item 40(c)');
 
     const gi1 = screenStrCompliance({ zoneCode: 'GI1', guestRooms: 2, residentOperator: false });
     assert.strictEqual(gi1.pathway, 'REZONING_REQUIRED');
@@ -151,6 +268,9 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
     assert.strictEqual(parseStrRooms('4'), 4);
     assert.strictEqual(parseStrRooms('0'), undefined);
     assert.strictEqual(parseStrRooms('99'), undefined);
+    assert.strictEqual(parseStrGuests('7'), 7);
+    assert.strictEqual(parseStrGuests('0'), undefined);
+    assert.strictEqual(parseStrGuests('999'), undefined);
     assert.strictEqual(parseStrResident('1'), true);
     assert.strictEqual(parseStrResident('false'), false);
     assert.strictEqual(parseStrResident('maybe'), undefined);
@@ -161,6 +281,7 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
     const path = buildStrScreenerPath({
       val: 5_000_000,
       rooms: 4,
+      guests: 8,
       resident: false,
       zone: 'SR1',
       erf: '1234',
@@ -168,7 +289,7 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
     });
     assert.strictEqual(
       path,
-      '/str-screener?val=5000000&rooms=4&resident=0&zone=SR1&erf=1234&suburb=Sea+Point'
+      '/str-screener?val=5000000&rooms=4&guests=8&resident=0&zone=SR1&erf=1234&suburb=Sea+Point'
     );
   });
 

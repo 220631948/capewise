@@ -44,6 +44,9 @@
  *           Tier 2 dossier checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added Max Paying Guests input, DMS Item 24(a) and 30-consecutive-day
+ *     rule guidance, ZONING_UNAVAILABLE styling, and MPBL Section 137 / Section 41 PPA
+ *     safe-harbor notice display.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
  * AI AGENT NOTES:
@@ -87,6 +90,7 @@ import { formatZar } from '@/utils/formatters';
 import {
   buildStrScreenerPath,
   buildStrScreenerSearchParams,
+  parseStrGuests,
   parseStrResident,
   parseStrRooms,
   parseStrValuation,
@@ -126,6 +130,8 @@ export const StrScreenerPage: React.FC = () => {
 
   const initialValuation = parseStrValuation(searchParams.get('val')) ?? DEFAULT_VALUATION_ZAR;
   const initialRooms = parseStrRooms(searchParams.get('rooms')) ?? DEFAULT_GUEST_ROOMS;
+  const initialGuests =
+    parseStrGuests(searchParams.get('guests')) ?? Math.min(120, Math.max(1, initialRooms * 2));
   const initialResident = parseStrResident(searchParams.get('resident')) ?? true;
   const initialZone = parseStrZone(searchParams.get('zone')) ?? DEFAULT_ZONE_CODE;
   const initialErf = searchParams.get('erf')?.trim() ?? '';
@@ -134,6 +140,7 @@ export const StrScreenerPage: React.FC = () => {
   const [rawValuation, setRawValuation] = useState<string>(String(initialValuation));
   const [valuationTouched, setValuationTouched] = useState<boolean>(false);
   const [guestRooms, setGuestRooms] = useState<number>(initialRooms);
+  const [payingGuests, setPayingGuests] = useState<number>(initialGuests);
   const [residentOperator, setResidentOperator] = useState<boolean>(initialResident);
   const [zoneCode, setZoneCode] = useState<string>(initialZone);
 
@@ -171,9 +178,10 @@ export const StrScreenerPage: React.FC = () => {
       screenStrCompliance({
         zoneCode,
         guestRooms,
+        payingGuests,
         residentOperator,
       }),
-    [zoneCode, guestRooms, residentOperator]
+    [zoneCode, guestRooms, payingGuests, residentOperator]
   );
 
   const ratesShock = useMemo(() => {
@@ -195,6 +203,7 @@ export const StrScreenerPage: React.FC = () => {
       const nextParams = buildStrScreenerSearchParams({
         val: ratesShock.marketValueZar,
         rooms: guestRooms,
+        guests: payingGuests,
         resident: residentOperator,
         zone: zoneCode,
         erf: activeErfNumber || null,
@@ -214,6 +223,7 @@ export const StrScreenerPage: React.FC = () => {
   }, [
     ratesShock,
     guestRooms,
+    payingGuests,
     residentOperator,
     zoneCode,
     activeErfNumber,
@@ -355,6 +365,7 @@ export const StrScreenerPage: React.FC = () => {
     const sharePath = buildStrScreenerPath({
       val: ratesShock.marketValueZar,
       rooms: guestRooms,
+      guests: payingGuests,
       resident: residentOperator,
       zone: zoneCode,
       erf: activeErfNumber || null,
@@ -393,7 +404,7 @@ export const StrScreenerPage: React.FC = () => {
   const pathwayBadgeClasses =
     compliance.pathway === 'PRIMARY_RIGHT' || compliance.pathway === 'ADDITIONAL_USE'
       ? 'bg-state-success-bg text-state-success border-state-success/30'
-      : compliance.pathway === 'CONSENT_REQUIRED'
+      : compliance.pathway === 'CONSENT_REQUIRED' || compliance.pathway === 'ZONING_UNAVAILABLE'
         ? 'bg-state-warning-bg text-state-warning border-state-warning/30'
         : 'bg-state-error-bg text-state-error border-state-error/30';
 
@@ -726,8 +737,60 @@ export const StrScreenerPage: React.FC = () => {
                 </button>
               </div>
               <p className="text-xs text-surface-300">
-                SR1 Additional Use caps at 3 guest bedrooms (6 paying guests); 4–6 rooms trigger
-                Section 42(i) Consent Use; above 6 rooms triggers Section 42(a) Rezoning.
+                DMS Item 24(a) caps SR1 Additional Use B&amp;B at 3 guest bedrooms and 6 paying
+                guests (transient stays up to 30 consecutive days). Larger or non-resident
+                operations require a Section 42(i) Consent Use for a Guest house; DMS Schedule 3
+                sets no statutory 6-room ceiling, so larger room counts require town-planner scale
+                confirmation.
+              </p>
+            </div>
+
+            {/* Paying Guests Stepper */}
+            <div className="space-y-2">
+              <label
+                htmlFor="str-guests-input"
+                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
+              >
+                Maximum Paying Guests
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Decrease paying guests"
+                  onClick={() => setPayingGuests((prev) => Math.max(1, prev - 1))}
+                  disabled={payingGuests <= 1}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-700 bg-surface-950 text-surface-100 hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Minus className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <input
+                  id="str-guests-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={120}
+                  value={payingGuests}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    if (Number.isFinite(next) && next >= 1 && next <= 120) {
+                      setPayingGuests(Math.round(next));
+                    }
+                  }}
+                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-center text-base font-mono font-bold text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                />
+                <button
+                  type="button"
+                  aria-label="Increase paying guests"
+                  onClick={() => setPayingGuests((prev) => Math.min(120, prev + 1))}
+                  disabled={payingGuests >= 120}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-700 bg-surface-950 text-surface-100 hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+              <p className="text-xs text-surface-300">
+                Exceeding 6 paying guests at any one time exceeds DMS Item 24(a) Bed and breakfast
+                limits even when letting 3 or fewer bedrooms.
               </p>
             </div>
 
@@ -848,7 +911,10 @@ export const StrScreenerPage: React.FC = () => {
 
               <div className="rounded-xl border border-surface-800 bg-surface-950 p-3 text-xs text-surface-300 flex items-start gap-2">
                 <Info className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>Advisory notice: {compliance.disclaimer}</span>
+                <div className="space-y-1">
+                  <p>Advisory notice: {compliance.disclaimer}</p>
+                  <p>{compliance.safeHarborNotice}</p>
+                </div>
               </div>
             </section>
 

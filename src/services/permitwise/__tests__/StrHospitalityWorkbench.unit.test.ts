@@ -45,7 +45,11 @@ import {
   getDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService.ts';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService.ts';
-import { evaluateStrHospitalityCompliance } from '@/services/permitwise/StrHospitalityComplianceService.ts';
+import {
+  STR_STATUTORY_SAFE_HARBOR_NOTICE,
+  evaluateStrHospitalityCompliance,
+} from '@/services/permitwise/StrHospitalityComplianceService.ts';
+import { DMS_SCHEDULE_3_ZONE_USE_ITEMS } from '@/services/permitwise/statutoryCitationRegistry.ts';
 import { computeStrRatesReclassificationDelta } from '@/services/municipalRatesService.ts';
 import { calculateStrSeasonalYield } from '@/services/strYieldService.ts';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService.ts';
@@ -220,7 +224,52 @@ async function runTests() {
     assert.strictEqual(sr1GuestHouse.status, 'CONSENT_USE_REQUIRED');
     assert.strictEqual(sr1GuestHouse.applicableUseCategory, 'Guest house');
     assert.ok(sr1GuestHouse.requiredApplication.includes('42(i)'));
-    assert.strictEqual(sr1GuestHouse.parking!.totalBaysRequired, 5); // ceil(6 * 0.75) = 5
+    assert.strictEqual(sr1GuestHouse.parking!.totalBaysRequired, 6); // DMS Item 137 PT1 Guest house: 1.0 bay/room
+
+    // DMS Item 137 PT1 B&B -> 1.0 bay/guest room + 1 dwelling bay
+    const pt1Bnb = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'BED_AND_BREAKFAST',
+      guestRooms: 3,
+      parkingZone: 'PT1',
+    });
+    assert.strictEqual(pt1Bnb.ratioPerGuestRoom, 1.0);
+    assert.strictEqual(pt1Bnb.totalBaysRequired, 4); // 1 dwelling + 3 guest
+
+    // DMS Item 137 Standard Hotel -> 0.75 bays/bedroom + 20 bays/100m2 public-room GLA
+    const stdHotelNoGla = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'HOTEL',
+      guestRooms: 20,
+      parkingZone: 'Standard',
+    });
+    assert.strictEqual(stdHotelNoGla.ratioPerGuestRoom, 0.75);
+    assert.strictEqual(stdHotelNoGla.publicRoomsRatioPer100Sqm, 20);
+    assert.strictEqual(stdHotelNoGla.publicRoomsBays, 0);
+    assert.strictEqual(stdHotelNoGla.totalBaysRequired, 15); // ceil(20 * 0.75) = 15
+    assert.ok(
+      stdHotelNoGla.publicRoomsGlaDisclosure?.includes('omitted'),
+      'Hotel parking must disclose omitted public-room GLA when not supplied'
+    );
+
+    const stdHotelWithGla = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'HOTEL',
+      guestRooms: 20,
+      parkingZone: 'Standard',
+      publicRoomsGlaSqm: 150,
+    });
+    assert.strictEqual(stdHotelWithGla.publicRoomsBays, 30); // ceil(150/100 * 20)
+    assert.strictEqual(stdHotelWithGla.totalBaysRequired, 45);
+
+    // DMS Item 137 PT1 Hotel -> 0.5 bays/bedroom + 10 bays/100m2 public-room GLA
+    const pt1HotelWithGla = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'HOTEL',
+      guestRooms: 20,
+      parkingZone: 'PT1',
+      publicRoomsGlaSqm: 100,
+    });
+    assert.strictEqual(pt1HotelWithGla.ratioPerGuestRoom, 0.5);
+    assert.strictEqual(pt1HotelWithGla.publicRoomsRatioPer100Sqm, 10);
+    assert.strictEqual(pt1HotelWithGla.publicRoomsBays, 10);
+    assert.strictEqual(pt1HotelWithGla.totalBaysRequired, 20); // 10 bedroom + 10 public-room
 
     // PT2 parking area -> 0 minimum off-street bays
     const pt2Parking = DevelopmentRightsService.calculateHospitalityParking({
@@ -230,7 +279,7 @@ async function runTests() {
     });
     assert.strictEqual(pt2Parking.totalBaysRequired, 0);
 
-    // GB2 Hotel -> PERMITTED_PRIMARY
+    // GB2 Hotel -> PERMITTED_PRIMARY with verified Item 59(a)
     const gb2Hotel = evaluateStrHospitalityCompliance({
       zoningCode: 'GB2',
       guestBedrooms: 15,
@@ -240,7 +289,42 @@ async function runTests() {
     });
     assert.strictEqual(gb2Hotel.status, 'PERMITTED_PRIMARY');
     assert.strictEqual(gb2Hotel.applicableUseCategory, 'Hotel');
-    console.log('PASS: Deterministic STR compliance, DMS Item 137 parking (Standard/PT1/PT2), and fail-closed ZONING_UNAVAILABLE');
+    assert.strictEqual(gb2Hotel.policyReference, 'CoCT MPBL Item 59(a)');
+
+    // Audit every zone in DMS_2015_RULES_MATRIX against verified DMS Schedule 3 Item numbers
+    for (const [zoneCode, expectedItem] of Object.entries(DMS_SCHEDULE_3_ZONE_USE_ITEMS)) {
+      const zone = DMS_2015_RULES_MATRIX[zoneCode];
+      assert.ok(zone, `Missing zone ${zoneCode} in DMS_2015_RULES_MATRIX`);
+      for (const u of zone.primaryUses) {
+        assert.ok(
+          u.sectionReference.startsWith(`CoCT MPBL Item ${expectedItem}(a)`),
+          `${zoneCode} primary use "${u.useName}" has wrong citation ${u.sectionReference}`
+        );
+      }
+      for (const u of zone.additionalUses) {
+        assert.ok(
+          u.sectionReference.startsWith(`CoCT MPBL Item ${expectedItem}(b)`),
+          `${zoneCode} additional use "${u.useName}" has wrong citation ${u.sectionReference}`
+        );
+      }
+      for (const u of zone.consentUses) {
+        assert.ok(
+          u.sectionReference.startsWith(`CoCT MPBL Item ${expectedItem}(c)`),
+          `${zoneCode} consent use "${u.useName}" has wrong citation ${u.sectionReference}`
+        );
+      }
+    }
+
+    // Safe-harbor notice cites MPBL Section 137; StrHospitalityComplianceService has no Section 13 or Item 41(c)
+    assert.ok(STR_STATUTORY_SAFE_HARBOR_NOTICE.includes('MPBL Section 137'));
+    assert.ok(STR_STATUTORY_SAFE_HARBOR_NOTICE.includes('Planning Profession Act'));
+    const serviceSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/services/permitwise/StrHospitalityComplianceService.ts'),
+      'utf8'
+    );
+    assert.ok(!/Section\s+13\s+zoning\s+certificate/i.test(serviceSrc));
+    assert.ok(!serviceSrc.includes('Item 41(c)'));
+    console.log('PASS: Deterministic STR compliance, DMS Item 137 parking (Standard/PT1/PT2), DMS Schedule 3 Item audit, and fail-closed ZONING_UNAVAILABLE');
   }
 
   // 4. Canonical FY2026/27 Residential vs Commercial Rates Reclassification Delta

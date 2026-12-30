@@ -6,7 +6,7 @@
  *   public Cape Town STR compliance and rates-shock screener (/str-screener).
  *
  * RESPONSIBILITIES:
- *   - Parse and validate val, rooms, resident, zone, erf, and suburb params
+ *   - Parse and validate val, rooms, guests, resident, zone, erf, and suburb params
  *   - Build canonical URLSearchParams and /str-screener?... paths
  *
  * ARCHITECTURE ROLE:
@@ -15,6 +15,7 @@
  * KEY ELEMENTS:
  *   - parseStrValuation
  *   - parseStrRooms
+ *   - parseStrGuests
  *   - parseStrResident
  *   - parseStrZone
  *   - buildStrScreenerSearchParams
@@ -40,6 +41,7 @@ import { parseRatesValuation } from './ratesCalculatorUrl';
 export interface StrScreenerQueryInput {
   val?: number | null;
   rooms?: number | null;
+  guests?: number | null;
   resident?: boolean | null;
   zone?: string | null;
   erf?: string | null;
@@ -57,6 +59,15 @@ export function parseStrRooms(raw: string | null): number | undefined {
   if (!raw || raw.trim() === '') return undefined;
   const parsed = Number(raw);
   if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) {
+    return parsed;
+  }
+  return undefined;
+}
+
+export function parseStrGuests(raw: string | null): number | undefined {
+  if (!raw || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 120) {
     return parsed;
   }
   return undefined;
@@ -99,6 +110,14 @@ export function buildStrScreenerSearchParams(input: StrScreenerQueryInput): URLS
     input.rooms <= 50
   ) {
     params.set('rooms', String(input.rooms));
+  }
+  if (
+    typeof input.guests === 'number' &&
+    Number.isInteger(input.guests) &&
+    input.guests >= 1 &&
+    input.guests <= 120
+  ) {
+    params.set('guests', String(input.guests));
   }
   if (typeof input.resident === 'boolean') {
     params.set('resident', input.resident ? '1' : '0');

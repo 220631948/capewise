@@ -706,8 +706,8 @@ export function computeMunicipalRatesSafe(
  * `coctFY2025` (FY2025 baseline) with zero hardcoded rates math.
  *
  * On R5,000,000 in FY2026/27:
- *   - Residential: (5,000,000 - 450,000) * 0.0067481 = R30,704/yr
- *   - Commercial:  5,000,000 * 0.01691 = R84,550/yr
+ *   - Residential: (5,000,000 - 620,000) * 0.007010 = R30,704/yr
+ *   - Commercial:  5,000,000 * 0.016910 = R84,550/yr
  *   - Delta:       R53,846/yr (+R4,487.17/mo), 2.75x multiplier
  */
 export function computeStrRatesReclassificationDelta(

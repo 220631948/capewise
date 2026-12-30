@@ -24,6 +24,8 @@
  *   - ./statutoryVersions (StatutorySchemeVersion, getCurrentSchemeVersion, getStatutorySchemeVersion)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added MPBL_SECTION_137_ZONING_CERTIFICATE and DMS_SCHEDULE_3_ZONE_USE_ITEMS
+ *     allowlist for static validation of CoCT MPBL Schedule 3 Item citations.
  *   - 2026-12-28: Created to centralize verified primary-source citations and
  *     remediate defective blocker and checklist statutory citations.
  * ============================================================
@@ -60,6 +62,7 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_2_CRITERIA'
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
+  | 'MPBL_SECTION_137_ZONING_CERTIFICATE'
   | 'DMS_SCHEDULE_3_SDP'
   | 'DMS_ITEM_137_PARKING';
 
@@ -417,6 +420,19 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [99],
   },
+  MPBL_SECTION_137_ZONING_CERTIFICATE: {
+    key: 'MPBL_SECTION_137_ZONING_CERTIFICATE',
+    statuteName: 'City of Cape Town Municipal Planning By-Law (2015)',
+    sectionRef: 'MPBL Section 137',
+    fullCitation: 'City of Cape Town Municipal Planning By-Law (2015) Section 137',
+    noticePrefix: 'MPBL Section 137',
+    checklistLabel: 'Municipal Zoning Certificate & Transfer Clearance',
+    sourceRef: 'CoCT MPBL 2015 Section 137',
+    verificationNote:
+      'Primary source: MPBL Section 137 governs municipal transfer clearance and zoning certificates (distinct from MSDF adoption provisions).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [137],
+  },
   DMS_SCHEDULE_3_SDP: {
     key: 'DMS_SCHEDULE_3_SDP',
     statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
@@ -490,6 +506,65 @@ export function buildChecklistCitation(
  */
 export function listStatutoryCitations(): StatutoryCitationEntry[] {
   return Object.values(STATUTORY_CITATION_REGISTRY);
+}
+
+/**
+ * Allowlisted CoCT DMS 2015 Schedule 3 use-of-property Item numbers by base zone code
+ * (working baseline derived from departmental consolidation pending formal gazette sign-off).
+ */
+export const DMS_SCHEDULE_3_ZONE_USE_ITEMS: Readonly<Record<string, number>> = Object.freeze({
+  SR1: 21,
+  SR2: 26,
+  GR1: 34,
+  GR2: 40,
+  GR3: 40,
+  GR4: 40,
+  GR5: 40,
+  GR6: 40,
+  CO1: 46,
+  CO2: 48,
+  LB1: 50,
+  LB2: 55,
+  GB1: 59,
+  GB2: 59,
+  GB3: 59,
+  GB4: 59,
+  GB5: 59,
+  GB6: 59,
+  GB7: 59,
+  MU1: 63,
+  MU2: 63,
+  MU3: 63,
+  GI1: 67,
+  GI2: 67,
+  OS1: 83,
+  OS2: 86,
+  OS3: 89,
+});
+
+/**
+ * Verified non-use-list DMS Schedule 3 Items permitted in PermitWise services
+ * (Item 14 general provisions, Item 22 SR1 development rules, Item 24 SR1 B&B rules,
+ * Item 126 earthworks/retaining walls, Item 137 off-street parking, Item 139 development charges).
+ */
+export const DMS_SCHEDULE_3_SUPPORTING_ITEMS: readonly number[] = Object.freeze([
+  14,
+  22,
+  24,
+  126,
+  137,
+  139,
+]);
+
+/**
+ * Return the set of all allowlisted DMS Schedule 3 Item numbers (zone use-list + supporting items).
+ */
+export function getAllowedDmsSchedule3Items(): ReadonlySet<number> {
+  const allowed = new Set<number>(DMS_SCHEDULE_3_SUPPORTING_ITEMS);
+  for (const item of Object.values(DMS_SCHEDULE_3_ZONE_USE_ITEMS)) {
+    allowed.add(item);
+  }
+  return allowed;
 }
 
 /**

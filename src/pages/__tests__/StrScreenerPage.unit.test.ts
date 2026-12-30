@@ -101,7 +101,7 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
         MemoryRouter,
         {
           initialEntries: [
-            '/str-screener?val=3500000&rooms=2&resident=1&zone=SR1&erf=1234&suburb=Sea+Point',
+            '/str-screener?val=3500000&rooms=2&guests=4&resident=1&zone=SR1&erf=1234&suburb=Sea+Point',
           ],
         },
         React.createElement(StrScreenerPage)
@@ -111,6 +111,24 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('Bed and breakfast establishment'));
     assert.ok(html.includes('CoCT MPBL Item 21(b)'));
     assert.ok(html.includes('6 paying guests'));
+    assert.ok(html.includes('str-guests-input'));
+    assert.ok(html.includes('MPBL Section 137'));
+  });
+
+  it('rejects Additional Use B&B when payingGuests exceeds 6 on SR1 with 2 rooms', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/str-screener?val=5000000&rooms=2&guests=7&resident=1&zone=SR1'],
+        },
+        React.createElement(StrScreenerPage)
+      )
+    );
+
+    assert.ok(html.includes('Section 42(i) Consent Use'));
+    assert.ok(html.includes('DMS Item 24(a)'));
+    assert.ok(html.includes('30 consecutive days'));
   });
 
   it('validates valuation onBlur and offers millions-shorthand quick-fix button', async () => {
