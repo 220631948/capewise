@@ -10,7 +10,8 @@
 #   - Build the latest production bundle via npm run build
 #   - Assemble a lean deployment zip via scripts/package-azure-artifact.sh
 #     (dist/server.cjs, package.json, public/data/suburb-choropleth.geojson,
-#     and optional firebase-applet-config.json)
+#     src/data/wcg_provincial_cadastre_seed.json, and optional
+#     firebase-applet-config.json)
 #   - Deploy artifact via Azure CLI webapp deploy
 #   - Run post-deploy smoke test to verify live health and API proxy
 #
