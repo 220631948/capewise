@@ -96,7 +96,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   );
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
         className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
@@ -117,7 +117,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
             <Home className="w-4 h-4" aria-hidden="true" />
             Free Public Planning Screener · CoCT DMS 2015
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-fg-primary">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Cape Town Second-Dwelling Screener
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">

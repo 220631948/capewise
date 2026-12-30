@@ -106,7 +106,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     assert.ok(html.includes('Cape Town Second-Dwelling Screener'));
     assert.ok(html.includes('100m²'), '50% of 200m² existing GFA must cap second dwelling at 100m²');
     assert.ok(html.includes('6.0m / 8.0m'), 'Height ceilings 6.0m wall plate / 8.0m roof must render');
-    assert.ok(html.includes('60%'), '500m² erf must use 60% coverage band');
+    assert.ok(html.includes('65%'), '500m² erf must use 65% coverage band under DMS 2015 Item 22 (350–500m² tier)');
     assert.ok(html.includes('0 bays'), 'PT2 parking zone must show 0 bays required');
     assert.ok(html.includes('MPBL Item 139'));
     assert.strictEqual(MPBL_ITEM_139_ENGINEERING_SECTORS.length, 5);
