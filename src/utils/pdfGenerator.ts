@@ -42,6 +42,7 @@
  *   - Image embedding is optional; street-view first, static-thumbnail second, placeholder last.
  *   - 2026-09-22 (CW-PAR-004-ENH): cadastral static-thumbnail fallback when WebGL/street
  *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
+ *   - 2026-12-28: Made lngLat nullable/optional so callers never fabricate CBD coordinates.
  *
  * AI AGENT NOTES:
  *   - Imagery chain: JPEG embed, PNG embed, static-thumbnail PNG, then placeholder box.
@@ -87,7 +88,7 @@ export interface PropertyPDFData {
   suburb: string;
   zoningCode: string;
   officialValue?: number | null;
-  lngLat: [number, number];
+  lngLat?: [number, number] | null;
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;
@@ -228,6 +229,18 @@ export async function buildPropertyPDFReportBytes(
   });
 
   // 3. Cadastral Details Panel
+  // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 coordinates.
+  const lng = Array.isArray(data.lngLat) ? data.lngLat[0] : Number.NaN;
+  const lat = Array.isArray(data.lngLat) ? data.lngLat[1] : Number.NaN;
+  const coordsValid =
+    Number.isFinite(lng) &&
+    Number.isFinite(lat) &&
+    !(lng === 0 && lat === 0) &&
+    lng >= -180 &&
+    lng <= 180 &&
+    lat >= -90 &&
+    lat <= 90;
+
   const areaStr = data.areaSqm ? `${Number(data.areaSqm).toFixed(1)} m²` : 'N/A';
   engine.drawKeyValuePanel({
     backgroundColor: colorCardBg,
@@ -245,7 +258,7 @@ export async function buildPropertyPDFReportBytes(
       { label: 'Extent Area', value: areaStr, size: 9 },
       {
         label: 'WGS84 Lng/Lat',
-        value: `${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`,
+        value: coordsValid ? `${lng.toFixed(5)}, ${lat.toFixed(5)}` : 'Unavailable',
         size: 8.5,
       },
     ],
@@ -382,18 +395,9 @@ export async function buildPropertyPDFReportBytes(
   });
 
   // Imagery chain: Street View static first, cadastral static-thumbnail second.
-  // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
+  // Null-Island guardrail: coordsValid already rejects [0,0] and out-of-range EPSG:4326 before fetch.
   let embeddedImage: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
   let staticOverviewUsed = false;
-  const [lng, lat] = data.lngLat;
-  const coordsValid =
-    Number.isFinite(lng) &&
-    Number.isFinite(lat) &&
-    !(lng === 0 && lat === 0) &&
-    lng >= -180 &&
-    lng <= 180 &&
-    lat >= -90 &&
-    lat <= 90;
 
   async function tryEmbedImageBytes(imageBytes: ArrayBuffer) {
     try {
@@ -442,7 +446,9 @@ export async function buildPropertyPDFReportBytes(
     embeddedImage,
     fallbackTitle: 'GROUND-LEVEL PARCEL FRONTAGE PANORAMA',
     fallbackPrimaryLabel: `ERF ${data.erfNumber}`,
-    fallbackSecondaryLabel: `Lat ${data.lngLat[1].toFixed(6)}°, Lng ${data.lngLat[0].toFixed(6)}°`,
+    fallbackSecondaryLabel: coordsValid
+      ? `Lat ${lat.toFixed(6)}°, Lng ${lng.toFixed(6)}°`
+      : 'Coordinates: Unavailable',
     backgroundColor: rgb(0.92, 0.94, 0.96),
     borderColor: colorBorder,
     parcelFillColor: rgb(0.96, 0.98, 1),

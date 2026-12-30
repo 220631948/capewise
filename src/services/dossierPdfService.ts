@@ -37,6 +37,9 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
+ *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
+ *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
  *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
  *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
  *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
@@ -72,7 +75,17 @@ import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
 } from '@/services/branding/types';
-import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  DOSSIER_STATUTORY_DISCLAIMER,
+  PROVINCIAL_FARM_CADASTRAL_SOURCE,
+  PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION,
+  PROVINCIAL_FARM_PROVENANCE_DISCLAIMER,
+  PROVINCIAL_FARM_STATUTORY_DISCLAIMER,
+} from '@/services/dossierStatutoryConstants';
+import { buildDossierModel, type DossierModel } from '@/services/dossierModel';
+import { computeMunicipalRatesSafe } from '@/services/municipalRatesService';
+import { evaluateFloodAndWaterTableRisk } from '@/services/riskService';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 import {
   PdfDocumentEngine,
   sanitizePdfText,
@@ -547,6 +560,83 @@ export async function buildDossierPdfFromPayload(
     });
   }
 
+  // Optional Tier 2 Short-Term Rental & Hospitality Compliance Appendix
+  if (payload.dossierProfile === 'TIER_2_FEASIBILITY' && payload.strHospitalityAppendix) {
+    const appendix = payload.strHospitalityAppendix;
+    engine.drawSectionHeading({
+      text: 'APPENDIX A: SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 64,
+      bottomGap: 8,
+    });
+
+    const verdictStatusLabel = appendix.status.replace(/_/g, ' ');
+    const parkingSummary = appendix.parking
+      ? `${appendix.parking.totalRequiredBays} bay(s) (${appendix.parking.formulaApplied})`
+      : 'Unavailable (zoning fail-closed)';
+
+    engine.drawAlertBanner({
+      title: sanitizePdfText(
+        `DMS 2015 VERDICT: ${verdictStatusLabel}${appendix.applicableUseCategory ? ` — ${appendix.applicableUseCategory}` : ''}`
+      ),
+      body: sanitizePdfText(
+        `${appendix.verdictSummary} By-law reference: ${appendix.policyReference}. Off-street parking (${appendix.assumptions.parkingArea}): ${parkingSummary}.`
+      ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor:
+        appendix.status === 'PERMITTED_PRIMARY' || appendix.status === 'PERMITTED_ADDITIONAL'
+          ? palette.successGreenText
+          : palette.alertAmberText,
+      bodyColor: palette.textDark,
+      titleSize: 7.5,
+      bodySize: 6.8,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 8,
+    });
+
+    if (appendix.ratesReclassificationDelta) {
+      const delta = appendix.ratesReclassificationDelta;
+      const multText = delta.multiplier !== null ? `${delta.multiplier.toFixed(2)}x` : 'N/A';
+      engine.drawAlertBanner({
+        title: sanitizePdfText(
+          `COCT FY${delta.taxYear} RESIDENTIAL VS COMMERCIAL RATES RECLASSIFICATION DELTA`
+        ),
+        body: sanitizePdfText(
+          `Market Value: R ${delta.marketValueZar.toLocaleString('en-ZA')} | Residential: R ${delta.residentialAnnualZar.toLocaleString('en-ZA')}/yr (R ${delta.residentialMonthlyZar.toLocaleString('en-ZA')}/mo) | Commercial: R ${delta.commercialAnnualZar.toLocaleString('en-ZA')}/yr (R ${delta.commercialMonthlyZar.toLocaleString('en-ZA')}/mo) | Annual Delta: +R ${delta.annualDeltaZar.toLocaleString('en-ZA')}/yr (+R ${delta.monthlyDeltaZar.toLocaleString('en-ZA')}/mo, ${multText} multiplier). FY2025/26 baseline delta: +R ${delta.fy2025BaselineDeltaZar.toLocaleString('en-ZA')}/yr.`
+        ),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.2,
+        bodySize: 6.6,
+        paddingX: 10,
+        paddingY: 8,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'APPENDIX ASSUMPTIONS & STATUTORY SAFE-HARBOR NOTICE',
+      body: sanitizePdfText(
+        `${appendix.assumptionDisclaimers.join(' ')} ${appendix.safeHarborNotice}`
+      ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textMuted,
+      titleSize: 6.8,
+      bodySize: 6.2,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
   // Multi-line custom white-label disclaimer flowing cleanly above the final footer
   if (resolvedBranding.customDisclaimer) {
     engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
@@ -887,5 +977,410 @@ export async function buildStatutorySummaryPdf(
   });
 
   options.onLayoutAudit?.(engine.getDrawRecords());
+  return await pdfDoc.save();
+}
+
+export interface ProvincialFarmNdviSnapshot {
+  sceneId?: string | null;
+  acquisitionDate?: string | null;
+  cloudCoverPercent?: number | null;
+  ndviScore?: number | null;
+  sceneCount?: number | null;
+  previousAcquisitionDate?: string | null;
+  retrievedAt?: string | null;
+}
+
+export interface ProvincialFarmWildfireSnapshot {
+  riskTier?: string | null;
+  activeFiresWithin10km?: number | null;
+  historicalFiresWithin5km?: number | null;
+  nearestFireDistanceMeters?: number | null;
+  wuiDistanceMeters?: number | null;
+  queriedAt?: string | null;
+}
+
+export interface ProvincialFarmDossierPdfInput {
+  /** Raw provincial farm properties (PRCL_KEY, FARM_NAME, PORTION_NO, RD_name, DISTRICT, CSG_link, AREA_M2) */
+  properties: Record<string, unknown>;
+  /** EPSG:4326 [longitude, latitude] */
+  coordinates: [number, number];
+  /** Optional pre-built DossierModel (built automatically if omitted) */
+  model?: DossierModel;
+  /** Optional live Sentinel-2 STAC NDVI snapshot */
+  ndvi?: ProvincialFarmNdviSnapshot | null;
+  /** Optional NASA FIRMS wildfire risk snapshot */
+  wildfire?: ProvincialFarmWildfireSnapshot | null;
+  /** Optional cryptographic seal shortCode (e.g. CW-A1B2C3D4) */
+  sealShortCode?: string | null;
+  /** Optional SHA-256 hex digest */
+  sealDigestHex?: string | null;
+  /** Optional ISO timestamp */
+  generatedAt?: string;
+  /** Optional analyst notes */
+  notes?: string;
+  /** Optional tenant branding */
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional layout audit callback */
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+/**
+ * Generates an A4 Western Cape Provincial Farm Due Diligence PDF through
+ * PdfDocumentEngine with SALA Act 70 of 1970 screening, DWS WARMS Section 21
+ * checklist, live Sentinel-2 NDVI & rural wildfire context, agricultural tariff
+ * pending-verification status, and Western Cape statutory disclaimers.
+ * Omits all City of Cape Town DMS 2015 and UDZ sections.
+ */
+export async function buildProvincialFarmDossierPdf(
+  input: ProvincialFarmDossierPdfInput
+): Promise<Uint8Array> {
+  if (!isValidLngLat(input.coordinates[0], input.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    throw new RangeError('Provincial farm dossier requires valid EPSG:4326 [longitude, latitude] coordinates.');
+  }
+
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(input.branding);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+
+  const model =
+    input.model ??
+    buildDossierModel(
+      { ...input.properties, jurisdictionMode: 'provincial_farm', isProvincialFarm: true },
+      input.coordinates
+    );
+  const farm = model.farmMetadata;
+  const compliance = model.agriculturalCompliance;
+
+  const generatedAt = input.generatedAt ?? new Date().toISOString();
+  const farmTitle = farm?.farmName || `Portion ${model.erfNumber}`;
+  const prclKey = farm?.prclKey || 'Unverified SG21 Key';
+  const portionNo = farm?.portionNo || model.erfNumber;
+  const rdName = farm?.rdName || model.allotmentArea;
+  const district = farm?.district || 'Western Cape Province';
+  const municipality = farm?.municipality || district;
+  const areaM2 = farm?.areaM2 ?? model.areaSqm;
+  const areaDisplay =
+    areaM2 !== null
+      ? `${Math.round(areaM2).toLocaleString('en-ZA')} m² (${(areaM2 / 10_000).toFixed(2)} ha)`
+      : 'Unverified — confirm against SG diagram';
+
+  const ratesStatus = computeMunicipalRatesSafe({
+    marketValueZar: model.officialValueZar,
+    category: 'agricultural',
+    municipality,
+    isProvincialFarm: true,
+  });
+
+  const catchmentRisk = evaluateFloodAndWaterTableRisk(
+    municipality,
+    null,
+    Boolean(input.properties.floodHazardArea),
+    input.coordinates,
+    { isProvincialFarm: true, municipality, district }
+  );
+
+  const fallbackSeed = JSON.stringify({
+    jurisdictionMode: 'provincial_farm',
+    prclKey,
+    farmTitle,
+    portionNo,
+    coordinates: input.coordinates,
+    generatedAt,
+  });
+  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
+  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
+  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(sanitizePdfText(`Western Cape Provincial Farm Due Diligence - ${farmTitle} (${portionNo})`));
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine'
+    )
+  );
+  pdfDoc.setSubject(sanitizePdfText(`Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`));
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  // Page 1 Header Bar
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER',
+    subtitle: `${farmTitle.toUpperCase()}  |  PORTION ${portionNo}`,
+    titleSize: 13,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  // Farm Identity & SG21 Cadastre Panel
+  engine.drawKeyValuePanel({
+    title: `FARM IDENTITY & SG21 CADASTRE — ${farmTitle.toUpperCase()}`,
+    titleColor: palette.textDark,
+    titleSize: 10.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 14,
+    leftItems: [
+      { label: 'SG21 PARCEL KEY', value: prclKey, size: 7.5, valueBold: true },
+      { label: 'FARM NAME / PORTION', value: `${farmTitle} (Portion ${portionNo})`, size: 7.5 },
+      { label: 'REGISTRATION DIVISION', value: rdName, size: 7.5 },
+      { label: 'MUNICIPALITY / DISTRICT', value: `${municipality} / ${district}`, size: 7.5 },
+    ],
+    rightItems: [
+      { label: 'EXTENT (AREA)', value: areaDisplay, size: 7.5, valueBold: true },
+      {
+        label: 'COORDINATES (EPSG:4326)',
+        value: `[${input.coordinates[0].toFixed(5)}, ${input.coordinates[1].toFixed(5)}]`,
+        size: 7.5,
+      },
+      { label: 'LAND USE / ZONING', value: model.zoningCode, size: 7.5 },
+      { label: 'CSG DIAGRAM LINK', value: farm?.csgLink || 'Unavailable — query Chief Surveyor-General', size: 7 },
+    ],
+  });
+
+  // Section 1: SALA Act 70 of 1970 Screening
+  engine.drawSectionHeading({
+    text: '1. SUBDIVISION OF AGRICULTURAL LAND ACT 70 OF 1970 (SALA) SCREENING',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  const salaRows: Array<{ label: string; value: string }> = compliance
+    ? [
+        { label: 'SCREENING STATUS', value: compliance.sala.statusLabel },
+        { label: 'COMPETENT AUTHORITY', value: compliance.sala.authority },
+        ...compliance.sala.triggers.map((trigger) => ({
+          label: `${trigger.label.toUpperCase()} (${trigger.triggered ? 'TRIGGERED' : 'CHECK'})`,
+          value: `${trigger.statutoryReference}: ${trigger.detail}`,
+        })),
+        { label: 'ADVISORY NOTICE', value: compliance.sala.advisoryNotice },
+      ]
+    : [{ label: 'SCREENING STATUS', value: 'Unverified — confirm Act 70 of 1970 status with DALRRD' }];
+
+  engine.drawKeyValueRows({
+    rows: salaRows,
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.8,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 2: DWS WARMS & National Water Act Section 21 Checklist
+  engine.drawSectionHeading({
+    text: '2. DWS WARMS & NATIONAL WATER ACT (ACT 36 OF 1998) SECTION 21 CHECKLIST',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  const warmsRows: Array<{ label: string; value: string }> = compliance
+    ? [
+        {
+          label: 'CHECKLIST STATUS',
+          value: `${compliance.warms.verifiedCount} of ${compliance.warms.totalCount} verified (Manual DWS WARMS confirmation required)`,
+        },
+        ...compliance.warms.items.map((item) => ({
+          label: `${item.section} — ${item.title}`,
+          value: `[${item.status.toUpperCase()}] ${item.requirement}${item.evidenceReference ? ` (Ref: ${item.evidenceReference})` : ''}`,
+        })),
+        { label: 'WATER AUTHORITY NOTICE', value: compliance.warms.advisoryNotice },
+      ]
+    : [{ label: 'CHECKLIST STATUS', value: 'Unverified — obtain DWS WARMS registration certificate' }];
+
+  engine.drawKeyValueRows({
+    rows: warmsRows,
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.8,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 3: Earth Observation (Sentinel-2 NDVI) & Rural Wildfire / Catchment Context
+  engine.drawSectionHeading({
+    text: '3. EARTH OBSERVATION (SENTINEL-2 NDVI), WILDFIRE & CATCHMENT SCREENING',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  const ndviSummary = input.ndvi?.acquisitionDate
+    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (Cloud cover: ${
+        typeof input.ndvi.cloudCoverPercent === 'number'
+          ? `${input.ndvi.cloudCoverPercent.toFixed(1)}%`
+          : 'Unverified'
+      }${
+        typeof input.ndvi.sceneCount === 'number' ? `, ${input.ndvi.sceneCount} scenes in window` : ''
+      }${
+        input.ndvi.previousAcquisitionDate
+          ? `, prior scene ${input.ndvi.previousAcquisitionDate.slice(0, 10)}`
+          : ''
+      })`
+    : 'Unavailable — live Sentinel-2 STAC scene not retrieved at export time';
+
+  const wildfireSummary = input.wildfire?.riskTier
+    ? `${input.wildfire.riskTier} tier | Active (72h within 10km): ${
+        input.wildfire.activeFiresWithin10km ?? 'Unavailable'
+      } | 5-yr history (5km): ${
+        input.wildfire.historicalFiresWithin5km ?? 'Unavailable'
+      } | WUI boundary distance: ${
+        input.wildfire.wuiDistanceMeters != null
+          ? `${input.wildfire.wuiDistanceMeters} m`
+          : 'Unavailable (not measured)'
+      }`
+    : 'Unavailable — NASA FIRMS thermal telemetry not retrieved at export time';
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'SENTINEL-2 NDVI VIGOR', value: ndviSummary },
+      { label: 'NASA FIRMS WILDFIRE', value: wildfireSummary },
+      { label: 'PROVINCIAL CATCHMENT', value: catchmentRisk.catchmentName },
+      { label: 'WATER TABLE / FLOODLINE', value: `${catchmentRisk.waterTableDepthEstimate} | Tier: ${catchmentRisk.floodRiskTier}` },
+      { label: 'CATCHMENT ADVISORY', value: catchmentRisk.statutoryWarning || 'Site-specific DWS screening required.' },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.8,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 4: Municipal Valuation & Agricultural Rates Status (Fail-Closed)
+  engine.drawSectionHeading({
+    text: '4. MUNICIPAL VALUATION & AGRICULTURAL RATES STATUS',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 28,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: [
+      {
+        label: 'MUNICIPAL VALUATION',
+        value:
+          model.officialValueZar !== null
+            ? `R ${Math.round(model.officialValueZar).toLocaleString('en-ZA')}`
+            : 'Unverified — confirm against local municipal valuation roll',
+      },
+      {
+        label: 'AGRICULTURAL TARIFF',
+        value:
+          ratesStatus.status === 'pending_verification'
+            ? ratesStatus.message
+            : `Estimated R ${ratesStatus.result.monthlyRatesZar.toLocaleString('en-ZA')}/month`,
+      },
+      {
+        label: 'TARIFF ADVISORY',
+        value:
+          ratesStatus.status === 'pending_verification'
+            ? ratesStatus.disclaimer
+            : ratesStatus.result.disclaimers.join(' '),
+      },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.8,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  if (input.notes && input.notes.trim()) {
+    engine.drawSectionHeading({
+      text: '5. ANALYST DUE DILIGENCE NOTES',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 24,
+      bottomGap: 8,
+    });
+    engine.drawParagraphs({
+      text: input.notes.trim(),
+      color: palette.textDark,
+      size: 7.6,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // Western Cape Statutory Disclaimer Banner (Zero CoCT DMS 2015 / UDZ leakage)
+  engine.drawAlertBanner({
+    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION}`,
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.dividerColor,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    bodySize: 6.7,
+    paddingX: 8,
+    paddingY: 7,
+    bottomGap: 8,
+  });
+
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  // Footer across all pages
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.2,
+    verificationSize: 6.2,
+  });
+
+  input.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
 }

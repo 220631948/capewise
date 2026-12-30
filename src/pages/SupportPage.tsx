@@ -35,6 +35,8 @@
  *   Output: POST /api/support/tickets -> confirmation card with referenceId.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Reconciled pricing & checkout FAQ copy with PricingSection and /pilot
+ *     so guest PayFast dossier checkout, self-serve ZAR plans, and /pilot assisted requests align.
  *   - 2026-12-21: Added interactive support ticket form with URL query prefill,
  *     fixed FAQ disclosure state and aria-expanded toggling, and replaced the
  *     self-referential /support link with an in-page #support-form anchor.
@@ -229,12 +231,23 @@ export const SupportPage: React.FC = () => {
       q: 'Is CapeWise free?',
       a: (
         <>
-          Browsing parcels, the data catalog, and report verification are free, and every new
-          workspace starts on the Pilot (Free) tier with 2 seats and 5 monthly exports. Workspace
-          owners can upgrade to self-serve monthly ZAR plans — Pro (R299/mo), Team (R660/mo), or
-          Enterprise (R1,990/mo) — download VAT-ready receipts, or cancel auto-renewal anytime from{' '}
+          Browsing parcels, the data catalog, the FY2026/27 rates calculator, and report
+          verification are free, and every new workspace starts on the Pilot (Free) tier with 2
+          seats and 5 monthly exports. Guests can purchase a single-parcel feasibility dossier from
+          R199 via self-serve PayFast checkout on{' '}
+          <Link to="/pricing" className={linkClass}>
+            Pricing
+          </Link>
+          , and workspace owners can upgrade to self-serve monthly ZAR plans — Pro (R299/mo), Team
+          (R660/mo), or Enterprise (R1,990/mo) — download VAT-ready receipts, or cancel
+          auto-renewal anytime from{' '}
           <Link to="/app/settings?tab=billing" className={linkClass}>
             Tenant Settings &rarr; Billing &amp; Plans
+          </Link>
+          . For assisted multi-parcel scopes or dedicated workspace enquiries confirmed by email,
+          use{' '}
+          <Link to="/pilot" className={linkClass}>
+            Request &amp; Pilot Interest
           </Link>
           .
         </>

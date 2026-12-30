@@ -382,7 +382,7 @@ export const InPlaceReauthDialog: React.FC<InPlaceReauthDialogProps> = ({
               }}
               required
               disabled={isBusy}
-              className="min-h-[44px] bg-surface-50 border-border-default text-fg-primary"
+              className="min-h-[44px] bg-canvas border-border-default text-fg-primary"
             />
           </div>
 
@@ -407,12 +407,12 @@ export const InPlaceReauthDialog: React.FC<InPlaceReauthDialogProps> = ({
                 }}
                 required
                 disabled={isBusy}
-                className="min-h-[44px] pr-12 bg-surface-50 border-border-default text-fg-primary"
+                className="min-h-[44px] pr-12 bg-canvas border-border-default text-fg-primary"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-surface-500 hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 aria-pressed={showPassword}
               >
@@ -428,7 +428,7 @@ export const InPlaceReauthDialog: React.FC<InPlaceReauthDialogProps> = ({
           <Button
             type="submit"
             disabled={isBusy}
-            className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-semibold"
+            className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-500 text-fg-on-primary font-semibold"
           >
             {isEmailLoading ? AUTH_COPY.signInBusy : AUTH_COPY.signInAction}
           </Button>
@@ -445,7 +445,7 @@ export const InPlaceReauthDialog: React.FC<InPlaceReauthDialogProps> = ({
           variant="outline"
           disabled={isBusy}
           onClick={handleGoogleSubmit}
-          className="w-full min-h-[44px] border-border-default bg-surface-50 hover:bg-surface-100 text-fg-primary font-semibold"
+          className="w-full min-h-[44px] border-border-default bg-canvas hover:bg-muted text-fg-primary font-semibold"
         >
           {isGoogleLoading ? 'Connecting...' : 'Continue with Google'}
         </Button>

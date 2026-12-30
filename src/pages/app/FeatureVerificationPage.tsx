@@ -389,22 +389,20 @@ export const FeatureVerificationPage: React.FC = () => {
   return (
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-surface-900/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
       {/* Header Banner */}
-      <div className="bg-linear-to-r from-primary-900 via-primary-950 to-surface-900 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
-        <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
-        
+      <div className="bg-elevated text-fg-primary rounded-2xl p-6 sm:p-10 border border-border-default shadow-sm relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-status">
           <div className="space-y-2">
-            <span className="flex items-center gap-1.5 text-xs text-primary-300 font-bold uppercase tracking-wider bg-primary-500/15 py-1 px-3 rounded-full border border-primary-400/20 fits-content">
-              <Sparkles className="w-3.5 h-3.5 text-primary-300 animate-pulse" /> Diagnostic Matrix v1.4
+            <span className="inline-flex items-center gap-1.5 text-xs text-primary-700 dark:text-primary-300 font-bold uppercase tracking-wider bg-primary-500/15 py-1 px-3 rounded-full border border-primary-500/30">
+              <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 animate-pulse" /> Diagnostic Matrix v1.4
             </span>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-display mb-1">
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-display mb-1 text-fg-primary">
               Diagnostics Lab
             </h1>
-            <p className="text-surface-300 text-sm max-w-2xl leading-relaxed">
+            <p className="text-fg-secondary text-sm max-w-2xl leading-relaxed">
               Admin diagnostics for Multi-Tenant Workspace isolation, RBAC shields, impersonation audit, AI OSINT checks, and predictive models.
             </p>
             {/* TRACK R7 copy-only: lab-gated admin diagnostics; interactive checks run live, audit/predictive fixtures are DEMO samples. */}
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning/60 bg-state-warning/10 px-3 py-2 text-[11px] font-semibold text-state-warning">
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg px-3 py-2 text-[11px] font-semibold text-state-warning">
               ADMIN LAB — DEMO fixtures inside. Interactive isolation checks run live; audit ledger and forecast charts are simulated samples.
             </p>
           </div>
@@ -414,7 +412,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 setConsoleLogs(['[SYSTEM] Logs cleared. Matrix initialized.']);
                 appendLog("All spatial system parameters normal.");
               }}
-              className="text-xs bg-surface-900 border border-primary-500/20 hover:border-primary-400/30 px-3 py-2 rounded-lg text-surface-300 flex items-center gap-2 hover:bg-surface-800 active:scale-95 transition-all cursor-pointer"
+              className="text-xs bg-muted border border-border-default hover:border-primary-500/40 px-3 py-2 rounded-lg text-fg-primary flex items-center gap-2 hover:bg-canvas active:scale-95 transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Clear Console
             </button>
@@ -601,23 +599,23 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-900 p-4 rounded-xl text-white font-mono text-xs border border-primary-500/25">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-muted p-4 rounded-xl text-fg-primary font-mono text-xs border border-border-default">
                   <div className="space-y-1">
-                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">BIT REPRESENTATION</p>
-                    <div className="flex gap-2 items-center text-base font-bold py-1 text-primary-400">
-                      <Binary className="w-5 h-5 opacity-60 text-primary-400" />
+                    <p className="text-primary-600 dark:text-primary-400 text-[10px] tracking-widest uppercase font-bold">BIT REPRESENTATION</p>
+                    <div className="flex gap-2 items-center text-base font-bold py-1 text-primary-600 dark:text-primary-400">
+                      <Binary className="w-5 h-5 opacity-75 text-primary-600 dark:text-primary-400" />
                       <span>0b{currentMaskValue.toString(2).padStart(8, '0')}</span>
                     </div>
-                    <p className="text-[10px] text-surface-400">Total Dec: <strong className="text-white">{currentMaskValue}</strong> • Total Hex: <strong className="text-white">0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}</strong></p>
+                    <p className="text-[10px] text-fg-secondary">Total Dec: <strong className="text-fg-primary">{currentMaskValue}</strong> • Total Hex: <strong className="text-fg-primary">0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}</strong></p>
                   </div>
                   <div className="flex flex-col justify-between items-start pt-2 md:pt-0">
-                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">Z-TRUST ROLE MASK</p>
+                    <p className="text-primary-600 dark:text-primary-400 text-[10px] tracking-widest uppercase font-bold">Z-TRUST ROLE MASK</p>
                     {compiledToken ? (
-                      <span className="bg-surface-800 text-state-success px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-state-success/10">
+                      <span className="bg-elevated text-state-success px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-state-success-border">
                         {compiledToken}
                       </span>
                     ) : (
-                      <span className="text-surface-500 italic block text-[10px] mt-1">
+                      <span className="text-fg-muted italic block text-[10px] mt-1">
                         Token uncompiled. Click calculate to encrypt bitwise mask.
                       </span>
                     )}
@@ -817,16 +815,16 @@ export const FeatureVerificationPage: React.FC = () => {
                     </div>
                   </div>
                   
-                  <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
+                  <div className="flex bg-muted text-fg-secondary rounded-lg p-0.5 border border-border-default shrink-0">
                     <button 
                       onClick={() => setAnalyticMode('precinct')}
-                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
+                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-fill text-fg-on-primary' : 'text-fg-secondary hover:text-fg-primary'}`}
                     >
                       Precinct Valuation
                     </button>
                     <button 
                       onClick={() => setAnalyticMode('commercial')}
-                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
+                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-fill text-fg-on-primary' : 'text-fg-secondary hover:text-fg-primary'}`}
                     >
                       Commercial Logs
                     </button>
@@ -1017,17 +1015,17 @@ export const FeatureVerificationPage: React.FC = () => {
           </div>
 
           {/* Interactive Console Screen */}
-          <div className="bg-surface-900 text-surface-100 rounded-2xl shadow-2xl p-6 space-y-4 border border-primary-500/25 max-h-96 flex flex-col relative overflow-hidden">
-            <div className="flex items-center justify-between border-b border-primary-500/25 pb-2 shrink-0">
-               <span className="flex items-center gap-2 text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
-                 <Terminal className="w-4 h-4 text-primary-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
+          <div className="bg-elevated text-fg-primary rounded-2xl shadow-sm p-6 space-y-4 border border-border-default max-h-96 flex flex-col relative overflow-hidden">
+            <div className="flex items-center justify-between border-b border-border-subtle pb-2 shrink-0">
+               <span className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 font-extrabold tracking-widest uppercase">
+                 <Terminal className="w-4 h-4 text-primary-600 dark:text-primary-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
                </span>
                <span className="w-2 h-2 rounded-full bg-state-success" />
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-2 font-mono text-[10px] text-surface-300 leading-relaxed pr-1 max-h-64 min-h-64">
+            <div className="flex-1 overflow-y-auto space-y-2 font-mono text-[10px] text-fg-secondary leading-relaxed pr-1 max-h-64 min-h-64">
               {consoleLogs.map((log, i) => (
-                <div key={`console-log-${log}-${i}`} className="border-l-2 border-primary-500/20 pl-2">
+                <div key={`console-log-${log}-${i}`} className="border-l-2 border-primary-500/30 pl-2">
                   {log}
                 </div>
               ))}
@@ -1035,12 +1033,12 @@ export const FeatureVerificationPage: React.FC = () => {
           </div>
 
           {/* Proportional Overview card */}
-          <div className="bg-linear-to-br from-primary-900 to-surface-900 text-primary-50 rounded-2xl p-6 border border-primary-500/10 shadow-xl space-y-3 font-sans">
-             <div className="w-8 h-8 bg-primary-500/20 text-primary-300 rounded-lg flex items-center justify-center">
+          <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-2xl p-6 border border-primary-200 dark:border-primary-800 shadow-sm space-y-3 font-sans">
+             <div className="w-8 h-8 bg-primary-500/15 text-primary-600 dark:text-primary-400 rounded-lg flex items-center justify-center">
                 <ShieldCheck className="w-4 h-4" />
              </div>
-             <h3 className="font-bold text-sm text-white">Direct Auditing Sign-Off</h3>
-             <p className="text-[11px] text-primary-200 leading-relaxed">
+             <h3 className="font-bold text-sm text-fg-primary">Direct Auditing Sign-Off</h3>
+             <p className="text-[11px] text-fg-secondary leading-relaxed">
                All mock transactions, verification checks, role masking, and OSINT cross-referencing completed in this terminal conform strictly to CCT tenant controls.
              </p>
           </div>

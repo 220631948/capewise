@@ -35,6 +35,7 @@
  *     Sanitized EPSG:4326 GeoJSON FeatureCollection and client download blobs
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated retired CoCT /arcgis/Hosted/ and WCG /server/ URLs to live /agsext/Theme_Based/ and /server2/ endpoints; reclassified 4 tabular FeatureServers to geometryType 'table'; preserved null geometries for table queries and replaced silent error swallowing with typed OpenDatasetQueryError.
  *   - Connects to verified CoCT ArcGIS Online org nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za
  *   - Strict Hartebeesthoek94 / WGS84 outSR=4326 enforcement
  *   - Null-Island coordinates ([0,0] or outside Western Cape extent) rejected automatically
@@ -45,9 +46,58 @@
  * ============================================================
  */
 
-import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
+import type {
+  OpenDatasetItem,
+  OpenDatasetFeaturePayload,
+  OpenDatasetCategory,
+  OpenDatasetTablePayload,
+  OpenDatasetTableRow,
+} from '@/types/openData';
 import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
+import {
+  COCT_AGOL_LAYERS,
+  COCT_AGOL_SERVICES_CATALOG_URL,
+  COCT_ODP_LAYERS,
+  WCG_SERVICES,
+  coctAgolFeatureServer,
+} from '@/registry/gisEndpoints';
+
+export type OpenDataQueryErrorCode =
+  | 'HTTP_ERROR'
+  | 'UPSTREAM_ERROR'
+  | 'INVALID_RESPONSE'
+  | 'NETWORK_ERROR';
+
+export class OpenDataQueryError extends Error {
+  readonly code: OpenDataQueryErrorCode;
+  readonly datasetId: string;
+  readonly status?: number;
+  readonly arcgisCode?: number;
+  readonly cause?: unknown;
+
+  constructor(
+    message: string,
+    options: {
+      code: OpenDataQueryErrorCode;
+      datasetId: string;
+      status?: number;
+      arcgisCode?: number;
+      cause?: unknown;
+    },
+  ) {
+    super(message);
+    this.name = 'OpenDataQueryError';
+    this.code = options.code;
+    this.datasetId = options.datasetId;
+    this.status = options.status;
+    this.arcgisCode = options.arcgisCode;
+    this.cause = options.cause;
+  }
+}
+
+export { OpenDataQueryError as OpenDatasetQueryError };
+export type OpenDatasetQueryErrorCode = OpenDataQueryErrorCode;
 
 import { apiFetch } from '@/lib/apiClient';
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
@@ -56,8 +106,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Cadastral Land Parcels (Erf Boundaries)',
     category: 'cadastre',
     description: 'Statutory municipal land parcels and Erf boundaries across the City of Cape Town metropolitan region.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer',
-    layerId: 0,
+    serviceUrl: COCT_AGOL_LAYERS.property.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.property.layerId,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Corporate GIS Cadastre',
     updateCycle: 'Bi-Weekly',
@@ -74,8 +124,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Zoning Scheme (DMS Base)',
     category: 'zoning',
     description: 'Statutory Development Management Scheme (DMS) zoning regulations, primary rights, and allowable floor space categories.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer',
-    layerId: 0,
+    serviceUrl: COCT_AGOL_LAYERS.zoning.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.zoning.layerId,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Spatial Planning & Environment',
     updateCycle: 'Monthly',
@@ -92,9 +142,9 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Municipal Valuations Roll (GV2022 vs GV2025)',
     category: 'valuation',
     description: 'Official general valuation comparisons by suburb, showing median residential land and building extent and statutory tax valuations.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer',
-    layerId: 0,
-    geometryType: 'polygon',
+    serviceUrl: COCT_AGOL_LAYERS.valuations2022_2025.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.valuations2022_2025.layerId,
+    geometryType: 'table',
     attribution: 'City of Cape Town — Municipal Valuations Directorate',
     updateCycle: 'Statutory Roll Cycle',
     license: 'Local Government Municipal Property Rates Act',
@@ -110,8 +160,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Urban Tree Canopies (LiDAR Derived)',
     category: 'environmental',
     description: 'Urban forestry coverage derived from Colour Infra-Red (CIR) and Light Detection and Ranging (LiDAR) data.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Tree_Canopies/FeatureServer',
-    layerId: 1,
+    serviceUrl: COCT_AGOL_LAYERS.treeCanopies.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.treeCanopies.layerId,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Environmental Management',
     updateCycle: 'Triennial',
@@ -128,8 +178,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Wetlands and Aquatic Biodiversity',
     category: 'environmental',
     description: 'Delineated freshwater ecosystems, wetland buffers, and critical aquatic ecological support areas.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer',
-    layerId: 0,
+    serviceUrl: COCT_AGOL_LAYERS.wetlands.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.wetlands.layerId,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Biodiversity Management Branch',
     updateCycle: 'Annual',
@@ -146,8 +196,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Building Plan Approvals (2014-2025)',
     category: 'infrastructure',
     description: 'Historical and current residential, commercial, and industrial building plan submissions and approvals by subcouncil.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer',
-    layerId: 0,
+    serviceUrl: COCT_AGOL_LAYERS.buildingPlans.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.buildingPlans.layerId,
     geometryType: 'table',
     attribution: 'City of Cape Town — Development Management',
     updateCycle: 'Monthly',
@@ -164,9 +214,9 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'C3 Municipal Service Requests & Maintenance',
     category: 'services',
     description: 'Public notifications and service dispatch logs for roads, stormwater, water leaks, electricity outages, and solid waste.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Service_Requests_2023_until_20_May_2026/FeatureServer',
-    layerId: 0,
-    geometryType: 'point',
+    serviceUrl: COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.serviceRequests.layerId,
+    geometryType: 'table',
     attribution: 'City of Cape Town — C3 Notification System',
     updateCycle: 'Weekly',
     license: 'City of Cape Town Open Data Policy',
@@ -182,9 +232,9 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Suburb-Level Water Billing (2021-2026)',
     category: 'services',
     description: 'Monthly potable water consumption and billing aggregates mapped across administrative suburban boundaries.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer',
-    layerId: 0,
-    geometryType: 'polygon',
+    serviceUrl: COCT_AGOL_LAYERS.suburbWaterBilling.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.suburbWaterBilling.layerId,
+    geometryType: 'table',
     attribution: 'City of Cape Town — Water & Sanitation Directorate',
     updateCycle: 'Monthly',
     license: 'City of Cape Town Open Data Policy',
@@ -200,9 +250,9 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Air Quality Monitoring Stations (PM10)',
     category: 'environmental',
     description: 'Continuous ambient air quality particulate matter measurements from City of Cape Town atmospheric monitoring stations.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Air_Quality___Particulate_Matter(PM10)_2022_to_2024/FeatureServer',
-    layerId: 0,
-    geometryType: 'point',
+    serviceUrl: COCT_AGOL_LAYERS.airQualityPm10.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.airQualityPm10.layerId,
+    geometryType: 'table',
     attribution: 'City of Cape Town — Air Quality Management',
     updateCycle: 'Monthly',
     license: 'City of Cape Town Open Data Policy',
@@ -218,8 +268,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'MyCiTi Bus Stations and Stops',
     category: 'infrastructure',
     description: 'Spatial locations of all active MyCiTi Integrated Rapid Transit (IRT) trunk stations, feeder stops, and transport interchanges.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_6/FeatureServer',
-    layerId: 10,
+    serviceUrl: COCT_ODP_LAYERS.mycitiStops.serviceUrl,
+    layerId: COCT_ODP_LAYERS.mycitiStops.layerId,
     geometryType: 'point',
     attribution: 'City of Cape Town — Urban Mobility Directorate (MyCiTi)',
     updateCycle: 'Quarterly',
@@ -236,8 +286,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Public Parking Management Zones',
     category: 'infrastructure',
     description: 'Demarcated on-street and off-street municipal managed parking bays, tariff zones, and enforcement perimeters.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_4/FeatureServer',
-    layerId: 0,
+    serviceUrl: COCT_ODP_LAYERS.parkingPt1.serviceUrl,
+    layerId: COCT_ODP_LAYERS.parkingPt1.layerId,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Transport Directorate',
     updateCycle: 'Annual',
@@ -254,8 +304,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'City Health Clinics and Care Centers',
     category: 'civic',
     description: 'Municipal community health care clinics, primary healthcare centers, and environmental health offices.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
-    layerId: 13,
+    serviceUrl: COCT_ODP_LAYERS.health.serviceUrl,
+    layerId: COCT_ODP_LAYERS.health.layerId,
     geometryType: 'point',
     attribution: 'City of Cape Town — City Health Directorate',
     updateCycle: 'Annual',
@@ -272,8 +322,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Public Libraries and Knowledge Centers',
     category: 'civic',
     description: 'City of Cape Town municipal public library network, children reading zones, and SmartCape digital access nodes.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_1/FeatureServer',
-    layerId: 15,
+    serviceUrl: COCT_ODP_LAYERS.libraries.serviceUrl,
+    layerId: COCT_ODP_LAYERS.libraries.layerId,
     geometryType: 'point',
     attribution: 'City of Cape Town — Library and Information Services',
     updateCycle: 'Annual',
@@ -290,8 +340,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Public Parks, Greenbelts and Nature Reserves',
     category: 'civic',
     description: 'Municipal district parks, neighbourhood play parks, conservation greenbelts, and public open recreational spaces.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
-    layerId: 3,
+    serviceUrl: COCT_ODP_LAYERS.parks.serviceUrl,
+    layerId: COCT_ODP_LAYERS.parks.layerId,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Community Services and Parks',
     updateCycle: 'Bi-Annual',
@@ -308,8 +358,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Western Cape Provincial Cadastre & Farms',
     category: 'cadastre',
     description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape.',
-    serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
-    layerId: 0,
+    serviceUrl: WCG_SERVICES.planningCadastre.serviceUrl,
+    layerId: WCG_SERVICES.planningCadastre.layerId,
     geometryType: 'polygon',
     attribution: 'Western Cape Government — Department of Agriculture',
     updateCycle: 'Quarterly',
@@ -326,8 +376,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Municipal Property Disposals (2025-2026)',
     category: 'valuation',
     description: 'Public municipal land and asset disposal transactions, auctioned land parcels, and leasehold releases.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property_Disposals_Jan_2025_to_June_2026/FeatureServer',
-    layerId: 0,
+    serviceUrl: COCT_AGOL_LAYERS.propertyDisposals.serviceUrl,
+    layerId: COCT_AGOL_LAYERS.propertyDisposals.layerId,
     geometryType: 'table',
     attribution: 'City of Cape Town — Property Management Directorate',
     updateCycle: 'Bi-Annual',
@@ -360,11 +410,135 @@ export interface QueryDatasetOptions {
   limit?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
   where?: string;
+  signal?: AbortSignal;
+  throwOnError?: boolean;
+  fetchFn?: typeof fetch;
+}
+
+export interface QueryDatasetTableOptions {
+  limit?: number;
+  where?: string;
+  offset?: number;
+  orderByFields?: string;
+  signal?: AbortSignal;
+  fetchFn?: typeof fetch;
+}
+
+/**
+ * Queries a non-spatial tabular Open Data FeatureServer endpoint (geometryType: 'table')
+ * via the backend /api/proxy using ArcGIS JSON (f=json) so attribute rows are returned
+ * intact without dropping records that lack geometry.
+ */
+export async function queryOpenDatasetTable(
+  dataset: OpenDatasetItem,
+  options: QueryDatasetTableOptions = {}
+): Promise<OpenDatasetTablePayload> {
+  const limit = Math.max(1, Math.min(2000, Math.round(options.limit ?? 250)));
+  const whereClause = options.where?.trim() || '1=1';
+
+  const queryParams = new URLSearchParams({
+    where: whereClause,
+    outFields: '*',
+    returnGeometry: 'false',
+    f: 'json',
+    resultRecordCount: String(limit),
+  });
+
+  if (typeof options.offset === 'number' && options.offset > 0) {
+    queryParams.append('resultOffset', String(Math.floor(options.offset)));
+  }
+
+  if (options.orderByFields?.trim()) {
+    queryParams.append('orderByFields', options.orderByFields.trim());
+  }
+
+  const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
+  const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
+  const fetchImpl = options.fetchFn ?? apiFetch;
+
+  const res = await fetchImpl(proxyUrl, { signal: options.signal });
+  if (!res.ok) {
+    throw new OpenDataQueryError(
+      `Municipal open data request failed (HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''})`,
+      { code: 'HTTP_ERROR', datasetId: dataset.id, status: res.status },
+    );
+  }
+
+  const data = await res.json();
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    const errObj = data.error as { code?: number; message?: string };
+    throw new OpenDataQueryError(
+      errObj.message || `ArcGIS table query error for ${dataset.id}`,
+      {
+        code: 'UPSTREAM_ERROR',
+        datasetId: dataset.id,
+        status: typeof errObj.code === 'number' ? errObj.code : undefined,
+      },
+    );
+  }
+
+  const rawFeatures = Array.isArray(data?.features) ? data.features : [];
+  const rows: OpenDatasetTableRow[] = [];
+
+  for (const item of rawFeatures) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { attributes?: unknown; properties?: unknown };
+    if (rec.attributes && typeof rec.attributes === 'object' && !Array.isArray(rec.attributes)) {
+      rows.push(rec.attributes as OpenDatasetTableRow);
+    } else if (rec.properties && typeof rec.properties === 'object' && !Array.isArray(rec.properties)) {
+      rows.push(rec.properties as OpenDatasetTableRow);
+    }
+  }
+
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    rows,
+    fetchedAt: new Date().toISOString(),
+    recordCount: rows.length,
+    geometryType: 'table',
+    color: dataset.color,
+    attribution: dataset.attribution,
+    license: dataset.license,
+    sourcePortal: dataset.sourcePortal,
+    exceededTransferLimit: Boolean(data?.exceededTransferLimit),
+  };
+}
+
+/**
+ * Wraps a tabular OpenDatasetTablePayload into an OpenDatasetFeaturePayload for
+ * attribute preview tables, Spreadsheet Workbench, and CSV exports.
+ */
+export function tablePayloadToFeaturePayload(
+  tablePayload: OpenDatasetTablePayload
+): OpenDatasetFeaturePayload {
+  return {
+    datasetId: tablePayload.datasetId,
+    datasetTitle: tablePayload.datasetTitle,
+    featureCollection: {
+      type: 'FeatureCollection',
+      features: tablePayload.rows.map((row, idx) => ({
+        type: 'Feature',
+        id:
+          typeof row.OBJECTID === 'number' || typeof row.OBJECTID === 'string'
+            ? row.OBJECTID
+            : idx + 1,
+        geometry: null as unknown as Feature['geometry'],
+        properties: row,
+      })),
+    },
+    fetchedAt: tablePayload.fetchedAt,
+    recordCount: tablePayload.recordCount,
+    geometryType: 'table',
+    color: tablePayload.color,
+  };
 }
 
 /**
  * Queries an Open Data FeatureServer endpoint via the backend /api/proxy.
- * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries.
+ * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries for spatial layers,
+ * while preserving null-geometry attribute rows and omitting spatial bbox filters for tables.
+ * Throws OpenDataQueryError on network errors, non-OK HTTP responses, or ArcGIS error payloads.
  */
 export async function queryOpenDatasetGeoJson(
   dataset: OpenDatasetItem,
@@ -372,91 +546,136 @@ export async function queryOpenDatasetGeoJson(
 ): Promise<OpenDatasetFeaturePayload> {
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
-  
+  const isTable = dataset.geometryType === 'table';
+  const fetchImpl = options.fetchFn ?? apiFetch;
+
   // Construct the ArcGIS query URL
   const queryParams = new URLSearchParams({
     where: whereClause,
     outFields: '*',
-    outSR: '4326',
     f: 'geojson',
     resultRecordCount: String(limit)
   });
 
-  if (options.bbox) {
-    const [minLng, minLat, maxLng, maxLat] = options.bbox;
-    queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
-    queryParams.append('geometryType', 'esriGeometryEnvelope');
-    queryParams.append('spatialRel', 'esriSpatialRelIntersects');
-    queryParams.append('inSR', '4326');
+  if (!isTable) {
+    queryParams.append('outSR', '4326');
+    if (options.bbox) {
+      const [minLng, minLat, maxLng, maxLat] = options.bbox;
+      queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
+      queryParams.append('geometryType', 'esriGeometryEnvelope');
+      queryParams.append('spatialRel', 'esriSpatialRelIntersects');
+      queryParams.append('inSR', '4326');
+    }
   }
 
   const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
 
+  let res: Response;
   try {
-    const res = await apiFetch(proxyUrl);
-    if (!res.ok) {
-      throw new Error(`Proxy error ${res.status}: ${res.statusText}`);
-    }
-
-    const data = await res.json();
-    
-    // Validate FeatureCollection structure
-    if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-      // If table or non-standard format, wrap gracefully
-      return {
-        datasetId: dataset.id,
-        datasetTitle: dataset.title,
-        featureCollection: {
-          type: 'FeatureCollection',
-          features: []
-        },
-        fetchedAt: new Date().toISOString(),
-        recordCount: 0,
-        geometryType: dataset.geometryType,
-        color: dataset.color
-      };
-    }
-
-    // Filter out Null-Island coordinates ([0,0] or far outside Cape Town extent)
-    const validFeatures: Feature[] = data.features.filter((f: any) => {
-      if (!f.geometry) return false;
-      if (f.geometry.type === 'Point') {
-        const [lng, lat] = f.geometry.coordinates;
-        if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
-        // South Africa bounds roughly [16..33, -35..-22]
-        return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
-      }
-      return true;
-    });
-
-    return {
-      datasetId: dataset.id,
-      datasetTitle: dataset.title,
-      featureCollection: {
-        type: 'FeatureCollection',
-        features: validFeatures
-      },
-      fetchedAt: new Date().toISOString(),
-      recordCount: validFeatures.length,
-      geometryType: dataset.geometryType,
-      color: dataset.color
-    };
+    res = await fetchImpl(proxyUrl, { signal: options.signal });
   } catch (err) {
-    console.error(`[OpenDataCatalogService] Failed to query dataset ${dataset.id}:`, err);
-    return {
-      datasetId: dataset.id,
-      datasetTitle: dataset.title,
-      featureCollection: {
-        type: 'FeatureCollection',
-        features: []
-      },
-      fetchedAt: new Date().toISOString(),
-      recordCount: 0,
-      geometryType: dataset.geometryType,
-      color: dataset.color
-    };
+    throw new OpenDataQueryError(
+      `Network failure querying dataset "${dataset.title}": ${err instanceof Error ? err.message : 'Unable to reach proxy'}`,
+      {
+        code: 'NETWORK_ERROR',
+        datasetId: dataset.id,
+        cause: err
+      }
+    );
   }
+
+  if (res.ok === false) {
+    throw new OpenDataQueryError(
+      `Upstream dataset "${dataset.title}" returned HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''}`,
+      {
+        code: 'HTTP_ERROR',
+        datasetId: dataset.id,
+        status: res.status
+      }
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new OpenDataQueryError(
+      `Invalid JSON payload received for dataset "${dataset.title}"`,
+      {
+        code: 'INVALID_RESPONSE',
+        datasetId: dataset.id,
+        cause: err
+      }
+    );
+  }
+
+  if (
+    data &&
+    typeof data === 'object' &&
+    'error' in data &&
+    (data as { error?: unknown }).error
+  ) {
+    const arcErr = (data as { error: { code?: number; message?: string; details?: string[] } }).error;
+    const detail = Array.isArray(arcErr.details) && arcErr.details.length > 0
+      ? ` (${arcErr.details.join('; ')})`
+      : '';
+    const arcCode = typeof arcErr.code === 'number' ? arcErr.code : undefined;
+    throw new OpenDataQueryError(
+      `Upstream service error for "${dataset.title}": ${arcErr.message || 'Unknown ArcGIS error'}${detail}`,
+      {
+        code: 'UPSTREAM_ERROR',
+        datasetId: dataset.id,
+        status: arcCode,
+        arcgisCode: arcCode
+      }
+    );
+  }
+
+  const featureCollection = data as { type?: string; features?: unknown[] } | null;
+  if (!featureCollection || featureCollection.type !== 'FeatureCollection' || !Array.isArray(featureCollection.features)) {
+    throw new OpenDataQueryError(
+      `Unexpected payload format for dataset "${dataset.title}": expected GeoJSON FeatureCollection`,
+      {
+        code: 'INVALID_RESPONSE',
+        datasetId: dataset.id
+      }
+    );
+  }
+
+  const validFeatures: Feature[] = isTable
+    ? featureCollection.features
+        .filter((f): f is Feature => Boolean(f && typeof f === 'object'))
+        .map(f => ({
+          ...f,
+          type: 'Feature' as const,
+          geometry: f.geometry ?? null,
+          properties: f.properties ?? {}
+        }))
+    : (featureCollection.features as Feature[]).filter((f: any) => {
+        if (!f?.geometry) return false;
+        if (f.geometry.type === 'Point') {
+          const [lng, lat] = f.geometry.coordinates;
+          if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+          if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+          // Western Cape / Cape Town bounds roughly [16..21, -36..-30]
+          return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+        }
+        return true;
+      });
+
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    featureCollection: {
+      type: 'FeatureCollection',
+      features: validFeatures
+    },
+    fetchedAt: new Date().toISOString(),
+    recordCount: validFeatures.length,
+    geometryType: dataset.geometryType,
+    color: dataset.color
+  };
 }
 
 /**
@@ -464,7 +683,7 @@ export async function queryOpenDatasetGeoJson(
  */
 export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetItem[]> {
   try {
-    const catalogEndpoint = 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json';
+    const catalogEndpoint = COCT_AGOL_SERVICES_CATALOG_URL;
     const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
 
     const res = await apiFetch(proxyUrl);
@@ -482,7 +701,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
       )
       .slice(0, 15);
 
-    return matches.map((s: { name: string; url?: string }, idx: number) => {
+    return matches.map((s: { name: string; url?: string }) => {
       const cleanTitle = s.name.replace(/_/g, ' ');
       let category: OpenDatasetCategory = 'civic';
       if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates')) category = 'valuation';
@@ -496,7 +715,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
         title: cleanTitle,
         category,
         description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
-        serviceUrl: s.url || `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services/${s.name}/FeatureServer`,
+        serviceUrl: s.url || coctAgolFeatureServer(s.name),
         layerId: 0,
         geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
         attribution: 'City of Cape Town — Live ArcGIS REST Directory',

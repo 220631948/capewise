@@ -2,18 +2,21 @@
  * ============================================================
  * FILE: src/services/geospatialProviders/EarthEngineProvider.ts
  * PURPOSE:
- *   Geospatial Data Provider adapter for Google Earth Engine (GEE).
- *   Coordinates client-side satellite and multispectral environmental layer
- *   requests with the secure server-side boundary (/api/earth-engine/*),
- *   protecting cloud service credentials and delivering Copernicus Sentinel-2,
- *   Dynamic World, and NASA SRTM raster feeds.
+ *   Geospatial Data Provider adapter for the Open STAC & COG Satellite Studio
+ *   backed by the server-side /api/earth-engine/* tile proxy. Coordinates
+ *   client-side satellite and multispectral environmental layer requests
+ *   delivering Copernicus Sentinel-2 L2A, ESA WorldCover 10m, Copernicus DEM
+ *   GLO-30, and USGS/NASA Landsat Collection 2 raster feeds without requiring
+ *   Google Earth Engine credentials.
  *
  * RESPONSIBILITIES:
- *   - Implement GeospatialDataProvider interface for Google Earth Engine
- *   - Query /api/earth-engine/status to verify server-side credential availability
- *   - Deliver verified satellite raster layer specifications (Sentinel-2, Dynamic World, SRTM)
- *   - Enforce Real Data Policy: surface honest 'unconfigured' status when API keys are unset
- *   - Construct secure server-proxied tile URL templates (/api/earth-engine/tiles/...)
+ *   - Implement GeospatialDataProvider interface for satellite raster feeds
+ *   - Query /api/earth-engine/status to verify server-side open STAC tile
+ *     provider availability
+ *   - Deliver verified satellite raster layer specifications with honest open
+ *     data attribution
+ *   - Keep discoverLayers() tileUrlTemplate and getTileUrlTemplate() strictly
+ *     aligned for every supported layer ID
  *
  * ARCHITECTURE ROLE:
  *   Registered in GeospatialProviderRegistry; consumed by OpenDataPortalExplorerModal,
@@ -22,8 +25,8 @@
  * KEY ELEMENTS:
  *   - EarthEngineProvider class (implements GeospatialDataProvider)
  *   - checkHealth(): Queries /api/earth-engine/status
- *   - discoverLayers(): Returns satellite catalogs with isConfigured state
- *   - getTileUrlTemplate(): Returns proxy tile route
+ *   - discoverLayers(): Returns open STAC satellite catalogs with isConfigured state
+ *   - getTileUrlTemplate(): Returns proxy tile route matching discoverLayers()
  *
  * DEPENDENCIES:
  *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
@@ -35,13 +38,15 @@
  *     DiscoveredGeospatialLayer specs and tile URL templates
  *
  * CHANGE NOTES:
- *   - Built to fulfill GEE Secure Server-Side Boundary specification
- *   - Never fakes satellite metrics or simulates extraction when unconfigured
+ *   - 2026-12-29: Aligned dynamic-world-landcover tileUrlTemplate with
+ *     getTileUrlTemplate() and updated catalog metadata and attribution to
+ *     reflect open STAC/COG sources (ESA WorldCover 10m, Copernicus DEM
+ *     GLO-30, Copernicus Sentinel-2 L2A, USGS/NASA Landsat Collection 2).
  *   - Respects EPSG:4326/EPSG:3857 tile projection invariants
  *
  * AI AGENT NOTES:
- *   - Never bypass server proxy; client must never hold GEE private keys
- *   - Display setup instructions if status is 'unconfigured'
+ *   - Never bypass server proxy; all raster tiles route through /api/earth-engine/tiles/*
+ *   - Always derive layer tileUrlTemplate from getTileUrlTemplate() so paths never drift
  * ============================================================
  */
 
@@ -59,15 +64,15 @@ import {
 import { apiFetch } from '@/lib/apiClient';
 export class EarthEngineProvider implements GeospatialDataProvider {
   readonly id = 'earth-engine-provider';
-  readonly name = 'Google Earth Engine Satellite Studio';
+  readonly name = 'Open STAC Satellite Studio';
   readonly sourceType = 'google_earth_engine' as const;
   readonly description =
-    'Planetary-scale satellite imagery and environmental computing. Delivers Sentinel-2 NDVI vegetation health, Dynamic World land use classification, and NASA SRTM digital elevation for Cape Town.';
+    'Open STAC and Cloud-Optimized GeoTIFF satellite imagery. Delivers Copernicus Sentinel-2 NDVI vegetation health, ESA WorldCover 10m land cover, Copernicus DEM GLO-30 elevation, and USGS Landsat annual composites for Cape Town.';
   readonly defaultAttribution =
-    'Google Earth Engine — European Space Agency (Copernicus) & NASA';
+    'European Space Agency (Copernicus & ESA WorldCover) & USGS/NASA via Open STAC';
 
   private isConfiguredOnServer = false;
-  private serverStatusMessage = 'Checking Earth Engine backend configuration...';
+  private serverStatusMessage = 'Checking open STAC tile service configuration...';
 
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
@@ -80,7 +85,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         this.serverStatusMessage = `Backend returned status ${res.status}`;
         return {
           status: 'degraded',
-          message: `Backend Earth Engine route returned HTTP ${res.status}`,
+          message: `Backend satellite tile route returned HTTP ${res.status}`,
           lastChecked: new Date().toISOString(),
           latencyMs
         };
@@ -91,8 +96,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       this.serverStatusMessage =
         data.message ||
         (this.isConfiguredOnServer
-          ? 'Google Earth Engine active and configured on backend'
-          : 'Server-side GEE Service Account unconfigured. Real-time satellite tiles require GOOGLE_EARTH_ENGINE_API in backend .env.');
+          ? 'Open STAC & COG tile service active on server'
+          : 'Open STAC tile service is currently disabled or unavailable on the server.');
 
       return {
         status: this.isConfiguredOnServer ? 'ready' : 'unconfigured',
@@ -120,12 +125,16 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       await this.checkHealth();
     }
 
+    const unconfiguredReason = this.isConfiguredOnServer
+      ? undefined
+      : this.serverStatusMessage || 'Open STAC tile service is disabled on the server.';
+
     const satelliteCatalog: DiscoveredGeospatialLayer[] = [
       {
         id: 'sentinel2-ndvi',
         title: 'Copernicus Sentinel-2 NDVI (Vegetation Index)',
         description:
-          'High-resolution 10m Normalized Difference Vegetation Index (NDVI) measuring canopy vigor, fynbos health, and urban green cover across Cape Town.',
+          'High-resolution 10m Normalized Difference Vegetation Index (NDVI) from Sentinel-2 L2A measuring canopy vigor, fynbos health, and urban green cover across Cape Town.',
         providerId: this.id,
         source: 'google_earth_engine',
         provenance: 'live_external_layer',
@@ -133,20 +142,18 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         geometryKind: 'raster',
         renderType: 'raster_tiles',
         isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason: this.isConfiguredOnServer
-          ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+        unconfiguredReason,
         featureCountEstimate: '10m Continuous Raster',
         featured: true,
-        tileUrlTemplate: '/api/earth-engine/tiles/sentinel2-ndvi/{z}/{x}/{y}',
+        tileUrlTemplate: this.getTileUrlTemplate('sentinel2-ndvi')!,
         metadata: {
           id: 'sentinel2-ndvi',
           title: 'Copernicus Sentinel-2 NDVI (Vegetation Index)',
           description:
-            'High-resolution 10m Normalized Difference Vegetation Index (NDVI) measuring canopy vigor, fynbos health, and urban green cover across Cape Town.',
+            'High-resolution 10m Normalized Difference Vegetation Index (NDVI) from Sentinel-2 L2A measuring canopy vigor, fynbos health, and urban green cover across Cape Town.',
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
-          attribution: 'European Space Agency (Copernicus) / Google Earth Engine',
+          attribution: 'European Space Agency (Copernicus Sentinel-2 L2A) via Open STAC',
           license: 'Copernicus Open Access Policy',
           crs: 'EPSG:4326',
           geometryKind: 'raster',
@@ -155,14 +162,14 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           updateFrequency: '5-Day Revisit Orbit',
           defaultColor: '#22c55e',
           defaultOpacity: 0.75,
-          tags: ['sentinel-2', 'ndvi', 'satellite', 'vegetation', 'fynbos', 'canopy']
+          tags: ['sentinel-2', 'ndvi', 'satellite', 'vegetation', 'fynbos', 'canopy', 'stac']
         }
       },
       {
         id: 'dynamic-world-landcover',
-        title: 'Dynamic World 10m Land Use & Land Cover',
+        title: 'ESA WorldCover 10m Global Land Cover',
         description:
-          'Near real-time 10m global land use classification produced by Google and World Resources Institute (water, trees, grass, flooded veg, crops, shrub, built, bare, snow).',
+          'Open 10m global land cover classification produced by the European Space Agency (tree cover, shrubland, grassland, cropland, built-up, bare/sparse vegetation, water, wetland, mangroves).',
         providerId: this.id,
         source: 'google_earth_engine',
         provenance: 'live_external_layer',
@@ -170,36 +177,34 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         geometryKind: 'raster',
         renderType: 'raster_tiles',
         isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason: this.isConfiguredOnServer
-          ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+        unconfiguredReason,
         featureCountEstimate: '10m Pixel Classification',
         featured: true,
-        tileUrlTemplate: '/api/earth-engine/tiles/dynamic-world/{z}/{x}/{y}',
+        tileUrlTemplate: this.getTileUrlTemplate('dynamic-world-landcover')!,
         metadata: {
           id: 'dynamic-world-landcover',
-          title: 'Dynamic World 10m Land Use & Land Cover',
+          title: 'ESA WorldCover 10m Global Land Cover',
           description:
-            'Near real-time 10m global land use classification produced by Google and World Resources Institute.',
+            'Open 10m global land cover classification produced by the European Space Agency via Open STAC.',
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
-          attribution: 'Google / World Resources Institute / ESA',
+          attribution: 'European Space Agency (ESA WorldCover) via Open STAC',
           license: 'Creative Commons Attribution 4.0 International (CC-BY 4.0)',
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
           spatialCoverage: 'Global / Western Cape',
-          updateFrequency: 'Daily Near Real-Time',
+          updateFrequency: 'Annual Open Baseline (10m)',
           defaultColor: '#3b82f6',
           defaultOpacity: 0.7,
-          tags: ['land-use', 'land-cover', 'urbanization', 'dynamic-world', 'satellite']
+          tags: ['land-use', 'land-cover', 'urbanization', 'worldcover', 'esa', 'satellite', 'stac']
         }
       },
       {
         id: 'srtm-elevation',
-        title: 'NASA SRTM 30m Digital Elevation & Slope',
+        title: 'Copernicus DEM GLO-30 (30m Digital Elevation & Slope)',
         description:
-          'NASA Shuttle Radar Topography Mission 30m digital elevation model (DEM) and topographic slope model for Cape Town mountain ranges and lowlands.',
+          'European Space Agency Copernicus 30m global digital elevation model (DEM) and topographic slope model for Cape Town mountain ranges and lowlands.',
         providerId: this.id,
         source: 'google_earth_engine',
         provenance: 'live_external_layer',
@@ -207,36 +212,34 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         geometryKind: 'raster',
         renderType: 'raster_tiles',
         isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason: this.isConfiguredOnServer
-          ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+        unconfiguredReason,
         featureCountEstimate: '30m Gridded Elevation',
         featured: false,
-        tileUrlTemplate: '/api/earth-engine/tiles/srtm-elevation/{z}/{x}/{y}',
+        tileUrlTemplate: this.getTileUrlTemplate('srtm-elevation')!,
         metadata: {
           id: 'srtm-elevation',
-          title: 'NASA SRTM 30m Digital Elevation & Slope',
+          title: 'Copernicus DEM GLO-30 (30m Digital Elevation & Slope)',
           description:
-            'NASA Shuttle Radar Topography Mission 30m digital elevation model (DEM) and topographic slope model for Cape Town.',
+            'European Space Agency Copernicus 30m global digital elevation model (DEM) for Cape Town.',
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
-          attribution: 'NASA / USGS / Google Earth Engine',
-          license: 'Public Domain / NASA Open Data Policy',
+          attribution: 'European Space Agency (Copernicus DEM GLO-30) via Open STAC',
+          license: 'Copernicus DEM Open License',
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
           spatialCoverage: 'Table Mountain, Tygerberg, Helderberg & Cape Flats',
-          updateFrequency: 'Static Benchmark Elevation',
+          updateFrequency: 'Static 30m Global DEM',
           defaultColor: '#78716c',
           defaultOpacity: 0.65,
-          tags: ['elevation', 'topography', 'slope', 'dem', 'table-mountain', 'flood-risk']
+          tags: ['elevation', 'topography', 'slope', 'dem', 'copernicus', 'table-mountain', 'flood-risk']
         }
       },
       {
         id: 'landsat-annual',
-        title: 'USGS Landsat Annual Surface Reflectance (2020-2025)',
+        title: 'USGS Landsat Collection 2 Annual Surface Reflectance (1984-2025)',
         description:
-          'Longitudinal 30m multispectral composite imagery from Landsat 8 and 9 capturing urban sprawl, informal settlement expansion, and dam surface water extents.',
+          'Longitudinal 30m multispectral composite imagery from USGS/NASA Landsat Collection 2 capturing urban sprawl, informal settlement expansion, and dam surface water extents.',
         providerId: this.id,
         source: 'google_earth_engine',
         provenance: 'live_external_layer',
@@ -244,20 +247,18 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         geometryKind: 'raster',
         renderType: 'raster_tiles',
         isConfigured: this.isConfiguredOnServer,
-        unconfiguredReason: this.isConfiguredOnServer
-          ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+        unconfiguredReason,
         featureCountEstimate: '30m Time Series',
         featured: false,
-        tileUrlTemplate: '/api/earth-engine/tiles/2024/{z}/{x}/{y}',
+        tileUrlTemplate: this.getTileUrlTemplate('landsat-annual')!,
         metadata: {
           id: 'landsat-annual',
-          title: 'USGS Landsat Annual Surface Reflectance (2020-2025)',
+          title: 'USGS Landsat Collection 2 Annual Surface Reflectance (1984-2025)',
           description:
-            'Longitudinal 30m multispectral composite imagery from Landsat 8 and 9 capturing urban sprawl and dam surface water.',
+            'Longitudinal 30m multispectral composite imagery from USGS/NASA Landsat Collection 2 capturing urban sprawl and dam surface water.',
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
-          attribution: 'USGS / NASA / Google Earth Engine',
+          attribution: 'USGS / NASA Landsat Collection 2 via Open STAC',
           license: 'USGS Public Domain',
           crs: 'EPSG:4326',
           geometryKind: 'raster',
@@ -266,7 +267,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           updateFrequency: 'Annual Surface Composite',
           defaultColor: '#0ea5e9',
           defaultOpacity: 0.75,
-          tags: ['landsat', 'time-series', 'water-reservoirs', 'urban-growth']
+          tags: ['landsat', 'time-series', 'water-reservoirs', 'urban-growth', 'stac']
         }
       }
     ];
@@ -282,6 +283,15 @@ export class EarthEngineProvider implements GeospatialDataProvider {
     if (layerId === 'landsat-annual') {
       return '/api/earth-engine/tiles/2024/{z}/{x}/{y}';
     }
-    return `/api/earth-engine/tiles/${layerId}/{z}/{x}/{y}`;
+    if (layerId === 'dynamic-world' || layerId === 'dynamic-world-landcover') {
+      return '/api/earth-engine/tiles/dynamic-world-landcover/{z}/{x}/{y}';
+    }
+    if (layerId === 'sentinel2-ndvi' || layerId === 'srtm-elevation') {
+      return `/api/earth-engine/tiles/${layerId}/{z}/{x}/{y}`;
+    }
+    if (/^\d{4}$/.test(layerId)) {
+      return `/api/earth-engine/tiles/${layerId}/{z}/{x}/{y}`;
+    }
+    return null;
   }
 }

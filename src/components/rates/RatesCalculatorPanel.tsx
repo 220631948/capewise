@@ -34,6 +34,13 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added toggleable Short-Term Rental (STR) Commercial Reclassification
+ *     Delta panel using canonical computeStrRatesReclassificationDelta() with side-by-side
+ *     Residential vs Commercial cards, SAPOA/budget notices, and parcel zoning handoff.
+ *   - 2026-12-28: Added CoctAddressAutocompleteInput to the editorial live lookup card so
+ *     guests can search by Cape Town street address and immediately trigger handleErfLookup.
+ *   - 2026-12-28: Preserved active/resolved erf in /app/map handoff link and added
+ *     editorial dossier checkout CTA backed by DOSSIER_TIERS pricing.
  *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
  *     to remove vendor-turf from the public /rates route bundle.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
@@ -64,11 +71,13 @@ import {
   Search,
   MapPin,
   Building2,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
   checkValuationSanityZar,
   computeCoctRates,
+  computeStrRatesReclassificationDelta,
   type CoctRatesCategory,
 } from '@/services/municipalRatesService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
@@ -80,14 +89,17 @@ import {
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
   VALID_RATES_METER_SIZES_MM,
+  buildMapParcelPath,
   buildRatesCalculatorPath,
   inferRatesCategoryFromZoning,
   parseRatesCategory,
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import type { SuburbListItem } from '@/types/suburb';
 
 import { apiFetch } from '@/lib/apiClient';
@@ -285,6 +297,7 @@ export interface RatesCalculatorPanelProps {
   zoning?: string;
   hasExplicitUrlParams?: boolean;
   onStateChange?: (state: RatesCalculatorStateSnapshot) => void;
+  onRequestDossier?: (context: { erfNumber: string; suburb: string }) => void;
   uiFlagsOverride?: Partial<RatesUiFlags>;
   onClose?: () => void;
 }
@@ -323,6 +336,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   zoning,
   hasExplicitUrlParams = false,
   onStateChange,
+  onRequestDossier,
   uiFlagsOverride,
   onClose,
 }) => {
@@ -384,6 +398,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
   const [retryCount, setRetryCount] = useState<number>(0);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [showStrReclassificationDelta, setShowStrReclassificationDelta] = useState<boolean>(false);
   const [savedSnapshots, setSavedSnapshots] = useState<RatesSnapshotRecord[]>(() =>
     readRatesSnapshots(resolvedInitialErf || undefined)
   );
@@ -440,6 +455,16 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       return null;
     }
   }, [isInputEmpty, isInputInvalid, parsedNumber, category, meterSizeMm, includeFixedUtilities]);
+
+  // Instant 0ms STR residential-to-commercial reclassification delta (delegates strictly to municipalRatesService)
+  const strRatesDelta = useMemo(() => {
+    if (!showStrReclassificationDelta || !calculation) return null;
+    try {
+      return computeStrRatesReclassificationDelta(calculation.marketValueZar);
+    } catch {
+      return null;
+    }
+  }, [showStrReclassificationDelta, calculation]);
 
   // URL / local persistence strictly debounced >= 2000ms (never blocks 0ms math)
   useEffect(() => {
@@ -838,6 +863,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     ? 'bg-surface-800 border-surface-700 text-surface-50 placeholder:text-surface-400'
     : 'bg-surface-50 border-surface-300 text-surface-900 placeholder:text-surface-500';
 
+  const handoffErf = resolvedParcel?.erfNumber || activeErfNumber;
+  const handoffSuburb = resolvedParcel?.suburb || activeSuburb;
+
   return (
     <section aria-label="City of Cape Town FY2026/27 Rates Calculator" className="space-y-5">
       {/* Header strip */}
@@ -924,11 +952,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
         {/* Live Erf Lookup (Editorial Mode) */}
         {isEditorial && (
-          <div className="mt-5 rounded-lg border border-surface-700/70 bg-surface-800/50 p-4 space-y-3">
+          <div className="mt-5 rounded-lg border border-border-default bg-elevated p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary-400">
-                  Start with a Cape Town Erf (Optional)
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary-600 dark:text-primary-400">
+                  Start with a Cape Town Street Address or Erf (Optional)
                 </p>
                 <p className={`text-xs ${subtleTextClass}`}>
                   Look up live City of Cape Town parcel zoning and suburb context to infer rating
@@ -936,6 +964,18 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </p>
               </div>
             </div>
+
+            <CoctAddressAutocompleteInput
+              id="rates-street-address-input"
+              label="Search by Cape Town street address"
+              variant="editorial"
+              suburbHint={suburbInput}
+              onSelectMatch={(match) => {
+                setErfInput(match.erfNumber);
+                setSuburbInput(match.suburb);
+                void handleErfLookup(match.erfNumber, match.suburb);
+              }}
+            />
 
             <form
               onSubmit={(e: React.SyntheticEvent) => {
@@ -1027,11 +1067,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             )}
 
             {resolvedParcel && (
-              <div className="rounded-lg border border-primary-500/30 bg-surface-900/70 p-3.5 space-y-2.5 text-xs">
+              <div className="rounded-lg border border-primary-500/30 bg-muted/70 p-3.5 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
-                    <p className="font-semibold text-surface-50 flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                    <p className="font-semibold text-fg-primary flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                       <span>
                         Erf {resolvedParcel.erfNumber}
                         {resolvedParcel.suburb ? ` · ${resolvedParcel.suburb}` : ''}
@@ -1043,13 +1083,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     {resolvedParcel.zoning && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
-                        <Building2 className="h-3 w-3 text-primary-400" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 rounded-md border border-border-default bg-elevated px-2 py-0.5 text-fg-primary">
+                        <Building2 className="h-3 w-3 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                         {resolvedParcel.zoning}
                       </span>
                     )}
                     {resolvedParcel.extentM2 != null && (
-                      <span className="inline-flex items-center rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
+                      <span className="inline-flex items-center rounded-md border border-border-default bg-elevated px-2 py-0.5 text-fg-primary">
                         {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
                       </span>
                     )}
@@ -1057,17 +1097,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </div>
 
                 {suburbMedian && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-700/60 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
                     <span className={subtleTextClass}>
                       GV2025 suburb benchmark for {suburbMedian.suburb}:{' '}
-                      <strong className="font-mono text-surface-100">
+                      <strong className="font-mono text-fg-primary">
                         {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}
                       </strong>
                     </span>
                     <button
                       type="button"
                       onClick={handleApplySuburbMedian}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Use {suburbMedian.suburb} median ({formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)})
                     </button>
@@ -1080,8 +1120,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </p>
                 )}
 
-                <p className="flex items-start gap-1.5 text-[11px] text-surface-300 border-t border-surface-700/60 pt-2">
-                  <Info className="h-3.5 w-3.5 shrink-0 text-primary-400 mt-0.5" aria-hidden="true" />
+                <p className="flex items-start gap-1.5 text-[11px] text-fg-secondary border-t border-border-subtle pt-2">
+                  <Info className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" aria-hidden="true" />
                   <span>
                     Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
                     zoning, and suburb context without individual parcel GV2025 valuation roll
@@ -1308,6 +1348,160 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             </div>
           )}
 
+          {/* Toggleable STR Commercial Reclassification Delta Panel */}
+          <div
+            className={`mt-4 rounded-lg border p-3.5 ${
+              isEditorial
+                ? 'border-surface-700 bg-surface-800/50'
+                : 'border-surface-200 bg-surface-100/60'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 shrink-0 text-primary-500" aria-hidden="true" />
+                <div>
+                  <p className={`text-xs font-bold ${headingTextClass}`}>
+                    Short-Term Rental (STR) Commercial Rates Exposure
+                  </p>
+                  <p className={`text-[11px] ${subtleTextClass}`}>
+                    Compare Residential vs Commercial FY2026/27 rates if reclassified for hospitality use
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-expanded={showStrReclassificationDelta}
+                onClick={() => setShowStrReclassificationDelta((prev) => !prev)}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  showStrReclassificationDelta
+                    ? 'border-primary-500 bg-primary-500/15 text-primary-500'
+                    : isEditorial
+                    ? 'border-surface-600 bg-surface-800 text-surface-100 hover:bg-surface-700'
+                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
+                }`}
+              >
+                <span>{showStrReclassificationDelta ? 'Hide STR Reclassification Delta' : 'Compare STR Reclassification Delta'}</span>
+              </button>
+            </div>
+
+            {showStrReclassificationDelta && strRatesDelta && (
+              <div className="mt-4 space-y-3 border-t border-surface-700/20 pt-3.5">
+                {/* Side-by-side Residential vs Commercial cards */}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div
+                    className={`rounded-lg border p-3.5 ${
+                      isEditorial
+                        ? 'border-surface-700 bg-surface-900/70'
+                        : 'border-surface-200 bg-surface-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[11px] font-bold uppercase tracking-wider ${subtleTextClass}`}>
+                        Residential Rating (FY2026/27)
+                      </span>
+                      <span className="rounded bg-state-success/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-state-success">
+                        {strRatesDelta.fy2026_27.residential.rateFactor}
+                      </span>
+                    </div>
+                    <p className={`mt-1.5 text-xl font-extrabold font-mono ${headingTextClass}`}>
+                      {formatZar(strRatesDelta.fy2026_27.residential.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
+                    </p>
+                    <p className={`text-xs font-mono ${subtleTextClass}`}>
+                      {formatZar(strRatesDelta.fy2026_27.residential.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo • Exempt:{' '}
+                      {formatZar(strRatesDelta.fy2026_27.residential.exemptValueZar, WHOLE_ZAR_OPTIONS)}
+                    </p>
+                  </div>
+
+                  <div
+                    className={`rounded-lg border p-3.5 ${
+                      isEditorial
+                        ? 'border-state-warning/40 bg-state-warning/10'
+                        : 'border-state-warning/40 bg-state-warning/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-state-warning">
+                        Commercial Rating (FY2026/27)
+                      </span>
+                      <span className="rounded bg-state-warning/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-state-warning">
+                        {strRatesDelta.fy2026_27.commercial.rateFactor}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xl font-extrabold font-mono text-state-warning">
+                      {formatZar(strRatesDelta.fy2026_27.commercial.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
+                    </p>
+                    <p className={`text-xs font-mono ${subtleTextClass}`}>
+                      {formatZar(strRatesDelta.fy2026_27.commercial.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo • No residential rebate
+                    </p>
+                  </div>
+                </div>
+
+                {/* Delta & Multiplier Summary Bar */}
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+                    isEditorial
+                      ? 'border-primary-500/35 bg-primary-500/10'
+                      : 'border-primary-500/30 bg-primary-50'
+                  }`}
+                >
+                  <div>
+                    <span className={`block text-[11px] font-semibold uppercase tracking-wider ${subtleTextClass}`}>
+                      Annual Commercial Reclassification Delta
+                    </span>
+                    <span className={`text-base font-extrabold font-mono ${headingTextClass}`}>
+                      +{formatZar(strRatesDelta.fy2026_27.annualDeltaZar, WHOLE_ZAR_OPTIONS)}/yr
+                    </span>
+                    <span className={`ml-2 font-mono text-xs ${subtleTextClass}`}>
+                      (+{formatZar(strRatesDelta.fy2026_27.monthlyDeltaZar, WHOLE_ZAR_OPTIONS)}/mo)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {strRatesDelta.fy2026_27.rateMultiplier !== null && (
+                      <span className="rounded-full border border-state-warning/35 bg-state-warning/15 px-2.5 py-1 font-mono text-xs font-bold text-state-warning">
+                        {strRatesDelta.fy2026_27.rateMultiplier.toFixed(2)}x Commercial Multiplier
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* FY2025 Baseline Comparison */}
+                <p className={`text-[11px] font-mono ${subtleTextClass}`}>
+                  FY2025/26 baseline comparison: Residential{' '}
+                  {formatZar(strRatesDelta.fy2025Baseline.residentialAnnualZar, WHOLE_ZAR_OPTIONS)}/yr vs Commercial{' '}
+                  {formatZar(strRatesDelta.fy2025Baseline.commercialAnnualZar, WHOLE_ZAR_OPTIONS)}/yr (Delta:{' '}
+                  +{formatZar(strRatesDelta.fy2025Baseline.annualDeltaZar, WHOLE_ZAR_OPTIONS)}/yr
+                  {strRatesDelta.fy2025Baseline.rateMultiplier !== null
+                    ? `, ${strRatesDelta.fy2025Baseline.rateMultiplier.toFixed(2)}x`
+                    : ''}
+                  ).
+                </p>
+
+                {/* CoCT Budget & High Court SAPOA Notices */}
+                <div className="space-y-1 rounded-lg border border-state-info/30 bg-state-info/10 p-3 text-[11px]">
+                  {strRatesDelta.notices.map((note, idx) => (
+                    <p key={idx} className={subtleTextClass}>
+                      • {note}
+                    </p>
+                  ))}
+                </div>
+
+                {/* Parcel Zoning Inspection Handoff */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className={`text-[11px] ${subtleTextClass}`}>
+                    Need base zoning, DMS Item 137 parking, and seasonal STR yield underwriting?
+                  </span>
+                  <Link
+                    to="/app/map"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/40 bg-primary-500/10 px-3 py-1.5 text-xs font-semibold text-primary-500 hover:bg-primary-500/20 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Inspect Full Parcel Zoning &amp; STR Workbench</span>
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Save / Export / Workspace CTA & Unauthorized State */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-700/20">
             <div className="flex flex-wrap items-center gap-2">
@@ -1365,9 +1559,27 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
               </button>
 
+              {isEditorial && onRequestDossier && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequestDossier({
+                      erfNumber: handoffErf,
+                      suburb: handoffSuburb,
+                    })
+                  }
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500 bg-primary-600 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    Order Property Dossier (from R{DOSSIER_TIERS.TIER_1_FACTUAL.priceZar})
+                  </span>
+                </button>
+              )}
+
               {isEditorial && (
                 <Link
-                  to="/app/map"
+                  to={buildMapParcelPath(handoffErf)}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 px-4 py-2 text-xs font-medium text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Live Parcel Map

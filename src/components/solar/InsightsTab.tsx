@@ -23,6 +23,10 @@
  *   Insights tab of /app/solar. Paid, authenticated, entitlement-gated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Loaded tenant solar sites from /api/solar/sites so assessments
+ *     and dossier exports include the selected site's coordinates and
+ *     estimatedCapexZar, and handled HTTP 402 responses by dispatching
+ *     COMMERCIAL_CHECKOUT_EVENT.
  *   - 2026-12-24: Dispatched COMMERCIAL_CHECKOUT_EVENT with feature 'solar_sealed_report'
  *     so sealed-report upgrade clicks route through role-aware self-serve billing, and
  *     updated paywall notice/CTA copy accordingly.
@@ -62,6 +66,7 @@ import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRoutin
 import { auth } from '@/lib/firebase';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
+import type { Position2D, SolarSite } from '@/types/solar';
 
 import { apiFetch } from '@/lib/apiClient';
 type Distributor = 'coct' | 'eskom' | 'both';
@@ -76,6 +81,7 @@ interface AssessmentConfig {
 
 interface AssessmentResultState {
   siteId: string;
+  coordinates: Position2D | null;
   comparison: TwoBranchComparisonResult;
   coctFinancing: FinancingSensitivityAnalysis;
   eskomFinancing: FinancingSensitivityAnalysis;
@@ -110,6 +116,8 @@ function formatPayback(years: number | null | undefined): string {
 
 export const InsightsTab: React.FC = () => {
   const [entitled, setEntitled] = useState(false);
+  const [sites, setSites] = useState<SolarSite[]>([]);
+  const [selectedSiteId, setSelectedSiteId] = useState<string>('');
   const [config, setConfig] = useState<AssessmentConfig>({
     systemKwp: 5,
     batteryKwh: 10,
@@ -181,6 +189,36 @@ export const InsightsTab: React.FC = () => {
     };
   }, []);
 
+  // Load tenant-scoped solar sites so sealed dossiers bind to verified site coordinates
+  useEffect(() => {
+    let active = true;
+    const loadSites = async () => {
+      try {
+        const headers = await buildAuthHeaders(false);
+        const res = await apiFetch('/api/solar/sites', { headers });
+        if (!res.ok) return;
+        const payload = await res.json().catch(() => ({}));
+        const list = Array.isArray(payload?.sites) ? (payload.sites as SolarSite[]) : [];
+        if (active) {
+          setSites(list);
+          setSelectedSiteId((prev) => {
+            if (prev && list.some((s) => s.id === prev)) return prev;
+            return list[0]?.id ?? '';
+          });
+        }
+      } catch {
+        // Non-blocking: plain screening remains available without saved sites
+      }
+    };
+
+    void loadSites();
+    return () => {
+      active = false;
+    };
+  }, [buildAuthHeaders]);
+
+  const selectedSite = sites.find((s) => s.id === selectedSiteId) ?? null;
+
   const buildSimulationPayload = useCallback(
     (siteId: string) => ({
       siteId,
@@ -209,7 +247,8 @@ export const InsightsTab: React.FC = () => {
     setRunning(true);
     setAssessmentError(null);
     setDownloadError(null);
-    const runId = `assessment_${crypto.randomUUID().slice(0, 8)}`;
+    const runId = selectedSite?.id || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+    const activeCoordinates = selectedSite?.centerCoordinate ?? null;
     setAssessmentId(runId);
     setStageProgress('Running two-branch CoCT & Eskom dispatch simulation…');
 
@@ -267,6 +306,7 @@ export const InsightsTab: React.FC = () => {
 
       setAssessmentResult({
         siteId: runId,
+        coordinates: activeCoordinates,
         comparison,
         coctFinancing: coctFinData as FinancingSensitivityAnalysis,
         eskomFinancing: eskomFinData as FinancingSensitivityAnalysis,
@@ -282,7 +322,7 @@ export const InsightsTab: React.FC = () => {
   };
 
   const downloadReport = async (format: 'plain' | 'sealed') => {
-    if (format === 'sealed' && !entitled) {
+    const dispatchCheckoutEvent = () => {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
@@ -290,6 +330,10 @@ export const InsightsTab: React.FC = () => {
           })
         );
       }
+    };
+
+    if (format === 'sealed' && !entitled) {
+      dispatchCheckoutEvent();
       return;
     }
 
@@ -297,19 +341,38 @@ export const InsightsTab: React.FC = () => {
     setDownloadError(null);
     try {
       const headers = await buildAuthHeaders(true);
-      const siteId = assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+      const siteId =
+        assessmentResult?.siteId ||
+        selectedSite?.id ||
+        assessmentId ||
+        `assessment_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
+      const estimatedCapexZar =
+        assessmentResult?.estimatedCapexZar ??
+        estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
+      const coordinates = assessmentResult?.coordinates ?? selectedSite?.centerCoordinate ?? null;
 
       const response = await apiFetch('/api/solar/reports/dossier', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           ...simPayload,
+          ...(coordinates ? { coordinates } : {}),
+          systemCapexZar: estimatedCapexZar,
           tier: format === 'sealed' ? 'SEALED' : 'PLAIN',
         }),
       });
 
       const payload = await response.json().catch(() => ({}));
+      if (response.status === 402) {
+        setEntitled(false);
+        setDownloadError(
+          payload?.error || 'An active paid plan with remaining export quota is required for sealed reports.'
+        );
+        dispatchCheckoutEvent();
+        return;
+      }
+
       if (!response.ok || typeof payload?.pdfBase64 !== 'string' || payload.pdfBase64.length === 0) {
         throw new Error(payload?.error || `Report generation failed (HTTP ${response.status}).`);
       }
@@ -371,6 +434,25 @@ export const InsightsTab: React.FC = () => {
           <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {sites.length > 0 && (
+            <div className="space-y-2">
+              <label htmlFor="insights-site-select" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
+                Captured Site
+              </label>
+              <select
+                id="insights-site-select"
+                value={selectedSiteId}
+                onChange={(e) => setSelectedSiteId(e.target.value)}
+                className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                {sites.map((site) => (
+                  <option key={site.id} value={site.id}>
+                    {site.name} ({site.centerCoordinate[1].toFixed(4)}, {site.centerCoordinate[0].toFixed(4)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <label htmlFor="insights-system-kwp" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">

@@ -17,20 +17,25 @@
  *   and tenant-scoped operations.
  *
  * KEY ELEMENTS:
- *   - Tenant, PermissionFlags, PERMISSION_LIST (exported)
- *   - permissionHas, roleHasPermission, permissionsToFlags, tenantHasPermission
+ *   - Tenant, PermissionFlags, PERMISSION_LIST, PERMISSION_CATEGORIES,
+ *     ALL_PERMISSIONS, CANONICAL_ROLE_CATALOG (exported)
+ *   - getCanonicalRolePermissions, calculatePermissionsMask, hasPermission
  *     (exported helper functions)
  *
  * DEPENDENCIES:
- *   - None (no imports)
+ *   - ./firebase, ./safeFirestore, ./roles
  *
  * DATA FLOW:
  *   Input:
  *     roles, permissions arrays, tenant objects
  *   Output:
- *     resolved PermissionFlags and boolean permission checks
+ *     resolved PermissionFlags, canonical role catalogs, and boolean permission checks
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Extracted shared 24-permission PERMISSION_CATEGORIES catalog,
+ *     ALL_PERMISSIONS, CANONICAL_ROLE_CATALOG, and getCanonicalRolePermissions
+ *     so TenantRoleEditPage, TenantUserRolePage, and TenantPermissionsPage share
+ *     a single canonical source of truth.
  *   - Replaced the previous leading comment block with this header
  *   - 2026-11-29 ADM-011: Tenant gained OPTIONAL `tier` and `contactEmail`.
  *     Both are absent-by-default and must never be synthesised by a caller.
@@ -45,7 +50,8 @@ import {
 } from './firebase';
 import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
 import { apiFetch } from '@/lib/apiClient';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import { normalizeRole, type CanonicalRole } from '@/lib/roles';
 
 export interface TenantSettingsValues {
   name: string;
@@ -152,6 +158,152 @@ export const PERMISSION_LIST = [
   { id: 'manage_users', flag: PermissionFlags.MANAGE_USERS, name: 'Manage Users', description: 'Can invite members and change roles' },
   { id: 'manage_billing', flag: PermissionFlags.MANAGE_BILLING, name: 'Manage Billing', description: 'Can view and update subscription details' },
 ];
+
+export interface PermissionDefinition {
+  id: string;
+  name: string;
+  description: string;
+  flag?: PermissionFlags;
+}
+
+export interface PermissionCategory {
+  id: string;
+  group: string;
+  permissions: readonly PermissionDefinition[];
+}
+
+export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
+  {
+    id: 'map_spatial',
+    group: 'Map & Spatial Data',
+    permissions: [
+      PERMISSION_LIST[0],
+      PERMISSION_LIST[1],
+      PERMISSION_LIST[2],
+      PERMISSION_LIST[3],
+      PERMISSION_LIST[4],
+      PERMISSION_LIST[5],
+    ],
+  },
+  {
+    id: 'workspace_admin',
+    group: 'Workspace Administration',
+    permissions: [
+      PERMISSION_LIST[6],
+      PERMISSION_LIST[7],
+    ],
+  },
+  {
+    id: 'dataset_parcels',
+    group: 'Land Parcels Dataset',
+    permissions: [
+      { id: 'create:parcels', name: 'Create Parcels', description: 'Can add new land parcel boundaries' },
+      { id: 'read:parcels', name: 'Read Parcels', description: 'Can view detailed land parcel attributes' },
+      { id: 'update:parcels', name: 'Update Parcels', description: 'Can modify existing land parcel coordinates or tags' },
+      { id: 'delete:parcels', name: 'Delete Parcels', description: 'Can remove land parcel definitions' },
+    ],
+  },
+  {
+    id: 'dataset_val_bands',
+    group: 'Valuation Bands Dataset',
+    permissions: [
+      { id: 'create:val_bands', name: 'Create Valuation Bands', description: 'Can add statutory sliding municipal tariff slabs' },
+      { id: 'read:val_bands', name: 'Read Valuation Bands', description: 'Can view municipal valuation schedules' },
+      { id: 'update:val_bands', name: 'Update Valuation Bands', description: 'Can modify tax slabs and service rates' },
+      { id: 'delete:val_bands', name: 'Delete Valuation Bands', description: 'Can remove tax tier definitions' },
+    ],
+  },
+  {
+    id: 'dataset_zoning',
+    group: 'Zoning Schemes Dataset',
+    permissions: [
+      { id: 'create:zoning', name: 'Create Zoning Schemes', description: 'Can define new development scheme codes' },
+      { id: 'read:zoning', name: 'Read Zoning Schemes', description: 'Can view administrative zoning overlays' },
+      { id: 'update:zoning', name: 'Update Zoning Schemes', description: 'Can change zoning rules and classification tags' },
+      { id: 'delete:zoning', name: 'Delete Zoning Schemes', description: 'Can delete zoning classifications' },
+    ],
+  },
+  {
+    id: 'dataset_leads',
+    group: 'Property Leads Dataset',
+    permissions: [
+      { id: 'create:leads', name: 'Create Property Leads', description: 'Can add commercial real-estate opportunities' },
+      { id: 'read:leads', name: 'Read Property Leads', description: 'Can view commercial buyer/seller lead metadata' },
+      { id: 'update:leads', name: 'Update Property Leads', description: 'Can update lead status or assign leads' },
+      { id: 'delete:leads', name: 'Delete Property Leads', description: 'Can remove lead files from database' },
+    ],
+  },
+];
+
+export const ALL_PERMISSIONS: readonly PermissionDefinition[] = PERMISSION_CATEGORIES.flatMap(
+  (category) => category.permissions
+);
+
+export interface CanonicalRoleDefinition {
+  id: CanonicalRole;
+  name: string;
+  description: string;
+  permissions: readonly string[];
+}
+
+const STANDARD_USER_PERMISSIONS: readonly string[] = [
+  'read_map',
+  'create_annotations',
+  'create_drawings',
+  'export_data',
+  'read:parcels',
+  'read:val_bands',
+  'read:zoning',
+  'read:leads',
+];
+
+const TENANT_ADMIN_PERMISSIONS: readonly string[] = [
+  'read_map',
+  'import_geojson',
+  'create_annotations',
+  'create_drawings',
+  'verify_data',
+  'export_data',
+  'manage_users',
+  'manage_billing',
+  'create:parcels',
+  'read:parcels',
+  'update:parcels',
+  'read:val_bands',
+  'read:zoning',
+  'create:leads',
+  'read:leads',
+  'update:leads',
+  'delete:leads',
+];
+
+const SUPER_ADMIN_PERMISSIONS: readonly string[] = ALL_PERMISSIONS.map((perm) => perm.id);
+
+export const CANONICAL_ROLE_CATALOG: readonly CanonicalRoleDefinition[] = [
+  {
+    id: 'super_admin',
+    name: 'Super Admin',
+    description: 'Platform-wide administrative access across all workspaces, users, and security policies.',
+    permissions: SUPER_ADMIN_PERMISSIONS,
+  },
+  {
+    id: 'tenant_admin',
+    name: 'Tenant Admin',
+    description: 'Workspace administration including member invitations, custom roles, billing, and spatial datasets.',
+    permissions: TENANT_ADMIN_PERMISSIONS,
+  },
+  {
+    id: 'standard_user',
+    name: 'Standard User',
+    description: 'Standard workspace access for map exploration, annotations, drawings, exports, and dataset reading.',
+    permissions: STANDARD_USER_PERMISSIONS,
+  },
+];
+
+export const getCanonicalRolePermissions = (role: unknown): readonly string[] => {
+  const canonical = normalizeRole(role);
+  return CANONICAL_ROLE_CATALOG.find((item) => item.id === canonical)?.permissions ?? STANDARD_USER_PERMISSIONS;
+};
 
 export const calculatePermissionsMask = (permissions: string[]): number => {
    return permissions.reduce((mask, permId) => {
