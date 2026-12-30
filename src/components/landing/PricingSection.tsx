@@ -68,6 +68,7 @@ import {
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { canManageBilling } from "@/lib/roles";
 import {
+  isPaidPlanTier,
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
@@ -100,9 +101,13 @@ export function resolveSubscriptionPlanCta(
   plan: SubscriptionPlanDefinition,
   options: { isAuthenticated: boolean; isBillingAdmin: boolean }
 ): SubscriptionPlanCta {
+  const isPaid = isPaidPlanTier(plan.id);
+
   if (options.isBillingAdmin) {
     return {
-      to: "/app/settings?tab=billing",
+      to: isPaid
+        ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan.id)}`
+        : "/app/settings?tab=billing",
       label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
       note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
     };
@@ -117,7 +122,7 @@ export function resolveSubscriptionPlanCta(
   }
 
   return {
-    to: "/sign-up",
+    to: isPaid ? `/sign-up?plan=${encodeURIComponent(plan.id)}` : "/sign-up",
     label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
     note:
       plan.monthlyPriceZar === 0
