@@ -6,7 +6,7 @@
  *   the hostname-only HTTPS egress fetch guard in createDefaultRegistry.
  *
  * RESPONSIBILITIES:
- *   - Reject all 18 requiresAuth: true tools when ctx.userId is empty,
+ *   - Reject all 19 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
  *   - Allow all 4 requiresAuth: false tools (tax_udz_simulator, flood_risk,
  *     env_airquality, env_solar) to run without an authenticated userId.
@@ -69,7 +69,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 18 requiresAuth: true tools and 4 requiresAuth: false tools', () => {
+  it('registry keeps 19 requiresAuth: true tools and 4 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -77,7 +77,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 18);
+    assert.strictEqual(authRequired.length, 19);
     assert.deepStrictEqual(publicTools, [
       'env_airquality',
       'env_solar',
@@ -129,10 +129,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 18 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 19 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 18);
+    assert.strictEqual(authRequiredTools.length, 19);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.
@@ -232,6 +232,9 @@ describe('AgentEngine.run requiresAuth guard', () => {
       const publicTool: CapeWiseTool = {
         ...realTool,
         name: 'cct_zoning',
+        // Override schema because planSync supplies { lngLat } for cct_zoning
+        // while env_airquality/env_solar declare { center }.
+        inputSchema: { type: 'object', properties: {} },
         handler: () => {
           handlerCalled = true;
           return { content: [{ type: 'text', text: `${toolName} ok` }], evidence: [] };

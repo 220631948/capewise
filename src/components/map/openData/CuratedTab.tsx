@@ -29,6 +29,7 @@
  *   Output: curated dataset grid markup
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Disabled Map action button for non-spatial table datasets with explanatory tooltip.
  *   - 2026-11-17: Extracted verbatim from OpenDataPortalExplorerModal.
  *     Markup and classes unchanged; receives shared state as flat props.
  *
@@ -129,9 +130,13 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             <button
               type="button"
               onClick={() => handleAddToMap(item)}
-              disabled={activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-              title="Add as interactive layer to MapLibre"
+              disabled={item.geometryType === 'table' || activeActionId === item.id}
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              title={
+                item.geometryType === 'table'
+                  ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
+                  : 'Add as interactive layer to MapLibre'
+              }
             >
               {activeActionId === item.id ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -144,7 +149,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
               type="button"
               onClick={() => handleOpenSpreadsheet(item)}
               disabled={activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-default"
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-default disabled:opacity-50"
               title="Open in Cadastre Spreadsheet Workbench"
             >
               <TableIcon className="w-3.5 h-3.5 text-state-success" />
