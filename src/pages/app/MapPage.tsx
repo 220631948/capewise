@@ -1255,7 +1255,15 @@ export const MapPage = () => {
 
   // Handler for adding dynamic Open Data / Provider layers into MapLibre
   const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
-    if (!payload?.featureCollection?.features?.length) return;
+    if (dataset?.geometryType === 'table') return;
+    const rawFeatures = payload?.featureCollection?.features;
+    if (!Array.isArray(rawFeatures) || rawFeatures.length === 0) return;
+    const spatialFeatures = rawFeatures.filter((f: any) => Boolean(f?.geometry));
+    if (spatialFeatures.length === 0) return;
+    const safeCollection: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: spatialFeatures,
+    };
     setInjectedOpenDataLayers(prev => {
       const filtered = prev.filter(l => l.id !== dataset.id);
       return [...filtered, {
@@ -1263,7 +1271,7 @@ export const MapPage = () => {
         title: dataset.title,
         color: dataset.color || '#0e98d9',
         geometryType: dataset.geometryType || 'polygon',
-        data: payload.featureCollection,
+        data: safeCollection,
         provenance: (dataset.provenance || 'live_external_layer') as any,
         attribution: dataset.attribution || dataset.metadata?.attribution || 'City of Cape Town Open Data',
         license: dataset.license || dataset.metadata?.license || 'City of Cape Town Open Data Policy',
@@ -1272,7 +1280,7 @@ export const MapPage = () => {
       }];
     });
     try {
-      const bbox = turf.bbox(payload.featureCollection);
+      const bbox = turf.bbox(safeCollection);
       mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 50, maxZoom: 16 });
     } catch {
       // Bounds fit fallback
@@ -1285,8 +1293,9 @@ export const MapPage = () => {
 
   // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
   // loads that verified CoCT open-data layer onto the map on first mount, so a story chapter
-  // hands the visitor the working layer, not just a picture. Runs once; unknown/failed ids are
-  // dropped silently — the map simply opens on its default state.
+  // hands the visitor the working layer, not just a picture. Runs once; if the upstream server
+  // is unreachable or returns no spatial features, displays a non-blocking warning toast while
+  // keeping the guest map usable.
   const deepLinkDatasetRef = useRef<string | null>(null);
   useEffect(() => {
     if (deepLinkDatasetRef.current !== null) return;
@@ -1295,12 +1304,38 @@ export const MapPage = () => {
     if (!requested) return;
     const dataset = getOpenDatasetById(requested);
     if (!dataset) return;
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'warning',
+        title: 'Tabular Dataset Cannot Be Mapped',
+        description: `${dataset.title} is a tabular dataset. Open the Open Data Explorer to view it in the spreadsheet.`,
+      });
+      return;
+    }
     let cancelled = false;
     queryOpenDatasetGeoJson(dataset, { limit: 120 })
-      .then((payload) => { if (!cancelled) handleAddDatasetToMap(dataset, payload); })
-      .catch(() => { /* layer stays unloaded; guest map still usable */ });
+      .then((payload) => {
+        if (cancelled) return;
+        if (payload.recordCount === 0) {
+          toast({
+            variant: 'warning',
+            title: 'Dataset Unavailable',
+            description: `${dataset.title} returned no map features from the upstream service.`,
+          });
+          return;
+        }
+        handleAddDatasetToMap(dataset, payload);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        toast({
+          variant: 'warning',
+          title: 'Dataset Unavailable',
+          description: `Could not load ${dataset.title} because the upstream map server is unreachable.`,
+        });
+      });
     return () => { cancelled = true; };
-  }, [handleAddDatasetToMap, location.search]);
+  }, [handleAddDatasetToMap, location.search, toast]);
 
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
@@ -1576,6 +1611,14 @@ export const MapPage = () => {
     featureKey: 'sectional-units',
   });
 
+  const [selectedSectionalUnitId, setSelectedSectionalUnitId] = useState<string | null>(null);
+  const handleClearSelectedSectionalUnit = useCallback(() => {
+    setSelectedSectionalUnitId(null);
+  }, []);
+
+  useEffect(() => {
+    setSelectedSectionalUnitId(null);
+  }, [selectedErf?.id]);
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
   // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
   // unlocks the roster. Standard users without entitlement see the drawer
@@ -6603,7 +6646,8 @@ export const MapPage = () => {
               visible={sectionalRosterPro}
               units={sectionalUnits}
               parentErfId={String(selectedErf.id)}
-              onUnitSelect={() => {
+              onUnitSelect={(unit) => {
+                setSelectedSectionalUnitId(unit?.id ? String(unit.id) : null);
                 setDrawerOpen(true);
                 setRightDrawerTab('scheme-units' as unknown as RightDetailDrawerTab);
               }}
@@ -8244,6 +8288,8 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
+                selectedSectionalUnitId={selectedSectionalUnitId}
+                onClearSelectedSectionalUnit={handleClearSelectedSectionalUnit}
                 isActive={activeMajorOverlay === 'right-drawer'}
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
