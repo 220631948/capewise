@@ -78,6 +78,7 @@
  *     instead of a duplicated literal.
  *   - 2026-11-29 (symbology loop): graduated-symbol radius and colour stops now use the real class boundaries. Pushing a constant 0 as every radius break made size never vary, and pushing the loop index made colour key to class ordinal rather than value. Graduated colours uses the first scheme colour as the step base output (the fallback there shifted every colour up one class and lied to the legend), accepts breaks from classificationService as well as manualBreaks, and treats a hand-entered manual list as explicit separators rather than class upper bounds. The layer's discovered attribute schema and numeric sample values are published to the symbology store so the editor can offer real fields.
  *   - 2026-12-26: Assigned deterministic layer-scoped ingestion IDs to untagged features in `processedData` (without mutating raw payloads) and incremented the monotonic live-layer version counter via `setActiveVectorLayerData`/`deleteActiveVectorLayerData` on mount, update, and unmount. Note: layer-scoped ingestion IDs do not deduplicate identical untagged geometries across two different layers.
+ *   - 2026-12-30: Scoped CoCT municipal cadastre tile/PMTiles routing to an explicit `COCT_CADASTRE_LAYER_IDS` allowlist (`isCoctCadastreLayer` / `resolveLegacyTileSourceLayer`) so Western Cape provincial cadastre layers route to `/api/tiles/{layerId}/{z}/{x}/{y}.pbf`, and activated GeoJSON fallback (`useGeoJsonFallback`) for guest sessions whenever PMTiles is unavailable.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -128,6 +129,24 @@ export function symbologyAllowedForLayer(layerId: string): boolean {
   return layerDataRights(layerId) === 'approved';
 }
 
+export const COCT_CADASTRE_LAYER_IDS = new Set([
+  'erf_boundaries',
+  'coct_cadastre',
+  'cadastral_parcels',
+  'cadastre',
+  'properties',
+  'wcgp-cadastre-vector',
+  'wcgp-cadastre',
+]);
+
+export function isCoctCadastreLayer(layerId: string): boolean {
+  return COCT_CADASTRE_LAYER_IDS.has(layerId);
+}
+
+export function resolveLegacyTileSourceLayer(layerId: string): string {
+  return isCoctCadastreLayer(layerId) ? 'properties' : layerId;
+}
+
 export interface CadastreTileStrategyInput {
   isCadastreLayer: boolean;
   isGuestSession: boolean;
@@ -139,6 +158,7 @@ export interface CadastreTileStrategy {
   usePmtilesSource: boolean;
   useLegacyTileSource: boolean;
   useTenantOverlay: boolean;
+  useGeoJsonFallback: boolean;
 }
 
 /**
@@ -148,17 +168,21 @@ export interface CadastreTileStrategy {
  *   levels (13–22) via native MapLibre overzooming above pmtilesSpec.maxzoom.
  * - Authenticated sessions layer their pre-built tenant overlay artifact
  *   separately so public boundaries never trigger live Firestore queries.
- * - Legacy /api/tiles/properties fallback is used ONLY when PMTiles is disabled
+ * - Legacy /api/tiles fallback is used ONLY when PMTiles is disabled
  *   or unavailable (and never for guest sessions, avoiding 401 loops).
+ * - Whenever neither PMTiles nor legacy tiles is active, useGeoJsonFallback is
+ *   true so useVectorLayer fetches public GeoJSON directly.
  */
 export function resolveCadastreTileStrategy(
   input: CadastreTileStrategyInput,
 ): CadastreTileStrategy {
   if (!input.isCadastreLayer) {
+    const useLegacyTileSource = input.effectiveUseVectorTiles && !input.isGuestSession;
     return {
       usePmtilesSource: false,
-      useLegacyTileSource: input.effectiveUseVectorTiles,
+      useLegacyTileSource,
       useTenantOverlay: false,
+      useGeoJsonFallback: !useLegacyTileSource,
     };
   }
 
@@ -167,13 +191,16 @@ export function resolveCadastreTileStrategy(
       usePmtilesSource: true,
       useLegacyTileSource: false,
       useTenantOverlay: !input.isGuestSession,
+      useGeoJsonFallback: false,
     };
   }
 
+  const useLegacyTileSource = input.effectiveUseVectorTiles && !input.isGuestSession;
   return {
     usePmtilesSource: false,
-    useLegacyTileSource: input.effectiveUseVectorTiles && !input.isGuestSession,
+    useLegacyTileSource,
     useTenantOverlay: false,
+    useGeoJsonFallback: !useLegacyTileSource,
   };
 }
 
@@ -422,38 +449,39 @@ export const ActiveVectorLayer: React.FC<{
 
   const { user, isAuthReady } = useAuth();
   const isGuestSession = !isAuthReady || !user;
-  const isCadastreLayer = layerId === 'erf_boundaries' || layerId.includes('cadastre');
+  const isCadastreLayer = isCoctCadastreLayer(layerId);
 
   // Determine whether this layer has server-side vector tile support
   const isTileCapable = useMemo(() => {
-    return TILE_CAPABLE_LAYERS.has(layerId) || layerId.includes('cadastre');
+    return TILE_CAPABLE_LAYERS.has(layerId);
   }, [layerId]);
 
   const [vectorTileFailed, setVectorTileFailed] = useState(false);
 
-  // If useVectorTiles prop is explicitly provided, respect it unless streaming failed.
-  // Guest sessions never hit auth-gated /api/tiles endpoints for non-cadastre layers.
-  const effectiveUseVectorTiles = useMemo(() => {
-    if (vectorTileFailed) return false;
-    if (!isCadastreLayer && isGuestSession) return false;
-    if (typeof useVectorTiles === 'boolean') return useVectorTiles;
-    return isTileCapable;
-  }, [vectorTileFailed, isCadastreLayer, isGuestSession, useVectorTiles, isTileCapable]);
-
-  // PBI-051 + overzooming: cadastral base layer renders from the public PMTiles
-  // archive via the globally-registered pmtiles:// protocol across all zoom
-  // levels (13–22) for BOTH guest and authenticated sessions using native
-  // MapLibre overzooming above pmtilesMaxZoom. Dynamic tenant property overlays
-  // load separately from pre-built Azure Blob artifacts.
+  // PBI-051 + overzooming: CoCT municipal cadastral base layer renders from
+  // the public PMTiles archive via the globally-registered pmtiles:// protocol
+  // across all zoom levels (13–22) for BOTH guest and authenticated sessions
+  // using native MapLibre overzooming above pmtilesMaxZoom. Dynamic tenant
+  // property overlays load separately from pre-built Azure Blob artifacts.
   const { spec: pmtilesSpec, descriptor } = useCadastralPmtilesSource();
   const pmtilesAvailable = Boolean(
     pmtilesSpec?.kind === 'pmtiles' && isCadastreLayer,
   );
   const pmtilesMaxZoom = pmtilesSpec?.kind === 'pmtiles' ? pmtilesSpec.maxzoom : 15;
 
+  // If useVectorTiles prop is explicitly provided, respect it unless streaming failed.
+  // Guest sessions never hit auth-gated /api/tiles endpoints; they only stay in
+  // vector tile mode when public CoCT PMTiles is available for this layer.
+  const effectiveUseVectorTiles = useMemo(() => {
+    if (vectorTileFailed) return false;
+    if (isGuestSession && !pmtilesAvailable) return false;
+    if (typeof useVectorTiles === 'boolean') return useVectorTiles;
+    return isTileCapable;
+  }, [vectorTileFailed, isGuestSession, pmtilesAvailable, useVectorTiles, isTileCapable]);
+
   const mapRef = useMap();
 
-  const { usePmtilesSource, useLegacyTileSource, useTenantOverlay } = useMemo(
+  const { usePmtilesSource, useLegacyTileSource, useTenantOverlay, useGeoJsonFallback } = useMemo(
     () =>
       resolveCadastreTileStrategy({
         isCadastreLayer,
@@ -490,7 +518,7 @@ export const ActiveVectorLayer: React.FC<{
     return retrievedAt ? `Cadastral data as of ${retrievedAt.slice(0, 10)}` : null;
   }, [descriptor]);
 
-  const { data, loading, error } = useVectorLayer(config, !effectiveUseVectorTiles);
+  const { data, loading, error } = useVectorLayer(config, useGeoJsonFallback);
   const { validationResult, validate } = useVectorSchemaValidation();
 
   // Listen for automated or external fallback events
@@ -507,7 +535,7 @@ export const ActiveVectorLayer: React.FC<{
   }, [layerId]);
 
   useEffect(() => {
-    if (effectiveUseVectorTiles || !data?.features?.length) return;
+    if (!useGeoJsonFallback || !data?.features?.length) return;
     // Defer the whole-collection schema pass off the commit: its result only feeds
     // diagnostics (window.vectorActiveLayersDiagnostics + console.warn), never rendering.
     const run = () => validate(data.features, layerId);
@@ -517,14 +545,14 @@ export const ActiveVectorLayer: React.FC<{
     }
     const timer = setTimeout(run, 200);
     return () => clearTimeout(timer);
-  }, [data, validate, effectiveUseVectorTiles, layerId]);
+  }, [data, validate, useGeoJsonFallback, layerId]);
 
   // Publish this layer's discovered attribute schema and numeric sample values so the
   // SymbologyPanel can offer real fields and classificationService can compute real
   // classes. Also idle-budgeted: it is an O(features) pass whose only consumer is the
   // editor dialog, never the paint path.
   useEffect(() => {
-    if (effectiveUseVectorTiles || !data?.features?.length) return;
+    if (!useGeoJsonFallback || !data?.features?.length) return;
     const run = () => {
       const { fields, values } = describeAttributes(data.features);
       publishFields(layerId, fields, values);
@@ -535,7 +563,7 @@ export const ActiveVectorLayer: React.FC<{
     }
     const timer = setTimeout(run, 200);
     return () => clearTimeout(timer);
-  }, [data, effectiveUseVectorTiles, layerId, publishFields]);
+  }, [data, useGeoJsonFallback, layerId, publishFields]);
 
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];
@@ -794,7 +822,7 @@ export const ActiveVectorLayer: React.FC<{
   }
 
   if (useLegacyTileSource) {
-    const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
+    const sourceLayer = resolveLegacyTileSourceLayer(layerId);
     return (
       <Source
         id={`src-${layerId}`}
