@@ -105,6 +105,13 @@ const SpatialWorkflowStrip = lazy(() =>
 const CTASection = lazy(() =>
   import("@/components/landing/CTASection").then((m) => ({ default: m.CTASection }))
 );
+const FeaturedMunicipalAuctionsStrip = lazy(() =>
+  import("@/components/commercial/FeaturedMunicipalAuctionsStrip").then((m) => ({
+    default: m.FeaturedMunicipalAuctionsStrip,
+  }))
+);
+
+const FEATURED_AUCTIONS_MIN_HEIGHT = 480;
 
 // ── Per-Section Resilience Boundary ─────────────────────────────────────────
 class SectionErrorBoundary extends React.Component<
@@ -679,6 +686,17 @@ export const LandingPage: React.FC = () => {
             <SectionDivider label="Release Status · Active Beta & Strategic Backlog" />
           </div>
           <ProductRoadmapSection />
+        </DeferredSection>
+
+        <DeferredSection
+          label="Featured municipal auctions"
+          minHeight={FEATURED_AUCTIONS_MIN_HEIGHT}
+          allowLookahead={hasScrolled}
+        >
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Live CoCT MATR Feed · Featured Municipal Land Auctions" />
+          </div>
+          <FeaturedMunicipalAuctionsStrip variant="section" />
         </DeferredSection>
 
         <DeferredSection

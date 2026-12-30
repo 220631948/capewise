@@ -44,6 +44,9 @@
  *     Live disposal table, single-parcel underwriting card, and pre-filled DealRecord creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Wired lazy-loaded CommercialSnapshotCheckoutModal (TIER_2_FEASIBILITY,
+ *     priced via DOSSIER_TIERS) alongside Add to Pipeline with disabled helper copy when
+ *     a selected disposal row lacks a valid erfNumber.
  *   - Created 2026-12-29 for embedded municipal disposal screening in /app/planning and /app/deals.
  *
  * AI AGENT NOTES:
@@ -53,7 +56,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Building2,
@@ -73,10 +76,13 @@ import {
   Landmark,
   Info,
   X,
+  FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import {
   getOpenDatasetById,
   queryOpenDatasetTable,
@@ -94,6 +100,12 @@ import {
 import type { HousingSuitabilityWeights } from '@/types/planning';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { cn } from '@/lib/utils';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export interface MunicipalDisposalsPanelProps {
   /** Current suburb selected in PlanningPage header (optional quick-filter aid). */
@@ -132,6 +144,8 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
   housingWeights,
 }) => {
   const navigate = useNavigate();
+  const user = useOptionalAuth()?.user ?? null;
+  const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
 
   // Remote list state (10 core UI states)
   const [records, setRecords] = useState<MunicipalDisposalRecord[]>([]);
@@ -158,8 +172,9 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
   const [isScreeningSlow, setIsScreeningSlow] = useState<boolean>(false);
   const [screeningError, setScreeningError] = useState<string | null>(null);
 
-  // Add to Pipeline modal state
+  // Add to Pipeline & Commercial Dossier Checkout modal state
   const [isAddDealOpen, setIsAddDealOpen] = useState<boolean>(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
 
   const listAbortRef = useRef<AbortController | null>(null);
   const screenAbortRef = useRef<AbortController | null>(null);
@@ -322,6 +337,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
       const reqId = ++screenSeqRef.current;
 
       setSelectedRecord(record);
+      setIsCheckoutOpen(false);
       setScreeningResult(null);
       setScreeningError(null);
       setIsScreening(true);
@@ -812,16 +828,40 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   </p>
                 </div>
 
-                <Button
-                  size="sm"
-                  onClick={() => setIsAddDealOpen(true)}
-                  disabled={isScreening}
-                  className="min-h-[44px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Add to Pipeline</span>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="default"
+                    onClick={() => setIsCheckoutOpen(true)}
+                    disabled={!selectedRecord.erfNumber || selectedRecord.erfNumber.trim().length === 0}
+                    className="min-h-[44px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Order R{tier2Spec.priceZar} Feasibility Dossier</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setIsAddDealOpen(true)}
+                    disabled={isScreening}
+                    className="min-h-[44px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Add to Pipeline</span>
+                  </Button>
+                </div>
               </div>
+
+              {(!selectedRecord.erfNumber || selectedRecord.erfNumber.trim().length === 0) && (
+                <p className="text-xs text-fg-secondary">
+                  Direct R{tier2Spec.priceZar} feasibility dossier checkout is unavailable for this
+                  disposal row because no valid Erf number is listed in the City of Cape Town
+                  dataset.
+                </p>
+              )}
 
               {/* Screening Loading State */}
               {isScreening && (
@@ -1109,6 +1149,20 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
         onClose={() => setIsAddDealOpen(false)}
         initialData={dealInitialData}
       />
+
+      {/* Lazy-loaded CommercialSnapshotCheckoutModal for sealed TIER_2_FEASIBILITY dossiers */}
+      {isCheckoutOpen && selectedRecord?.erfNumber && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            user={user}
+            erfNumber={selectedRecord.erfNumber}
+            suburb={selectedRecord.suburb}
+            initialProfile="TIER_2_FEASIBILITY"
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -29,6 +29,8 @@
  *   Output: Rendered .public-editorial rates calculator experience
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted lazy FeaturedMunicipalAuctionsStrip aside section reusing the
+ *     existing CommercialSnapshotCheckoutModal state for guest R450 TIER_2_FEASIBILITY checkout.
  *   - 2026-12-28: Added zoning & consent-use screening cross-link card forwarding erf/suburb
  *     to /app/map and lazy-loaded R450 TIER_2_FEASIBILITY checkout modal when an erf is present.
  *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
@@ -60,6 +62,12 @@ import {
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
     default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
+
+const FeaturedMunicipalAuctionsStrip = lazy(() =>
+  import('@/components/commercial/FeaturedMunicipalAuctionsStrip').then((m) => ({
+    default: m.FeaturedMunicipalAuctionsStrip,
   }))
 );
 
@@ -150,6 +158,18 @@ export const RatesCalculatorPage: React.FC = () => {
     });
     setCheckoutOpen(true);
   }, [activeErf, activeSuburb]);
+
+  const handleOrderAuctionDossier = useCallback(
+    (context: { erfNumber: string; suburb: string }) => {
+      setDossierTarget({
+        erfNumber: context.erfNumber.trim(),
+        suburb: context.suburb.trim(),
+        initialProfile: 'TIER_2_FEASIBILITY',
+      });
+      setCheckoutOpen(true);
+    },
+    []
+  );
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -270,6 +290,13 @@ export const RatesCalculatorPage: React.FC = () => {
             Open STR Screener
           </Link>
         </aside>
+
+        <Suspense fallback={null}>
+          <FeaturedMunicipalAuctionsStrip
+            variant="aside"
+            onOrderDossier={handleOrderAuctionDossier}
+          />
+        </Suspense>
 
         <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
           <span>
