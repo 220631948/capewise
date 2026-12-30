@@ -14,7 +14,8 @@
  *     Copernicus DEM GLO-30, USGS/NASA Landsat Collection 2) with honest
  *     attribution
  *   - Proxy STAC/COG raster tiles with strict parameter validation, explicit
- *     hostname allowlisting (SSRF prevention), upstream timeouts, and caching
+ *     hostname allowlisting (SSRF prevention), upstream timeouts, byte-bounded
+ *     in-memory LRU caching, single-flight request coalescing, and caching
  *     headers
  *   - Return clear HTTP 503 errors only when the open tile provider is
  *     disabled/misconfigured or unreachable
@@ -26,14 +27,16 @@
  *
  * KEY ELEMENTS:
  *   - resolveOpenStacTileBackendStatus
+ *   - OPEN_STAC_TILE_CACHE_* defaults, OpenStacTileFetchOutcome
  *   - createEarthEngineStatusHandler, createEarthEngineCatalogHandler,
  *     createEarthEngineTileHandler
  *
  * DEPENDENCIES:
- *   - express (RequestHandler)
+ *   - express (RequestHandler, Response)
  *   - ../googleApiUrl.ts (DEFAULT_OPEN_STAC_TILE_BASE_URL,
  *     validateOpenStacTileBaseUrl, resolveEarthEngineMapId,
  *     validateTileCoords, buildOpenStacTileUrl)
+ *   - ../http/proxyCoordinator.ts (ProxyLruCache, SingleFlightProxyCoordinator)
  *   - ../http/sendSafeError.ts
  *   - global fetch; optional env OPEN_STAC_TILE_PROVIDER_URL,
  *     OPEN_STAC_TILES_DISABLED
@@ -41,10 +44,13 @@
  * DATA FLOW:
  *   Input: unauthenticated HTTP GET; the tile route takes z/x/y params plus a
  *   layerOrYear (or layerId) segment.
- *   Output: JSON status/catalog, image/png tile bytes, or a structured
- *   400/502/503 error.
+ *   Output: JSON status/catalog, image/png tile bytes (with X-Capewise-Cache:
+ *   HIT|MISS), or a structured 400/502/503 error.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired byte-bounded ProxyLruCache (64 MiB cap, 1000 entries,
+ *     2 MiB max entry, 1h TTL) and SingleFlightProxyCoordinator into
+ *     createEarthEngineTileHandler with per-waiter client disconnect aborts.
  *   - 2026-12-29: Replaced static Google Earth Engine public map URLs and
  *     inconsistent GEE credential checks with open STAC/COG tile routing and a
  *     single shared readiness check.
@@ -61,6 +67,10 @@
  * ============================================================
  */
 
+import {
+  ProxyLruCache,
+  SingleFlightProxyCoordinator,
+} from '../http/proxyCoordinator.ts';
 import { safeErrorMessage } from '../http/sendSafeError.ts';
 import {
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
@@ -70,10 +80,14 @@ import {
   validateOpenStacTileBaseUrl,
   validateTileCoords,
 } from '../googleApiUrl.ts';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response as ExpressResponse } from 'express';
 
 export const OPEN_STAC_TILE_TIMEOUT_MS = 10_000;
 export const OPEN_STAC_TILE_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
+export const OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
+export const OPEN_STAC_TILE_CACHE_MAX_ENTRIES = 1000;
+export const OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024; // 2 MiB
+export const OPEN_STAC_TILE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 const DISABLED_VALUES = new Set(['disabled', 'off', 'false', 'none', '0']);
 
@@ -86,9 +100,19 @@ export interface OpenStacTileBackendStatus {
   message: string;
 }
 
+export type OpenStacTileFetchOutcome =
+  | { kind: 'ok'; body: Buffer }
+  | { kind: 'upstream_status'; status: number }
+  | { kind: 'timeout' }
+  | { kind: 'network_error' }
+  | { kind: 'aborted' }
+  | { kind: 'retry' };
+
 export interface EarthEngineTileHandlerOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  cache?: ProxyLruCache;
+  coordinator?: SingleFlightProxyCoordinator<OpenStacTileFetchOutcome>;
 }
 
 /**
@@ -221,6 +245,59 @@ export function createEarthEngineCatalogHandler(): RequestHandler {
   };
 }
 
+function attachClientAbort(res: ExpressResponse): AbortController {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  });
+  return controller;
+}
+
+function sendTileOutcome(
+  res: ExpressResponse,
+  outcome: OpenStacTileFetchOutcome,
+  clientSignal: AbortSignal,
+): void {
+  if (clientSignal.aborted || res.writableEnded) return;
+
+  switch (outcome.kind) {
+    case 'aborted':
+    case 'retry':
+      return;
+    case 'ok':
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', OPEN_STAC_TILE_CACHE_CONTROL);
+      res.setHeader('X-Capewise-Cache', 'MISS');
+      res.status(200).send(outcome.body);
+      return;
+    case 'upstream_status': {
+      res.setHeader('Cache-Control', 'no-store');
+      const statusCode = outcome.status === 503 || outcome.status === 504 ? 503 : 502;
+      res.status(statusCode).json({
+        error: `Open STAC tile provider returned HTTP ${outcome.status}`,
+        code: statusCode === 503 ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_ERROR',
+      });
+      return;
+    }
+    case 'timeout':
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        error: 'Open STAC tile provider timed out',
+        code: 'UPSTREAM_UNREACHABLE',
+      });
+      return;
+    case 'network_error':
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        error: 'Open STAC tile provider is unreachable',
+        code: 'UPSTREAM_UNREACHABLE',
+      });
+      return;
+  }
+}
+
 /**
  * GET /api/earth-engine/tiles/:layerOrYear/:z/:x/:y
  * (also aliased as :layerId) — Open STAC / COG raster tile proxy.
@@ -229,6 +306,68 @@ export function createEarthEngineTileHandler(
   options: EarthEngineTileHandlerOptions = {},
 ): RequestHandler {
   const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
+  const cache =
+    options.cache ??
+    new ProxyLruCache({
+      maxEntries: OPEN_STAC_TILE_CACHE_MAX_ENTRIES,
+      maxTotalBytes: OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES,
+      maxEntryBytes: OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES,
+      ttlMs: OPEN_STAC_TILE_CACHE_TTL_MS,
+    });
+  const coordinator =
+    options.coordinator ??
+    new SingleFlightProxyCoordinator<OpenStacTileFetchOutcome>(
+      { kind: 'aborted' },
+      { kind: 'retry' },
+    );
+
+  const executeTileFetch = async (
+    tileUrl: string,
+    upstreamSignal: AbortSignal,
+  ): Promise<OpenStacTileFetchOutcome> => {
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([upstreamSignal, timeoutSignal]);
+
+    try {
+      const imgRes = await fetchImpl(tileUrl, {
+        headers: { Accept: 'image/png' },
+        signal,
+      });
+
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+
+      if (!imgRes.ok) {
+        return { kind: 'upstream_status', status: imgRes.status };
+      }
+
+      const arrayBuffer = await imgRes.arrayBuffer();
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+
+      const body = Buffer.from(arrayBuffer);
+      if (imgRes.status === 200) {
+        cache.set(tileUrl, {
+          contentType: 'image/png',
+          body,
+        });
+      }
+
+      return { kind: 'ok', body };
+    } catch (err: unknown) {
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+      console.error('Open STAC tile proxy error:', err);
+      const isTimeout =
+        timeoutSignal.aborted ||
+        (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'));
+      return isTimeout ? { kind: 'timeout' } : { kind: 'network_error' };
+    }
+  };
 
   return async (req, res) => {
     const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
@@ -274,37 +413,26 @@ export function createEarthEngineTileHandler(
       });
     }
 
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    try {
-      const imgRes = await fetchImpl(tileUrl, {
-        headers: { Accept: 'image/png' },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (!imgRes.ok) {
-        res.setHeader('Cache-Control', 'no-store');
-        const statusCode = imgRes.status === 503 || imgRes.status === 504 ? 503 : 502;
-        return res.status(statusCode).json({
-          error: `Open STAC tile provider returned HTTP ${imgRes.status}`,
-          code: statusCode === 503 ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_ERROR',
-        });
-      }
-
-      const arrayBuffer = await imgRes.arrayBuffer();
+    const cached = cache.get(tileUrl);
+    if (cached) {
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', OPEN_STAC_TILE_CACHE_CONTROL);
-      res.send(Buffer.from(arrayBuffer));
-    } catch (err: unknown) {
-      console.error('Open STAC tile proxy error:', err);
-      res.setHeader('Cache-Control', 'no-store');
-      const isTimeout =
-        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      return res.status(503).json({
-        error: isTimeout
-          ? 'Open STAC tile provider timed out'
-          : 'Open STAC tile provider is unreachable',
-        code: 'UPSTREAM_UNREACHABLE',
-      });
+      res.setHeader('X-Capewise-Cache', 'HIT');
+      return res.status(200).send(cached.body);
     }
+
+    const clientAbort = attachClientAbort(res);
+    const reservation = coordinator.reserveOrJoin(tileUrl, clientAbort.signal);
+    if (reservation.role === 'aborted') {
+      return;
+    }
+
+    if (reservation.role === 'leader') {
+      reservation.ticket.start((upstreamSignal) => executeTileFetch(tileUrl, upstreamSignal));
+    }
+
+    const outcome = await reservation.promise;
+    sendTileOutcome(res, outcome, clientAbort.signal);
+    return;
   };
 }
