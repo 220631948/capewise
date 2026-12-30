@@ -18,7 +18,7 @@
  *     checkValuationSanityZar().
  *   - Verify Tier-0 EvidenceItem fields, disclaimers, and utilitiesStatus.
  *   - Verify deterministicPlanner routes rates queries to coct_municipal_rates,
- *     returns a ZAR-required fallback when no valuation is supplied, and keeps
+ *     returns needs_market_value prompt when no valuation is supplied, and keeps
  *     valuation metadata queries routed to valuation_lookup (cct_valuations).
  *
  * DEPENDENCIES:
@@ -35,7 +35,10 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCoctMunicipalRatesTool } from '@/agent-core/tools/coctMunicipalRates';
+import {
+  createCoctMunicipalRatesTool,
+  isCoctMunicipalRatesPayload,
+} from '@/agent-core/tools/coctMunicipalRates';
 import {
   REGISTERED_TOOL_NAMES,
   createDefaultRegistry,
@@ -90,30 +93,32 @@ describe('coct_municipal_rates tool', () => {
     const tool = createCoctMunicipalRatesTool(stubDeps);
 
     const residentialRes = await tool.handler(
-      { marketValueZar: 4_500_000, category: 'residential' },
+      { marketValueZar: 4_500_000, category: 'residential', includeFixedUtilities: false },
       baseCtx
     );
     const expectedRes = computeCoctRates({
       marketValueZar: 4_500_000,
       category: 'residential',
+      includeFixedUtilities: false,
     });
 
     const jsonBlock = residentialRes.content.find((c) => c.type === 'json');
     const textBlock = residentialRes.content.find((c) => c.type === 'text');
     assert.ok(jsonBlock && jsonBlock.type === 'json');
     assert.ok(textBlock && textBlock.type === 'text');
+    assert.ok(isCoctMunicipalRatesPayload(jsonBlock.data));
 
-    const data = jsonBlock.data as Record<string, unknown>;
-    assert.strictEqual(data.taxYear, expectedRes.taxYear);
-    assert.strictEqual(data.exemptValueZar, expectedRes.exemptValueZar);
-    assert.strictEqual(data.rateableValueZar, expectedRes.rateableValueZar);
-    assert.strictEqual(data.rateFactor, expectedRes.rateFactor);
-    assert.strictEqual(data.monthlyRatesZar, expectedRes.monthlyRatesZar);
-    assert.strictEqual(data.annualRatesZar, expectedRes.annualRatesZar);
+    const data = jsonBlock.data;
+    assert.strictEqual(data.status, 'calculated');
+    assert.strictEqual(data.fy2026PostSapoa?.taxYear, expectedRes.taxYear);
+    assert.strictEqual(data.fy2026PostSapoa?.exemptValueZar, expectedRes.exemptValueZar);
+    assert.strictEqual(data.fy2026PostSapoa?.rateableValueZar, expectedRes.rateableValueZar);
+    assert.strictEqual(data.fy2026PostSapoa?.rateFactor, expectedRes.rateFactor);
+    assert.strictEqual(data.fy2026PostSapoa?.monthlyRatesZar, expectedRes.monthlyRatesZar);
+    assert.strictEqual(data.fy2026PostSapoa?.annualRatesZar, expectedRes.annualRatesZar);
     assert.strictEqual(data.utilitiesStatus, expectedRes.utilitiesStatus);
     assert.deepStrictEqual(data.disclaimers, expectedRes.disclaimers);
-    assert.deepStrictEqual(data.sanity, checkValuationSanityZar(4_500_000));
-    assert.strictEqual(data.sanityWarning, null);
+    assert.deepStrictEqual(data.sanityCheck, checkValuationSanityZar(4_500_000));
 
     // Tier-0 EvidenceItem contract
     assert.strictEqual(residentialRes.evidence.length, 1);
@@ -134,30 +139,34 @@ describe('coct_municipal_rates tool', () => {
     // Commercial & industrial parity
     for (const category of ['commercial', 'industrial'] as const) {
       const res = await tool.handler({ marketValueZar: 6_000_000, category }, baseCtx);
-      const expected = computeCoctRates({ marketValueZar: 6_000_000, category });
+      const expected = computeCoctRates({
+        marketValueZar: 6_000_000,
+        category,
+        includeFixedUtilities: true,
+      });
       const block = res.content.find((c) => c.type === 'json');
-      assert.ok(block && block.type === 'json');
-      const payload = block.data as Record<string, unknown>;
-      assert.strictEqual(payload.monthlyRatesZar, expected.monthlyRatesZar);
-      assert.strictEqual(payload.annualRatesZar, expected.annualRatesZar);
-      assert.strictEqual(payload.exemptValueZar, 0);
+      assert.ok(block && block.type === 'json' && isCoctMunicipalRatesPayload(block.data));
+      assert.strictEqual(block.data.fy2026PostSapoa?.monthlyRatesZar, expected.monthlyRatesZar);
+      assert.strictEqual(block.data.fy2026PostSapoa?.annualRatesZar, expected.annualRatesZar);
+      assert.strictEqual(block.data.fy2026PostSapoa?.exemptValueZar, 0);
     }
   });
 
-  it('matches coctFY2025 when taxYear is "2025"', async () => {
+  it('matches coctFY2025 baseline when compareFy2025 is enabled', async () => {
     const tool = createCoctMunicipalRatesTool(stubDeps);
     const res = await tool.handler(
-      { marketValueZar: 1_450_000, category: 'residential', taxYear: '2025' },
+      { marketValueZar: 1_450_000, category: 'residential', compareFy2025: true },
       baseCtx
     );
     const expected = coctFY2025(1_450_000, 'Single Residential 1');
     const jsonBlock = res.content.find((c) => c.type === 'json');
-    assert.ok(jsonBlock && jsonBlock.type === 'json');
-    const data = jsonBlock.data as Record<string, unknown>;
-    assert.strictEqual(data.taxYear, '2025');
-    assert.strictEqual(data.monthlyRatesZar, expected.monthlyPropertyRatesZar);
-    assert.strictEqual(data.exemptValueZar, expected.exemptValueZar);
-    assert.strictEqual(data.rateableValueZar, expected.taxableValueZar);
+    assert.ok(jsonBlock && jsonBlock.type === 'json' && isCoctMunicipalRatesPayload(jsonBlock.data));
+    const fy2025 = jsonBlock.data.fy2025;
+    assert.ok(fy2025);
+    assert.strictEqual(fy2025.taxYear, '2025');
+    assert.strictEqual(fy2025.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+    assert.strictEqual(fy2025.exemptValueZar, expected.exemptValueZar);
+    assert.strictEqual(fy2025.taxableValueZar, expected.taxableValueZar);
     assert.strictEqual(res.evidence[0].tier, 0);
     assert.strictEqual(res.evidence[0].source, 'computed-coct-municipal-rates');
   });
@@ -177,11 +186,10 @@ describe('coct_municipal_rates tool', () => {
       baseCtx
     );
     const jsonBlock = res.content.find((c) => c.type === 'json');
-    assert.ok(jsonBlock && jsonBlock.type === 'json');
-    const data = jsonBlock.data as Record<string, unknown>;
-    assert.strictEqual(data.utilitiesStatus, 'PENDING_PRIMARY_ANNEXURE6_PDF');
-    assert.strictEqual(data.totalFixedUtilitiesExVatZar, null);
-    assert.strictEqual(data.totalFixedUtilitiesInclVatZar, null);
+    assert.ok(jsonBlock && jsonBlock.type === 'json' && isCoctMunicipalRatesPayload(jsonBlock.data));
+    assert.strictEqual(jsonBlock.data.utilitiesStatus, 'PENDING_PRIMARY_ANNEXURE6_PDF');
+    assert.strictEqual(jsonBlock.data.fy2026PostSapoa?.totalFixedUtilitiesExVatZar, null);
+    assert.strictEqual(jsonBlock.data.fy2026PostSapoa?.totalFixedUtilitiesInclVatZar, null);
   });
 
   it('rejects agricultural and unsupported categories with clear errors', async () => {
@@ -221,37 +229,30 @@ describe('coct_municipal_rates tool', () => {
     );
     const shorthandJson = shorthandRes.content.find((c) => c.type === 'json');
     const shorthandText = shorthandRes.content.find((c) => c.type === 'text');
-    assert.ok(shorthandJson && shorthandJson.type === 'json');
+    assert.ok(shorthandJson && shorthandJson.type === 'json' && isCoctMunicipalRatesPayload(shorthandJson.data));
     assert.ok(shorthandText && shorthandText.type === 'text');
-    const shorthandData = shorthandJson.data as {
-      sanity: ReturnType<typeof checkValuationSanityZar>;
-      sanityWarning: string | null;
-    };
-    assert.deepStrictEqual(shorthandData.sanity, {
+    assert.deepStrictEqual(shorthandJson.data.sanityCheck, {
       suspicious: true,
       suggestedZar: 3_500_000,
       reason: 'MILLIONS_SHORTHAND',
     });
-    assert.ok(shorthandData.sanityWarning?.includes('MILLIONS_SHORTHAND'));
-    assert.ok(shorthandData.sanityWarning?.includes('3,500,000'));
     assert.ok(shorthandText.text.includes('MILLIONS_SHORTHAND'));
+    assert.ok(shorthandText.text.includes('3,500,000'));
 
     const lowRes = await tool.handler(
       { marketValueZar: 2500, category: 'residential' },
       baseCtx
     );
     const lowJson = lowRes.content.find((c) => c.type === 'json');
-    assert.ok(lowJson && lowJson.type === 'json');
-    const lowData = lowJson.data as {
-      sanity: ReturnType<typeof checkValuationSanityZar>;
-      sanityWarning: string | null;
-    };
-    assert.deepStrictEqual(lowData.sanity, {
+    const lowText = lowRes.content.find((c) => c.type === 'text');
+    assert.ok(lowJson && lowJson.type === 'json' && isCoctMunicipalRatesPayload(lowJson.data));
+    assert.ok(lowText && lowText.type === 'text');
+    assert.deepStrictEqual(lowJson.data.sanityCheck, {
       suspicious: true,
       suggestedZar: null,
       reason: 'UNUSUALLY_LOW_ZAR',
     });
-    assert.ok(lowData.sanityWarning?.includes('UNUSUALLY_LOW_ZAR'));
+    assert.ok(lowText.text.includes('UNUSUALLY_LOW_ZAR'));
   });
 });
 
@@ -264,7 +265,7 @@ describe('deterministicPlanner municipal_rates_estimate routing', () => {
     const extracted = extractRatesInputs(query);
     assert.strictEqual(extracted.marketValueZar, 4_500_000);
     assert.strictEqual(extracted.category, 'residential');
-    assert.strictEqual(extracted.taxYear, '2026_27_POST_SAPOA');
+    assert.strictEqual(extracted.compareFy2025, true);
 
     const planned = plan({ query });
     assert.strictEqual(planned.intent, 'municipal_rates_estimate');
@@ -274,36 +275,42 @@ describe('deterministicPlanner municipal_rates_estimate routing', () => {
     );
     assert.strictEqual(planned.steps[0].input.marketValueZar, 4_500_000);
     assert.strictEqual(planned.steps[0].input.category, 'residential');
-    assert.strictEqual(planned.steps[0].input.taxYear, '2026_27_POST_SAPOA');
 
     const dagValidation = validateDagPlan(planned);
     assert.strictEqual(dagValidation.valid, true, dagValidation.error);
   });
 
-  it('extracts FY2025, commercial/industrial categories, and shorthand values accurately', () => {
+  it('extracts commercial categories and R-prefixed shorthand values accurately', () => {
     const fy25 = extractRatesInputs('Estimate FY2025 commercial property rates for R5m');
     assert.strictEqual(fy25.marketValueZar, 5_000_000);
     assert.strictEqual(fy25.category, 'commercial');
-    assert.strictEqual(fy25.taxYear, '2025');
 
-    const shorthand = extractRatesInputs('Calculate rates on a 3.5 residential property');
+    const shorthand = extractRatesInputs('Calculate rates on a R3.5 residential property');
     assert.strictEqual(shorthand.marketValueZar, 3.5);
     assert.strictEqual(shorthand.category, 'residential');
   });
 
-  it('returns a clear fallback when no valuation amount is present instead of inventing a default', () => {
-    const queries = [
-      'What are the municipal rates in Cape Town?',
-      'Calculate FY2026/27 post-SAPOA municipal rates for a residential property',
-    ];
-    for (const query of queries) {
-      assert.strictEqual(classifyIntent(query), 'municipal_rates_estimate');
-      const planned = plan({ query });
-      assert.strictEqual(planned.intent, 'municipal_rates_estimate');
-      assert.strictEqual(planned.steps.length, 1);
-      assert.strictEqual(planned.steps[0].toolName, 'evidence_compile');
-      assert.match(planned.steps[0].rationale, /market value in ZAR/i);
-    }
+  it('routes missing-valuation queries to coct_municipal_rates which prompts cleanly without inventing a default', async () => {
+    const query = 'What are the municipal rates in Cape Town?';
+    assert.strictEqual(classifyIntent(query), 'municipal_rates_estimate');
+    const planned = plan({ query });
+    assert.strictEqual(planned.intent, 'municipal_rates_estimate');
+    assert.deepStrictEqual(
+      planned.steps.map((s) => s.toolName),
+      ['coct_municipal_rates', 'evidence_compile']
+    );
+    assert.strictEqual(planned.steps[0].input.marketValueZar, undefined);
+
+    const registry = createDefaultRegistry(stubDeps);
+    const engine = new AgentEngine(registry, stubDeps);
+    const run = await engine.run({ query }, baseCtx);
+    assert.strictEqual(run.converged, true);
+    const ratesStep = run.stepResults.find((s) => s.toolName === 'coct_municipal_rates');
+    assert.ok(ratesStep?.ok);
+    const jsonBlock = ratesStep.result?.content.find((c) => c.type === 'json');
+    assert.ok(jsonBlock && jsonBlock.type === 'json' && isCoctMunicipalRatesPayload(jsonBlock.data));
+    assert.strictEqual(jsonBlock.data.status, 'needs_market_value');
+    assert.match(jsonBlock.data.promptForMarketValue ?? '', /ZAR market value/i);
   });
 
   it('preserves valuation_lookup routing to cct_valuations when no rates keywords are present', () => {

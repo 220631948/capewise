@@ -72,8 +72,10 @@ import type {
   RunRequest,
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
-import type { CoctWaterMeterSizeMm } from '../../services/municipalRatesService';
-import type { CoctMunicipalRatesTaxYear } from '../tools/coctMunicipalRates';
+import type {
+  CoctRatesCategory,
+  CoctWaterMeterSizeMm,
+} from '../../services/municipalRatesService';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -95,8 +97,11 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'rates calculator',
     'calculate rates',
     'coct rates',
+    'rates comparison',
     'post-sapoa',
     'sapoa',
+    'fy2025',
+    'fy2026',
     'rates',
   ],
   tax_udz_inquiry: [
@@ -210,12 +215,13 @@ export function classifyIntent(query: string): AgentIntent {
   if (scores.comparable_sales > 0) {
     return 'comparable_sales';
   }
+  // Explicit municipal rates queries outrank valuation_lookup even when "market value" is mentioned.
+  if (scores.municipal_rates_estimate > 0) {
+    return 'municipal_rates_estimate';
+  }
   const best = (Object.entries(scores) as [AgentIntent, number][]).sort(
     (a, b) => b[1] - a[1]
   )[0];
-  if (best[0] === 'valuation_lookup' && scores.municipal_rates_estimate > 0) {
-    return 'municipal_rates_estimate';
-  }
   return best[1] > 0 ? best[0] : 'unknown';
 }
 
@@ -362,119 +368,94 @@ export function extractTaxInputs(query: string): {
   };
 }
 
-export interface ExtractedRatesInputs {
-  marketValueZar?: number;
-  category: 'residential' | 'commercial' | 'industrial' | 'agricultural';
-  taxYear: CoctMunicipalRatesTaxYear;
-  meterSizeMm?: CoctWaterMeterSizeMm;
-  includeFixedUtilities: boolean;
-}
+const VALID_RATES_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100, 150]);
 
-// Strictly bounded patterns (no unbounded quantifiers) used to strip
-// non-valuation numeric tokens before extracting a ZAR market value.
-const RATES_FISCAL_YEAR_PATTERN =
-  /\b(?:fy\s{0,2})?20\d{2}(?:\/(?:20)?\d{2})?\b/gi;
-const RATES_METER_SIZE_PATTERN =
-  /\b(15|20|25|32|40|50|80|100|150)\s{0,2}mm\b/i;
-const RATES_METER_STRIP_PATTERN = /\b\d{1,3}\s{0,2}mm\b/gi;
-const RATES_ERF_STRIP_PATTERN = /\berf\s{1,3}\d{1,8}(?:-re)?\b/gi;
-const RATES_ANNEXURE_STRIP_PATTERN = /\bannexure\s{1,3}\d{1,3}\b/gi;
-const RATES_FY2025_PATTERN = /\b(?:fy\s{0,2})?2025\b/i;
-const RATES_FY2026_PATTERN = /\b(?:fy\s{0,2})?2026(?:\/(?:20)?27)?\b/i;
+const RATES_AMOUNT_PATTERN =
+  /(?<![\dA-Za-z])(R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
-function extractRatesCategory(
-  query: string
-): ExtractedRatesInputs['category'] {
-  const norm = query.toLowerCase();
-  if (
-    norm.includes('agricultural') ||
-    norm.includes('agriculture') ||
-    norm.includes('farm')
-  ) {
-    return 'agricultural';
-  }
-  if (
-    norm.includes('industrial') ||
-    norm.includes('warehouse') ||
-    norm.includes('factory')
-  ) {
-    return 'industrial';
-  }
-  if (
-    norm.includes('commercial') ||
-    norm.includes('business') ||
-    norm.includes('retail') ||
-    norm.includes('office')
-  ) {
-    return 'commercial';
-  }
-  return 'residential';
-}
-
-function extractRatesTaxYear(query: string): CoctMunicipalRatesTaxYear {
-  const norm = query.toLowerCase();
-  if (norm.includes('sapoa') || RATES_FY2026_PATTERN.test(query)) {
-    return '2026_27_POST_SAPOA';
-  }
-  if (RATES_FY2025_PATTERN.test(query)) {
-    return '2025';
-  }
-  return '2026_27_POST_SAPOA';
-}
+const RATES_INDUSTRIAL_KEYWORDS = ['industrial', 'warehouse', 'factory', 'manufacturing'];
+const RATES_COMMERCIAL_KEYWORDS = [
+  'commercial',
+  'business',
+  'office',
+  'retail',
+  'mixed use',
+  'mixed-use',
+];
+const RATES_RESIDENTIAL_KEYWORDS = [
+  'residential',
+  'home',
+  'house',
+  'apartment',
+  'flat',
+  'townhouse',
+  'dwelling',
+];
 
 function extractRatesMarketValueZar(query: string): number | undefined {
+  // Strip fiscal year markers, erf numbers, annexure references, meter sizes,
+  // and coordinates so they are never mistaken for ZAR valuations.
   const sanitized = query
-    .replace(RATES_FISCAL_YEAR_PATTERN, ' ')
-    .replace(RATES_METER_STRIP_PATTERN, ' ')
-    .replace(RATES_ERF_STRIP_PATTERN, ' ')
-    .replace(RATES_ANNEXURE_STRIP_PATTERN, ' ');
+    .replace(/\b(?:fy\s{0,2})?20\d{2}(?:\/(?:20)?\d{2})?\b/gi, ' ')
+    .replace(/\berf\s{1,3}\d{1,8}(?:-re)?\b/gi, ' ')
+    .replace(/\bannexure\s{1,3}\d{1,3}\b/gi, ' ')
+    .replace(/\b\d{1,3}\s{0,2}mm\b/gi, ' ')
+    .replace(/-?\d{1,3}\.\d{3,8}\s{0,2},\s{0,2}-?\d{1,3}\.\d{3,8}/g, ' ');
 
-  let fallbackValue: number | undefined;
-  for (const match of sanitized.matchAll(TAX_AMOUNT_PATTERN)) {
-    const raw = match[1].replace(/,/g, '');
+  for (const match of sanitized.matchAll(RATES_AMOUNT_PATTERN)) {
+    const hasCurrencyPrefix = Boolean(match[1]);
+    const raw = match[2].replace(/,/g, '');
     if (raw === '' || raw === '.' || raw === '-' || raw === '-.') continue;
     const amount = Number(raw);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    const suffix = (match[2] ?? '').toLowerCase();
+    if (!Number.isFinite(amount)) continue;
+    const suffix = (match[3] ?? '').toLowerCase();
     const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
     if (multiplier === undefined || !Number.isFinite(multiplier)) continue;
-    // Preserve decimal precision for bare shorthand numbers (e.g. "3.5")
-    // so checkValuationSanityZar can compute the exact suggested ZAR figure.
+    if (!hasCurrencyPrefix && suffix === '' && amount < 50_000) continue;
     const value = suffix === '' ? amount : Math.round(amount * multiplier);
-    if (!Number.isFinite(value) || value <= 0 || value > MAX_TAX_CAPEX_ZAR) {
-      continue;
-    }
-    const fullMatch = match[0].trim();
-    const hasCurrencyOrSuffix = /^r\b|^r\s?\d/i.test(fullMatch) || suffix !== '';
-    if (hasCurrencyOrSuffix) {
+    if (Number.isFinite(value) && value > 0 && value <= MAX_TAX_CAPEX_ZAR) {
       return value;
     }
-    if (fallbackValue === undefined) {
-      fallbackValue = value;
-    }
   }
-  return fallbackValue;
+  return undefined;
 }
 
-export function extractRatesInputs(query: string): ExtractedRatesInputs {
+function extractRatesCategory(query: string): CoctRatesCategory | undefined {
   const norm = query.toLowerCase();
-  const meterMatch = query.match(RATES_METER_SIZE_PATTERN);
-  const meterSizeMm = meterMatch
-    ? (Number(meterMatch[1]) as CoctWaterMeterSizeMm)
-    : undefined;
-  const includeFixedUtilities =
-    meterSizeMm !== undefined ||
-    norm.includes('fixed utilit') ||
-    norm.includes('include utilit') ||
-    norm.includes('with utilit') ||
-    norm.includes('annexure 6');
+  if (RATES_INDUSTRIAL_KEYWORDS.some((k) => norm.includes(k))) {
+    return 'industrial';
+  }
+  if (RATES_COMMERCIAL_KEYWORDS.some((k) => norm.includes(k))) {
+    return 'commercial';
+  }
+  if (RATES_RESIDENTIAL_KEYWORDS.some((k) => norm.includes(k))) {
+    return 'residential';
+  }
+  return undefined;
+}
 
+function extractRatesMeterSizeMm(query: string): CoctWaterMeterSizeMm | undefined {
+  const match = query.match(/\b(\d{2,3})\s{0,2}mm\b/i);
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return VALID_RATES_METER_SIZES.has(parsed)
+    ? (parsed as CoctWaterMeterSizeMm)
+    : undefined;
+}
+
+export function extractRatesInputs(query: string): {
+  marketValueZar?: number;
+  category?: CoctRatesCategory;
+  compareFy2025: boolean;
+  includeFixedUtilities: boolean;
+  meterSizeMm?: CoctWaterMeterSizeMm;
+} {
   return {
     marketValueZar: extractRatesMarketValueZar(query),
     category: extractRatesCategory(query),
-    taxYear: extractRatesTaxYear(query),
-    meterSizeMm,
-    includeFixedUtilities,
+    compareFy2025: true,
+    includeFixedUtilities: true,
+    meterSizeMm: extractRatesMeterSizeMm(query),
   };
 }
 
@@ -531,31 +512,73 @@ export function plan(request: RunRequest): AgentPlan {
     });
   } else if (intent === 'municipal_rates_estimate') {
     const ratesInputs = extractRatesInputs(query);
-    if (ratesInputs.marketValueZar === undefined) {
-      return fallback(
-        query,
-        'municipal_rates_estimate',
-        'A property market value in ZAR (for example, R4.5m or R4,500,000) is required to estimate City of Cape Town municipal rates.'
-      );
-    }
-    const ratesStepInput: Record<string, unknown> = {
-      marketValueZar: ratesInputs.marketValueZar,
-      category: ratesInputs.category,
-      taxYear: ratesInputs.taxYear,
+    const baseRatesInput: Record<string, unknown> = {
+      compareFy2025: ratesInputs.compareFy2025,
+      includeFixedUtilities: ratesInputs.includeFixedUtilities,
     };
-    if (ratesInputs.includeFixedUtilities) {
-      ratesStepInput.includeFixedUtilities = true;
+    if (ratesInputs.marketValueZar !== undefined) {
+      baseRatesInput.marketValueZar = ratesInputs.marketValueZar;
+    }
+    if (ratesInputs.category !== undefined) {
+      baseRatesInput.category = ratesInputs.category;
     }
     if (ratesInputs.meterSizeMm !== undefined) {
-      ratesStepInput.meterSizeMm = ratesInputs.meterSizeMm;
+      baseRatesInput.meterSizeMm = ratesInputs.meterSizeMm;
     }
-    steps.push({
-      stepId: '1',
-      toolName: 'coct_municipal_rates',
-      input: ratesStepInput,
-      rationale:
-        'Compute deterministic City of Cape Town municipal property rates estimate.',
-    });
+
+    if (center && ratesInputs.marketValueZar === undefined) {
+      // Parcel-anchored query missing a market value: resolve zoning & registry
+      // metadata first, then report inferred category and prompt for ZAR value.
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve parcel DMS zoning code to infer CoCT municipal rating category.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_valuations',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve CoCT parcel registry metadata near the selected parcel.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'coct_municipal_rates',
+        input: {
+          ...baseRatesInput,
+          zoningCode: { $step: '1', field: 'zoneCode', optional: true },
+        },
+        rationale:
+          'Report inferred rating category and prompt for a ZAR market value.',
+      });
+    } else if (center && ratesInputs.category === undefined) {
+      // Map-anchored rates query with omitted category: chain cct_zoning -> coct_municipal_rates.
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve parcel DMS zoning code to infer CoCT municipal rating category.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'coct_municipal_rates',
+        input: {
+          ...baseRatesInput,
+          zoningCode: { $step: '1', field: 'zoneCode', optional: true },
+        },
+        rationale:
+          'Estimate FY2025 vs FY2026/27 post-SAPOA municipal rates using the inferred zoning category.',
+      });
+    } else {
+      // Non-spatial or explicit-category rates query: invoke coct_municipal_rates directly.
+      steps.push({
+        stepId: '1',
+        toolName: 'coct_municipal_rates',
+        input: baseRatesInput,
+        rationale:
+          'Estimate FY2025 vs FY2026/27 post-SAPOA City of Cape Town municipal rates.',
+      });
+    }
   } else if (intent === 'tax_udz_inquiry') {
     const { capexZar, projectType } = extractTaxInputs(query);
     steps.push({
