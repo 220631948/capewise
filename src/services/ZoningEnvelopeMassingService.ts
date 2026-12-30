@@ -49,6 +49,7 @@
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
  *   - 2026-12-29: Added findExactDmsZoningParams exact-match lookup helper to distinguish mapped vs unmapped DMS codes
+ *   - 2026-12-30: Added canonical RI (Risk Industry, CoCT MPBL Items 82-87) to DMS_ZONING_DATABASE for parity with DmsScheduleRepository.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -741,6 +742,31 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     primaryUses: ['Heavy manufacturing', 'Noxious industrial', 'Chemical processing', 'Abattoir'],
     consentUses: ['Hazardous storage', 'Recycling plant'],
   },
+  RI: {
+    code: 'RI',
+    name: 'Risk Industry: High-Hazard & Noxious Industrial',
+    category: 'General Industrial',
+    baseZone: 'Risk Industry (RI)',
+    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
+    maxPermissibleHeightMeters: 25.0,
+    maxPermissibleHeightRoofMeters: 25.0,
+    floorFactor: 2.0,
+    maxFloorSpaceCapM2: null,
+    maxCoveragePercent: 75,
+    setbacks: {
+      street: '5.0m',
+      streetMeters: 5.0,
+      commonBoundary: '5.0m',
+      commonBoundaryMeters: 5.0,
+      rear: '5.0m',
+      rearMeters: 5.0,
+    },
+    typicalStoreyHeightMeters: 4.5,
+    estimatedStoreys: 5,
+    primaryUses: ['Noxious trade', 'Risk activity', 'Industry', 'Warehouse', 'Utility service'],
+    additionalUses: ["Caretaker's quarters"],
+    consentUses: ['Abattoir', 'Crematorium', 'Scrap yard', 'Refuse site', 'Service station'],
+  },
 
   // --- Community Zones ---
   CO1: {
@@ -883,14 +909,15 @@ const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
 
 // Pre-compiled exact-name patterns for full statutory zone designations (e.g. "Single Residential 1", "SR-1")
 const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; pattern: RegExp }> = [
-  ...Object.keys(DMS_ZONING_DATABASE).map((code) => {
+  ...Object.keys(DMS_ZONING_DATABASE).flatMap((code) => {
     const match = code.match(/^([A-Z]+)(\d+)$/);
-    const prefix = match?.[1] ?? code;
-    const num = match?.[2] ?? '';
-    return {
+    if (!match) return [];
+    const prefix = match[1];
+    const num = match[2];
+    return [{
       code,
       pattern: new RegExp(`(^|[^A-Z0-9])${prefix}[\\s-]${num}([^A-Z0-9]|$)`, 'i'),
-    };
+    }];
   }),
   { code: 'SR1', pattern: /\bSINGLE\s+RESIDENTIAL\s+1\b/i },
   { code: 'SR2', pattern: /\bSINGLE\s+RESIDENTIAL\s+2\b/i },
@@ -912,6 +939,7 @@ const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; 
   { code: 'MU3', pattern: /\bMIXED[\s-]+USE\s+3\b/i },
   { code: 'GI1', pattern: /\bGENERAL\s+INDUSTRIAL\s+1\b/i },
   { code: 'GI2', pattern: /\bGENERAL\s+INDUSTRIAL\s+2\b/i },
+  { code: 'RI', pattern: /\bRISK\s+INDUSTRY\b/i },
   { code: 'LB1', pattern: /\bLOCAL\s+BUSINESS\s+1\b/i },
   { code: 'LB2', pattern: /\bLOCAL\s+BUSINESS\s+2\b/i },
   { code: 'CO1', pattern: /\bCOMMUNITY\s+1\b/i },
@@ -1047,6 +1075,8 @@ export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
     else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
     else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;
     else if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) resolvedParams = DMS_ZONING_DATABASE.GR2;
+    else if (raw.includes('RISK INDUSTRY')) resolvedParams = DMS_ZONING_DATABASE.RI;
+    else if (raw.includes('GENERAL INDUSTRIAL 2') || raw.includes('GI2')) resolvedParams = DMS_ZONING_DATABASE.GI2;
     else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) resolvedParams = DMS_ZONING_DATABASE.GI1;
     else if (raw.includes('INCREMENTAL') || raw.includes('SR2')) resolvedParams = DMS_ZONING_DATABASE.SR2;
     else resolvedParams = DMS_ZONING_DATABASE.SR1;
