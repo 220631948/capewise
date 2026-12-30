@@ -5890,40 +5890,40 @@ export const MapPage = () => {
 
   if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
-      <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
-        <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
+      <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-canvas p-6 overflow-y-auto">
+        <div className="max-w-xl w-full bg-elevated border border-border-default rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-state-warning" />
           </div>
           
           <div className="space-y-2">
-            <h1 className="text-xl font-bold tracking-tight text-surface-900 font-display">
+            <h1 className="text-xl font-bold tracking-tight text-fg-primary font-display">
               SuperAdmin Map Barrier Mode
             </h1>
-            <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
+            <p className="text-xs text-fg-secondary uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
           </div>
           
-          <p className="text-sm text-surface-600 leading-relaxed">
+          <p className="text-sm text-fg-secondary leading-relaxed">
             The Interactive GIS Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
-          <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed">
-            <span className="font-bold text-surface-900 block mb-1">Administrative Guidelines:</span>
-            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-primary-400">Impersonation Session</b> for a tenant administration account.
+          <div className="text-xs text-fg-secondary bg-muted p-3.5 rounded-lg border border-border-default text-left font-mono leading-relaxed">
+            <span className="font-bold text-fg-primary block mb-1">Administrative Guidelines:</span>
+            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-fg-primary">User Directory</b> and trigger an <b className="text-primary-400">Impersonation Session</b> for a tenant administration account.
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button
               onClick={() => navigate('/app/admin-dashboard')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-surface-200 hover:bg-surface-50 text-surface-900 text-xs font-semibold tracking-wide transition-colors cursor-pointer"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-muted hover:bg-elevated text-fg-primary text-xs font-semibold tracking-wide transition-colors cursor-pointer"
             >
               Go to SuperAdmin Dashboard
             </button>
             <button
               onClick={() => navigate('/app/admin-users')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-surface-800 hover:bg-surface-800 text-surface-300 border border-surface-700 text-xs font-semibold tracking-wide transition-colors cursor-pointer shadow-lg shadow-primary-600/10"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-inverse hover:bg-inverse/90 text-fg-inverse border border-border-default text-xs font-semibold tracking-wide transition-colors cursor-pointer shadow-lg shadow-primary-600/10"
             >
               Control Center Users
             </button>
@@ -5938,28 +5938,28 @@ export const MapPage = () => {
       hudOverlayPortalRef={hudOverlayPortalRef}
       hudOverlayPortalElement={hudOverlayPortalElement}
     >
-      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
+      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-canvas overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
-          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+          <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading rail…</div>}>
             <LeftDiscoveryRail
               activeTool={leftDiscoveryTool}
               onToolChange={setLeftDiscoveryTool}
               isExpanded={isPanelExpanded}
               onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
-              <div className="p-3 bg-surface-50 dark:bg-surface-100">
+              <div className="p-3 bg-elevated">
                 <MapErrorBoundary fallbackTitle="Filters unavailable">
-                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading filters...</div>}>
                     <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
                   </Suspense>
                 </MapErrorBoundary>
               </div>
             }
             bookmarksContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading bookmarks...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading bookmarks...</div>}>
                 <RailBookmarksPanel
                   bookmarks={activeBookmarks}
                   savedMaps={activeSavedMaps}
@@ -5980,7 +5980,7 @@ export const MapPage = () => {
               </Suspense>
             }
             projectsContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading projects...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading projects...</div>}>
                 <RailProjectsPanel
                   drawings={activeDrawings}
                   annotations={activeAnnotations}
@@ -6060,7 +6060,7 @@ export const MapPage = () => {
         </Suspense>
         }
         mapViewportContent={
-          <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
+          <div className="flex-1 min-w-0 bg-muted flex flex-col relative overflow-hidden h-full w-full">
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
@@ -6071,12 +6071,12 @@ export const MapPage = () => {
                 Non-interactive, so it needs no touch target. */}
               <div
                 className={cn(
-                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-start gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] h-auto transition-[left] duration-300",
+                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-start gap-2 rounded-lg border border-border-default/70 bg-elevated/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] h-auto transition-[left] duration-300",
                   !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
                 )}
               >
                 <MapIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
-                <span className="min-w-0 whitespace-normal break-words leading-snug text-[11px] font-semibold tracking-tight text-surface-900">
+                <span className="min-w-0 whitespace-normal break-words leading-snug text-[11px] font-semibold tracking-tight text-fg-primary">
                   CapeWise — City of Cape Town Spatial Intelligence
                 </span>
               </div>
@@ -6171,13 +6171,13 @@ export const MapPage = () => {
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {!webglAvailable ? (
                 <HeadingSection>
-                  <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
-                    <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+                  <div className="absolute inset-0 flex items-center justify-center bg-canvas p-6 z-[var(--z-status,10)] text-fg-primary">
+                    <div className="text-center max-w-md bg-elevated border border-border-default p-8 rounded-2xl shadow-2xl">
                       <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                         <AlertTriangle className="h-5 w-5" />
                       </div>
-                      <SectionHeading className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</SectionHeading>
-                    <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
+                      <SectionHeading className="text-sm font-bold text-fg-primary mb-2">WebGL Graphics Acceleration Required</SectionHeading>
+                    <p className="text-[11px] text-fg-secondary mb-4 leading-relaxed">
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
@@ -6215,14 +6215,14 @@ export const MapPage = () => {
                         <text x="200" y="175" fontFamily="monospace" fontSize="10" fill="#0e98d9" textAnchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
-                    <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
+                    <p className="text-[11px] text-fg-secondary mb-6 leading-relaxed">
                       Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
                       hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
                       <HeadingSection>
-                        <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                          <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</SectionHeading>
-                          <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                        <div className="bg-muted p-4 border border-border-default rounded-xl text-left space-y-2">
+                          <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary">Recommended Steps</SectionHeading>
+                          <ul className="text-[11px] text-fg-secondary space-y-1.5 pl-4 list-disc">
                             <li>Ensure hardware acceleration is enabled in your browser settings.</li>
                             <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
                             <li>Open this application in a new tab outside of an iframe view.</li>
@@ -6253,7 +6253,7 @@ export const MapPage = () => {
                             ? 'Map graphics context interrupted'
                             : 'Map rendering issue detected'}
                         </p>
-                        <p className="mt-0.5 text-surface-700 dark:text-surface-800">
+                        <p className="mt-0.5 text-fg-secondary">
                           {mapResilienceState.isContextLost
                             ? 'Your device paused map rendering. Reload the map to restore interactive layers.'
                             : 'Some map layers could not be rendered cleanly. Reload the map to recover.'}
@@ -6263,14 +6263,14 @@ export const MapPage = () => {
                         <button
                           type="button"
                           onClick={handleRemountMapCanvas}
-                          className="min-h-[44px] rounded-lg border border-primary-500 bg-primary-500 px-3.5 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="min-h-[44px] rounded-lg border border-primary-500 bg-primary-500 px-3.5 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           Reload map
                         </button>
                         <button
                           type="button"
                           onClick={handleDismissMapDegradedBanner}
-                          className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-medium text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="min-h-[44px] rounded-lg border border-border-default bg-elevated px-3 py-2 text-xs font-medium text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           Dismiss
                         </button>
@@ -6278,13 +6278,13 @@ export const MapPage = () => {
                     </div>
                   )}
                   {!canMountMap ? (
-                    <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
+                    <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-muted">
                       <span className="sr-only">Loading interactive map</span>
                       <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : mapViewportLoadError ? (
-                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
-                      <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
+                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-muted p-6 text-center">
+                      <p className="text-sm text-fg-secondary">The interactive map could not load. Check your connection and try again.</p>
                       <button
                         type="button"
                         onClick={retryMapViewportLoad}
@@ -6294,13 +6294,13 @@ export const MapPage = () => {
                       </button>
                     </div>
                   ) : !mapViewportBundle || !Viewport ? (
-                    <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
+                    <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-muted">
                       <span className="sr-only">Loading interactive map</span>
                       <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : (
                     <Suspense fallback={
-                      <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
+                      <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-muted">
                         <span className="sr-only">Loading interactive map</span>
                         <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                       </div>
@@ -6600,7 +6600,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="min-h-6 bg-elevated/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -7733,20 +7733,20 @@ export const MapPage = () => {
                   {/* Vertical line */}
                   <div className="absolute h-8 w-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                   {/* Center circle */}
-                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-elevated/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
-                    "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top",
+                    "absolute top-6 whitespace-nowrap bg-elevated/95 border border-border-default/80 text-fg-primary text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top",
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
                       <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
-                      <span className="font-bold text-surface-900 tracking-tight">{viewState.latitude.toFixed(6)}°</span>
+                      <span className="font-bold text-fg-primary tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
-                    <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
+                    <div className="flex items-center gap-1 border-t border-border-default pt-0.5 mt-0.5 w-full justify-center">
                       <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
-                      <span className="font-bold text-surface-900 tracking-tight">{viewState.longitude.toFixed(6)}°</span>
+                      <span className="font-bold text-fg-primary tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
                   </div>
                 </div>
@@ -8013,7 +8013,7 @@ export const MapPage = () => {
                       role="status"
                       aria-live="polite"
                       aria-label="Loading spatial diagnostics"
-                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-muted animate-pulse"
                     />
                   }
                 >
@@ -8056,7 +8056,7 @@ export const MapPage = () => {
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
+                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-elevated/95 backdrop-blur-md text-fg-primary text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl select-none motion-enter-fade uppercase"
                  style={{ 
                    left: mousePos.x + 15,
                    top: mousePos.y + 15,
@@ -8124,7 +8124,7 @@ export const MapPage = () => {
                     role="status"
                     aria-live="polite"
                     aria-label="Loading context rail"
-                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-muted animate-pulse pointer-events-none"
                   />
                 }
               >
@@ -8163,7 +8163,7 @@ export const MapPage = () => {
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="relative z-status bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="relative z-status bg-elevated/95 backdrop-blur-md border border-border-default shadow-lg rounded-full px-5 py-2 text-xs font-bold text-fg-primary shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -8193,10 +8193,10 @@ export const MapPage = () => {
           )}
 
           {baseMap === 'satellite' && (
-            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
-               <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
+            <div className="bg-elevated/90 backdrop-blur border border-border-default shadow-sm rounded-md px-3 py-2 text-[10px] text-fg-secondary shadow-md max-w-[280px] text-center pointer-events-auto">
+               <strong className="block text-fg-primary mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
-               <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
+               <p className="text-state-warning font-medium leading-tight border-t border-border-default pt-1 mt-1">
                  Imagery is contextual and does not replace official cadastral or planning records.
                </p>
             </div>
@@ -8274,7 +8274,7 @@ export const MapPage = () => {
           // drawer's Radix Dialog.Root mounted with controlled isOpen so onCloseAutoFocus runs
           // while at most one right-side drawer renders DOM content at any time.
           drawerMounted ? (
-          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-fg-secondary">Loading property details...</div>}>
             <div className="h-full w-full">
             {(hasOpenedOsintDrawer || isOsintDrawerActive) && (
               <OsintDrawer
@@ -8444,7 +8444,7 @@ export const MapPage = () => {
             }}
             getShareUrl={getMapShareUrl}
             onShareMapLink={handleShareMapLink}
-            className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 h-auto max-h-[calc(100vh-6rem)] shadow-2xl rounded-2xl border border-surface-200"
+            className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 h-auto max-h-[calc(100vh-6rem)] shadow-2xl rounded-2xl border border-border-default"
           />
         </Suspense>
       )}
@@ -8545,7 +8545,7 @@ export const MapPage = () => {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 motion-enter-up max-w-xl w-[92%] sm:w-auto"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-elevated/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-fg-primary motion-enter-up max-w-xl w-[92%] sm:w-auto"
         >
           <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />
@@ -8554,7 +8554,7 @@ export const MapPage = () => {
             <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
-            <span className="text-[11px] text-surface-300">
+            <span className="text-[11px] text-fg-secondary">
               Offline cached data — verify latest DMS zoning before legal/commercial reliance.
             </span>
           </div>
@@ -8575,14 +8575,14 @@ export const MapPage = () => {
               icon={X}
               label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="text-surface-400 hover:text-white hover:bg-surface-800"
+              className="text-fg-secondary hover:text-fg-primary hover:bg-muted"
             />
           </div>
         </div>
       )}
 
       {/* Bottom Status Bar */}
-      <Suspense fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse" />}>
+      <Suspense fallback={<div className="h-8 bg-muted w-full animate-pulse" />}>
         <ViewportStatusBar
           zoom={viewState.zoom}
           lat={viewState.latitude}
