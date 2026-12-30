@@ -51,6 +51,7 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `coct_municipal_rates` | `municipalRatesService` (Tier-0, zero egress) | `marketValueZar, category?, taxYear?, meterSizeMm?, includeFixedUtilities?` | Deterministic CoCT FY2026/27 post-SAPOA and FY2025 municipal property rates estimate |
 | `development_pipeline` | `developmentPipelineService` (DATA-031 `ODP_SPLIT_11/1,2`) | `center, parcelSg26?, parcelKey?, radiusMeters?` | Live submitted BDM & LUM cases (parcel-exact + nearby context) |
 | `grid_capacity` | `gridCapacityService` (DATA-032 `ODP_SPLIT_12/36,37`) | `center, parcelSg26?` | Live CoCT Tx (132kV/66kV) & Dx substation MVA capacity zones |
+| `infrastructure_siting_screen` | `infrastructureSitingService` (DATA-032 + DMS 2015 Item 130 + ODP buffers) | `center, profile, zoningCode?, parcelSg26?, erfAreaSqm?` | Parcel-level 5G mast, EV fast-charging hub, and grid-scale BESS siting scorecard |
 | `stac_sentinel_ndvi` | `sentinelCogSampler` (Element84 STAC + HTTP Range COG) | `bbox? \| center+bufferMeters?, daysLookback?, maxCloudCover?` | Real measured NDVI/NDWI/NBR with SCL cloud/shadow masking |
 
 ### Tier 3: AI / Evidence

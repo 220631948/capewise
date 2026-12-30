@@ -130,7 +130,9 @@ Available tools in the registry (all 26 registered tools):
    Input: { center: [lng, lat], parcelSg26?: string, parcelKey?: string | number, radiusMeters?: number }
 25. grid_capacity: Queries live CoCT Electricity Transmission (132kV/66kV) and Distribution substation capacity zones (ODP_SPLIT_12, DATA-032) at [lng, lat].
    Input: { center: [lng, lat], parcelSg26?: string }
-26. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+26. infrastructure_siting_screen: Screens a Cape Town parcel at [lng, lat] for 5G Mast (DMS Item 130 & TMIP), EV Fast-Charging Hub, or Grid-Scale BESS feasibility using live CoCT substation capacity, DMS 2015 zoning rules, and ODP spatial buffers.
+   Input: { center: [lng, lat], profile: "5g_mast" | "ev_charging_hub" | "grid_scale_bess", zoningCode?: string, parcelSg26?: string, erfAreaSqm?: number }
+27. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:
