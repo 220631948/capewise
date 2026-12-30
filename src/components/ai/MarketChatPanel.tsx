@@ -78,7 +78,7 @@ export type MarketChatFocusResult =
 export interface MarketChatPanelProps {
   onClose: () => void;
   viewportStats: Record<string, unknown>; // Ideally typed based on map bounds
-  getVisibleFeatures?: () => Record<string, any>[];
+  getVisibleFeatures?: () => Record<string, unknown>[];
   onFocusParcel?: (parcelRef: { id: string; label?: string }) => MarketChatFocusResult;
   onFocusSuburb?: (suburbRef: { name: string; label?: string }) => MarketChatFocusResult;
 }
