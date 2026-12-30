@@ -38,4 +38,48 @@ export const CCT_OPEN_DATA_CONFIG = {
   openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
   // ODP_SPLIT_5/layer 6: Cape Town wards / suburb boundaries (118 wards), esriGeometryPolygon
   suburbWardsEndpoint: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6',
+
+  // CoCT Open Data Portal valuation roll — suburb level (services6.arcgis.com,
+  // org nyYfO9SxHU2ChQd9). Carries OFFICIAL_SUBURB, GV2025_VAL, GV2022_VAL,
+  // MED_LAND_EXTENT_m2, NUM_RES_PROP per suburb. Backs GV2025 valuation bands.
+  valuationSuburbsEndpoint:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0',
+
+  // CoCT Open Data Portal building-plan approvals register (services6.arcgis.com,
+  // org nyYfO9SxHU2ChQd9). Carries Case_ID, ERF_Number, Suburb, case type,
+  // work description, submission/approval/commencement/completion dates, area,
+  // units, building-work value, financial year, district office. Backs the
+  // building-plan approvals trend since 2014.
+  buildingPlanApprovalsEndpoint:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0',
+
+  // Suburb-level municipal billing time series (CoCT ODP billing datasets):
+  // "Suburb Level Electricity Billing 2021 to September 2026" and
+  // "Suburb Level Water Billing 2021 to September 2026".
+  // Exact ODP FeatureServer layer IDs are confirmed against the live ODP catalog
+  // before go-live; every consumer path degrades to "unavailable" when the
+  // upstream is unreachable — no billing values are ever fabricated.
+  suburbElectricityBillingEndpoint: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/7',
+  suburbWaterBillingEndpoint: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/8',
+
+  // CoCT Open Data Portal non-spatial municipal tables (ArcGIS Hub,
+  // org nyYfO9SxHU2ChQd9; CW-NF-003 candidates 11 & 12, 2026-12-06 audit).
+  // Rights class: unverified — fail-closed. No query endpoint is configured
+  // until the per-layer rights audit approves the dataset; consumers degrade
+  // to "unavailable" and render no values. No arrears/prepaid figures are
+  // fabricated under any circumstance.
+  municipalArrearsDataset: {
+    title: 'Municipal Arrears by Suburb & Service Type',
+    currency: '2025 to September 2026',
+    grain: 'suburb × service type × ageing bucket',
+    rightsLayerId: 'cct_municipal_arrears',
+    sourceNote: 'ArcGIS Hub table dataset; ageing buckets; portal currency to Sep 2026.',
+  },
+  prepaidElectricityDataset: {
+    title: 'Prepaid Electricity Sales by Suburb & Tariff',
+    currency: 'January 2024 to November 2026',
+    grain: 'suburb × tariff × month',
+    rightsLayerId: 'cct_prepaid_electricity',
+    sourceNote: 'ArcGIS Hub table dataset; suburb × tariff × month; portal currency to Nov 2026.',
+  },
 } as const;
