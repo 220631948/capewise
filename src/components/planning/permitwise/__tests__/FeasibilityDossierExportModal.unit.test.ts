@@ -17,6 +17,9 @@
  *
  * ARCHITECTURE ROLE:
  *   Quality regression gate protecting the PermitWise dossier export pipeline.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Dynamically import FeasibilityDossierExportModal inside withModalDom() after JSDOM globals are installed so @radix-ui/utils canUseDOM evaluates true and DialogPortal mounts.
  * ============================================================
  */
 
@@ -28,7 +31,6 @@ import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { mapDossierToSealPayload } from '@/services/permitwise/dossierSealMapping';
@@ -63,12 +65,15 @@ const mockFeature: ErfRecord = {
   },
 };
 
-test('1. FeasibilityDossierExportModal exports valid React component', () => {
-  assert.strictEqual(
-    typeof FeasibilityDossierExportModal,
-    'function',
-    'FeasibilityDossierExportModal must export a valid component'
-  );
+test('1. FeasibilityDossierExportModal exports valid React component', async () => {
+  await withModalDom(async () => {
+    const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
+    assert.strictEqual(
+      typeof FeasibilityDossierExportModal,
+      'function',
+      'FeasibilityDossierExportModal must export a valid component'
+    );
+  });
 });
 
 test('2. Profile A (TIER_1_FACTUAL) generates pure factual payload without departures or scoring (Section 41 safe harbor)', async () => {
@@ -162,8 +167,11 @@ test('6. POPIA Separable Identity: owner name is excluded from canonical seal ma
   }
 });
 
-test('7. Commercial Wall: FeasibilityDossierExportModal enforces authenticated ledger/PDF access with guest print fallback', () => {
-  assert.ok(typeof FeasibilityDossierExportModal === 'function', 'Modal must export valid React component');
+test('7. Commercial Wall: FeasibilityDossierExportModal enforces authenticated ledger/PDF access with guest print fallback', async () => {
+  await withModalDom(async () => {
+    const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
+    assert.ok(typeof FeasibilityDossierExportModal === 'function', 'Modal must export valid React component');
+  });
 });
 
 test('8. Bundle Hygiene: dossierPdfService, FeasibilityDossierExportModal, and ParcelPlanningTab avoid eager static imports of pdf-lib and export modals', () => {
@@ -445,6 +453,7 @@ test('11. Modal renders ErrorState with error subtitle and recovers when Retry s
 
   try {
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -529,6 +538,7 @@ test('12. Modal handles network failure without trapping user in an infinite spi
 
   try {
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -598,6 +608,7 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
 
   try {
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -745,6 +756,7 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
 
   try {
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -787,6 +799,7 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
     };
 
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
