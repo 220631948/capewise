@@ -34,6 +34,8 @@
  *     POST https://meet.googleapis.com/v2/spaces requests; clipboard copy actions; external Meet join links.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('collaboration-panel')
+ *     for synchronous keyboard focus restoration on close and Escape dismissal.
  *   - 2026-12-26: Replaced simulated setTimeout/Math.random Meet URL generator with real
  *     Google Meet REST API provisioning via googleMeetService; replaced unclickable
  *     Team Workspace card with interactive Share Current Map View controls and combined
@@ -72,6 +74,10 @@ import {
   createGoogleMeetSpace,
   GoogleMeetSpaceError,
 } from '@/services/googleMeetService';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
+
+const COLLABORATION_TRIGGER_FALLBACK =
+  'button[aria-label="Map utilities — Spatial Meet and Rates Calculator"]';
 
 export interface CollaborationPanelProps {
   open?: boolean;
@@ -104,6 +110,22 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   const [clipboardError, setClipboardError] = useState<string | null>(null);
 
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen: Boolean(open && onClose),
+    overlayId: 'collaboration-panel',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+    fallbackFocus: fallbackFocusSelector ?? COLLABORATION_TRIGGER_FALLBACK,
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    onClose?.();
+  }, [restoreFocus, onClose]);
 
   useEffect(() => {
     return () => {
@@ -257,26 +279,33 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
 
   return (
     <NonModalDrawer
+      ref={containerRef}
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose?.();
+        if (!next) handleClose();
       }}
       portal={false}
       showOverlay={false}
-      fallbackFocusSelector={fallbackFocusSelector}
+      fallbackFocusSelector={fallbackFocusSelector ?? COLLABORATION_TRIGGER_FALLBACK}
       className={cn('flex flex-col h-full bg-surface-50 rounded-2xl overflow-hidden', className)}
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200">
         <div className="flex items-center gap-2 text-surface-900">
           <Users className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
           <NonModalDrawerTitle asChild>
-            <h2 className="font-bold text-sm">Spatial Meet &amp; Share</h2>
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="font-bold text-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+            >
+              Spatial Meet &amp; Share
+            </h2>
           </NonModalDrawerTitle>
         </div>
         {onClose && (
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close collaboration panel"
             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 transition-colors cursor-pointer"
           >
