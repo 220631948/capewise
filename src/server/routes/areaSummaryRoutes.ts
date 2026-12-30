@@ -42,8 +42,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Extracted from server.ts to enforce bounding box span caps,
  *     BigQuery maximumBytesBilled guardrails, and fail-closed tenant quota checks.
- *   - 2026-12-29: Rewrote planet_features query to select feature_type and
- *     UNNEST(all_tags) summaries instead of the nonexistent type column.
+ *   - 2026-12-29: Delegated BigQuery OSM summary queries to
+ *     src/server/connectors/bigqueryOsmConnector.ts (feature_type and
+ *     UNNEST(all_tags) counts).
  *
  * AI AGENT NOTES:
  *   - Keep bounding box validation ahead of quota, BigQuery, and Gemini calls so
@@ -63,7 +64,7 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
-import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
+import { buildAreaSummaryOsmQuery } from '../connectors/bigqueryOsmConnector.ts';
 
 /** Maximum permitted bounding box span in degrees (longitude or latitude). */
 export const AREA_SUMMARY_MAX_BBOX_SPAN_DEG = 2;
@@ -489,31 +490,13 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           client = createClient();
           deps.setBigQueryClient(client);
         }
-        const query = `
-          SELECT
-            COUNT(*) AS feature_count,
-            STRING_AGG(DISTINCT feature_type, ', ' LIMIT 5) AS types,
-            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'amenity')) AS amenity_count,
-            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'building')) AS building_count
-          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-          WHERE ST_INTERSECTS(
-            geometry,
-            ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(@minLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @minLat)
-            ]))
-          )
-        `;
-        const [rows] = await client.query({
-          query,
-          params: { minLng, minLat, maxLng, maxLat },
-          parameterMode: 'NAMED',
-          useLegacySql: false,
-          maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
+        const queryOptions = buildAreaSummaryOsmQuery({
+          minLng,
+          minLat,
+          maxLng,
+          maxLat,
         });
+        const [rows] = await client.query(queryOptions);
         const firstRow = rows[0];
         const featureCount = Number(firstRow?.feature_count) || 0;
         const typesSummary =
