@@ -21,6 +21,9 @@
  *     revoked, excludes the key from GET, blocks immediate subsequent auth with 401,
  *     and returns 404 when missing or already revoked
  *   - Verify fail-closed 500 when Firebase Admin / Firestore is unavailable
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Mounted express-rate-limit on withApiKeysServer routes to satisfy CodeQL js/missing-rate-limiting.
  * ============================================================
  */
 
@@ -29,6 +32,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createRequireAuth, type AuthedRequest, type RequesterIdentity } from '../authGuard.ts';
 import { createRequireAuthOrApiKey, verifyTenantApiKey } from '../apiKeyAuth.ts';
 import {
@@ -271,10 +275,18 @@ async function withApiKeysServer(
     },
   );
 
-  app.get('/api/keys', requireAuth, createListApiKeysHandler(deps));
-  app.post('/api/keys', requireAuth, createCreateApiKeyHandler(deps));
-  app.delete('/api/keys/:id', requireAuth, createRevokeApiKeyHandler(deps));
-  app.get('/api/property/enrichment/:propertyId', requireAuthOrApiKey, (req, res) => {
+  const apiKeysTestLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.get('/api/keys', apiKeysTestLimiter, requireAuth, createListApiKeysHandler(deps));
+  app.post('/api/keys', apiKeysTestLimiter, requireAuth, createCreateApiKeyHandler(deps));
+  app.delete('/api/keys/:id', apiKeysTestLimiter, requireAuth, createRevokeApiKeyHandler(deps));
+  app.get('/api/property/enrichment/:propertyId', apiKeysTestLimiter, requireAuthOrApiKey, (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     res.json({
       propertyId: req.params.propertyId,

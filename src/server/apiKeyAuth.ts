@@ -26,7 +26,7 @@
  *   - createRequireAuthOrApiKey
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
+ *   - node:crypto (hash)
  *   - express, firebase-admin/auth (type-only)
  *   - ./authGuard.ts
  *
@@ -36,6 +36,8 @@
  *           or HTTP 401 on invalid/revoked key.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Switched hashApiKey to Node one-shot crypto.hash('sha256', ...) for
+ *                 256-bit CSPRNG API token deterministic lookup digests.
  *   - 2026-12-30: Unified `lastUsedAt` writes onto canonical `/tenants/{tenantId}/api_keys/{keyId}`.
  *   - 2026-12-24: Initial implementation for tenant-scoped B2B API key auth.
  *
@@ -45,7 +47,7 @@
  * ============================================================
  */
 
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
@@ -58,8 +60,13 @@ import {
 export const API_KEY_PREFIX = 'cw_live_';
 const MIN_API_KEY_LENGTH = API_KEY_PREFIX.length + 16;
 
+/**
+ * Deterministic SHA-256 lookup digest for high-entropy 256-bit CSPRNG API keys
+ * (`cw_live_<64 hex>`). Used as the `/api_key_hashes/{tokenHash}` document ID;
+ * not used for low-entropy human passwords.
+ */
 export function hashApiKey(rawKey: string): string {
-  return createHash('sha256').update(rawKey).digest('hex');
+  return hash('sha256', rawKey, 'hex');
 }
 
 export function isApiKeyToken(token: string | null | undefined): token is string {
