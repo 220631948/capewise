@@ -15,7 +15,7 @@
  *   6. Valid Western Cape coordinate acceptance
  *   7. unitToFeature skips units without usable coordinates
  *   8. Cluster source config: cluster=true, clusterRadius, clusterMaxZoom, promoteId
- *   9. Individual markers render at zoom >= 16, clusters below
+ *   9. Individual markers render at zoom >= 15, clusters below (seamless handoff at zoom 15)
  * ============================================================ */
 
 import { describe, it } from 'node:test';
@@ -162,16 +162,16 @@ describe('PBI-015: clustering behavior', () => {
   it('15. cluster source constants are exported for the mounted source', () => {
     assert.equal(CLUSTER_RADIUS, 50);
     assert.equal(CLUSTER_MAX_ZOOM, 15);
-    assert.equal(UNIT_MARKER_MIN_ZOOM, 16);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, 15);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.source);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.clusters);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.clusterBadge);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.markers);
   });
 
-  it('16. min/max zoom gating: clusters below 16, markers at >= 16', () => {
+  it('16. min/max zoom gating: clusters below 15, markers at >= 15', () => {
     assert.equal(CLUSTER_MAX_ZOOM, 15);
-    assert.equal(UNIT_MARKER_MIN_ZOOM, 16);
-    assert.ok(UNIT_MARKER_MIN_ZOOM > CLUSTER_MAX_ZOOM);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, 15);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, CLUSTER_MAX_ZOOM);
   });
 });
