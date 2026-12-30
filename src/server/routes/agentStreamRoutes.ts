@@ -64,8 +64,14 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  type AgentEngineDeps,
+  type AgentStreamEvent,
+  type HostResolver,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
   AGENT_SESSION_TTL_MS,
@@ -100,6 +106,8 @@ export interface AgentStreamRouteDeps extends AgentStreamSessionStoreOptions {
   createEngine?: typeof createEngine;
   fetchImpl?: typeof fetch;
   store?: AgentStreamSessionStore;
+  resolveHost?: HostResolver;
+  bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -245,6 +253,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const createEngineImpl = deps.createEngine ?? createEngine;
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  const resolveHost: HostResolver =
+    deps.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
 
   const store =
     deps.store ??
@@ -273,7 +283,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     const identity = auth?.identity;
     const verifiedUserId =
       typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
-    if (!verifiedUserId) {
+    if (!verifiedUserId || verifiedUserId.toLowerCase() === 'anonymous') {
       return null;
     }
 
@@ -494,6 +504,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, session.abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
+        resolveHost,
       });
 
       const primaryListener: AgentStreamListener = {

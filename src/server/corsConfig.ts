@@ -66,6 +66,7 @@ export const CORS_ALLOWED_HEADERS: string[] = [
   'Content-Type',
   'Authorization',
   'x-requested-with',
+  'X-View-As-Token',
 ];
 
 export const CORS_EXPOSED_HEADERS: string[] = [
