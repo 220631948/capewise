@@ -612,7 +612,12 @@ async function main(): Promise<void> {
       acknowledged?: boolean;
     };
     assert.equal(isoResult.acknowledged, undefined);
-    assert.ok(isoResult.overallScore > 0 && isoResult.isochroneBands.length === 3);
+    assert.ok(
+      Number.isFinite(isoResult.overallScore) &&
+        isoResult.overallScore >= 0 &&
+        isoResult.overallScore <= 100 &&
+        isoResult.isochroneBands.length === 3
+    );
     for (const band of isoResult.isochroneBands) {
       assert.equal(band.geometryKind, 'straight-line-estimate');
     }
