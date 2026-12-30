@@ -39,6 +39,10 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-30: scoped jobs.smoke_test to `environment: production`, materialized
+#     BigQuery service account credentials into `$RUNNER_TEMP` with an `if: always()`
+#     cleanup step, and enabled fail-closed connector contract probes
+#     (`REQUIRE_CONNECTOR_PROBES: 'true'` + `--require-contracts`).
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -164,6 +168,7 @@ jobs:
     if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,5 +178,29 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      - name: Materialize BigQuery probe credentials
+        shell: bash
+        env:
+          BIGQUERY_SERVICE_ACCOUNT_JSON: ${{ secrets.BIGQUERY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -n "${BIGQUERY_SERVICE_ACCOUNT_JSON}" ]; then
+            CREDS_PATH="${RUNNER_TEMP}/bigquery-probe-sa.json"
+            umask 077
+            printf '%s' "${BIGQUERY_SERVICE_ACCOUNT_JSON}" > "${CREDS_PATH}"
+            echo "GOOGLE_APPLICATION_CREDENTIALS=${CREDS_PATH}" >> "${GITHUB_ENV}"
+          fi
+
       - name: Run Smoke Tests with Retries & Diagnostics
-        run: npx tsx scripts/smoke-test-deployment.ts
+        env:
+          BIGQUERY_PROJECT_ID: ${{ vars.BIGQUERY_PROJECT_ID }}
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+          REQUIRE_CONNECTOR_PROBES: 'true'
+        run: npx tsx scripts/smoke-test-deployment.ts --require-contracts
+
+      - name: Remove temporary BigQuery probe credentials
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/bigquery-probe-sa.json"

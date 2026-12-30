@@ -20,6 +20,7 @@
  *   `npm run smoke:contracts` or integrated inside `scripts/smoke-test-deployment.ts`.
  *
  * KEY ELEMENTS:
+ *   - isRequireConnectorProbesEnabled()
  *   - runBigQueryDryRunProbe()
  *   - runOpenAqV3SchemaProbe()
  *   - runConnectorContractProbes()
@@ -37,9 +38,12 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to catch upstream BigQuery `planet_features` and OpenAQ v3
  *     schema drift before deployment.
+ *   - 2026-12-30: Added fail-closed enforcement via `--require-contracts` and
+ *     `REQUIRE_CONNECTOR_PROBES=true` so skipped probes fail production gates.
  * ============================================================
  */
 
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BigQuery } from '@google-cloud/bigquery';
 import {
@@ -265,6 +269,17 @@ export async function runOpenAqV3SchemaProbe(
 export interface ConnectorContractProbesOptions {
   bigquery?: BigQueryDryRunProbeOptions;
   openAq?: OpenAqSchemaProbeOptions;
+  requireContracts?: boolean;
+}
+
+export function isRequireConnectorProbesEnabled(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (argv.includes('--require-contracts')) {
+    return true;
+  }
+  return env.REQUIRE_CONNECTOR_PROBES?.trim().toLowerCase() === 'true';
 }
 
 export async function runConnectorContractProbes(
@@ -275,31 +290,45 @@ export async function runConnectorContractProbes(
     runOpenAqV3SchemaProbe(opts.openAq),
   ]);
   const outcomes = [...bqOutcomes, ...aqOutcomes];
-  const ok = outcomes.every((o) => o.status !== 'failed');
+  const requireContracts = opts.requireContracts ?? false;
+  const ok = requireContracts
+    ? outcomes.every((o) => o.status === 'passed')
+    : outcomes.every((o) => o.status !== 'failed');
   return { ok, outcomes };
 }
 
 function isDirectCliRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
+  return import.meta.url === pathToFileURL(resolve(entry)).href;
 }
 
 if (isDirectCliRun()) {
-  runConnectorContractProbes()
+  const requireContracts = isRequireConnectorProbesEnabled();
+  runConnectorContractProbes({ requireContracts })
     .then((summary) => {
       console.log('====================================================');
       console.log('CAPEWISE CONNECTOR CONTRACT PROBES');
+      console.log(
+        `Mode: ${requireContracts ? 'REQUIRED (fail-closed)' : 'optional (skip when credentials unset)'}`,
+      );
       console.log('====================================================');
       for (const outcome of summary.outcomes) {
+        const isFailClosedSkip = outcome.status === 'skipped' && requireContracts;
         const tag =
           outcome.status === 'passed'
             ? '✓ [PASS]'
-            : outcome.status === 'skipped'
-              ? '○ [SKIP]'
-              : '✗ [FAIL]';
-        const logFn = outcome.status === 'failed' ? console.error : console.log;
-        logFn(`  ${tag} ${outcome.name} — ${outcome.detail}`);
+            : isFailClosedSkip
+              ? '✗ [FAIL]'
+              : outcome.status === 'skipped'
+                ? '○ [SKIP]'
+                : '✗ [FAIL]';
+        const logFn =
+          outcome.status === 'failed' || isFailClosedSkip ? console.error : console.log;
+        const detail = isFailClosedSkip
+          ? `Skipped while fail-closed enforcement is active (--require-contracts / REQUIRE_CONNECTOR_PROBES=true): ${outcome.detail}`
+          : outcome.detail;
+        logFn(`  ${tag} ${outcome.name} — ${detail}`);
       }
       console.log('====================================================');
       if (!summary.ok) {

@@ -31,7 +31,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run security:gate` — `bash scripts/quality/security-gate.sh` (local/CI secret scan with `.gitleaks.toml` and `--redact`; mirrors `security-compliance` using the pinned Gitleaks CLI)
-- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
+- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts` (pass `--require-contracts` or set `REQUIRE_CONNECTOR_PROBES=true` to fail closed on skipped BigQuery/OpenAQ connector probes; default skips cleanly when credentials are unset)
+- `npm run smoke:contracts` — `tsx scripts/probe-connector-contracts.ts` (standalone BigQuery `dryRun: true` + OpenAQ v3 schema probes; supports `--require-contracts` and `REQUIRE_CONNECTOR_PROBES=true`)
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
