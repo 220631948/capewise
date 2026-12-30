@@ -309,6 +309,11 @@ export class ValhallaNetworkProvider implements AccessibilityNetworkProvider {
         timedOut ||
         (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'));
       if (isAbort) {
+        console.warn('[ACCESSIBILITY_ROUTING] Valhalla isochrone request timed out.', {
+          provider: 'valhalla',
+          timeoutMs,
+          networkVersion: this.networkVersion
+        });
         return {
           status: 'timeout',
           reason: `Network routing exceeded the ${timeoutMs}ms bound.`,

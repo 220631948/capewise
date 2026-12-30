@@ -27,6 +27,8 @@ export interface SafeErrorOptions {
   code?: string;
   /** Client-safe message shown in production for 5xx responses. */
   message?: string;
+  /** Optional exception reporter override for tests (defaults to captureServerException). */
+  captureException?: (err: unknown) => unknown;
 }
 
 function detailOf(err: unknown): string {
@@ -64,7 +66,7 @@ export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOption
   const code = opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined);
   console.error('[SAFE_ERROR]', { status, code, detail: detailOf(err) });
   try {
-    captureServerException(err);
+    (opts.captureException ?? captureServerException)(err);
   } catch {
     // Telemetry must never break the response path.
   }

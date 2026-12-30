@@ -680,6 +680,7 @@ import { createFirestoreWatchlistMonitorStore } from './src/server/services/watc
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createAccessibilityHealthHandler } from './src/server/routes/accessibilityHealthRoute.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
@@ -5634,7 +5635,21 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: accessibilityRoutingProvider,
+    amenityCatalog: accessibilityAmenityCatalog,
+    metadata: accessibilityStartupMetadata,
+  } = createConfiguredAccessibilityScorecardService();
+  app.get(
+    '/api/accessibility/health',
+    mapsLimiter,
+    createAccessibilityHealthHandler({
+      routingProvider: accessibilityRoutingProvider,
+      amenityCatalog: accessibilityAmenityCatalog,
+      startupMetadata: accessibilityStartupMetadata,
+    }),
+  );
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
