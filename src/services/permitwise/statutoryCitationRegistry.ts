@@ -61,7 +61,8 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
   | 'DMS_SCHEDULE_3_SDP'
-  | 'DMS_ITEM_137_PARKING';
+  | 'DMS_ITEM_137_PARKING'
+  | 'DEVELOPMENT_CHARGES_POLICY_41358';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -442,6 +443,22 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'Primary source: DMS Item 137 and Table 13 prescribe use-specific off-street parking ratios across Standard, PT1, and PT2 areas.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
+  },
+  DEVELOPMENT_CHARGES_POLICY_41358: {
+    key: 'DEVELOPMENT_CHARGES_POLICY_41358',
+    statuteName:
+      'Spatial Planning and Land Use Management Act 16 of 2013 (SPLUMA), City of Cape Town Municipal Planning By-Law (2015), and CoCT Development Charges Policy 41358',
+    sectionRef: 'SPLUMA Section 49; MPBL Sections 66 and 100(2)(b); CoCT DC Policy 41358',
+    fullCitation:
+      'SPLUMA Section 49; MPBL Sections 66 and 100(2)(b); City of Cape Town Development Charges Policy 41358',
+    noticePrefix: 'SPLUMA Section 49 / MPBL Sections 66 and 100(2)(b) / CoCT DC Policy 41358',
+    checklistLabel: 'Municipal Engineering Services Development Charges',
+    sourceRef:
+      'SPLUMA Section 49; CoCT MPBL 2015 Sections 66 and 100(2)(b); CoCT DC Policy 41358',
+    verificationNote:
+      'Primary source: SPLUMA Section 49, MPBL Sections 66 and 100(2)(b), and City of Cape Town Development Charges Policy 41358 govern statutory engineering services development charges across six civil engineering services (Roads, Public Transport, Stormwater, Sewerage, Water, Solid Waste).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [66, 100],
   },
 });
 

@@ -172,6 +172,7 @@ export class InfrastructureDemandService {
 
     const developmentCharges = DevelopmentChargesService.estimate({
       landUseCategory: input.landUseCategory,
+      zoning: input.zoning,
       baselineUnits,
       proposedUnits: rawProposedUnits,
       baselineCommercialFloorAreaM2: input.baselineCommercialFloorAreaM2,

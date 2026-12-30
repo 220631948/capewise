@@ -4,8 +4,8 @@
  * PURPOSE:
  *   Interactive public City of Cape Town MPBL §35 second-dwelling
  *   screener panel supporting optional SG26 guest parcel prefill,
- *   manual SR1/SR2 erf evaluation, MPBL Item 139 Development Charges
- *   advisory, and R450 Tier 2 PermitWise dossier conversion.
+ *   manual SR1/SR2 erf evaluation, CoCT DC Policy 41358 Development
+ *   Charges advisory, and R450 Tier 2 PermitWise dossier conversion.
  *
  * RESPONSIBILITIES:
  *   - Evaluate SR1 and SR2 inputs via DevelopmentRightsService.evaluateDevelopmentRights
@@ -15,7 +15,8 @@
  *     without fabricating missing zoning codes
  *   - Explain SR1/SR2-only eligibility for non-residential or unzoned parcels and invite
  *     visitors to inspect on /app/map or sign in for full matrix evaluation
- *   - Surface MPBL Item 139 Development Charges advisory across 5 engineering sectors
+ *   - Surface CoCT DC Policy 41358 Development Charges advisory across all six
+ *     civil engineering services (with a separate CoCT Energy Directorate note for electricity)
  *     without exposing tariff estimates
  *   - Render an Eddy-style legal-rental-unit conversion panel referencing
  *     DOSSIER_TIERS.TIER_2_FEASIBILITY (R450) and getPopiaWarrantyNotice()
@@ -26,7 +27,7 @@
  * KEY ELEMENTS:
  *   - SecondDwellingScreenerPanel (exported React.FC)
  *   - SecondDwellingStateSnapshot (interface)
- *   - MPBL_ITEM_139_ENGINEERING_SECTORS (exported constant)
+ *   - COCT_DC_SERVICES (imported shared six-service definition)
  *
  * DEPENDENCIES:
  *   - react, react-router (Link)
@@ -77,6 +78,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+import {
+  COCT_DC_SERVICES,
+  COCT_ELECTRICITY_DIRECTORATE_NOTE,
+} from '@/services/planning/DevelopmentChargesService';
+import { getStatutoryCitation } from '@/services/permitwise/statutoryCitationRegistry';
 import { isValidSg26 } from '@/services/permitwise/sg26';
 import type { DmsUseEntry } from '@/services/permitwise/dms2015RulesMatrix';
 import {
@@ -133,33 +139,7 @@ interface GuestFeasibilityPreview {
   statutoryNotice?: string;
 }
 
-export const MPBL_ITEM_139_ENGINEERING_SECTORS = [
-  {
-    code: 'BULK_POTABLE_WATER',
-    label: 'Bulk potable water',
-    detail: 'Municipal water reticulation and bulk supply capacity',
-  },
-  {
-    code: 'SEWERAGE_CONVEYANCE_AND_TREATMENT',
-    label: 'Sewerage conveyance & treatment',
-    detail: 'Wastewater pipeline conveyance and treatment works load',
-  },
-  {
-    code: 'ROADS_TRANSPORT_INFRASTRUCTURE',
-    label: 'Roads & transport infrastructure',
-    detail: 'Local street network and public transport trip generation',
-  },
-  {
-    code: 'STORMWATER_MANAGEMENT',
-    label: 'Stormwater management',
-    detail: 'Impervious surface runoff and municipal drainage upgrades',
-  },
-  {
-    code: 'ELECTRICAL_GRID_CAPACITY',
-    label: 'Electrical grid capacity',
-    detail: 'Low-voltage municipal electricity distribution connection',
-  },
-] as const;
+const DC_POLICY_CITATION = getStatutoryCitation('DEVELOPMENT_CHARGES_POLICY_41358');
 
 const MANUAL_ZONE_OPTIONS = [
   { value: 'SR1', label: 'SR1 — Single Residential 1 (Conventional Housing)' },
@@ -943,7 +923,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         </section>
       )}
 
-      {/* 4. MPBL Item 139 Development Charges Advisory */}
+      {/* 4. CoCT DC Policy 41358 Development Charges Advisory */}
       <section
         aria-labelledby="dc-advisory-heading"
         className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
@@ -952,33 +932,42 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
             <h2 id="dc-advisory-heading" className="text-base font-bold text-fg-primary">
-              MPBL Item 139 Development Charges Advisory
+              Development Charges Advisory (CoCT DC Policy 41358)
             </h2>
             <p className="text-xs text-fg-secondary leading-relaxed">
               Adding a self-contained second dwelling can trigger municipal Development Charges
-              (DCs) under City of Cape Town Municipal Planning By-Law Item 139 across five civil
-              engineering sectors:
+              (DCs) under {DC_POLICY_CITATION.fullCitation} across six civil engineering services:
             </p>
           </div>
         </div>
 
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {MPBL_ITEM_139_ENGINEERING_SECTORS.map((sector) => (
+          {COCT_DC_SERVICES.map((service) => (
             <li
-              key={sector.code}
+              key={service.id}
               className="rounded-lg border border-border-default bg-muted/50 p-3 space-y-0.5"
             >
-              <span className="block text-xs font-bold text-fg-primary">{sector.label}</span>
-              <span className="block text-xs text-fg-secondary">{sector.detail}</span>
+              <span className="block text-xs font-bold text-fg-primary">{service.label}</span>
+              <span className="block text-xs text-fg-secondary">{service.description}</span>
             </li>
           ))}
         </ul>
 
+        <div
+          role="note"
+          className="rounded-lg border border-state-info-border bg-state-info-bg text-state-info p-3 text-xs space-y-0.5"
+        >
+          <span className="block font-bold">
+            Electricity — CoCT Energy Directorate (Separate Levy)
+          </span>
+          <span className="block leading-relaxed">{COCT_ELECTRICITY_DIRECTORATE_NOTE}</span>
+        </div>
+
         <p className="text-xs text-fg-secondary leading-relaxed border-t border-border-default pt-3">
           Development Charges (DCs) are statutory engineering capital contributions levied by the
-          City of Cape Town under MPBL Item 139. Actual monetary liability is determined by
-          municipal civil engineering calculations during building plan approval and is not a
-          CapeWise tariff estimate.
+          City of Cape Town under {DC_POLICY_CITATION.fullCitation}. Actual monetary liability is
+          determined by municipal civil engineering calculations during building plan approval and
+          is not a CapeWise tariff estimate.
         </p>
       </section>
 

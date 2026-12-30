@@ -10,12 +10,15 @@
  *     commercial, industrial, and mixed-use categories
  *   - Verify zero-flooring when proposed demand is less than or equal
  *     to existing baseline
- *   - Verify SSRU / affordable housing exemption rebates residential
- *     DC while preserving commercial GLA DC
+ *   - Verify SSRU / affordable housing toggle emits non-zeroing
+ *     eligibility verification disclosure without zeroing charges
+ *   - Verify fail-closed zoning inference and unmapped_zoning results
+ *   - Verify tariff effective/expiry date validation (active vs expired)
  *   - Verify suburb-agnostic bottleneck descriptions and neutral
  *     Cape Town metro fallback
- *   - Enforce static regression guard: zero hardcoded Retreat or Cafda
- *     strings in InfrastructureDemandService.ts and simulate-infrastructure
+ *   - Enforce static regression guards against wrong statutory citations,
+ *     legacy sector IDs, hardcoded Retreat/Cafda strings, and hardcoded
+ *     provenance versions
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered unit test suite verified by npm run test:discover.
@@ -31,21 +34,31 @@ import {
   COCT_DC_SERVICES,
   COCT_DC_UNIT_RATES_ZAR,
   COCT_DC_TARIFF_META,
+  evaluateDcScheduleStatus,
   inferDcLandUseFromZoning,
 } from '../DevelopmentChargesService';
 import {
   InfrastructureDemandService,
   CAPE_TOWN_METRO_BASELINE_LABEL,
 } from '../InfrastructureDemandService';
+import { getStatutoryCitation } from '../../permitwise/statutoryCitationRegistry';
 
-test('DevelopmentChargesService computes itemized six-service residential DC accurately', () => {
+test('DevelopmentChargesService computes itemized six-service residential DC with verified citations', () => {
   const est = DevelopmentChargesService.estimate({
     landUseCategory: 'single_residential',
     baselineUnits: 1,
     proposedUnits: 5,
+    asOfDate: '2026-05-15',
   });
 
+  assert.equal(est.status, 'estimated');
+  assert.equal(est.scheduleStatus, 'active');
+  assert.equal(est.authoritativePayableWithheld, false);
   assert.equal(est.items.length, 6);
+  assert.deepEqual(
+    est.items.map((i) => i.serviceId),
+    ['roads', 'public_transport', 'stormwater', 'sewerage', 'water', 'solid_waste'],
+  );
   assert.deepEqual(
     est.items.map((i) => i.serviceId),
     COCT_DC_SERVICES.map((s) => s.id),
@@ -54,13 +67,22 @@ test('DevelopmentChargesService computes itemized six-service residential DC acc
 
   const rates = COCT_DC_UNIT_RATES_ZAR.residentialPerUnit.single_residential;
   const expectedGross =
-    4 * (rates.roads + rates.stormwater + rates.water + rates.sewerage + rates.solid_waste + rates.public_transport_community);
+    4 * (rates.roads + rates.public_transport + rates.stormwater + rates.sewerage + rates.water + rates.solid_waste);
 
   assert.equal(est.grossTotalZar, expectedGross);
   assert.equal(est.exemptionDiscountZar, 0);
+  assert.equal(est.exemptionVerificationRequired, false);
   assert.equal(est.netPayableZar, expectedGross);
   assert.equal(est.tariffEffectiveDate, COCT_DC_TARIFF_META.tariffEffectiveDate);
-  assert.match(est.statutoryReference, /MPBL|Municipal Planning By-Law Item 139/i);
+  assert.equal(est.tariffExpiryDate, '2026-06-30');
+
+  const canonicalCitation = getStatutoryCitation('DEVELOPMENT_CHARGES_POLICY_41358');
+  assert.equal(est.statutoryReference, canonicalCitation.fullCitation);
+  assert.match(est.statutoryReference, /SPLUMA Section 49/i);
+  assert.match(est.statutoryReference, /MPBL Sections 66 and 100\(2\)\(b\)/i);
+  assert.match(est.statutoryReference, /Policy 41358/i);
+  assert.doesNotMatch(est.statutoryReference, /Item\s+139/i);
+  assert.doesNotMatch(est.disclaimer, /Item\s+139/i);
   assert.match(est.disclaimer, /municipal civil engineers/i);
 });
 
@@ -71,6 +93,7 @@ test('DevelopmentChargesService floors net demand and charges at zero when propo
     proposedUnits: 10,
     baselineCommercialFloorAreaM2: 300,
     proposedCommercialFloorAreaM2: 300,
+    asOfDate: '2026-05-15',
   });
   assert.equal(equalCase.netAdditionalUnits, 0);
   assert.equal(equalCase.netAdditionalCommercialFloorAreaM2, 0);
@@ -84,6 +107,7 @@ test('DevelopmentChargesService floors net demand and charges at zero when propo
     proposedUnits: 6,
     baselineCommercialFloorAreaM2: 500,
     proposedCommercialFloorAreaM2: 200,
+    asOfDate: '2026-05-15',
   });
   assert.equal(lowerCase.netAdditionalUnits, 0);
   assert.equal(lowerCase.netAdditionalCommercialFloorAreaM2, 0);
@@ -91,42 +115,103 @@ test('DevelopmentChargesService floors net demand and charges at zero when propo
   assert.equal(lowerCase.netPayableZar, 0);
 });
 
-test('DevelopmentChargesService applies SSRU/affordable exemption to residential units while preserving commercial GLA DC', () => {
-  const mixedWithExemption = DevelopmentChargesService.estimate({
+test('DevelopmentChargesService never zeroes residential charges on SSRU toggle and emits verification disclosure', () => {
+  const gr20WithToggle = DevelopmentChargesService.estimate({
+    landUseCategory: 'general_residential',
+    baselineUnits: 0,
+    proposedUnits: 20,
+    ssruOrAffordableExemption: true,
+    asOfDate: '2026-05-15',
+  });
+
+  assert.ok(gr20WithToggle.grossTotalZar > 0);
+  assert.equal(gr20WithToggle.exemptionDiscountZar, 0);
+  assert.equal(gr20WithToggle.netPayableZar, gr20WithToggle.grossTotalZar);
+  assert.equal(gr20WithToggle.exemptionVerificationRequired, true);
+  assert.ok(gr20WithToggle.exemptionReason);
+  assert.match(gr20WithToggle.exemptionReason, /City of Cape Town municipal civil engineers/i);
+  assert.match(gr20WithToggle.exemptionReason, /SSRU/i);
+  assert.ok(gr20WithToggle.items.every((item) => item.exemptionDiscountZar === 0 && item.netChargeZar === item.grossChargeZar));
+
+  const mixedWithToggle = DevelopmentChargesService.estimate({
     landUseCategory: 'mixed_use',
     baselineUnits: 0,
     proposedUnits: 10,
     baselineCommercialFloorAreaM2: 0,
     proposedCommercialFloorAreaM2: 200,
     ssruOrAffordableExemption: true,
+    asOfDate: '2026-05-15',
   });
 
-  const retailRates = COCT_DC_UNIT_RATES_ZAR.nonResidentialPer100m2Gla.commercial_retail;
-  const expectedCommercialOnly =
-    2 * (retailRates.roads + retailRates.stormwater + retailRates.water + retailRates.sewerage + retailRates.solid_waste + retailRates.public_transport_community);
-
-  assert.ok(mixedWithExemption.exemptionDiscountZar > 0);
-  assert.equal(mixedWithExemption.netPayableZar, expectedCommercialOnly);
-  assert.ok(mixedWithExemption.exemptionReason && mixedWithExemption.exemptionReason.includes('SSRU'));
-
-  const resOnlyExempt = DevelopmentChargesService.estimate({
-    landUseCategory: 'general_residential',
-    baselineUnits: 0,
-    proposedUnits: 8,
-    ssruOrAffordableExemption: true,
-  });
-  assert.equal(resOnlyExempt.netPayableZar, 0);
-  assert.equal(resOnlyExempt.exemptionDiscountZar, resOnlyExempt.grossTotalZar);
+  assert.equal(mixedWithToggle.exemptionDiscountZar, 0);
+  assert.equal(mixedWithToggle.netPayableZar, mixedWithToggle.grossTotalZar);
+  assert.equal(mixedWithToggle.exemptionVerificationRequired, true);
 });
 
-test('inferDcLandUseFromZoning maps Cape Town DMS codes to DC land-use categories', () => {
+test('inferDcLandUseFromZoning maps supported DMS codes and fails closed (null) for unmapped or empty zones', () => {
   assert.equal(inferDcLandUseFromZoning('SR1'), 'single_residential');
   assert.equal(inferDcLandUseFromZoning('GR4'), 'general_residential');
   assert.equal(inferDcLandUseFromZoning('GB1'), 'commercial_retail');
   assert.equal(inferDcLandUseFromZoning('LB2'), 'commercial_office');
   assert.equal(inferDcLandUseFromZoning('GI1'), 'industrial');
   assert.equal(inferDcLandUseFromZoning('MU2'), 'mixed_use');
-  assert.equal(inferDcLandUseFromZoning(undefined), 'general_residential');
+
+  for (const unmapped of ['AG', 'OS1', 'CO1', 'TR1', 'UT', '', '   ', null, undefined]) {
+    assert.equal(
+      inferDcLandUseFromZoning(unmapped),
+      null,
+      `Expected inferDcLandUseFromZoning(${JSON.stringify(unmapped)}) to return null`,
+    );
+  }
+});
+
+test('DevelopmentChargesService.estimate fails closed with unmapped_zoning instead of defaulting to general_residential', () => {
+  for (const zoning of ['AG', 'OS1', 'CO1', 'TR1', 'UT', '']) {
+    const est = DevelopmentChargesService.estimate({
+      zoning,
+      baselineUnits: 0,
+      proposedUnits: 4,
+      asOfDate: '2026-05-15',
+    });
+
+    assert.equal(est.status, 'unmapped_zoning');
+    assert.equal(est.landUseCategory, null);
+    assert.equal(est.authoritativePayableWithheld, true);
+    assert.equal(est.items.length, 0);
+    assert.equal(est.grossTotalZar, 0);
+    assert.equal(est.netPayableZar, 0);
+    assert.ok(est.unmappedZoningReason);
+    assert.match(est.unmappedZoningReason, /supported land-use category|municipal civil engineer/i);
+  }
+});
+
+test('DevelopmentChargesService flags FY 2025/26 tariff schedule as expired after 2026-06-30', () => {
+  assert.equal(evaluateDcScheduleStatus('2026-06-30'), 'active');
+  assert.equal(evaluateDcScheduleStatus('2026-07-01'), 'expired');
+
+  const activeEstimate = DevelopmentChargesService.estimate({
+    landUseCategory: 'general_residential',
+    baselineUnits: 0,
+    proposedUnits: 10,
+    asOfDate: '2026-06-30',
+  });
+  assert.equal(activeEstimate.scheduleStatus, 'active');
+  assert.equal(activeEstimate.status, 'estimated');
+  assert.equal(activeEstimate.authoritativePayableWithheld, false);
+  assert.equal(activeEstimate.tariffExpiredNotice, null);
+
+  const expiredEstimate = DevelopmentChargesService.estimate({
+    landUseCategory: 'general_residential',
+    baselineUnits: 0,
+    proposedUnits: 10,
+    asOfDate: '2026-07-01',
+  });
+  assert.equal(expiredEstimate.scheduleStatus, 'expired');
+  assert.equal(expiredEstimate.status, 'tariff_expired');
+  assert.equal(expiredEstimate.authoritativePayableWithheld, true);
+  assert.equal(expiredEstimate.tariffExpiryDate, '2026-06-30');
+  assert.ok(expiredEstimate.tariffExpiredNotice);
+  assert.match(expiredEstimate.tariffExpiredNotice, /expired|Policy 41358/i);
 });
 
 test('InfrastructureDemandService generates suburb-agnostic bottlenecks and neutral Cape Town metro fallback', () => {
@@ -134,6 +219,7 @@ test('InfrastructureDemandService generates suburb-agnostic bottlenecks and neut
     {
       scenarioName: 'Sea Point Infill',
       targetSuburbOrDistrict: 'Sea Point',
+      landUseCategory: 'general_residential',
       projectedNewUnits: 600,
       projectedNewPopulation: 2040,
       targetDensityUnitsPerHa: 80,
@@ -169,10 +255,35 @@ test('InfrastructureDemandService generates suburb-agnostic bottlenecks and neut
 
   assert.equal(metroSim.input.targetSuburbOrDistrict, CAPE_TOWN_METRO_BASELINE_LABEL);
   assert.equal(metroSim.projected.waterDailyDemandKilolitres, 0);
-  assert.ok((metroSim.developmentCharges?.netPayableZar ?? 0) > 0);
+  assert.ok((metroSim.developmentCharges?.grossTotalZar ?? 0) > 0);
 });
 
-test('Regression guard: zero hardcoded Retreat or Cafda strings remain in InfrastructureDemandService.ts and simulate-infrastructure route', () => {
+test('Regression guards: zero stale statutory citations, legacy sector IDs, Retreat/Cafda defaults, or hardcoded DC versions', () => {
+  const wrongCitationPattern = new RegExp(['MPBL', 'Item', '139'].join('\\s+'), 'i');
+  const legacySectorPattern = new RegExp(['public', 'transport', 'community'].join('_'));
+
+  const auditedFiles = [
+    'src/services/planning/DevelopmentChargesService.ts',
+    'src/components/planning/BulkServicesDcEstimator.tsx',
+    'src/components/planning/SecondDwellingScreenerPanel.tsx',
+    'src/pages/SecondDwellingScreenerPage.tsx',
+    'src/types/planning.ts',
+    'src/services/planning/__tests__/DevelopmentChargesService.unit.test.ts',
+  ];
+
+  for (const relPath of auditedFiles) {
+    const src = fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
+    assert.doesNotMatch(src, wrongCitationPattern, `${relPath} must not contain erroneous statutory citation`);
+    assert.doesNotMatch(src, legacySectorPattern, `${relPath} must not contain legacy combined sector ID`);
+  }
+
+  const routesSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/server/routes/planningWorkspaceRoutes.ts'),
+    'utf8',
+  );
+  assert.match(routesSrc, /COCT_DC_TARIFF_META\.tariffScheduleVersion/);
+  assert.doesNotMatch(routesSrc, /'CSIR-2025\.1 \/ CoCT-DC-2025\.07'/);
+
   const serviceSrc = fs.readFileSync(
     path.join(process.cwd(), 'src/services/planning/InfrastructureDemandService.ts'),
     'utf8',

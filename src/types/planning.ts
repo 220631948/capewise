@@ -298,11 +298,15 @@ export type DcLandUseCategory =
 
 export type DcEngineeringServiceId =
   | 'roads'
+  | 'public_transport'
   | 'stormwater'
-  | 'water'
   | 'sewerage'
-  | 'solid_waste'
-  | 'public_transport_community';
+  | 'water'
+  | 'solid_waste';
+
+export type DcEstimateStatus = 'estimated' | 'unmapped_zoning' | 'tariff_expired';
+
+export type DcScheduleStatus = 'active' | 'expired';
 
 export interface DevelopmentChargeLineItem {
   serviceId: DcEngineeringServiceId;
@@ -315,7 +319,11 @@ export interface DevelopmentChargeLineItem {
 }
 
 export interface DevelopmentChargesEstimate {
-  landUseCategory: DcLandUseCategory;
+  status: DcEstimateStatus;
+  scheduleStatus: DcScheduleStatus;
+  authoritativePayableWithheld: boolean;
+  landUseCategory: DcLandUseCategory | null;
+  unmappedZoningReason: string | null;
   baselineUnits: number;
   proposedUnits: number;
   netAdditionalUnits: number;
@@ -323,6 +331,7 @@ export interface DevelopmentChargesEstimate {
   proposedCommercialFloorAreaM2: number;
   netAdditionalCommercialFloorAreaM2: number;
   ssruOrAffordableExemption: boolean;
+  exemptionVerificationRequired: boolean;
   exemptionReason: string | null;
   items: DevelopmentChargeLineItem[];
   grossTotalZar: number;
@@ -332,6 +341,8 @@ export interface DevelopmentChargesEstimate {
   estimatedVatZar: number;
   netPayableInclVatZar: number;
   tariffEffectiveDate: string;
+  tariffExpiryDate: string;
+  tariffExpiredNotice: string | null;
   financialYear: string;
   tariffScheduleVersion: string;
   statutoryReference: string;
@@ -347,7 +358,8 @@ export interface InfrastructureScenarioInput {
   commercialFloorAreaM2?: number;
   baselineUnits?: number;
   baselineCommercialFloorAreaM2?: number;
-  landUseCategory?: DcLandUseCategory;
+  landUseCategory?: DcLandUseCategory | null;
+  zoning?: string | null;
   ssruOrAffordableExemption?: boolean;
   suburbPropertyCount?: number;
   implementationYear: number;

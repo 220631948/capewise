@@ -1059,7 +1059,7 @@ export const PlanningPage: React.FC = () => {
                       onChange={(e) => setInfraSsruExemption(e.target.checked)}
                       className="w-4 h-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
-                    <span className="font-medium leading-tight">SSRU / Affordable Exemption</span>
+                    <span className="font-medium leading-tight">SSRU / Affordable Relief Disclosure</span>
                   </label>
                 </div>
               </div>

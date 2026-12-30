@@ -86,6 +86,7 @@ import {
   DEFAULT_HOUSING_WEIGHTS,
 } from '../../services/planning/HousingSuitabilityService.ts';
 import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
+import { COCT_DC_TARIFF_META } from '../../services/planning/DevelopmentChargesService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
@@ -724,6 +725,7 @@ function buildInfrastructureScenario(
   const input: InfrastructureScenarioInput = {
     scenarioName: `Infill Densification Assessment (${suburb})`,
     targetSuburbOrDistrict: suburb,
+    landUseCategory: 'general_residential',
     projectedNewUnits: newUnits,
     projectedNewPopulation: newPop,
     targetDensityUnitsPerHa: 55,
@@ -738,15 +740,21 @@ function buildInfrastructureScenario(
     generatedAt: nowIso,
   };
 
+  const baseNote = suburbStats
+    ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}.`
+    : 'Using Cape Town metro-average baseline; suburb valuation roll count unavailable.';
+  const expirySuffix =
+    result.developmentCharges?.scheduleStatus === 'expired'
+      ? ` CoCT DC ${COCT_DC_TARIFF_META.financialYear} tariff schedule expired on ${COCT_DC_TARIFF_META.tariffExpiryDate}; authoritative FY 2026/27 Policy 41358 totals are withheld.`
+      : '';
+
   const provenance: StudioProvenance = {
     source: suburbStats ? `CSIR Red Book Coefficients + CoCT DC Schedule + ${suburbStats.source}` : 'CSIR Red Book Coefficients + CoCT DC Schedule (Metro Baseline)',
     custodian: 'CapeWise Engineering Model (Advisory)',
     lastUpdated: suburbStats?.lastUpdated ?? nowIso.slice(0, 10),
-    version: 'CSIR-2025.1 / CoCT-DC-2025.07',
+    version: `CSIR-2025.1 / ${COCT_DC_TARIFF_META.tariffScheduleVersion}`,
     availability: 'derived',
-    note: suburbStats
-      ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}.`
-      : 'Using Cape Town metro-average baseline; suburb valuation roll count unavailable.',
+    note: `${baseNote}${expirySuffix}`,
   };
 
   return { result, provenance };

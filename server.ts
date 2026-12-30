@@ -6355,6 +6355,7 @@ async function startServer() {
       const landUseCategory = VALID_DC_LAND_USE_CATEGORIES.includes(rawLandUse as DcLandUseCategory)
         ? (rawLandUse as DcLandUseCategory)
         : undefined;
+      const rawZoning = typeof b.zoning === 'string' ? sanitizeAgentText(b.zoning, 32) : '';
       const rawSuburbCount = b.suburbPropertyCount !== undefined ? clampInt(b.suburbPropertyCount, 0, 0, 500000) : 0;
 
       const input = {
@@ -6374,6 +6375,7 @@ async function startServer() {
         commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
         baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
         ...(landUseCategory ? { landUseCategory } : {}),
+        ...(rawZoning ? { zoning: rawZoning } : {}),
         ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
         ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
       };
