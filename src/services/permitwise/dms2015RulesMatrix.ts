@@ -4,11 +4,14 @@
  * PURPOSE:
  *   Public entry point re-exporting the canonical City of Cape Town
  *   Development Management Scheme (DMS 2015) zoning registry, area-tiered
- *   SR1 envelope resolver, and land-use intent matching engine.
+ *   SR1 envelope resolver, and land-use intent matching engine backed by
+ *   the schema-validated JSON schedule (`data/statutory/coct-dms-2015.json`)
+ *   via `DmsScheduleRepository`.
  *
  * ARCHITECTURE ROLE:
  *   Stable barrel facade for PermitWise and Planning services; delegates
- *   all statutory definitions to `./dms2015Registry`.
+ *   all statutory definitions to `./dms2015Registry` (backed by
+ *   `./DmsScheduleRepository`).
  * ============================================================
  */
 
