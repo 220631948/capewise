@@ -34,6 +34,10 @@
  *   Output: Verified HTTP responses, stored monitor state, and match_logs
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated Building_Plan_Approvals mocks and assertions for the
+ *     two-stage Property-to-ERF spatial join, cross-suburb collision filtering,
+ *     empty-parcel short-circuiting, tightened allotment filter, upstream errors,
+ *     and truncation metadata.
  *   - 2026-12-29: Initial test suite for Express bbox watchlist monitoring.
  * ============================================================
  */
@@ -43,11 +47,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express, { type RequestHandler } from 'express';
 import { createWatchlistMonitorRouter } from './watchlistMonitorRoutes.ts';
-import type {
-  MonitorMatchLogEntry,
-  StoredWatchlist,
-  WatchlistMonitorStateDoc,
-  WatchlistMonitorStore,
+import {
+  matchesAllotmentFilter,
+  type MonitorMatchLogEntry,
+  type StoredWatchlist,
+  type WatchlistMonitorStateDoc,
+  type WatchlistMonitorStore,
 } from '../services/watchlistMonitorService.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
@@ -208,6 +213,17 @@ function createStubCoctFetch(capturedUrls: string[]): typeof fetch {
                 ZONING: 'GR4',
               },
             },
+            {
+              type: 'Feature',
+              id: 2,
+              geometry: null,
+              properties: {
+                SL_LAND_PRCL_KEY: 'PRCL-100',
+                PRTY_NMBR: '1234',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+                ZONING: 'SR1',
+              },
+            },
           ],
         }),
         { status: 200, headers: { 'Content-Type': 'application/geo+json' } },
@@ -335,12 +351,30 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(firstBody.createdMatchLogs, 2);
       assert.equal(matchLogs.length, 2);
 
-      // Verify esriGeometryEnvelope + inSR=4326 + outSR=4326 on all upstream queries
-      assert.ok(capturedUrls.length >= 2);
-      for (const u of capturedUrls) {
-        assert.ok(u.includes('geometryType=esriGeometryEnvelope'), `Expected esriGeometryEnvelope in ${u}`);
-        assert.ok(u.includes('inSR=4326'), `Expected inSR=4326 in ${u}`);
-        assert.ok(u.includes('outSR=4326'), `Expected outSR=4326 in ${u}`);
+      // Verify spatial params on Property/Zoning queries and NO spatial params on Building_Plan_Approvals
+      assert.ok(capturedUrls.length >= 3);
+      const bpUrls = capturedUrls.filter((u) => u.includes('Building_Plan_Approvals'));
+      const spatialUrls = capturedUrls.filter((u) => !u.includes('Building_Plan_Approvals'));
+      assert.equal(bpUrls.length, 1, 'Expected one stage-2 Building_Plan_Approvals batch request');
+      assert.ok(spatialUrls.length >= 2, 'Expected spatial Property and Zoning requests');
+
+      for (const u of spatialUrls) {
+        const parsed = new URL(u);
+        assert.equal(parsed.searchParams.get('geometryType'), 'esriGeometryEnvelope', `Expected esriGeometryEnvelope in ${u}`);
+        assert.equal(parsed.searchParams.get('inSR'), '4326', `Expected inSR=4326 in ${u}`);
+        assert.equal(parsed.searchParams.get('outSR'), '4326', `Expected outSR=4326 in ${u}`);
+        assert.ok(!(parsed.searchParams.get('outFields') ?? '').includes('VALUATION'));
+      }
+
+      for (const u of bpUrls) {
+        const parsed = new URL(u);
+        assert.equal(parsed.searchParams.get('geometry'), null, 'Building_Plan_Approvals must not receive geometry');
+        assert.equal(parsed.searchParams.get('geometryType'), null, 'Building_Plan_Approvals must not receive geometryType');
+        assert.equal(parsed.searchParams.get('spatialRel'), null, 'Building_Plan_Approvals must not receive spatialRel');
+        assert.equal(parsed.searchParams.get('inSR'), null, 'Building_Plan_Approvals must not receive inSR');
+        assert.equal(parsed.searchParams.get('outSR'), null, 'Building_Plan_Approvals must not receive outSR');
+        assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+        assert.match(parsed.searchParams.get('where') ?? '', /^ERF_Number IN \(\d+(,\d+)*\)$/);
       }
 
       const bpLog = matchLogs.find((m) => m.sourceRegister === 'building_plans');
@@ -477,6 +511,284 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(page2.processed, 1);
       assert.equal(page2.createdMatchLogs, 1);
       assert.equal(page2.nextCursor, null);
+    });
+  });
+
+  it('filters cross-suburb ERF collisions in stage 2 and normalises -RE suffixes and parenthetical suburbs', async () => {
+    const capturedUrls: string[] = [];
+    const { store, matchLogs } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-collision',
+          ownerUid: 'alice',
+          name: 'Camps Bay Collision Test',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      capturedUrls.push(url);
+
+      if (url.includes('/Property/FeatureServer/0/query')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: {
+                  PRTY_NMBR: '1234-RE',
+                  OFC_SBRB_NAME: 'CAMPS BAY',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (url.includes('Building_Plan_Approvals')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: {
+                  Case_ID: 'BP-CB-1234',
+                  ERF_Number: 1234,
+                  Suburb: 'CAMPS BAY',
+                  Case_Type: 'Building Plan',
+                  Type_of_Work_Description: 'Local Camps Bay dwelling',
+                  Submission_Date: Date.UTC(2026, 4, 10),
+                },
+              },
+              {
+                attributes: {
+                  Case_ID: 'BP-NY-1234',
+                  ERF_Number: 1234,
+                  Suburb: 'NYANGA (CAPE)',
+                  Case_Type: 'Building Plan',
+                  Type_of_Work_Description: 'Unrelated Nyanga plan',
+                  Submission_Date: Date.UTC(2026, 4, 11),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl,
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-collision' }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(matchLogs.length, 1, 'Only the matching CAMPS BAY row should be accepted');
+      assert.equal(matchLogs[0].allotmentArea, 'CAMPS BAY');
+      assert.equal(matchLogs[0].erfNumber, '1234');
+      assert.match(matchLogs[0].changeSummary, /BP-CB-1234/);
+    });
+  });
+
+  it('short-circuits stage 2 when an out-of-city bbox (Antarctica) returns zero Property parcels', async () => {
+    const capturedUrls: string[] = [];
+    const { store, matchLogs } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-antarctica',
+          ownerUid: 'alice',
+          name: 'Antarctica Bbox',
+          alertsEnabled: true,
+          filters: {
+            bbox: [0, -80, 1, -79],
+            externalRegisters: ['building_plans'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      capturedUrls.push(url);
+      if (url.includes('/Property/FeatureServer/0/query')) {
+        return new Response(JSON.stringify({ features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Stage 2 must not be called when stage 1 yields zero parcels: ${url}`);
+    }) as typeof fetch;
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl,
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-antarctica' }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(capturedUrls.length, 1);
+      assert.ok(capturedUrls[0].includes('/Property/FeatureServer/0/query'));
+      assert.equal(matchLogs.length, 0);
+    });
+  });
+
+  it('tightens matchesAllotmentFilter so empty or Unknown suburbs do not bypass an explicit suburb filter', () => {
+    assert.equal(matchesAllotmentFilter({ allotmentArea: 'CAMPS BAY' }, ''), false);
+    assert.equal(matchesAllotmentFilter({ allotmentArea: 'CAMPS BAY' }, 'Unknown'), false);
+    assert.equal(matchesAllotmentFilter({ allotmentArea: 'CAMPS BAY' }, 'unknown'), false);
+    assert.equal(matchesAllotmentFilter({ allotmentArea: 'CAMPS BAY' }, 'CAMPS BAY'), true);
+    assert.equal(matchesAllotmentFilter({}, 'Unknown'), true);
+  });
+
+  it('preserves prior hash state, emits zero alerts, and records upstream error on stage 1 or stage 2 ArcGIS JSON failure', async () => {
+    const { store, matchLogs, monitorStates } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-err',
+          ownerUid: 'alice',
+          name: 'Error Preservation Test',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    await store.saveMonitorState({
+      watchlistId: 'wl-err',
+      ownerUid: 'alice',
+      lastCheckedAt: '2026-12-28T10:00:00.000Z',
+      recordHashes: { 'building_plans:BP-EXISTING': 'prior-hash-123' },
+    });
+
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/Property/FeatureServer/0/query')) {
+        return new Response(
+          JSON.stringify({
+            features: [{ attributes: { PRTY_NMBR: '1234', OFC_SBRB_NAME: 'CAMPS BAY' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('Building_Plan_Approvals')) {
+        return new Response(
+          JSON.stringify({ error: { code: 400, message: 'Unable to complete operation.' } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl,
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-err' }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        createdMatchLogs: number;
+        results: Array<{ upstreamErrors: string[] }>;
+      };
+      assert.equal(body.createdMatchLogs, 0);
+      assert.equal(matchLogs.length, 0);
+      assert.deepEqual(body.results[0].upstreamErrors, ['building_plans:upstream_error']);
+      assert.deepEqual(monitorStates.get('wl-err')?.recordHashes, {
+        'building_plans:BP-EXISTING': 'prior-hash-123',
+      });
+    });
+  });
+
+  it('surfaces truncated=true when stage 1 exceeds the parcel page cap', async () => {
+    const { store } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-trunc',
+          ownerUid: 'alice',
+          name: 'Dense Urban Bbox',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.45, -33.90],
+            externalRegisters: ['building_plans'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/Property/FeatureServer/0/query')) {
+        return new Response(
+          JSON.stringify({
+            exceededTransferLimit: true,
+            features: [{ attributes: { PRTY_NMBR: '1234', OFC_SBRB_NAME: 'CAMPS BAY' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('Building_Plan_Approvals')) {
+        return new Response(JSON.stringify({ features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl,
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer alice' },
+        body: JSON.stringify({ watchlistId: 'wl-trunc' }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        results: Array<{ truncated?: boolean }>;
+      };
+      assert.equal(body.results[0].truncated, true);
     });
   });
 });

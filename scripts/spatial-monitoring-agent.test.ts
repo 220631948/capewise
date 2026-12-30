@@ -35,6 +35,9 @@
  *   Output: Verified MonitoringRunSummary, persisted snapshots, and match_logs entries
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated Building_Plan_Approvals mocks to omit geometry and added
+ *     two-stage Property-to-ERF join tests (no spatial params, cross-suburb collision,
+ *     empty-parcel short-circuit, fail-closed geometry check, stage 2 errors, batching/truncation).
  *   - 2026-12-29: Initial test suite for scheduled spatial monitoring agents.
  * ============================================================
  */
@@ -228,6 +231,14 @@ test('detects new CoCT Building Plan Approval, HPOZ change, zoning change, and e
     requestedUrls.push(urlStr);
 
     if (urlStr.includes('Building_Plan_Approvals')) {
+      const parsed = new URL(urlStr);
+      assert.equal(parsed.searchParams.get('geometry'), null, 'Building_Plan_Approvals must not receive geometry');
+      assert.equal(parsed.searchParams.get('geometryType'), null, 'Building_Plan_Approvals must not receive geometryType');
+      assert.equal(parsed.searchParams.get('spatialRel'), null, 'Building_Plan_Approvals must not receive spatialRel');
+      assert.equal(parsed.searchParams.get('inSR'), null, 'Building_Plan_Approvals must not receive inSR');
+      assert.equal(parsed.searchParams.get('outSR'), null, 'Building_Plan_Approvals must not receive outSR');
+      assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+      assert.match(parsed.searchParams.get('where') ?? '', /^ERF_Number IN \(\d+(,\d+)*\)$/);
       return new Response(
         JSON.stringify({
           features: [
@@ -240,7 +251,6 @@ test('detects new CoCT Building Plan Approval, HPOZ change, zoning change, and e
                 Type_of_Work_Description: 'Second dwelling',
                 Approval_Date: '2026-12-20',
               },
-              geometry: { x: 18.378, y: -33.952 },
             },
           ],
         }),
@@ -601,4 +611,333 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('two-stage building plan join filters cross-suburb ERF collisions and normalises -RE suffixes', async () => {
+  const { adapter, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-collision',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      const parsed = new URL(urlStr);
+      assert.equal(parsed.searchParams.get('outFields'), 'PRTY_NMBR,OFC_SBRB_NAME');
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                PRTY_NMBR: '1234-RE',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+              },
+              geometry: {
+                type: 'Point',
+                coordinates: [18.378, -33.952],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: {
+                Case_ID: 'BP-CB-1234',
+                ERF_Number: 1234,
+                Suburb: 'CAMPS BAY',
+                Case_Type: 'Additions',
+                Type_of_Work_Description: 'Camps Bay extension',
+              },
+            },
+            {
+              attributes: {
+                Case_ID: 'BP-NY-1234',
+                ERF_Number: 1234,
+                Suburb: 'NYANGA (CAPE)',
+                Case_Type: 'Additions',
+                Type_of_Work_Description: 'Unrelated Nyanga plan',
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    throw new Error(`Unexpected URL: ${urlStr}`);
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T06:00:00.000Z'),
+  });
+
+  assert.equal(summary.alertsWritten, 1);
+  assert.equal(matchLogs.length, 1);
+  assert.equal(matchLogs[0].erfNumber, '1234');
+  assert.equal(matchLogs[0].allotmentArea, 'CAMPS BAY');
+  assert.ok(String(matchLogs[0].changeSummary).includes('BP-CB-1234'));
+});
+
+test('out-of-city Antarctica AOI with zero Property features makes zero Building_Plan_Approvals calls', async () => {
+  const requestedUrls: string[] = [];
+  const antarcticaAoi: SpatialAoi = {
+    type: 'polygon',
+    rings: [
+      [
+        [0, -80],
+        [1, -80],
+        [1, -79],
+        [0, -79],
+        [0, -80],
+      ],
+    ],
+  };
+
+  const { adapter, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-antarctica',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: antarcticaAoi,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    requestedUrls.push(urlStr);
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+      });
+    }
+    throw new Error(`Stage 2 must not be called when stage 1 yields zero parcels: ${urlStr}`);
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T06:00:00.000Z'),
+  });
+
+  assert.equal(requestedUrls.length, 1);
+  assert.ok(requestedUrls[0].includes('/Property/FeatureServer/0'));
+  assert.equal(summary.alertsWritten, 0);
+  assert.equal(matchLogs.length, 0);
+});
+
+test('stage 1 fails closed when Property/FeatureServer/0 returns a feature without geometry', async () => {
+  const requestedUrls: string[] = [];
+  const { adapter, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-no-geom',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    requestedUrls.push(urlStr);
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                PRTY_NMBR: '1234',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+              },
+              // geometry omitted intentionally
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    throw new Error(`Stage 2 must not run when all stage 1 features lack geometry: ${urlStr}`);
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T06:00:00.000Z'),
+  });
+
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(summary.alertsWritten, 0);
+  assert.equal(matchLogs.length, 0);
+});
+
+test('stage 2 ArcGIS JSON error preserves prior snapshot and writes zero alerts', async () => {
+  const snapId = buildSnapshotId('wl-stage2-err', 'building_plans');
+  const priorBaseline: MonitorSnapshotDoc = {
+    watchlistId: 'wl-stage2-err',
+    ownerUid: 'user-1',
+    tenantId: 'tenant-a',
+    register: 'building_plans',
+    records: {
+      'bp:existing': {
+        recordKey: 'bp:existing',
+        erfNumber: '1234',
+        allotmentArea: 'CAMPS BAY',
+        fields: { caseId: 'existing' },
+      },
+    },
+    lastRunAt: '2026-12-27T06:00:00.000Z',
+    lastSuccessAt: '2026-12-27T06:00:00.000Z',
+    lastError: null,
+    status: 'ok',
+  };
+
+  const { adapter, snapshots, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-stage2-err',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+    snapshots: { [snapId]: priorBaseline },
+  });
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { PRTY_NMBR: '1234', OFC_SBRB_NAME: 'CAMPS BAY' },
+              geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      return new Response(
+        JSON.stringify({ error: { code: 500, message: 'ArcGIS service unavailable' } }),
+        { status: 200 }
+      );
+    }
+    throw new Error(`Unexpected URL: ${urlStr}`);
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T06:00:00.000Z'),
+  });
+
+  assert.equal(summary.upstreamErrors, 1);
+  assert.equal(summary.alertsWritten, 0);
+  assert.equal(matchLogs.length, 0);
+  const saved = snapshots.get(snapId);
+  assert.equal(saved?.status, 'error');
+  assert.deepEqual(saved?.records, priorBaseline.records);
+});
+
+test('chunks > 50 ERFs into bounded stage 2 batches and records truncated=true when stage 1 hits cap', async () => {
+  const bpUrls: string[] = [];
+  const { adapter, snapshots } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-dense',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const parcels = Array.from({ length: 65 }, (_, idx) => ({
+    type: 'Feature',
+    properties: {
+      PRTY_NMBR: String(1000 + idx),
+      OFC_SBRB_NAME: 'CAMPS BAY',
+    },
+    geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+  }));
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: parcels,
+        }),
+        { status: 200 }
+      );
+    }
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      bpUrls.push(urlStr);
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }
+    throw new Error(`Unexpected URL: ${urlStr}`);
+  }) as typeof fetch;
+
+  await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T06:00:00.000Z'),
+  });
+
+  assert.equal(bpUrls.length, 2, '65 ERFs must be split into 2 stage-2 batches of <= 50');
+  const saved = snapshots.get(buildSnapshotId('wl-dense', 'building_plans'));
+  assert.equal(saved?.truncated, true);
 });

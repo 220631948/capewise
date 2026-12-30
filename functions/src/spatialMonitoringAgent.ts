@@ -52,6 +52,9 @@
  *     `changeHash`, and `retrievedAt`
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced direct spatial queries on non-spatial
+ *     Building_Plan_Approvals with a two-stage Property-to-ERF spatial join,
+ *     fail-closed stage 1 geometry check, bounded ERF batching, and truncation metadata.
  *   - 2026-12-29: Initial implementation of scheduled spatial monitoring agents.
  *
  * AI AGENT NOTES:
@@ -106,6 +109,8 @@ export const CCT_PARCEL_OUT_FIELDS = [
 ] as const;
 
 export const MAX_RESULT_RECORD_COUNT = 200;
+export const BUILDING_PLAN_ERF_BATCH_SIZE = 50;
+export const BUILDING_PLAN_BATCH_CONCURRENCY = 3;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
 export const MAX_UPSTREAM_TIMEOUT_MS = 12_000;
@@ -141,6 +146,12 @@ export interface MonitorSnapshotDoc {
   lastSuccessAt?: string;
   lastError?: string | null;
   status: 'ok' | 'error';
+  truncated?: boolean;
+}
+
+export interface PollBuildingPlansResult {
+  records: Record<string, NormalizedRegisterRecord>;
+  truncated: boolean;
 }
 
 export interface SpatialWatchlistDoc {
@@ -415,6 +426,26 @@ function extractFeatureAttrs(feature: Record<string, unknown>): Record<string, u
   return {};
 }
 
+export function normaliseErfNumber(value: string | number | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const raw = String(value).trim();
+  if (raw.length === 0) return null;
+  const match = raw.match(/^(\d+)/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return String(parsed);
+}
+
+export function normaliseSuburbLabel(value: string | null | undefined): string {
+  if (!value) return '';
+  return String(value)
+    .trim()
+    .replace(/\s*\(.*\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+}
+
 export async function pollBuildingPlans(
   aoi: SpatialAoi,
   deps: {
@@ -422,66 +453,151 @@ export async function pollBuildingPlans(
     timeoutMs: number;
     maxRecordCount: number;
     endpoint: string;
+    propertyEndpoint?: string;
+    erfBatchSize?: number;
+    batchConcurrency?: number;
   }
-): Promise<Record<string, NormalizedRegisterRecord>> {
-  const params = new URLSearchParams({
+): Promise<PollBuildingPlansResult> {
+  const stage1Limit = clampRecordCount(deps.maxRecordCount);
+  const stage2Limit = clampRecordCount(deps.maxRecordCount);
+  const propertyEndpoint = deps.propertyEndpoint ?? COCT_MONITORING_ENDPOINTS.property;
+
+  // Stage 1: Resolve local parcels inside AOI from the spatial Property FeatureServer
+  const propertyParams = new URLSearchParams({
     where: '1=1',
-    outFields: [
-      'Case_ID',
-      'ERF_Number',
-      'Suburb',
-      'Case_Type',
-      'Type_of_Work_Description',
-      'Submission_Date',
-      'Approval_Date',
-      'Commencement_Date',
-      'Completion_Date',
-      'Building_Work_Value',
-    ].join(','),
+    outFields: 'PRTY_NMBR,OFC_SBRB_NAME',
     geometryType: 'esriGeometryPolygon',
     spatialRel: 'esriSpatialRelIntersects',
     geometry: aoiToEsriPolygonGeometry(aoi),
     inSR: '4326',
     outSR: '4326',
     returnGeometry: 'true',
-    resultRecordCount: String(clampRecordCount(deps.maxRecordCount)),
-    f: 'json',
+    resultRecordCount: String(stage1Limit),
+    f: 'geojson',
   });
 
-  const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
-  const features = Array.isArray(payload.features) ? payload.features : [];
-  const records: Record<string, NormalizedRegisterRecord> = {};
+  const propertyPayload = await fetchCoctJson(
+    propertyEndpoint,
+    propertyParams,
+    deps.fetchImpl,
+    deps.timeoutMs
+  );
+  const rawPropertyFeatures = Array.isArray(propertyPayload.features)
+    ? propertyPayload.features
+    : [];
 
-  for (const rawFeature of features) {
+  let truncated =
+    rawPropertyFeatures.length >= stage1Limit || propertyPayload.exceededTransferLimit === true;
+
+  const matchedErfSuburbPairs = new Set<string>();
+  const uniqueErfs = new Set<string>();
+
+  for (const rawFeature of rawPropertyFeatures) {
     if (!rawFeature || typeof rawFeature !== 'object') continue;
     const feature = rawFeature as Record<string, unknown>;
-    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
+    // Fail closed: require geometry to exist and intersect the validated AOI
+    if (!feature.geometry || !geometryIntersectsAoi(feature.geometry, aoi)) {
       continue;
     }
     const attrs = extractFeatureAttrs(feature);
-    const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
-    const erfNumber = asNonEmptyString(attrs.ERF_Number) ?? 'Unknown';
-    const suburb = asNonEmptyString(attrs.Suburb) ?? 'Cape Town';
-    const recordKey = caseId ? `bp:${caseId}` : `bp:${erfNumber}:${suburb}`;
-
-    records[recordKey] = {
-      recordKey,
-      erfNumber,
-      allotmentArea: suburb,
-      fields: {
-        caseId: caseId,
-        caseType: asNonEmptyString(attrs.Case_Type),
-        workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
-        submissionDate: formatIsoOrValue(attrs.Submission_Date),
-        approvalDate: formatIsoOrValue(attrs.Approval_Date),
-        commencementDate: formatIsoOrValue(attrs.Commencement_Date),
-        completionDate: formatIsoOrValue(attrs.Completion_Date),
-        buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
-      },
-    };
+    const erfKey = normaliseErfNumber(attrs.PRTY_NMBR as string | number | null | undefined);
+    const suburbKey = normaliseSuburbLabel(asNonEmptyString(attrs.OFC_SBRB_NAME));
+    if (!erfKey || !suburbKey) {
+      continue;
+    }
+    matchedErfSuburbPairs.add(`${erfKey}::${suburbKey}`);
+    uniqueErfs.add(erfKey);
   }
 
-  return records;
+  // Short-circuit stage 2 when stage 1 yields no valid local parcels
+  if (uniqueErfs.size === 0) {
+    return { records: {}, truncated };
+  }
+
+  // Stage 2: Query non-spatial Building_Plan_Approvals table by bounded ERF_Number batches
+  const batchSize = Math.min(
+    Math.max(1, Math.floor(deps.erfBatchSize ?? BUILDING_PLAN_ERF_BATCH_SIZE)),
+    BUILDING_PLAN_ERF_BATCH_SIZE
+  );
+  const concurrency = Math.min(
+    Math.max(1, Math.floor(deps.batchConcurrency ?? BUILDING_PLAN_BATCH_CONCURRENCY)),
+    4
+  );
+
+  const erfList = Array.from(uniqueErfs);
+  const chunks: string[][] = [];
+  for (let i = 0; i < erfList.length; i += batchSize) {
+    chunks.push(erfList.slice(i, i + batchSize));
+  }
+
+  const batchPayloads = await mapWithConcurrency(chunks, concurrency, async (chunk) => {
+    const bpParams = new URLSearchParams({
+      where: `ERF_Number IN (${chunk.map((erf) => Number(erf)).join(',')})`,
+      outFields: [
+        'Case_ID',
+        'ERF_Number',
+        'Suburb',
+        'Case_Type',
+        'Type_of_Work_Description',
+        'Submission_Date',
+        'Approval_Date',
+        'Commencement_Date',
+        'Completion_Date',
+        'Building_Work_Value',
+      ].join(','),
+      returnGeometry: 'false',
+      resultRecordCount: String(stage2Limit),
+      f: 'json',
+    });
+
+    return fetchCoctJson(deps.endpoint, bpParams, deps.fetchImpl, deps.timeoutMs);
+  });
+
+  const records: Record<string, NormalizedRegisterRecord> = {};
+
+  for (const payload of batchPayloads) {
+    const features = Array.isArray(payload.features) ? payload.features : [];
+    if (features.length >= stage2Limit || payload.exceededTransferLimit === true) {
+      truncated = true;
+    }
+
+    for (const rawFeature of features) {
+      if (!rawFeature || typeof rawFeature !== 'object') continue;
+      const feature = rawFeature as Record<string, unknown>;
+      const attrs = extractFeatureAttrs(feature);
+      const erfKey = normaliseErfNumber(attrs.ERF_Number as string | number | null | undefined);
+      const rawSuburb = asNonEmptyString(attrs.Suburb);
+      const suburbKey = normaliseSuburbLabel(rawSuburb);
+      if (!erfKey || !rawSuburb || !suburbKey) {
+        continue;
+      }
+      // Enforce exact (normalisedErf, normalisedSuburb) pair match from stage 1
+      if (!matchedErfSuburbPairs.has(`${erfKey}::${suburbKey}`)) {
+        continue;
+      }
+
+      const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
+      const recordKey = caseId ? `bp:${caseId}` : `bp:${erfKey}:${rawSuburb}`;
+
+      records[recordKey] = {
+        recordKey,
+        erfNumber: erfKey,
+        allotmentArea: rawSuburb,
+        fields: {
+          caseId,
+          caseType: asNonEmptyString(attrs.Case_Type),
+          workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
+          submissionDate: formatIsoOrValue(attrs.Submission_Date),
+          approvalDate: formatIsoOrValue(attrs.Approval_Date),
+          commencementDate: formatIsoOrValue(attrs.Commencement_Date),
+          completionDate: formatIsoOrValue(attrs.Completion_Date),
+          buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
+        },
+      };
+    }
+  }
+
+  return { records, truncated };
 }
 
 export async function pollHpozRegister(
@@ -936,14 +1052,18 @@ export async function runScheduledSpatialMonitoring(
       try {
         let currentRecords: Record<string, NormalizedRegisterRecord> = {};
         let ownerTenantId: string | null = null;
+        let isTruncated = false;
 
         if (register === 'building_plans') {
-          currentRecords = await pollBuildingPlans(aoi, {
+          const bpResult = await pollBuildingPlans(aoi, {
             fetchImpl,
             timeoutMs,
             maxRecordCount,
             endpoint: endpoints.buildingPlans,
+            propertyEndpoint: endpoints.property,
           });
+          currentRecords = bpResult.records;
+          isTruncated = bpResult.truncated;
           ownerTenantId = await resolveOwnerTenantId();
         } else if (register === 'hpoz_gazette') {
           currentRecords = await pollHpozRegister(aoi, {
@@ -1010,6 +1130,7 @@ export async function runScheduledSpatialMonitoring(
           lastSuccessAt: nowIso,
           lastError: null,
           status: 'ok',
+          ...(isTruncated ? { truncated: true } : {}),
         };
         await adapter.saveSnapshot(snapshotId, nextSnapshot);
       } catch (err: unknown) {

@@ -44,6 +44,9 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Tightened matchesAllotmentFilter to reject empty/Unknown suburbs
+ *     when an explicit allotment filter is set, and surfaced building-plan
+ *     truncation metadata on WatchlistCheckResult.
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -162,6 +165,7 @@ export interface WatchlistCheckResult {
   registersChecked: WatchlistRegisterName[];
   createdMatchLogs: number;
   upstreamErrors: string[];
+  truncated?: boolean;
 }
 
 export interface UserMonitorRunRequest {
@@ -211,7 +215,7 @@ function normalizeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function matchesAllotmentFilter(filters: StoredWatchlistFilters, suburb: string): boolean {
+export function matchesAllotmentFilter(filters: StoredWatchlistFilters, suburb: string): boolean {
   const targets: string[] = [];
   if (typeof filters.allotmentArea === 'string' && filters.allotmentArea.trim()) {
     targets.push(filters.allotmentArea.trim().toLowerCase());
@@ -225,7 +229,7 @@ function matchesAllotmentFilter(filters: StoredWatchlistFilters, suburb: string)
   }
   if (targets.length === 0) return true;
   const candidate = suburb.trim().toLowerCase();
-  if (!candidate || candidate === 'unknown') return true;
+  if (!candidate || candidate === 'unknown') return false;
   return targets.some((t) => candidate === t || candidate.includes(t) || t.includes(candidate));
 }
 
@@ -276,6 +280,7 @@ async function detectBuildingPlanChanges(
 ): Promise<{
   changes: DetectedRegisterChange[];
   nextHashes: Record<string, string>;
+  truncated: boolean;
   upstreamError?: string;
 }> {
   const result = await queryBuildingPlanApprovalsInBbox(bbox, {
@@ -288,6 +293,7 @@ async function detectBuildingPlanChanges(
     return {
       changes: [],
       nextHashes: {},
+      truncated: false,
       upstreamError: `building_plans:${result.unavailableReason}`,
     };
   }
@@ -328,7 +334,7 @@ async function detectBuildingPlanChanges(
     }
   }
 
-  return { changes, nextHashes };
+  return { changes, nextHashes, truncated: result.truncated };
 }
 
 async function detectZoningChanges(
@@ -496,6 +502,7 @@ async function evaluateWatchlist(
   const mergedHashes: Record<string, string> = { ...previousHashes };
   const allChanges: DetectedRegisterChange[] = [];
   const upstreamErrors: string[] = [];
+  let truncated = false;
 
   if (registers.includes('building_plans')) {
     const bpRes = await detectBuildingPlanChanges(bbox, watchlist.filters ?? {}, previousHashes, {
@@ -508,6 +515,9 @@ async function evaluateWatchlist(
     } else {
       Object.assign(mergedHashes, bpRes.nextHashes);
       allChanges.push(...bpRes.changes);
+      if (bpRes.truncated) {
+        truncated = true;
+      }
     }
   }
 
@@ -563,6 +573,7 @@ async function evaluateWatchlist(
     registersChecked: registers,
     createdMatchLogs: entries.length,
     upstreamErrors,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 
