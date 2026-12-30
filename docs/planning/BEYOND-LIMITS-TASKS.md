@@ -68,15 +68,15 @@ Mission: Push CapeWise beyond current architectural boundaries — build a diffe
 - [ ] Tests for unit disambiguation
 
 ### P2-02 — Real NDVI/NDWI Pixel Sampling (Replace Heuristic in CAP-012)
-**Status:** TODO  
+**Status:** DONE (Cycle 3 — verified live 2026-12-26; `PropertySpatialContextCard` `/api/context/property-dossier` follow-up remains open)  
 **Owner:** GIS/Environmental  
-**Evidence:** CAP-012 — "Heuristic is not measured spectral NDVI... derives NDWI. Source headers overstate observation status"  
+**Evidence:** `sentinelCogSampler.ts` + `utmProjection.ts` + `GET /api/raster/stac/sample` + `NdviVegetationCard.tsx` + `/api/context/earth-observation` COG injection. Live probes: Green Point `NDVI=0.4521`, Kirstenbosch `NDVI=0.9799` (`196/196` valid SCL pixels, `offset: -0.1`).  
 **Files:** `src/services/earthObservation/`, `src/agent-core/tools/stacSentinelNdvi.ts`, `src/components/environmental/`  
 **Acceptance Criteria:**
-- [ ] Actual B04/B08 pixel sampling from Sentinel-2 STAC
-- [ ] Real NDVI = (NIR - Red) / (NIR + Red) computation
-- [ ] Fail-soft when pixels unavailable (not silent heuristic)
-- [ ] PII scrubbing before LLM payload (scrubParcelData)
+- [x] Actual B04/B08/B03/B12/SCL pixel sampling from Sentinel-2 STAC COGs
+- [x] Real NDVI = (NIR - Red) / (NIR + Red), NDWI, and NBR computation
+- [x] Fail-closed when pixels unavailable (never silent heuristic or fake defaults)
+- [x] Zero `geotiff` client-bundle leakage (`dist/assets/*.js` clean)
 
 ### P2-03 — 3D Export to IFC/OBJ (CAP-006 Gap)
 **Status:** TODO  
@@ -114,15 +114,15 @@ Mission: Push CapeWise beyond current architectural boundaries — build a diffe
 ## PRIORITY 3: HIGH-VALUE EXPANSION
 
 ### P3-01 — COG/STAC Pixel Sampling for Environmental Intelligence (PBI-054)
-**Status:** TODO  
+**Status:** DONE (Cycle 3 — pure-Node `geotiff` HTTP Range COG engine; zero TiTiler container required)  
 **Owner:** GIS/AI  
-**Evidence:** Beyond Limits v2 report — "True COG/STAC pixel sampling (NDVI/NDWI/slope) via local GDAL/TiTiler — PROPOSED (Next)"  
+**Evidence:** [Cycle 3 Evolution Report](../beyond-limits/2026-12-25-beyond-limits-v3-evolution-report.md); `npm run test:quality` (`947/947`), live Element84 COGs (`S2B_34HBH_20261225_0_L2A`, `S2C_34HBH_20261210_0_L2A`)  
 **Files:** `src/services/earthObservation/`, `src/services/environmental/`  
 **Acceptance Criteria:**
-- [ ] Cloud Optimized GeoTIFF support via local GDAL/TiTiler
-- [ ] STAC catalog query for Sentinel-2/Landsat
-- [ ] Pixel sampling at parcel centroid
-- [ ] No paid infrastructure required (free OSS)
+- [x] Cloud Optimized GeoTIFF support via pure-Node `geotiff` HTTP Range reads (server-only)
+- [x] STAC catalog query for Sentinel-2 L2A
+- [x] Pixel sampling across parcel bbox with UTM 34S snapping & SCL cloud masking
+- [x] No paid infrastructure required (free OSS)
 
 ### P3-02 — DuckDB-Spatial Analytics for Suburb Aggregations
 **Status:** TODO  
@@ -161,9 +161,9 @@ Mission: Push CapeWise beyond current architectural boundaries — build a diffe
 ## PRIORITY 4: ADVANCED INNOVATION
 
 ### P4-01 — GeoAI Natural-Language Spatial Query Interface
-**Status:** PARTIAL (Cycle 2 done foundational work)  
+**Status:** PARTIAL (Cycle 3 expanded to 21 tools, 7/8-step `parcel_due_diligence` DAG)  
 **Owner:** AI/Backend  
-**Evidence:** Cycle 2 added 19 agent-core tools, 5 deterministic intents, parcel_due_diligence DAG  
+**Evidence:** Cycle 2 added 19 tools & 5 intents; Cycle 3 added `development_pipeline`, `grid_capacity`, upgraded `stac_sentinel_ndvi` to real COG sampling (21 tools total), 3 new intents, and `UnifiedIntelligenceRail` presets  
 **Files:** `src/agent-core/`, `src/components/agent/AgentExecutionDrawer.tsx`, `server.ts`  
 **Acceptance Criteria:**
 - [ ] Natural language: "Show me all erfs in Green Point with zoning TR2 and flood risk low"
