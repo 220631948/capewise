@@ -8,26 +8,28 @@
  *   useSafeFirestoreListener.
  *
  * RESPONSIBILITIES:
- *   - Build tenant-scoped Firestore queries with optional equality filters
+ *   - Build tenant-scoped Firestore queries with optional equality filters,
+ *     ordering, and page limits
  *   - Format stable listener IDs for FirestoreListenerManager
  *   - Fetch collection documents via withFirestoreRetry and sort by updatedAt desc
  *   - Reset state when unauthenticated and subscribe via useSafeFirestoreListener
  *
  * ARCHITECTURE ROLE:
  *   Shared read/subscription primitive backing workspace collection hooks
- *   (useBookmarks, useSavedMaps, useAnnotations) while leaving CRUD mutations
- *   owned by each domain hook.
+ *   (useBookmarks, useSavedMaps, useAnnotations, useSiteAssemblies) while leaving
+ *   CRUD mutations owned by each domain hook.
  *
  * KEY ELEMENTS:
- *   - TenantCollectionFilter, TenantFilterClause interfaces
+ *   - TenantCollectionFilter, TenantFilterClause, TenantCollectionOrderBy,
+ *     TenantCollectionQueryOptions interfaces
  *   - buildTenantFilterClauses, formatTenantListenerId, buildTenantCollectionQuery
  *   - useTenantFirestoreCollection<T>(options)
  *
  * DEPENDENCIES:
  *   - react (useState, useCallback, useEffect, useMemo)
- *   - firebase/firestore (collection, query, where, getDocs, Firestore, Query)
+ *   - firebase/firestore (collection, query, where, orderBy, limit, getDocs, Firestore, Query)
  *   - @/lib/firebase (db)
- *   - @/contexts/AuthContext (useAuth)
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/hooks/useSafeFirestoreListener (useSafeFirestoreListener)
  *   - @/lib/firestoreRetry (withFirestoreRetry)
  *   - @/lib/firestoreCollectionHelpers (mapAndSortSnapshotDocs)
@@ -35,7 +37,7 @@
  * DATA FLOW:
  *   Input:
  *     collectionName, listenerPrefix, errorFallback, optional equality filters,
- *     authenticated user tenant context
+ *     optional orderBy and limit constraints, authenticated user tenant context
  *   Output:
  *     { items, setItems, isLoading, error, fetchItems }
  *
@@ -45,6 +47,8 @@
  *   - Removed automatic mount-time getDocs fetch in favor of live onSnapshot
  *     initial delivery; added optional enabled flag for write-only callers while
  *     keeping fetchItems exported for explicit retry handlers.
+ *   - Added optional orderBy and limit query options to buildTenantCollectionQuery
+ *     and useTenantFirestoreCollection for bounded paginated listeners.
  *
  * AI AGENT NOTES:
  *   - Every query always includes where('tenantId', '==', tenantId).
@@ -53,7 +57,18 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
-import { collection, query, where, getDocs, type Firestore, type Query, type DocumentData } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  where,
+  orderBy as firestoreOrderBy,
+  limit as firestoreLimit,
+  getDocs,
+  type Firestore,
+  type Query,
+  type DocumentData,
+  type OrderByDirection,
+} from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
@@ -70,11 +85,23 @@ export interface TenantFilterClause {
   value: string;
 }
 
+export interface TenantCollectionOrderBy {
+  field: string;
+  direction?: OrderByDirection;
+}
+
+export interface TenantCollectionQueryOptions {
+  orderBy?: TenantCollectionOrderBy;
+  limit?: number;
+}
+
 export interface UseTenantFirestoreCollectionOptions {
   collectionName: string;
   listenerPrefix: string;
   errorFallback: string;
   filters?: ReadonlyArray<TenantCollectionFilter>;
+  orderBy?: TenantCollectionOrderBy;
+  limit?: number;
   enabled?: boolean;
 }
 
@@ -116,6 +143,7 @@ export function buildTenantCollectionQuery(
   collectionName: string,
   tenantId: string,
   filters: ReadonlyArray<TenantCollectionFilter> = [],
+  queryOptions?: TenantCollectionQueryOptions,
 ): Query<DocumentData> {
   const clauses = buildTenantFilterClauses(tenantId, filters);
   const [tenantClause, ...extraClauses] = clauses;
@@ -125,6 +153,19 @@ export function buildTenantCollectionQuery(
   );
   for (const clause of extraClauses) {
     baseQ = query(baseQ, where(clause.field, '==', clause.value));
+  }
+  if (queryOptions?.orderBy?.field) {
+    baseQ = query(
+      baseQ,
+      firestoreOrderBy(queryOptions.orderBy.field, queryOptions.orderBy.direction ?? 'asc'),
+    );
+  }
+  if (
+    typeof queryOptions?.limit === 'number' &&
+    Number.isFinite(queryOptions.limit) &&
+    queryOptions.limit > 0
+  ) {
+    baseQ = query(baseQ, firestoreLimit(Math.floor(queryOptions.limit)));
   }
   return baseQ;
 }
@@ -145,7 +186,15 @@ function getErrorMessage(err: unknown, fallback: string): string {
 export function useTenantFirestoreCollection<T extends { id: string; updatedAt?: unknown }>(
   options: UseTenantFirestoreCollectionOptions,
 ): UseTenantFirestoreCollectionResult<T> {
-  const { collectionName, listenerPrefix, errorFallback, filters, enabled = true } = options;
+  const {
+    collectionName,
+    listenerPrefix,
+    errorFallback,
+    filters,
+    orderBy,
+    limit,
+    enabled = true,
+  } = options;
   const { user = null } = useOptionalAuth() ?? {};
   const [items, setItems] = useState<T[]>([]);
   const [isLoading, setIsLoading] = useState(() => Boolean(user && enabled));
@@ -159,12 +208,37 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     [serializedFilters],
   );
 
+  const orderByField = orderBy?.field;
+  const orderByDirection = orderBy?.direction;
+  const normalizedLimit =
+    typeof limit === 'number' && Number.isFinite(limit) && limit > 0
+      ? Math.floor(limit)
+      : undefined;
+
+  const stableQueryOptions = useMemo<TenantCollectionQueryOptions | undefined>(() => {
+    if (!orderByField && normalizedLimit === undefined) {
+      return undefined;
+    }
+    return {
+      ...(orderByField
+        ? { orderBy: { field: orderByField, direction: orderByDirection } }
+        : {}),
+      ...(normalizedLimit !== undefined ? { limit: normalizedLimit } : {}),
+    };
+  }, [orderByField, orderByDirection, normalizedLimit]);
+
   const fetchItems = useCallback(async () => {
     if (!user || !tenantId) return;
     setIsLoading(true);
     setError(null);
     try {
-      const baseQ = buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters);
+      const baseQ = buildTenantCollectionQuery(
+        db,
+        collectionName,
+        tenantId,
+        stableFilters,
+        stableQueryOptions,
+      );
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
       setItems(mapAndSortSnapshotDocs<T>(snap));
     } catch (err: unknown) {
@@ -172,7 +246,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     } finally {
       setIsLoading(false);
     }
-  }, [user, tenantId, collectionName, stableFilters, errorFallback]);
+  }, [user, tenantId, collectionName, stableFilters, stableQueryOptions, errorFallback]);
 
   useEffect(() => {
     if (!user || !enabled) {
@@ -186,8 +260,11 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
   }, [user, enabled, tenantId, collectionName, serializedFilters]);
 
   const q = useMemo(
-    () => (enabled && user && tenantId ? buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters) : null),
-    [enabled, user, tenantId, collectionName, stableFilters],
+    () =>
+      enabled && user && tenantId
+        ? buildTenantCollectionQuery(db, collectionName, tenantId, stableFilters, stableQueryOptions)
+        : null,
+    [enabled, user, tenantId, collectionName, stableFilters, stableQueryOptions],
   );
 
   const scopeSegments = useMemo(
@@ -198,8 +275,16 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
   const listenerId = enabled ? formatTenantListenerId(listenerPrefix, tenantId, scopeSegments) : '';
 
   const listenerDeps = useMemo(
-    () => [enabled, user?.uid, user?.tenantId, ...scopeSegments],
-    [enabled, user?.uid, user?.tenantId, scopeSegments],
+    () => [
+      enabled,
+      user?.uid,
+      user?.tenantId,
+      ...scopeSegments,
+      orderByField ?? '',
+      orderByDirection ?? '',
+      normalizedLimit ?? '',
+    ],
+    [enabled, user?.uid, user?.tenantId, scopeSegments, orderByField, orderByDirection, normalizedLimit],
   );
 
   useSafeFirestoreListener(

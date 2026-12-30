@@ -53,6 +53,9 @@
  *     for 2+ parcels, added non-contiguous warning banner, interactive Development
  *     Proforma section, tenant-scoped Firestore scenario save/load/update/delete,
  *     and proforma/blended-baseline CSV & PDF export payloads.
+ *   - 2026-12-30: Switched saved scenarios list to lightweight summaries from
+ *     useSiteAssemblies, deferring parcel geometry hydration until Open and
+ *     adding a load-more control when additional saved scenarios exist.
  *   - Strictly adheres to Tailwind 4 primary-*, surface-50..900, state-*, and
  *     focus-ring token contracts.
  *
@@ -97,7 +100,7 @@ import type {
   AssembledParcel,
   BulkScenario,
   DevelopmentProformaInputs,
-  SiteAssemblyProject,
+  SiteAssemblySummary,
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
@@ -175,7 +178,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   const { user = null } = useOptionalAuth() ?? {};
   const {
-    assemblies: savedScenarios,
+    assemblySummaries: savedScenarios,
+    hydrateAssembly,
+    hasMore: hasMoreScenarios,
+    isLoadingMore: isLoadingMoreScenarios,
+    loadMoreAssemblies,
     isLoading: isLoadingScenarios,
     error: scenariosError,
     createAssembly,
@@ -357,8 +364,18 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     }
   };
 
-  // Load a saved scenario and restore parcels, overrides, proforma, and AI report
-  const handleLoadScenario = (scenario: SiteAssemblyProject) => {
+  // Load a saved scenario on demand and restore parcels, overrides, proforma, and AI report
+  const handleLoadScenario = (summary: SiteAssemblySummary) => {
+    const scenario = hydrateAssembly(summary.id);
+    if (!scenario) {
+      toast({
+        title: 'Unable to Load Scenario',
+        description: `Could not locate saved data for "${summary.title}".`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
     if (onLoadParcels && scenario.parcels.length > 0) {
       onLoadParcels(scenario.parcels);
     }
@@ -397,7 +414,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     });
   };
 
-  const handleDeleteScenario = async (scenario: SiteAssemblyProject) => {
+  const handleDeleteScenario = async (scenario: SiteAssemblySummary) => {
     if (!user) return;
     setDeletingScenarioId(scenario.id);
     try {
@@ -560,7 +577,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   {scenario.title}
                 </p>
                 <p className="text-[10px] text-surface-500 truncate">
-                  {scenario.parcels.length} erven • {Math.round(scenario.combinedAreaSqm).toLocaleString()} m² •{' '}
+                  {scenario.parcelCount} erven • {Math.round(scenario.combinedAreaSqm).toLocaleString()} m² •{' '}
                   {scenario.asIsScenario.zoningCode} → {scenario.proposedScenario.zoningCode}
                 </p>
               </div>
@@ -588,6 +605,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             </div>
           );
         })}
+        {hasMoreScenarios && (
+          <button
+            type="button"
+            onClick={loadMoreAssemblies}
+            disabled={isLoadingMoreScenarios}
+            className="w-full min-h-8 px-3 py-1.5 rounded-lg border border-surface-200 bg-surface-100 hover:bg-surface-200 text-[11px] font-semibold text-surface-700 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            {isLoadingMoreScenarios ? 'Loading older scenarios…' : 'Load older scenarios'}
+          </button>
+        )}
       </div>
     );
   };

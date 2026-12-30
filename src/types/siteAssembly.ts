@@ -176,6 +176,16 @@ export interface SiteAssemblyProject {
   createdByUid: string;
 }
 
+export interface SiteAssemblySummary {
+  id: string;
+  title: string;
+  parcelCount: number;
+  combinedAreaSqm: number;
+  asIsScenario: Pick<BulkScenario, 'zoningCode'>;
+  proposedScenario: Pick<BulkScenario, 'zoningCode'>;
+  updatedAt: unknown;
+}
+
 // ---------------------------------------------------------------------------
 // PBI-030 — Multi-Parcel Cadastral Union & Contiguity Evaluation (QDR-111..119)
 // Contracts for `src/services/permitwise/CadastralAssemblyService.ts` and

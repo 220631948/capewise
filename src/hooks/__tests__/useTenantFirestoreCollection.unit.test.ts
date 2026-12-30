@@ -36,6 +36,16 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  collection,
+  limit,
+  orderBy,
+  query,
+  queryEqual,
+  where,
+} from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import {
+  buildTenantCollectionQuery,
   buildTenantFilterClauses,
   formatTenantListenerId,
 } from '../useTenantFirestoreCollection';
@@ -140,5 +150,73 @@ describe('formatTenantListenerId', () => {
       formatTenantListenerId('annotations', 'tenant-3', ['proj-1', 'target-9']),
       'annotations-tenant-3-proj-1-target-9',
     );
+  });
+});
+
+describe('buildTenantCollectionQuery', () => {
+  test('omits orderBy and limit when queryOptions are omitted', () => {
+    const actual = buildTenantCollectionQuery(db, 'bookmarks', 'tenant-alpha');
+    const expected = query(
+      collection(db, 'bookmarks'),
+      where('tenantId', '==', 'tenant-alpha'),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
+
+  test('applies orderBy and limit when provided alongside optional filters', () => {
+    const unsetProjectId: string | undefined = undefined;
+    const tenantOnlyActual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [{ field: 'projectId', value: unsetProjectId }],
+      { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
+    );
+    const tenantOnlyExpected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      orderBy('updatedAt', 'desc'),
+      limit(25),
+    );
+    assert.equal(queryEqual(tenantOnlyActual, tenantOnlyExpected), true);
+
+    const projectScopedActual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [{ field: 'projectId', value: 'proj-42' }],
+      { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
+    );
+    const projectScopedExpected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      where('projectId', '==', 'proj-42'),
+      orderBy('updatedAt', 'desc'),
+      limit(25),
+    );
+    assert.equal(queryEqual(projectScopedActual, projectScopedExpected), true);
+  });
+
+  test('ignores non-positive or non-finite limit values', () => {
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      orderBy('updatedAt', 'desc'),
+    );
+    const zeroLimit = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha', [], {
+      orderBy: { field: 'updatedAt', direction: 'desc' },
+      limit: 0,
+    });
+    const negativeLimit = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha', [], {
+      orderBy: { field: 'updatedAt', direction: 'desc' },
+      limit: -10,
+    });
+    const nanLimit = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha', [], {
+      orderBy: { field: 'updatedAt', direction: 'desc' },
+      limit: Number.NaN,
+    });
+    assert.equal(queryEqual(zeroLimit, expected), true);
+    assert.equal(queryEqual(negativeLimit, expected), true);
+    assert.equal(queryEqual(nanLimit, expected), true);
   });
 });
