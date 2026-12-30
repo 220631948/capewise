@@ -135,6 +135,22 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
   'INVALID_BUYER_EMAIL',
 ]);
 
+export function buildPilotFallbackHref(erfNumber: string, suburb?: string): string {
+  const params = new URLSearchParams({
+    intent: 'single_dossier',
+  });
+  const trimmedErf = erfNumber.trim();
+  if (trimmedErf) {
+    params.set('erf', trimmedErf);
+  }
+  const trimmedSuburb = suburb?.trim() ?? '';
+  if (trimmedSuburb) {
+    params.set('suburb', trimmedSuburb);
+  }
+  params.set('source', 'commercial_checkout');
+  return `/pilot?${params.toString()}`;
+}
+
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
   if (profile === 'TIER_2_FEASIBILITY') {
@@ -177,6 +193,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
+  const alertRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error && alertRef.current && typeof alertRef.current.scrollIntoView === 'function') {
+      alertRef.current.scrollIntoView({ block: 'nearest' });
+    }
+  }, [error]);
 
   useEffect(() => {
     setErfNumber(initialErfNumber);
@@ -247,7 +270,21 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.error || `Checkout failed: ${response.status}`);
+          const errorCode =
+            typeof errorData.code === 'string' && errorData.code.trim().length > 0
+              ? errorData.code.trim()
+              : 'CHECKOUT_FAILED';
+          const isPspNotConfigured = errorCode === 'PSP_NOT_CONFIGURED';
+          setState('error');
+          setError({
+            message: isPspNotConfigured
+              ? 'Online checkout is not active yet. Request this dossier and we will confirm your request by email before any payment is arranged.'
+              : errorData.error || `Checkout failed: ${response.status}`,
+            code: errorCode,
+            retryable: !isPspNotConfigured,
+          });
+          setIsLoading(false);
+          return;
         }
 
         const data = await response.json();
@@ -432,8 +469,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   const selectedTier = DOSSIER_TIERS[selectedProfile];
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
+  const isPspNotConfigured = error?.code === 'PSP_NOT_CONFIGURED';
+  const pilotFallbackHref = buildPilotFallbackHref(erfNumber, selectedSuburb);
   const showTryAgainButton =
     Boolean(error?.retryable) &&
+    !isPspNotConfigured &&
     Boolean(error && !INPUT_EDITABLE_ERROR_CODES.has(error.code));
   const showCheckoutForm =
     !entitlement &&
@@ -472,14 +512,37 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Error alert (rendered for any non-null error, including inline validation) */}
           {error && (
             <div
-              className="rounded-lg bg-state-error/10 border border-state-error/30 p-4"
+              ref={alertRef}
+              className={`rounded-lg p-4 border ${
+                isPspNotConfigured
+                  ? 'bg-state-warning-bg border-state-warning-border'
+                  : 'bg-state-error/10 border-state-error/30'
+              }`}
               role="alert"
             >
               <div className="flex items-start space-x-3">
-                <AlertCircle className="w-5 h-5 text-state-error shrink-0" />
+                <AlertCircle
+                  className={`w-5 h-5 shrink-0 ${
+                    isPspNotConfigured ? 'text-state-warning' : 'text-state-error'
+                  }`}
+                />
                 <div>
-                  <h3 className="text-sm font-semibold text-state-error">{error.message}</h3>
-                  {error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
+                  <h3
+                    className={`text-sm font-semibold ${
+                      isPspNotConfigured ? 'text-state-warning' : 'text-state-error'
+                    }`}
+                  >
+                    {error.message}
+                  </h3>
+                  {isPspNotConfigured ? (
+                    <a
+                      href={pilotFallbackHref}
+                      data-testid="checkout-psp-pilot-link"
+                      className="inline-flex items-center justify-center min-h-[44px] mt-3 px-4 rounded-lg bg-primary-600 hover:bg-primary-700 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Request dossier on pilot form
+                    </a>
+                  ) : error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
                     <a
                       href={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
                       className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-border-control bg-muted text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
