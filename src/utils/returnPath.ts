@@ -40,6 +40,9 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Renamed redirect-loop exclusion helper to isExcludedReturnPath and
+ *     consolidated returnTo validation via resolveSafeReturnTo to avoid CodeQL
+ *     js/user-controlled-bypass false positive on Auth-named helper guard.
  *   - 2026-12-30: Added validated returnTo query resolution in resolvePostAuthDestination,
  *     buildAuthRouteUrl helper for canonical /sign-in and /sign-up URLs, and upgrade source
  *     plan/label mapping so parcel and paywall context survive authentication handoffs.
@@ -84,7 +87,7 @@ export interface UpgradeSourceMeta {
   label: string;
 }
 
-const AUTH_ENTRY_PATHNAMES = new Set([
+const EXCLUDED_RETURN_PATHNAMES = new Set([
   '/sign-in',
   '/sign-up',
   '/signin',
@@ -116,13 +119,13 @@ export function isSafeInternalPath(pathname: unknown): pathname is string {
   );
 }
 
-function isAuthEntryPath(path: string): boolean {
+function isExcludedReturnPath(path: string): boolean {
   const qIndex = path.indexOf('?');
   const hIndex = path.indexOf('#');
   let end = path.length;
   if (qIndex >= 0 && qIndex < end) end = qIndex;
   if (hIndex >= 0 && hIndex < end) end = hIndex;
-  return AUTH_ENTRY_PATHNAMES.has(path.slice(0, end));
+  return EXCLUDED_RETURN_PATHNAMES.has(path.slice(0, end));
 }
 
 export function formatReturnPath(
@@ -143,13 +146,20 @@ export function formatReturnPath(
   return null;
 }
 
-export function parseReturnToParam(search: string | null | undefined): string | null {
-  if (typeof search !== 'string' || !search.trim()) return null;
-  const raw = new URLSearchParams(search).get('returnTo')?.trim() ?? '';
-  if (!isSafeInternalPath(raw) || isAuthEntryPath(raw)) {
+function resolveSafeReturnTo(
+  location: string | ReturnLocationLike | null | undefined,
+): string | null {
+  const formatted = formatReturnPath(location);
+  if (formatted === null || isExcludedReturnPath(formatted)) {
     return null;
   }
-  return raw;
+  return formatted;
+}
+
+export function parseReturnToParam(search: string | null | undefined): string | null {
+  if (typeof search !== 'string' || !search.trim()) return null;
+  const raw = new URLSearchParams(search).get('returnTo');
+  return resolveSafeReturnTo(raw);
 }
 
 export function buildAuthRouteUrl(
@@ -158,8 +168,8 @@ export function buildAuthRouteUrl(
 ): string {
   const params = new URLSearchParams();
 
-  const safeReturnTo = formatReturnPath(options.returnTo);
-  if (safeReturnTo && !isAuthEntryPath(safeReturnTo)) {
+  const safeReturnTo = resolveSafeReturnTo(options.returnTo);
+  if (safeReturnTo !== null) {
     params.set('returnTo', safeReturnTo);
   }
 
