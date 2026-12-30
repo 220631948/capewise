@@ -132,6 +132,9 @@ jobs:
       - name: Verify lazy chunk boundaries
         run: npm run qa:lazy-chunks
 
+      - name: Verify MapLibre worker parity
+        run: npm run qa:maplibre-worker
+
   tests:
     name: Tests (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
