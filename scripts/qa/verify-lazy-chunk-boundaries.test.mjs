@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   extractStaticImports,
+  isEsModuleWorkerChunk,
   isStubReexportChunk,
   verifyDistAssets,
 } from './verify-lazy-chunk-boundaries.mjs';
@@ -95,6 +96,14 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function AnnotationCard(){return r("div",null,"card")}',
     'RatesCalculatorPage-RCP1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function RatesCalculatorPage(){return r("div",null,"rates")}',
+    'SelectionWorkbench-SW1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function SelectionWorkbench(){const fb=()=>import("./locationQueryService-LQ1.js");return r("div",null,fb)}',
+    'locationQueryService-LQ1.js':
+      'import{point as p}from"./vendor-turf-T1.js";export const evaluateIndexedLocationQuery=()=>p([18,-33]);',
+    'locationQueryWorker-W1.js':
+      'const loadBuf=()=>import("./esm-buf1.js");const loadDiff=()=>import("./esm-diff1.js");self.onmessage=()=>[loadBuf,loadDiff];',
+    'esm-buf1.js': 'export default function BufferOp(){return null;}',
+    'esm-diff1.js': 'export default function SweepEvent(){return null;}',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
     'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
@@ -295,5 +304,62 @@ describe('verify-lazy-chunk-boundaries', () => {
         `Expected ${target.label} SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
       );
     }
+  });
+
+  test('isEsModuleWorkerChunk distinguishes ES module workers from IIFE workers', () => {
+    assert.strictEqual(
+      isEsModuleWorkerChunk('const load=()=>import("./lazy-1.js");self.onmessage=()=>load();'),
+      true,
+    );
+    assert.strictEqual(
+      isEsModuleWorkerChunk('(function(){"use strict";self.onmessage=()=>{}})();'),
+      false,
+    );
+    assert.strictEqual(
+      isEsModuleWorkerChunk('!function(){self.onmessage=()=>{}}();'),
+      false,
+    );
+  });
+
+  test('verifyDistAssets fails when SelectionWorkbench directly statically imports vendor-turf or locationQueryService', () => {
+    const assets = makeCleanAssets();
+    assets['SelectionWorkbench-SW1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";import{evaluateIndexedLocationQuery as e}from"./locationQueryService-LQ1.js";export function SelectionWorkbench(){return [p,e]}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('SelectionWorkbench-SW1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected SelectionWorkbench vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('SelectionWorkbench-SW1.js') && v.includes('locationQueryService-LQ1.js'),
+      ),
+      `Expected SelectionWorkbench locationQueryService leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when locationQueryWorker is an IIFE or eagerly bundles BufferOp or SweepEvent', () => {
+    const iifeAssets = makeCleanAssets();
+    iifeAssets['locationQueryWorker-W1.js'] =
+      '(function(){function BufferOp(){}function SweepEvent(){}self.onmessage=()=>[BufferOp,SweepEvent]})();';
+
+    const result = withTempAssets(iifeAssets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('locationQueryWorker-W1.js') && v.includes('ES module')),
+      `Expected ES module violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some((v) => v.includes('locationQueryWorker-W1.js') && v.includes('BufferOp')),
+      `Expected BufferOp violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some((v) => v.includes('locationQueryWorker-W1.js') && v.includes('SweepEvent')),
+      `Expected SweepEvent violation, got: ${result.violations.join('\n')}`,
+    );
   });
 });

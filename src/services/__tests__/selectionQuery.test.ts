@@ -910,11 +910,11 @@ describe('locationQueryWorker indexed evaluator & client', () => {
     },
   ];
 
-  it('matches synchronous selectByLocation exactly across all seven spatial relations', () => {
+  it('matches synchronous selectByLocation exactly across all seven spatial relations', async () => {
     const handler = createLocationQueryWorkerHandler();
     const responses: OutgoingLocationWorkerMessage[] = [];
 
-    handler.handleMessage(
+    await handler.handleMessage(
       {
         type: 'SET_SNAPSHOT',
         snapshotId: 1,
@@ -934,7 +934,7 @@ describe('locationQueryWorker indexed evaluator & client', () => {
       });
 
       const queryResponses: OutgoingLocationWorkerMessage[] = [];
-      handler.handleMessage(
+      await handler.handleMessage(
         {
           type: 'QUERY',
           requestId: requestId++,
@@ -969,9 +969,9 @@ describe('locationQueryWorker indexed evaluator & client', () => {
     assert.equal(handler.getIndexBuildCount(), 1);
   });
 
-  it('matches multi-source deduplication, exclusion, buffering, and EPSG:4326 error rules', () => {
+  it('matches multi-source deduplication, exclusion, buffering, and EPSG:4326 error rules', async () => {
     const handler = createLocationQueryWorkerHandler();
-    handler.handleMessage(
+    await handler.handleMessage(
       {
         type: 'SET_SNAPSHOT',
         snapshotId: 10,
@@ -994,7 +994,7 @@ describe('locationQueryWorker indexed evaluator & client', () => {
     }
 
     const out: OutgoingLocationWorkerMessage[] = [];
-    handler.handleMessage(
+    await handler.handleMessage(
       {
         type: 'QUERY',
         requestId: 99,
@@ -1020,7 +1020,7 @@ describe('locationQueryWorker indexed evaluator & client', () => {
       relation: 'intersects',
     });
     const invalidOut: OutgoingLocationWorkerMessage[] = [];
-    handler.handleMessage(
+    await handler.handleMessage(
       {
         type: 'QUERY',
         requestId: 100,
@@ -1035,8 +1035,228 @@ describe('locationQueryWorker indexed evaluator & client', () => {
     assert.equal(invalidWorker.error, invalidSync.error);
   });
 
-  it('supports synchronous fallback when Worker is unavailable and wires mock WorkerLike cleanly', async () => {
-    // 1. Synchronous fallback (workerFactory returns null)
+  it('dynamically loads heavy Turf engines only when required and caches them', async () => {
+    const loads = { buffer: 0, difference: 0, intersect: 0 };
+    let bufferCache: Promise<typeof import('@turf/buffer').default> | null = null;
+    let diffCache: Promise<typeof import('@turf/difference').default> | null = null;
+    let interCache: Promise<typeof import('@turf/intersect').default> | null = null;
+
+    const handler = createLocationQueryWorkerHandler({
+      engineLoader: {
+        loadBuffer: () => {
+          if (!bufferCache) {
+            loads.buffer += 1;
+            bufferCache = import('@turf/buffer').then((m) => m.default);
+          }
+          return bufferCache;
+        },
+        loadDifference: () => {
+          if (!diffCache) {
+            loads.difference += 1;
+            diffCache = import('@turf/difference').then((m) => m.default);
+          }
+          return diffCache;
+        },
+        loadIntersect: () => {
+          if (!interCache) {
+            loads.intersect += 1;
+            interCache = import('@turf/intersect').then((m) => m.default);
+          }
+          return interCache;
+        },
+      },
+    });
+
+    await handler.handleMessage(
+      {
+        type: 'SET_SNAPSHOT',
+        snapshotId: 1,
+        geometries: mixedTargets.map((f) => f.geometry),
+      },
+      () => {}
+    );
+
+    // 1. Default intersects + withinDistance + crosses must NOT load any heavy Turf engine
+    for (const [reqId, relation, distanceMeters] of [
+      [1, 'intersects', 0],
+      [2, 'withinDistance', 2500],
+      [3, 'crosses', 0],
+    ] as const) {
+      const replies: OutgoingLocationWorkerMessage[] = [];
+      await handler.handleMessage(
+        {
+          type: 'QUERY',
+          requestId: reqId,
+          snapshotId: 1,
+          sources: [queryPolygon.geometry],
+          relation,
+          distanceMeters,
+        },
+        (msg) => replies.push(msg)
+      );
+      assert.equal((replies[0] as QueryResultMessage).error, undefined);
+    }
+    assert.deepEqual(loads, { buffer: 0, difference: 0, intersect: 0 });
+
+    // 2. Polygon within + contains load difference once and never load buffer/intersect
+    for (const [reqId, relation] of [
+      [4, 'within'],
+      [5, 'contains'],
+    ] as const) {
+      const replies: OutgoingLocationWorkerMessage[] = [];
+      await handler.handleMessage(
+        {
+          type: 'QUERY',
+          requestId: reqId,
+          snapshotId: 1,
+          sources: [queryPolygon.geometry],
+          relation,
+        },
+        (msg) => replies.push(msg)
+      );
+      assert.equal((replies[0] as QueryResultMessage).error, undefined);
+    }
+    assert.deepEqual(loads, { buffer: 0, difference: 1, intersect: 0 });
+
+    // 3. Polygon touches + overlaps load intersect once (and reuse cached difference)
+    for (const [reqId, relation] of [
+      [6, 'touches'],
+      [7, 'overlaps'],
+    ] as const) {
+      const replies: OutgoingLocationWorkerMessage[] = [];
+      await handler.handleMessage(
+        {
+          type: 'QUERY',
+          requestId: reqId,
+          snapshotId: 1,
+          sources: [queryPolygon.geometry],
+          relation,
+        },
+        (msg) => replies.push(msg)
+      );
+      assert.equal((replies[0] as QueryResultMessage).error, undefined);
+    }
+    assert.deepEqual(loads, { buffer: 0, difference: 1, intersect: 1 });
+
+    // 4. Buffered query loads buffer once and matches synchronous selectByLocation
+    const bufferedReplies: OutgoingLocationWorkerMessage[] = [];
+    await handler.handleMessage(
+      {
+        type: 'QUERY',
+        requestId: 8,
+        snapshotId: 1,
+        sources: [queryPolygon.geometry],
+        relation: 'within',
+        bufferMeters: 250,
+      },
+      (msg) => bufferedReplies.push(msg)
+    );
+    assert.deepEqual(loads, { buffer: 1, difference: 1, intersect: 1 });
+    const syncBuffered = selectByLocation(mixedTargets, {
+      geometry: queryPolygon.geometry,
+      relation: 'within',
+      bufferMeters: 250,
+    });
+    assert.deepEqual(
+      (bufferedReplies[0] as QueryResultMessage).matchedIndices.map(
+        (i) => (mixedTargets[i].properties as Props).ERF_NO
+      ),
+      syncBuffered.features.map((f) => (f.properties as Props).ERF_NO)
+    );
+  });
+
+  it('preserves strict arrival order when SET_SNAPSHOT and QUERY arrive during a pending dynamic import', async () => {
+    let releaseDiff!: () => void;
+    const diffGate = new Promise<void>((resolve) => {
+      releaseDiff = resolve;
+    });
+
+    const handler = createLocationQueryWorkerHandler({
+      engineLoader: {
+        loadBuffer: () => import('@turf/buffer').then((m) => m.default),
+        loadIntersect: () => import('@turf/intersect').then((m) => m.default),
+        loadDifference: async () => {
+          await diffGate;
+          return (await import('@turf/difference')).default;
+        },
+      },
+    });
+
+    const events: OutgoingLocationWorkerMessage[] = [];
+    const post = (msg: OutgoingLocationWorkerMessage) => {
+      events.push(msg);
+    };
+
+    const p1 = handler.handleMessage(
+      {
+        type: 'SET_SNAPSHOT',
+        snapshotId: 1,
+        geometries: mixedTargets.map((f) => f.geometry),
+      },
+      post
+    );
+    const p2 = handler.handleMessage(
+      {
+        type: 'QUERY',
+        requestId: 1,
+        snapshotId: 1,
+        sources: [queryPolygon.geometry],
+        relation: 'within',
+      },
+      post
+    );
+    // Arrive while QUERY #1 is blocked awaiting @turf/difference
+    const p3 = handler.handleMessage(
+      {
+        type: 'SET_SNAPSHOT',
+        snapshotId: 2,
+        geometries: [pointFeature(18.43, -33.93, { ERF_NO: 'snap2-pt' }).geometry],
+      },
+      post
+    );
+    const p4 = handler.handleMessage(
+      {
+        type: 'QUERY',
+        requestId: 2,
+        snapshotId: 2,
+        sources: [queryPolygon.geometry],
+        relation: 'intersects',
+      },
+      post
+    );
+
+    releaseDiff();
+    await Promise.all([p1, p2, p3, p4]);
+
+    assert.equal(events.length, 4);
+    assert.equal(events[0].type, 'SNAPSHOT_READY');
+    assert.equal((events[0] as { snapshotId: number }).snapshotId, 1);
+
+    const q1 = events[1] as QueryResultMessage;
+    assert.equal(q1.type, 'QUERY_RESULT');
+    assert.equal(q1.requestId, 1);
+    assert.equal(q1.snapshotId, 1);
+    assert.equal(q1.error, undefined);
+    assert.equal(q1.totalCount, mixedTargets.length);
+    assert.deepEqual(
+      q1.matchedIndices.map((idx) => (mixedTargets[idx].properties as Props).ERF_NO),
+      ['pt-inside', 'poly-nested', 'line-inside']
+    );
+
+    assert.equal(events[2].type, 'SNAPSHOT_READY');
+    assert.equal((events[2] as { snapshotId: number }).snapshotId, 2);
+
+    const q2 = events[3] as QueryResultMessage;
+    assert.equal(q2.type, 'QUERY_RESULT');
+    assert.equal(q2.requestId, 2);
+    assert.equal(q2.snapshotId, 2);
+    assert.equal(q2.error, undefined);
+    assert.equal(q2.totalCount, 1);
+    assert.deepEqual(q2.matchedIndices, [0]);
+  });
+
+  it('supports dynamic non-Worker fallback when Worker is unavailable and wires mock WorkerLike cleanly', async () => {
+    // 1. Dynamic non-Worker fallback (workerFactory returns null)
     const fallbackClient = new LocationQueryWorkerClient({ workerFactory: () => null });
     const snapId = fallbackClient.setSnapshot(mixedTargets);
     const fallbackResult = await fallbackClient.query({
@@ -1058,7 +1278,7 @@ describe('locationQueryWorker indexed evaluator & client', () => {
       onmessage: null,
       onerror: null,
       postMessage: (msg: IncomingLocationWorkerMessage) => {
-        handler.handleMessage(msg, (reply) => {
+        void handler.handleMessage(msg, (reply) => {
           queueMicrotask(() => {
             mockWorker.onmessage?.({ data: reply } as MessageEvent<OutgoingLocationWorkerMessage>);
           });

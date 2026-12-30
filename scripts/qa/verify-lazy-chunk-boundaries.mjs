@@ -28,6 +28,10 @@
  *   - Verify Landing, CustomerSolutionsSection, and ParcelSchematicPreview do
  *     not statically import (directly or transitively) vendor-turf or
  *     SpatialComputationService
+ *   - Verify SelectionWorkbench does not directly statically import
+ *     vendor-turf or locationQueryService
+ *   - Verify locationQueryWorker is emitted as an ES module with dynamic
+ *     import() chunks and without eager BufferOp or SweepEvent symbols
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -116,7 +120,39 @@ export const FORBIDDEN_STATIC_IMPORTS = [
     sourcePrefix: 'ParcelSchematicPreview',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
   },
+  {
+    sourcePrefix: 'SelectionWorkbench',
+    forbiddenPrefixes: ['vendor-turf', 'locationQueryService'],
+    directOnly: true,
+  },
 ];
+
+export const WORKER_ES_LAZY_BOUNDARIES = [
+  {
+    workerPrefix: 'locationQueryWorker',
+    forbiddenSymbolPatterns: [
+      { label: 'BufferOp', pattern: /\bBufferOp\b/ },
+      { label: 'SweepEvent', pattern: /\b(?:SweepEvent|getSweepEvents)\b/ },
+    ],
+  },
+];
+
+/**
+ * Detect whether a built worker chunk is emitted as an ES module capable of
+ * dynamic `import()` chunk splitting (not a monolithic IIFE).
+ */
+export function isEsModuleWorkerChunk(code) {
+  const trimmed = code.replace(/^\s*(?:\/\*[\s\S]*?\*\/\s*)*/, '');
+  const isIifeWrapped = /^(?:!|\()?\s*(?:function\s*\([^)]*\)\s*\{|\([^)]*\)\s*=>\s*\{)/.test(
+    trimmed,
+  );
+  if (isIifeWrapped) return false;
+  const hasEsSyntax =
+    extractStaticImports(code).length > 0 ||
+    /\bimport\s*\(\s*["']\.\/[^"']+\.js["']\s*\)/.test(code) ||
+    /\bexport\s*(?:\{|default\b|const\b|let\b|var\b|function\b|class\b|\*)/.test(code);
+  return hasEsSyntax;
+}
 
 /**
  * Extract all static ES module import targets (`./foo.js`) from a built JS chunk.
@@ -261,7 +297,9 @@ export function verifyDistAssets(assetsDir) {
       continue;
     }
 
-    const reachable = collectTransitiveStaticImports(sourceFile, importGraph);
+    const reachable = rule.directOnly
+      ? new Map((importGraph.get(sourceFile) ?? []).map((dep) => [dep, [sourceFile, dep]]))
+      : collectTransitiveStaticImports(sourceFile, importGraph);
 
     for (const forbiddenPrefix of rule.forbiddenPrefixes) {
       const escaped = forbiddenPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -276,6 +314,36 @@ export function verifyDistAssets(assetsDir) {
         }
       } else {
         summary.push(`OK boundary: ${sourceFile} excludes ${forbiddenPrefix}`);
+      }
+    }
+  }
+
+  // 3. Verify ES module worker boundaries (no IIFE wrapper, no eager heavy engine symbols)
+  for (const rule of WORKER_ES_LAZY_BOUNDARIES) {
+    const workerFile = findChunkByPrefix(files, rule.workerPrefix);
+    if (!workerFile) {
+      violations.push(
+        `Missing worker chunk "${rule.workerPrefix}" in ${assetsDir} (expected ${rule.workerPrefix}-*.js).`,
+      );
+      continue;
+    }
+
+    const workerCode = codeByFile.get(workerFile) ?? '';
+    if (!isEsModuleWorkerChunk(workerCode)) {
+      violations.push(
+        `Worker chunk "${workerFile}" is not an ES module with dynamic chunk splitting (expected worker.format: "es").`,
+      );
+    }
+
+    const eagerFiles = [workerFile, ...collectTransitiveStaticImports(workerFile, importGraph).keys()];
+    for (const { label, pattern } of rule.forbiddenSymbolPatterns) {
+      const matchedFile = eagerFiles.find((file) => pattern.test(codeByFile.get(file) ?? ''));
+      if (matchedFile) {
+        violations.push(
+          `Eager heavy symbol leak: worker "${workerFile}" eagerly bundles "${label}" in "${matchedFile}".`,
+        );
+      } else {
+        summary.push(`OK worker boundary: ${workerFile} excludes eager ${label}`);
       }
     }
   }

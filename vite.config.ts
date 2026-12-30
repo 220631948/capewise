@@ -90,6 +90,10 @@
  *     Rolldown never assigns the shared dynamic-import preload helper to the lazy
  *     `vendor-motion` chunk (which otherwise forces `index-*.js` and `index.html`
  *     to eagerly preload `vendor-motion`).
+ *   - 2026-12-30: Enabled `worker: { format: 'es' }` so module Web Workers
+ *     compile as ES modules supporting dynamic `import()` chunk splitting
+ *     (e.g., lazy `@turf/buffer`, `@turf/difference`, and `@turf/intersect`
+ *     chunks inside `locationQueryWorker.ts`).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -242,6 +246,9 @@ export default defineConfig(() => {
   return {
     base: '/',
     plugins: [react(), tailwindcss()],
+    worker: {
+      format: 'es',
+    },
     build: {
       outDir: 'dist',
       assetsDir: 'assets',
