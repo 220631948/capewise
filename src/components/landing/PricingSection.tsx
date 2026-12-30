@@ -36,6 +36,7 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated legacy surface-* utilities to semantic theme tokens (bg-canvas, bg-elevated, bg-muted, text-fg-primary, text-fg-secondary, border-border-default, border-border-control).
  *   - 2026-12-29: Added id="pricing" anchor with hash scroll support for /pricing -> /#pricing
  *     redirects and updated the tariff trust badge to FY2026/27 post-SAPOA uniform rates.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
@@ -177,7 +178,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     <section
       id="pricing"
       ref={sectionRef}
-      className="relative z-10 scroll-mt-20 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
+      className="relative z-10 scroll-mt-20 border-t border-border-default bg-canvas py-24 px-4 sm:py-32 sm:px-6"
       aria-labelledby="pricing-heading"
     >
       <div className="max-w-7xl mx-auto">
@@ -210,12 +211,12 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={reduceMotion ? { duration: 0 } : { duration: 0.35 }}
-          className="mb-10 rounded-3xl border border-primary-500/40 bg-surface-900/80 p-6 sm:p-8 backdrop-blur-xl shadow-xl shadow-primary-500/5"
+          className="mb-10 rounded-3xl border border-primary-500/40 bg-elevated/80 p-6 sm:p-8 backdrop-blur-xl shadow-xl shadow-primary-500/5"
         >
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-8">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-xl font-bold text-surface-50">
+                <h3 className="font-display text-xl font-bold text-fg-primary">
                   Explore &amp; Instant Reports
                 </h3>
                 <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
@@ -225,7 +226,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                   From R199 / parcel
                 </span>
               </div>
-              <p className="mb-4 text-xs leading-relaxed text-surface-300">
+              <p className="mb-4 text-xs leading-relaxed text-fg-secondary">
                 Enter any City of Cape Town erf number, pay online with PayFast, and download a
                 cryptographically sealed PDF dossier immediately.
               </p>
@@ -233,7 +234,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 {GUEST_DOSSIER_FEATURES.map((feat, fIdx) => (
                   <div
                     key={fIdx}
-                    className="flex items-start gap-2 text-xs text-surface-200"
+                    className="flex items-start gap-2 text-xs text-fg-secondary"
                   >
                     <Check
                       className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
@@ -249,12 +250,12 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               <button
                 type="button"
                 onClick={() => setCheckoutOpen(true)}
-                className="inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3.5 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3.5 text-sm font-bold text-fg-primary shadow-lg shadow-primary-600/20 transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Buy instant dossier
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
-              <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
+              <p className="mt-3 text-center text-[11px] leading-relaxed text-fg-secondary">
                 Report generation is advisory; confirm statutory figures with the City of Cape Town.
                 Download links remain valid for 24 hours.
               </p>
@@ -286,15 +287,15 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 }
                 className={`relative flex flex-col justify-between rounded-3xl p-6 backdrop-blur-xl transition-all ${
                   isPopular
-                    ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
-                    : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
+                    ? "border-2 border-primary-500/70 bg-elevated/90 shadow-2xl shadow-primary-500/10"
+                    : "border border-border-default bg-elevated/50 hover:border-border-control/40"
                 }`}
               >
                 <div>
                   {/* Name + badge */}
                   <div className="mb-4">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display text-lg font-bold text-surface-50">
+                      <h3 className="font-display text-lg font-bold text-fg-primary">
                         {plan.name}
                       </h3>
                       {isPopular && (
@@ -306,21 +307,21 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
 
                     {/* Monthly ZAR Price */}
                     <div className="mb-2 flex items-baseline gap-1">
-                      <span className="font-display text-3xl font-bold tracking-tight text-surface-50">
+                      <span className="font-display text-3xl font-bold tracking-tight text-fg-primary">
                         {formatMonthlyZar(plan.monthlyPriceZar)}
                       </span>
                       {plan.billingCycle === "monthly" ? (
-                        <span className="font-mono text-xs text-surface-300">/mo</span>
+                        <span className="font-mono text-xs text-fg-secondary">/mo</span>
                       ) : (
-                        <span className="font-mono text-xs text-surface-300">free</span>
+                        <span className="font-mono text-xs text-fg-secondary">free</span>
                       )}
                     </div>
-                    <p className="text-[11px] font-mono text-surface-400">
+                    <p className="text-[11px] font-mono text-fg-secondary">
                       {plan.billingCycle === "monthly"
                         ? "ZAR · incl. 15% VAT"
                         : "ZAR · no card required"}
                     </p>
-                    <p className="mt-2 text-xs leading-relaxed text-surface-300">
+                    <p className="mt-2 text-xs leading-relaxed text-fg-secondary">
                       {plan.tagline}
                     </p>
                   </div>
@@ -330,7 +331,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                     {plan.features.map((feat, fIdx) => (
                       <div
                         key={fIdx}
-                        className="flex items-start gap-2 text-xs text-surface-200"
+                        className="flex items-start gap-2 text-xs text-fg-secondary"
                       >
                         <Check
                           className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
@@ -348,14 +349,14 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                     to={cta.to}
                     className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       isPopular
-                        ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"
-                        : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-surface-50"
+                        ? "bg-primary-600 text-fg-primary shadow-lg shadow-primary-600/20 hover:bg-primary-500"
+                        : "border border-border-control/40 bg-muted text-fg-primary hover:bg-muted/80 hover:text-fg-primary"
                     }`}
                   >
                     {cta.label}
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
-                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
+                  <p className="mt-3 text-center text-[11px] leading-relaxed text-fg-secondary">
                     {cta.note}
                   </p>
                 </div>
