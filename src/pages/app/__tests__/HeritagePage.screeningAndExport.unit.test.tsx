@@ -36,11 +36,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 
 import { AuthContext } from '@/contexts/AuthContext';
-import { HeritagePage } from '@/pages/app/HeritagePage';
+import {
+  HERITAGE_STATUTORY_DISCLAIMER,
+  HeritagePage,
+} from '@/pages/app/HeritagePage';
+import { getPopiaWarrantyNotice } from '@/components/commercial/DossierTierComparisonTable';
 import {
   HeritageService,
   type HeritageStatusResult,
@@ -177,6 +181,7 @@ async function withDomEnv(
     container: HTMLElement;
     getToasts: () => ToastSnapshot[];
     dismissToasts: () => void;
+    getSignInNavigation: () => { pathname: string; state: unknown } | null;
     renderInRouter: (element: React.ReactElement, routePath?: string) => Promise<void>;
   }) => Promise<void>
 ): Promise<void> {
@@ -238,6 +243,13 @@ async function withDomEnv(
 
   let latestToasts: ToastSnapshot[] = [];
   let dismissAll: () => void = () => {};
+  let signInNavigation: { pathname: string; state: unknown } | null = null;
+
+  function SignInProbe() {
+    const loc = useLocation();
+    signInNavigation = { pathname: loc.pathname, state: loc.state };
+    return React.createElement('div', { 'data-testid': 'sign-in-probe' }, 'Sign In Page');
+  }
 
   function ToastObserver() {
     const { toasts, dismiss } = useToast();
@@ -266,6 +278,10 @@ async function withDomEnv(
               React.createElement(Route, {
                 path: routePath,
                 element,
+              }),
+              React.createElement(Route, {
+                path: '/sign-in',
+                element: React.createElement(SignInProbe),
               })
             )
           )
@@ -285,6 +301,7 @@ async function withDomEnv(
       dismissToasts: () => {
         dismissAll();
       },
+      getSignInNavigation: () => signInNavigation,
       renderInRouter,
     });
   } finally {
@@ -539,6 +556,201 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
       HeritageService.checkHeritageStatusLive = origCheckLive;
       URL.createObjectURL = origCreateObjectURL;
       URL.revokeObjectURL = origRevokeObjectURL;
+    }
+  });
+
+  it('gates guest project persistence behind a sign-in CTA redirecting to /sign-in with ?erf= return path', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    HeritageService.checkHeritageStatusLive = async () => buildMockAssessment();
+
+    try {
+      await withDomEnv('/app/heritage?erf=1423', async ({ container, getSignInNavigation, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+
+        await waitForCondition(() =>
+          Boolean(container.textContent?.includes('Order Sealed Dossier (R450)'))
+        );
+
+        assert.equal(
+          container.querySelector('select'),
+          null,
+          'Guest view should not render authenticated project selector'
+        );
+        assert.equal(
+          container.querySelector('[role="alert"]'),
+          null,
+          'Guest view must not display raw persistence or 401 errors'
+        );
+
+        const signInSaveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Sign in to Save to Project')
+        );
+        assert.ok(signInSaveBtn, 'Expected Sign in to Save to Project button for guest users');
+
+        await act(async () => {
+          signInSaveBtn.click();
+        });
+
+        const nav = getSignInNavigation();
+        assert.ok(nav, 'Expected navigation to /sign-in');
+        assert.equal(nav.pathname, '/sign-in');
+        assert.deepEqual((nav.state as { from?: unknown })?.from, {
+          pathname: '/app/heritage',
+          search: '?erf=1423',
+          hash: '',
+        });
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
+  });
+
+  it('suppresses getStatutoryDossier 401 errors for guests on ?projectId=&dossierId= and renders sign-in prompt', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    HeritageService.checkHeritageStatusLive = async () => buildMockAssessment();
+
+    try {
+      await withDomEnv(
+        '/app/heritage?projectId=proj-1&dossierId=dos-9',
+        async ({ container, getSignInNavigation, renderInRouter }) => {
+          await renderInRouter(React.createElement(HeritagePage));
+
+          await waitForCondition(() =>
+            Boolean(container.textContent?.includes('Sign in to open saved project dossier'))
+          );
+
+          assert.equal(
+            container.querySelector('[role="alert"]'),
+            null,
+            'Guest visiting saved dossier link must not see a raw error alert'
+          );
+
+          const openSignInBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Sign in to Open Dossier')
+          );
+          assert.ok(openSignInBtn, 'Expected Sign in to Open Dossier CTA');
+
+          await act(async () => {
+            openSignInBtn.click();
+          });
+
+          const nav = getSignInNavigation();
+          assert.ok(nav, 'Expected navigation to /sign-in');
+          assert.equal(nav.pathname, '/sign-in');
+          assert.deepEqual((nav.state as { from?: unknown })?.from, {
+            pathname: '/app/heritage',
+            search: '?projectId=proj-1&dossierId=dos-9',
+            hash: '',
+          });
+        }
+      );
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
+  });
+
+  it('renders renovation deal-killer CTA with statutory + POPIA notices and opens R450 Tier 2 modal prefilled with Erf and suburb', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    HeritageService.checkHeritageStatusLive = async () => buildMockAssessment();
+
+    try {
+      await withDomEnv('/app/heritage?erf=1423', async ({ dom, container, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+
+        await waitForCondition(() =>
+          Boolean(container.textContent?.includes('Order Sealed Dossier (R450)'))
+        );
+
+        assert.ok(
+          container.textContent?.includes(HERITAGE_STATUTORY_DISCLAIMER),
+          'HERITAGE_STATUTORY_DISCLAIMER must remain visible'
+        );
+        assert.ok(
+          container.textContent?.includes(getPopiaWarrantyNotice()),
+          'getPopiaWarrantyNotice() must remain visible'
+        );
+
+        const ctaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Order Sealed Dossier (R450)')
+        );
+        assert.ok(ctaBtn, 'Expected R450 Tier 2 PermitWise CTA button');
+
+        await act(async () => {
+          ctaBtn.click();
+        });
+
+        // Allow lazy CommercialSnapshotCheckoutModal to resolve and render into Radix portal
+        await waitForCondition(
+          () => Boolean(dom.window.document.body.textContent?.includes('Commercial Checkout')),
+          3000,
+          25
+        );
+
+        const bodyText = dom.window.document.body.textContent ?? '';
+        assert.ok(
+          bodyText.includes('Commercial Checkout'),
+          'CommercialSnapshotCheckoutModal should open when clicking the R450 CTA'
+        );
+        assert.ok(
+          bodyText.includes('1423') && bodyText.includes('BO-KAAP'),
+          'Checkout modal should be prefilled with screened Erf and suburb'
+        );
+        assert.ok(
+          bodyText.includes('Pay R450') || bodyText.includes('R450'),
+          'Checkout modal should be pre-selected to TIER_2_FEASIBILITY (R450)'
+        );
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
+  });
+
+  it('hides renovation deal-killer CTA for outside-HPOZ parcels with verified <60yr structures while keeping statutory + POPIA notices visible', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    HeritageService.checkHeritageStatusLive = async () =>
+      buildMockAssessment({
+        verdict: 'OUTSIDE_MAPPED_EXTENT',
+        status: 'clear',
+        zoneId: null,
+        zoneName: null,
+        grade: null,
+        protectionTier: null,
+        permitRequired: false,
+        advisoryReview: false,
+        section34: {
+          yearBuilt: 2015,
+          ageYears: 11,
+          isStructureAge60Plus: false,
+          section34Triggered: false,
+          source: 'user-entered',
+          advisoryNotice: 'Structure built 2015 (11 years) is below the 60-year NHRA Section 34 threshold.',
+        },
+      });
+
+    try {
+      await withDomEnv('/app/heritage?erf=1423', async ({ container, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+
+        await waitForCondition(() =>
+          Boolean(container.textContent?.includes('Outside Mapped HPOZ Extent (Not Heritage-Clear)'))
+        );
+
+        assert.equal(
+          container.textContent?.includes('Order Sealed Dossier (R450)'),
+          false,
+          'Renovation deal-killer CTA should not appear when no HPOZ, buffer, Section 34, or unverified age warning is present'
+        );
+        assert.ok(
+          container.textContent?.includes(HERITAGE_STATUTORY_DISCLAIMER),
+          'HERITAGE_STATUTORY_DISCLAIMER must remain visible'
+        );
+        assert.ok(
+          container.textContent?.includes(getPopiaWarrantyNotice()),
+          'getPopiaWarrantyNotice() must remain visible'
+        );
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
     }
   });
 });

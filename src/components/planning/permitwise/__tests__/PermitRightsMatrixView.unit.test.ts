@@ -29,9 +29,12 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
+import React, { act } from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MemoryRouter } from 'react-router';
+import { JSDOM } from 'jsdom';
+import { AuthContext } from '@/contexts/AuthContext';
 import {
   PermitRightsMatrixView,
 } from '../PermitRightsMatrixView';
@@ -40,6 +43,7 @@ import {
 } from '@/services/permitwise/dms2015RulesMatrix';
 import {
   ConsentPrerequisiteService,
+  filterPrerequisiteForGuestView,
   extractScaleFromQuery,
   type ConsentPrerequisiteResult,
 } from '@/services/permitwise/ConsentPrerequisiteService';
@@ -370,5 +374,222 @@ describe('PBI-038: PermitRightsMatrixView Unit & Contract Tests', () => {
       false,
       'PermitRightsMatrixView.tsx must not use forbidden surface-950 token'
     );
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. Guest Preview, Lazy R450 Checkout Modal, and Fail-Closed Zoning Contracts
+  // -------------------------------------------------------------------------
+  test('8. Guest preview removes !isAuthenticated short-circuit, lazy-loads R450 TIER_2_FEASIBILITY checkout, and fails closed on missing zoning', () => {
+    const viewFilePath = path.resolve(
+      __dirname,
+      '../PermitRightsMatrixView.tsx'
+    );
+    const sourceContent = fs.readFileSync(viewFilePath, 'utf8');
+
+    // Must NOT short-circuit /prerequisite-eval when unauthenticated
+    assert.strictEqual(
+      /if\s*\(\s*!isAuthenticated\s*\|\|/.test(sourceContent),
+      false,
+      'PermitRightsMatrixView.tsx must not skip /prerequisite-eval for unauthenticated guests'
+    );
+
+    // Must lazy-load CommercialSnapshotCheckoutModal (no static import)
+    assert.strictEqual(
+      /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"][^'"]*CommercialSnapshotCheckoutModal['"]/m.test(
+        sourceContent
+      ),
+      false,
+      'PermitRightsMatrixView.tsx must not statically import CommercialSnapshotCheckoutModal'
+    );
+    assert.ok(
+      sourceContent.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
+      'PermitRightsMatrixView.tsx must lazy-load CommercialSnapshotCheckoutModal'
+    );
+
+    // Must wire TIER_2_FEASIBILITY checkout CTA alongside sign-in in guest overlay
+    assert.ok(
+      sourceContent.includes('initialProfile="TIER_2_FEASIBILITY"'),
+      'PermitRightsMatrixView.tsx must open checkout modal with initialProfile="TIER_2_FEASIBILITY"'
+    );
+    assert.ok(
+      sourceContent.includes('Get R450 Feasibility Dossier'),
+      'Guest overlay must include R450 Feasibility Dossier CTA'
+    );
+    assert.ok(
+      sourceContent.includes('Sign in to unlock full matrix'),
+      'Guest overlay must retain Sign in CTA'
+    );
+
+    // Must NOT fabricate SR1 when zoning is missing
+    assert.strictEqual(
+      /\|\|\s*'SR1'/.test(sourceContent),
+      false,
+      'PermitRightsMatrixView.tsx must fail closed and never fabricate SR1 when zoning is missing'
+    );
+
+    // Must retain statutory intelligence disclaimer
+    assert.ok(
+      sourceContent.includes('Statutory Intelligence Disclaimer'),
+      'PermitRightsMatrixView.tsx must keep Statutory Intelligence Disclaimer visible'
+    );
+  });
+
+  test('9. jsdom: unauthenticated guest searches "creche 15 children", sees tiered verdict preview, and opens R450 checkout modal', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const keys = [
+      'window',
+      'document',
+      'EventTarget',
+      'Event',
+      'CustomEvent',
+      'NodeFilter',
+      'Node',
+      'Element',
+      'HTMLElement',
+      'HTMLInputElement',
+      'HTMLFormElement',
+      'SVGElement',
+      'MutationObserver',
+      'getComputedStyle',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'fetch',
+      'IS_REACT_ACT_ENVIRONMENT',
+    ] as const;
+
+    const g = globalThis as Record<string, unknown>;
+    const saved = new Map<string, unknown>();
+    for (const key of keys) {
+      saved.set(key, g[key]);
+    }
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.EventTarget = dom.window.EventTarget;
+    g.Event = dom.window.Event;
+    g.CustomEvent = dom.window.CustomEvent;
+    g.NodeFilter = dom.window.NodeFilter;
+    g.Node = dom.window.Node;
+    g.Element = dom.window.Element;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.HTMLInputElement = dom.window.HTMLInputElement;
+    g.HTMLFormElement = dom.window.HTMLFormElement;
+    g.SVGElement = dom.window.SVGElement;
+    g.MutationObserver = dom.window.MutationObserver;
+    g.getComputedStyle = dom.window.getComputedStyle;
+    g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+    g.cancelAnimationFrame = (id: number) => clearTimeout(id);
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const service = new ConsentPrerequisiteService();
+    const guestPayload = filterPrerequisiteForGuestView(
+      service.evaluatePrerequisites({
+        sg26: mockFeature.id,
+        zoningCode: 'SR1',
+        intentQuery: 'creche 15 children',
+      })
+    );
+
+    let fetchCalledUrl = '';
+    g.fetch = async (url: string) => {
+      fetchCalledUrl = String(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => guestPayload,
+      } as unknown as Response;
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { user: null } as never },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/map'] },
+              React.createElement(PermitRightsMatrixView, { feature: mockFeature })
+            )
+          )
+        );
+      });
+
+      const input = container.querySelector('input[type="text"]') as HTMLInputElement | null;
+      assert.ok(input, 'Intent search input must render for guests');
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          'value'
+        )?.set;
+        setter?.call(input, 'creche 15 children');
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+
+      // Wait for 350ms debounce + fetch resolution
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      });
+
+      assert.ok(
+        fetchCalledUrl.includes('/api/permitwise/parcels/') &&
+          fetchCalledUrl.includes('/prerequisite-eval'),
+        'Guest search must call /prerequisite-eval'
+      );
+
+      const renderedText = container.textContent || '';
+      assert.ok(
+        renderedText.includes('Place of instruction'),
+        'Guest tiered verdict card must display resolved statutory use'
+      );
+      assert.ok(
+        renderedText.includes('CONSENT USE REQUIRED'),
+        'Guest tiered verdict card must display primary verdict badge'
+      );
+      assert.ok(
+        renderedText.includes('items locked'),
+        'Guest tiered verdict card must display locked checklist count'
+      );
+      assert.ok(
+        !renderedText.includes('LUM01'),
+        'Guest preview must not expose full MPBL procedural checklist instructions'
+      );
+
+      // Click R450 Feasibility Dossier CTA and verify lazy checkout modal opens
+      const dossierBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Get R450 Feasibility Dossier')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(dossierBtn, 'Get R450 Feasibility Dossier CTA must render for guests');
+
+      await act(async () => {
+        dossierBtn.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+
+      const bodyText = dom.window.document.body.textContent || '';
+      assert.ok(
+        bodyText.includes('R450') && bodyText.includes('1029'),
+        'Clicking Get R450 Feasibility Dossier must open CommercialSnapshotCheckoutModal prefilled with parcel erf'
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      for (const [key, val] of saved.entries()) {
+        g[key] = val;
+      }
+      dom.window.close();
+    }
   });
 });

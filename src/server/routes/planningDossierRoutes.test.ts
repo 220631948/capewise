@@ -40,14 +40,94 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import {
+  computeContrastRatio,
+  hexToRgbRatio,
+} from '../../services/branding/pdfBrandingAdapter.ts';
+
+interface DrawnTextOp {
+  text: string;
+  x: number;
+  y: number;
+  color: { r: number; g: number; b: number };
+}
+
+async function extractPdfPageTextOps(pdfBytes: Uint8Array): Promise<DrawnTextOp[][]> {
+  const doc = await PDFDocument.load(pdfBytes);
+  const pagesOps: DrawnTextOp[][] = [];
+
+  for (const page of doc.getPages()) {
+    const contents = page.node.Contents();
+    const streams: PDFRawStream[] = [];
+    if (contents instanceof PDFRawStream) {
+      streams.push(contents);
+    } else if (contents instanceof PDFArray) {
+      for (let i = 0; i < contents.size(); i++) {
+        const item = doc.context.lookup(contents.get(i));
+        if (item instanceof PDFRawStream) streams.push(item);
+      }
+    }
+
+    let combined = '';
+    for (const st of streams) {
+      const filter = st.dict.lookup(PDFName.of('Filter'));
+      const raw = st.contents;
+      const buf = filter && String(filter).includes('FlateDecode') ? inflateSync(raw) : Buffer.from(raw);
+      combined += buf.toString('latin1') + '\n';
+    }
+
+    const ops: DrawnTextOp[] = [];
+    let currentColor = { r: 0, g: 0, b: 0 };
+    let currentX = 0;
+    let currentY = 0;
+    for (const line of combined.split('\n')) {
+      const rgMatch = /^\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+rg\s*$/.exec(line);
+      if (rgMatch) {
+        currentColor = {
+          r: Number(rgMatch[1]),
+          g: Number(rgMatch[2]),
+          b: Number(rgMatch[3]),
+        };
+        continue;
+      }
+      const tdMatch = /^\s*([0-9.-]+)\s+([0-9.-]+)\s+Td\s*$/.exec(line);
+      if (tdMatch) {
+        currentX += Number(tdMatch[1]);
+        currentY += Number(tdMatch[2]);
+        continue;
+      }
+      const tmMatch = /^\s*[0-9.-]+\s+[0-9.-]+\s+[0-9.-]+\s+[0-9.-]+\s+([0-9.-]+)\s+([0-9.-]+)\s+Tm\s*$/.exec(line);
+      if (tmMatch) {
+        currentX = Number(tmMatch[1]);
+        currentY = Number(tmMatch[2]);
+        continue;
+      }
+      if (line.trim() === 'BT') {
+        currentX = 0;
+        currentY = 0;
+        continue;
+      }
+      const hexTj = /<([0-9A-Fa-f]+)>\s*Tj/.exec(line);
+      if (hexTj) {
+        const text = Buffer.from(hexTj[1], 'hex').toString('latin1');
+        ops.push({ text, x: currentX, y: currentY, color: { ...currentColor } });
+      }
+    }
+    pagesOps.push(ops);
+  }
+
+  return pagesOps;
+}
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -329,6 +409,322 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
     const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
     assert.ok(pdf.startsWith('%PDF-'), 'branded PDF must still generate when logo URL is unreachable');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate sanitizes Unicode WinAnsi inputs like "Sea Point ≥ 400m²" without crashing', async () => {
+  const res = await post({
+    erfNumber: '4012',
+    suburb: 'Sea Point ≥ 400m²',
+    zoningCode: 'GR4',
+    valuationZar: 6200000,
+  });
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { success: boolean; pdfBase64: string };
+  assert.equal(json.success, true);
+  const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+  const pagesOps = await extractPdfPageTextOps(pdfBytes);
+  assert.ok(pagesOps.length >= 1);
+  const allText = pagesOps.flat().map((o) => o.text).join('\n');
+  assert.ok(allText.includes('Sea Point >= 400m'), 'Sanitized suburb text must appear in rendered PDF');
+});
+
+test('dossier generate meets WCAG 2.1 AA (>= 4.5:1) contrast for default and Enterprise light brand hexes (#fef08a, #f1f5f9) and wraps 196-char customDisclaimer cleanly', async () => {
+  const longCustomDisclaimer =
+    'INSTITUTIONAL NOTICE: This bespoke pre-feasibility advisory was prepared strictly for accredited Cape Town development committee members and must not be relied upon as a formal conveyancing title.';
+  assert.equal(longCustomDisclaimer.length, 196);
+
+  const cardBgRgb = { r: 0.96, g: 0.97, b: 0.98 };
+  const cases: Array<{ label: string; brandHex: string | null; expectedBannerBg: { r: number; g: number; b: number } }> = [
+    { label: 'default branding', brandHex: null, expectedBannerBg: hexToRgbRatio('#0284c7') },
+    { label: 'Enterprise #fef08a', brandHex: '#fef08a', expectedBannerBg: hexToRgbRatio('#fef08a') },
+    { label: 'Enterprise #f1f5f9', brandHex: '#f1f5f9', expectedBannerBg: hexToRgbRatio('#f1f5f9') },
+  ];
+
+  for (const tc of cases) {
+    const brandedDb = tc.brandHex
+      ? {
+          collection: (col: string) => ({
+            doc: (id: string) => ({
+              get: async () => {
+                if (col === 'tenants' && id === 'light-ent') {
+                  return {
+                    exists: true,
+                    data: () => ({
+                      id: 'light-ent',
+                      name: 'Sunlit Advisory ≥ Co',
+                      tier: 'enterprise',
+                      settings: { whiteLabeling: true },
+                    }),
+                  };
+                }
+                if (col === 'subscriptions' && id === 'light-ent') {
+                  return {
+                    exists: true,
+                    data: () => ({ tenantId: 'light-ent', plan: 'enterprise', status: 'active' }),
+                  };
+                }
+                return { exists: false, data: () => undefined };
+              },
+              collection: (sub: string) => ({
+                doc: (subId: string) => ({
+                  get: async () => {
+                    if (col === 'tenants' && id === 'light-ent' && sub === 'settings' && subId === 'branding') {
+                      return {
+                        exists: true,
+                        data: () => ({
+                          agencyName: 'Sunlit Advisory ≥ Co',
+                          primaryColorHex: tc.brandHex,
+                          customDisclaimer: longCustomDisclaimer,
+                          whiteLabeling: true,
+                        }),
+                      };
+                    }
+                    return { exists: false, data: () => undefined };
+                  },
+                }),
+              }),
+            }),
+          }),
+        }
+      : undefined;
+
+    const app = express();
+    app.use(express.json());
+    app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+      getDb: () => brandedDb,
+      sanitizeAgentText,
+      clampInt: (v, def, min, max) => {
+        const n = v === undefined ? def : Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.min(max, Math.max(min, Math.floor(n)));
+      },
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: err?.message || 'Planning request failed',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      resolvePlanningTenant: async () => ({ tenantId: tc.brandHex ? 'light-ent' : 'default-tenant' }),
+      verificationLedger: new Map<string, unknown>(),
+    }));
+
+    const srv = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = srv.address();
+    if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+    try {
+      const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          erfNumber: '5100',
+          suburb: 'Sea Point ≥ 400m²',
+          zoningCode: 'GB1',
+          valuationZar: 7500000,
+        }),
+      });
+      assert.equal(res.status, 200, `${tc.label} must return 200`);
+      const json = (await res.json()) as { pdfBase64: string };
+      const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+      const pagesOps = await extractPdfPageTextOps(pdfBytes);
+      const firstPageOps = pagesOps[0];
+
+      // Verify banner text contrast >= 4.5:1
+      const bannerTitle = firstPageOps.find((o) =>
+        o.text.includes(tc.brandHex ? 'SUNLIT ADVISORY >= CO' : 'CAPEWISE')
+      );
+      const bannerSub = firstPageOps.find((o) =>
+        o.text.includes('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER')
+      );
+      assert.ok(bannerTitle, `${tc.label}: banner title must be rendered`);
+      assert.ok(bannerSub, `${tc.label}: banner subtitle must be rendered`);
+      assert.ok(
+        computeContrastRatio(bannerTitle.color, tc.expectedBannerBg) >= 4.5,
+        `${tc.label}: banner title contrast must be >= 4.5`
+      );
+      assert.ok(
+        computeContrastRatio(bannerSub.color, tc.expectedBannerBg) >= 4.5,
+        `${tc.label}: banner subtitle contrast must be >= 4.5`
+      );
+
+      // Verify card accent headings contrast >= 4.5:1 on cardBg
+      const sealHeading = firstPageOps.find((o) =>
+        o.text.includes('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL')
+      );
+      const scoreHeading = firstPageOps.find((o) => o.text.includes('COMPOSITE SCORE:'));
+      assert.ok(sealHeading, `${tc.label}: seal heading must be rendered`);
+      assert.ok(scoreHeading, `${tc.label}: score heading must be rendered`);
+      assert.ok(
+        computeContrastRatio(sealHeading.color, cardBgRgb) >= 4.5,
+        `${tc.label}: seal heading contrast on cardBg must be >= 4.5`
+      );
+      assert.ok(
+        computeContrastRatio(scoreHeading.color, cardBgRgb) >= 4.5,
+        `${tc.label}: score heading contrast on cardBg must be >= 4.5`
+      );
+
+      // Verify full statutoryDisclaimer and 196-char customDisclaimer render without mid-word splits or dropped text
+      const allOps = pagesOps.flat();
+      const bodyTextJoined = allOps
+        .filter((o) => o.y > 26)
+        .map((o) => o.text)
+        .join(' ');
+      const statutoryExpected =
+        'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+      assert.ok(
+        bodyTextJoined.includes(statutoryExpected),
+        `${tc.label}: full statutoryDisclaimer must wrap on word boundaries without mid-word splits`
+      );
+      const statutoryLineOps = allOps.filter(
+        (o) =>
+          o.y > 26 &&
+          (o.text.startsWith('STATUTORY ADVISORY:') ||
+            o.text.includes('sliding statutory tariff bands') ||
+            o.text.includes('formal statutory council approval.'))
+      );
+      assert.ok(statutoryLineOps.length >= 2, `${tc.label}: statutoryDisclaimer must wrap across multiple lines`);
+      for (const op of statutoryLineOps) {
+        assert.ok(op.y > 26, `${tc.label}: statutoryDisclaimer line must stay above footer band y=26`);
+      }
+
+      if (tc.brandHex) {
+        assert.ok(
+          bodyTextJoined.includes(longCustomDisclaimer),
+          `${tc.label}: entire 196-char customDisclaimer must render without truncation or mid-word splits`
+        );
+        const customOps = allOps.filter(
+          (o) =>
+            o.y > 26 &&
+            (o.text.includes('INSTITUTIONAL NOTICE:') || o.text.includes('formal conveyancing title.'))
+        );
+        assert.ok(customOps.length >= 1, `${tc.label}: customDisclaimer must be rendered`);
+        for (const op of customOps) {
+          assert.ok(op.y > 26, `${tc.label}: customDisclaimer line must stay above footer band y=26`);
+        }
+      }
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  }
+});
+
+test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent requests', async () => {
+  const store = new Map<string, Record<string, any>>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: Record<string, any>, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx = {
+          get: async (ref: any) => ref.get(),
+          set: (ref: any, data: any, options?: any) => ref.set(data, options),
+          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  const quotaApp = express();
+  quotaApp.use(express.json());
+  quotaApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'free-pilot-concurrent' }),
+    verificationLedger: new Map<string, any>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = quotaApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    // Fire 7 concurrent export requests for a brand-new Free Pilot tenant
+    const responses = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            erfNumber: String(3000 + idx),
+            suburb: 'Claremont',
+            zoningCode: 'SR1',
+            valuationZar: 3200000,
+          }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
+      )
+    );
+
+    const succeeded = responses.filter((r) => r.status === 200);
+    const exhausted = responses.filter((r) => r.status === 402);
+
+    assert.equal(succeeded.length, 5, 'exactly 5 Free Pilot exports must succeed');
+    assert.equal(exhausted.length, 2, 'requests beyond 5 must return HTTP 402');
+    for (const item of exhausted) {
+      assert.equal(item.body.code, 'QUOTA_EXHAUSTED');
+      assert.equal(item.body.planId, 'free');
+      assert.equal(item.body.exportsUsed, 5);
+      assert.equal(item.body.exportQuota, 5);
+    }
+
+    const persistedSub = store.get('subscriptions/free-pilot-concurrent');
+    assert.ok(persistedSub, 'Free Pilot subscription must be persisted');
+    assert.equal(persistedSub.planId, 'free');
+    assert.equal(persistedSub.exportsUsed, 5);
+    assert.equal(persistedSub.exportQuota, 5);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
