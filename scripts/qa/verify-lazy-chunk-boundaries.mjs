@@ -28,6 +28,10 @@
  *   - Verify Landing, CustomerSolutionsSection, and ParcelSchematicPreview do
  *     not statically import (directly or transitively) vendor-turf or
  *     SpatialComputationService
+ *   - Verify locationQueryWorker statically imports vendor-turf as an ES module
+ *     (preventing regression to an isolated IIFE duplicating jsts/polyclip)
+ *   - Verify SelectionWorkbench does not directly statically import vendor-turf
+ *     or locationQueryService (non-Worker fallback stays dynamically imported)
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -115,6 +119,20 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'ParcelSchematicPreview',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
+];
+
+export const FORBIDDEN_DIRECT_STATIC_IMPORTS = [
+  {
+    sourcePrefix: 'SelectionWorkbench',
+    forbiddenPrefixes: ['vendor-turf', 'locationQueryService'],
+  },
+];
+
+export const REQUIRED_STATIC_IMPORTS = [
+  {
+    sourcePrefix: 'locationQueryWorker',
+    requiredPrefixes: ['vendor-turf'],
   },
 ];
 
@@ -276,6 +294,64 @@ export function verifyDistAssets(assetsDir) {
         }
       } else {
         summary.push(`OK boundary: ${sourceFile} excludes ${forbiddenPrefix}`);
+      }
+    }
+  }
+
+  // 3. Verify forbidden direct static imports
+  for (const rule of FORBIDDEN_DIRECT_STATIC_IMPORTS) {
+    const sourceFile = findChunkByPrefix(files, rule.sourcePrefix);
+    if (!sourceFile) {
+      violations.push(
+        `Missing source chunk "${rule.sourcePrefix}" in ${assetsDir}; cannot verify direct static import boundaries.`,
+      );
+      continue;
+    }
+
+    const directDeps = importGraph.get(sourceFile) ?? [];
+
+    for (const forbiddenPrefix of rule.forbiddenPrefixes) {
+      const escaped = forbiddenPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matchRe = new RegExp(`^${escaped}(?:-[^./]+)?\\.js$`);
+
+      const leaked = directDeps.filter((file) => matchRe.test(file));
+      if (leaked.length > 0) {
+        for (const leakedFile of leaked) {
+          violations.push(
+            `Forbidden direct static import leak: "${sourceFile}" directly statically imports "${leakedFile}".`,
+          );
+        }
+      } else {
+        summary.push(`OK direct boundary: ${sourceFile} excludes ${forbiddenPrefix}`);
+      }
+    }
+  }
+
+  // 4. Verify required ES module static imports (e.g. shared vendor-turf worker graph)
+  for (const rule of REQUIRED_STATIC_IMPORTS) {
+    const sourceFile = findChunkByPrefix(files, rule.sourcePrefix);
+    if (!sourceFile) {
+      violations.push(
+        `Missing source chunk "${rule.sourcePrefix}" in ${assetsDir}; cannot verify required ES module imports.`,
+      );
+      continue;
+    }
+
+    const reachable = collectTransitiveStaticImports(sourceFile, importGraph);
+    const directDeps = importGraph.get(sourceFile) ?? [];
+
+    for (const requiredPrefix of rule.requiredPrefixes) {
+      const escaped = requiredPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matchRe = new RegExp(`^${escaped}(?:-[^./]+)?\\.js$`);
+
+      const matched = [...reachable.entries()].find(([file]) => matchRe.test(file));
+      if (!matched) {
+        violations.push(
+          `Missing required ES module static import: "${sourceFile}" does not statically import "${requiredPrefix}" (direct imports: ${directDeps.join(', ') || 'none'}).`,
+        );
+      } else {
+        const [matchedFile, chain] = matched;
+        summary.push(`OK shared module: ${sourceFile} statically imports ${matchedFile} (${chain.join(' -> ')})`);
       }
     }
   }

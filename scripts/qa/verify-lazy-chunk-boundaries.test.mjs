@@ -95,6 +95,12 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function AnnotationCard(){return r("div",null,"card")}',
     'RatesCalculatorPage-RCP1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function RatesCalculatorPage(){return r("div",null,"rates")}',
+    'SelectionWorkbench-SW1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function SelectionWorkbench(){const run=()=>import("./locationQueryService-LQS1.js");return r("div",null,run)}',
+    'locationQueryWorker-LQW1.js':
+      'import{e}from"./locationQueryService-LQS1.js";self.onmessage=(ev)=>self.postMessage(e(ev.data));',
+    'locationQueryService-LQS1.js':
+      'import{point as p}from"./vendor-turf-T1.js";export const e=(d)=>p(d);',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
     'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
@@ -295,5 +301,41 @@ describe('verify-lazy-chunk-boundaries', () => {
         `Expected ${target.label} SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
       );
     }
+  });
+
+  test('verifyDistAssets fails when SelectionWorkbench directly statically imports vendor-turf or locationQueryService', () => {
+    const assets = makeCleanAssets();
+    assets['SelectionWorkbench-SW1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";import{e}from"./locationQueryService-LQS1.js";export function SelectionWorkbench(){return [p,e]}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('SelectionWorkbench-SW1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected SelectionWorkbench vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('SelectionWorkbench-SW1.js') && v.includes('locationQueryService-LQS1.js'),
+      ),
+      `Expected SelectionWorkbench locationQueryService leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when locationQueryWorker is an isolated IIFE that does not import vendor-turf', () => {
+    const assets = makeCleanAssets();
+    assets['locationQueryWorker-LQW1.js'] =
+      '(function(){self.onmessage=function(e){self.postMessage(e.data)}})();';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('locationQueryWorker-LQW1.js') && v.includes('vendor-turf'),
+      ),
+      `Expected locationQueryWorker missing vendor-turf violation, got: ${result.violations.join('\n')}`,
+    );
   });
 });
