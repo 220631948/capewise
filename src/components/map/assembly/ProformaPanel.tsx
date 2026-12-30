@@ -73,17 +73,17 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
   return (
     <section
       aria-label="Development financial proforma"
-      className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3"
+      className="p-4 bg-muted/60 rounded-xl border border-border-default space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Calculator className="w-4 h-4 text-primary-500" aria-hidden="true" />
-          <h4 className="text-xs font-bold text-surface-800">Development Proforma</h4>
+          <h4 className="text-xs font-bold text-fg-primary">Development Proforma</h4>
         </div>
         <button
           type="button"
           onClick={onResetDefaults}
-          className="inline-flex items-center gap-1 px-2 py-1 min-h-[26px] rounded-md text-[11px] font-semibold bg-surface-200/80 hover:bg-surface-200 text-surface-700 transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 min-h-[26px] rounded-md text-[11px] font-semibold bg-muted/80 hover:bg-muted text-fg-secondary transition-colors"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           <span>Reset</span>
@@ -92,32 +92,32 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
 
       {/* Return Summary Grid */}
       <div className="grid grid-cols-2 gap-2">
-        <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-          <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+        <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
             Gross Dev Value (GDV)
           </span>
-          <div className="text-sm font-bold text-surface-900 mt-0.5">
+          <div className="text-sm font-bold text-fg-primary mt-0.5">
             {formatMillions(summary.grossDevelopmentValueZar)}
           </div>
-          <span className="text-[10px] text-surface-500">
+          <span className="text-[10px] text-fg-secondary">
             R{summary.inputs.salesRatePerSqmZar.toLocaleString()}/m²
           </span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-          <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+        <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
             Total Dev Cost
           </span>
-          <div className="text-sm font-bold text-surface-900 mt-0.5">
+          <div className="text-sm font-bold text-fg-primary mt-0.5">
             {formatMillions(summary.totalDevelopmentCostZar)}
           </div>
-          <span className="text-[10px] text-surface-500">
+          <span className="text-[10px] text-fg-secondary">
             Build {formatMillions(summary.constructionCostZar)}
           </span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-          <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+        <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
             Net Profit
           </span>
           <div
@@ -127,13 +127,13 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
           >
             {formatMillions(summary.netProfitZar)}
           </div>
-          <span className="text-[10px] text-surface-500">
+          <span className="text-[10px] text-fg-secondary">
             {summary.profitOnCostPercent.toFixed(1)}% PoC • {summary.profitOnGdvPercent.toFixed(1)}% PoGDV
           </span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-surface-50 border border-surface-200">
-          <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+        <div className="p-2.5 rounded-lg bg-elevated border border-border-default">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
             Residual Land Value
           </span>
           <div
@@ -143,16 +143,16 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
           >
             {formatMillions(summary.residualLandValueZar)}
           </div>
-          <span className="text-[10px] text-surface-500">
+          <span className="text-[10px] text-fg-secondary">
             At {summary.inputs.targetProfitOnCostPercent ?? 20}% target PoC
           </span>
         </div>
       </div>
 
       {/* Proforma Inputs */}
-      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-surface-200">
+      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-border-default">
         <div className="space-y-1">
-          <label htmlFor="pf-land-cost" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-land-cost" className="block text-[11px] font-medium text-fg-secondary">
             Land Acquisition (ZAR)
           </label>
           <input
@@ -163,12 +163,12 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.landAcquisitionCostZar}
             onChange={(e) => updateField('landAcquisitionCostZar', e.target.value)}
             placeholder="0"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="pf-build-rate" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-build-rate" className="block text-[11px] font-medium text-fg-secondary">
             Construction (ZAR/m²)
           </label>
           <input
@@ -179,12 +179,12 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.constructionCostPerSqmZar}
             onChange={(e) => updateField('constructionCostPerSqmZar', e.target.value)}
             placeholder="19500"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="pf-sales-rate" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-sales-rate" className="block text-[11px] font-medium text-fg-secondary">
             Sales Rate (ZAR/m²)
           </label>
           <input
@@ -195,12 +195,12 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.salesRatePerSqmZar}
             onChange={(e) => updateField('salesRatePerSqmZar', e.target.value)}
             placeholder="28500"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="pf-dc-charges" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-dc-charges" className="block text-[11px] font-medium text-fg-secondary">
             CoCT Dev Charges (ZAR)
           </label>
           <input
@@ -211,12 +211,12 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.coctDevelopmentChargesZar}
             onChange={(e) => updateField('coctDevelopmentChargesZar', e.target.value)}
             placeholder="0"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="pf-prof-fees" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-prof-fees" className="block text-[11px] font-medium text-fg-secondary">
             Prof. Fees (%)
           </label>
           <input
@@ -228,12 +228,12 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.professionalFeesPercent}
             onChange={(e) => updateField('professionalFeesPercent', e.target.value)}
             placeholder="12"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="pf-contingency" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-contingency" className="block text-[11px] font-medium text-fg-secondary">
             Contingency (%)
           </label>
           <input
@@ -245,12 +245,12 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.contingencyPercent}
             onChange={(e) => updateField('contingencyPercent', e.target.value)}
             placeholder="5"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
 
         <div className="space-y-1 col-span-2">
-          <label htmlFor="pf-finance-carry" className="block text-[11px] font-medium text-surface-600">
+          <label htmlFor="pf-finance-carry" className="block text-[11px] font-medium text-fg-secondary">
             Finance Carry (%)
           </label>
           <input
@@ -262,7 +262,7 @@ export const ProformaPanel: React.FC<ProformaPanelProps> = ({
             value={inputs.financeCarryPercent}
             onChange={(e) => updateField('financeCarryPercent', e.target.value)}
             placeholder="8"
-            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring"
+            className="w-full text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring"
           />
         </div>
       </div>

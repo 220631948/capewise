@@ -118,10 +118,10 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
       {/* Save Current Scenario Card */}
       <form
         onSubmit={handleSave}
-        className="p-3.5 bg-surface-100/70 rounded-xl border border-surface-200 space-y-2.5"
+        className="p-3.5 bg-muted/70 rounded-xl border border-border-default space-y-2.5"
       >
         <div className="flex items-center justify-between">
-          <h4 className="text-xs font-bold text-surface-900">Save Current Scenario</h4>
+          <h4 className="text-xs font-bold text-fg-primary">Save Current Scenario</h4>
           {!isAuthenticated && (
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-state-warning/15 text-state-warning font-semibold">
               Sign in required
@@ -139,12 +139,12 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
             onChange={(e) => setScenarioTitle(e.target.value)}
             placeholder="e.g. MU2 Mixed-Use Scheme"
             disabled={!isAuthenticated || isSaving}
-            className="flex-1 text-xs py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus-ring disabled:opacity-50"
+            className="flex-1 text-xs py-1.5 px-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary placeholder:text-fg-placeholder focus-ring disabled:opacity-50"
           />
           <button
             type="submit"
             disabled={!isAuthenticated || isSaving}
-            className="inline-flex items-center gap-1.5 py-1.5 px-3 min-h-[30px] rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors disabled:opacity-50 shrink-0"
+            className="inline-flex items-center gap-1.5 py-1.5 px-3 min-h-[30px] rounded-lg text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary transition-colors disabled:opacity-50 shrink-0"
           >
             {isSaving ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -159,18 +159,18 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
       {/* Saved Scenarios List */}
       <section aria-label="Saved scenarios list" className="space-y-2">
         <div className="flex items-center justify-between">
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-500">
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
             Saved Scenarios ({savedScenarios.length})
           </h4>
-          <span className="text-[10px] text-surface-500">Select 2–3 to compare</span>
+          <span className="text-[10px] text-fg-secondary">Select 2–3 to compare</span>
         </div>
 
         {isLoading ? (
-          <div className="p-4 text-center text-xs text-surface-500 bg-surface-100/50 rounded-xl border border-surface-200">
+          <div className="p-4 text-center text-xs text-fg-secondary bg-muted/50 rounded-xl border border-border-default">
             Loading saved scenarios...
           </div>
         ) : savedScenarios.length === 0 ? (
-          <div className="p-4 text-center text-xs text-surface-500 bg-surface-100/50 rounded-xl border border-surface-200">
+          <div className="p-4 text-center text-xs text-fg-secondary bg-muted/50 rounded-xl border border-border-default">
             {isAuthenticated
               ? 'Save two or more scenarios (e.g. GR4 vs MU2) to compare bulk, costs, and returns side by side.'
               : 'Sign in to save and compare site assembly scenarios across sessions.'}
@@ -186,7 +186,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                   className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
                     isSelected
                       ? 'bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-700'
-                      : 'bg-surface-100/60 border-surface-200'
+                      : 'bg-muted/60 border-border-default'
                   }`}
                 >
                   <button
@@ -198,13 +198,13 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                     {isSelected ? (
                       <CheckSquare className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
                     ) : (
-                      <Square className="w-4 h-4 text-surface-400 shrink-0" aria-hidden="true" />
+                      <Square className="w-4 h-4 text-fg-secondary shrink-0" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-surface-900 truncate">
+                      <div className="text-xs font-bold text-fg-primary truncate">
                         {scenario.title}
                       </div>
-                      <div className="text-[10px] text-surface-500 truncate">
+                      <div className="text-[10px] text-fg-secondary truncate">
                         {scenario.proposedScenario.zoningCode} •{' '}
                         {scenario.proposedScenario.permissibleGlaSqm.toLocaleString()} m² GLA •{' '}
                         {advisoryCount} advisor{advisoryCount === 1 ? 'y' : 'ies'}
@@ -220,7 +220,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                       label={`Load scenario ${scenario.title}`}
                       title="Load scenario inputs"
                       onClick={() => onLoadScenario(scenario)}
-                      className="text-surface-500 hover:text-primary-600 hover:bg-surface-200"
+                      className="text-fg-secondary hover:text-primary-600 hover:bg-muted"
                     />
                     <IconButton
                       type="button"
@@ -230,7 +230,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                       label={`Delete scenario ${scenario.title}`}
                       title="Delete scenario"
                       onClick={() => void onDeleteScenario(scenario.id)}
-                      className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                      className="text-fg-secondary hover:text-state-error hover:bg-muted"
                     />
                   </div>
                 </div>
@@ -244,10 +244,10 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
       {comparedScenarios.length >= 2 && (
         <section
           aria-label="Side-by-side scenario comparison"
-          className="rounded-xl border border-surface-200 bg-surface-50 overflow-hidden"
+          className="rounded-xl border border-border-default bg-elevated overflow-hidden"
         >
-          <div className="px-3 py-2 bg-surface-100 border-b border-surface-200">
-            <h4 className="text-xs font-bold text-surface-900">
+          <div className="px-3 py-2 bg-muted border-b border-border-default">
+            <h4 className="text-xs font-bold text-fg-primary">
               Side-by-Side Comparison ({comparedScenarios.length} Scenarios)
             </h4>
           </div>
@@ -257,48 +257,48 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                 Side-by-side comparison of saved site assembly scenarios across bulk, cost, profit, and statutory advisories
               </caption>
               <thead>
-                <tr className="border-b border-surface-200 bg-surface-100/60">
-                  <th scope="col" className="py-2 px-2.5 font-semibold text-surface-600">
+                <tr className="border-b border-border-default bg-muted/60">
+                  <th scope="col" className="py-2 px-2.5 font-semibold text-fg-secondary">
                     Metric
                   </th>
                   {comparedScenarios.map((sc) => (
                     <th
                       key={sc.id}
                       scope="col"
-                      className="py-2 px-2.5 font-bold text-surface-900 whitespace-nowrap"
+                      className="py-2 px-2.5 font-bold text-fg-primary whitespace-nowrap"
                     >
                       {sc.title}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-surface-200">
+              <tbody className="divide-y divide-border-default">
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Target Zoning
                   </th>
                   {comparedScenarios.map((sc) => (
-                    <td key={sc.id} className="py-1.5 px-2.5 font-semibold text-surface-900">
+                    <td key={sc.id} className="py-1.5 px-2.5 font-semibold text-fg-primary">
                       {sc.proposedScenario.zoningCode} (FAR {sc.proposedScenario.far.toFixed(1)})
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Permissible GLA
                   </th>
                   {comparedScenarios.map((sc) => (
-                    <td key={sc.id} className="py-1.5 px-2.5 text-surface-900">
+                    <td key={sc.id} className="py-1.5 px-2.5 text-fg-primary">
                       {sc.proposedScenario.permissibleGlaSqm.toLocaleString()} m²
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Gross Dev Value
                   </th>
                   {comparedScenarios.map((sc) => (
-                    <td key={sc.id} className="py-1.5 px-2.5 text-surface-900">
+                    <td key={sc.id} className="py-1.5 px-2.5 text-fg-primary">
                       {formatMillions(
                         sc.proformaSummary?.grossDevelopmentValueZar ??
                           sc.proposedScenario.estimatedGdvZar,
@@ -307,17 +307,17 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                   ))}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Total Dev Cost
                   </th>
                   {comparedScenarios.map((sc) => (
-                    <td key={sc.id} className="py-1.5 px-2.5 text-surface-900">
+                    <td key={sc.id} className="py-1.5 px-2.5 text-fg-primary">
                       {formatMillions(sc.proformaSummary?.totalDevelopmentCostZar)}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Net Profit
                   </th>
                   {comparedScenarios.map((sc) => {
@@ -337,11 +337,11 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                   })}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Profit on Cost
                   </th>
                   {comparedScenarios.map((sc) => (
-                    <td key={sc.id} className="py-1.5 px-2.5 text-surface-900">
+                    <td key={sc.id} className="py-1.5 px-2.5 text-fg-primary">
                       {sc.proformaSummary
                         ? `${sc.proformaSummary.profitOnCostPercent.toFixed(1)}%`
                         : '—'}
@@ -349,7 +349,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                   ))}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Residual Land Value
                   </th>
                   {comparedScenarios.map((sc) => (
@@ -359,7 +359,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                   ))}
                 </tr>
                 <tr>
-                  <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-600">
+                  <th scope="row" className="py-1.5 px-2.5 font-medium text-fg-secondary">
                     Statutory Advisories
                   </th>
                   {comparedScenarios.map((sc) => {
@@ -367,7 +367,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                     const contiguous =
                       sc.contiguityEvaluation?.isContiguous ?? sc.asIsScenario.isContiguous;
                     return (
-                      <td key={sc.id} className="py-1.5 px-2.5 text-surface-700">
+                      <td key={sc.id} className="py-1.5 px-2.5 text-fg-secondary">
                         {count} ({contiguous ? 'Contiguous' : 'Split'})
                       </td>
                     );

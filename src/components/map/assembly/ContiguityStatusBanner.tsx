@@ -87,7 +87,7 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
   return (
     <section
       aria-label="Cadastral contiguity evaluation"
-      className="p-3 bg-surface-100/80 rounded-xl border border-surface-200 space-y-2.5"
+      className="p-3 bg-muted/80 rounded-xl border border-border-default space-y-2.5"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -100,7 +100,7 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold text-surface-900">
+              <span className="text-xs font-bold text-fg-primary">
                 {isLoading
                   ? 'Evaluating Rook Contiguity...'
                   : isContiguous
@@ -118,7 +118,7 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
               </span>
             </div>
             {isAuthoritative && (
-              <p className="text-[11px] text-surface-500 mt-0.5">
+              <p className="text-[11px] text-fg-secondary mt-0.5">
                 {evaluation.clusterCount} cluster{evaluation.clusterCount === 1 ? '' : 's'} •{' '}
                 {evaluation.internalCommonBoundaryLengthMeters.toFixed(1)} m shared boundary
                 {evaluation.disconnectedParcels.length > 0
@@ -133,16 +133,16 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
       {!isAuthoritative && fallbackNotice && (
         <div
           role="status"
-          className="flex items-start gap-1.5 p-2 rounded-lg bg-surface-50 border border-surface-200 text-[11px] text-surface-600"
+          className="flex items-start gap-1.5 p-2 rounded-lg bg-elevated border border-border-default text-[11px] text-fg-secondary"
         >
-          <Info className="w-3.5 h-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
+          <Info className="w-3.5 h-3.5 text-fg-secondary shrink-0 mt-0.5" aria-hidden="true" />
           <span>{fallbackNotice}</span>
         </div>
       )}
 
       {isAuthoritative && evaluation.clusters.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-surface-500">
+          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
             <Layers className="w-3 h-3" aria-hidden="true" />
             <span>Cluster Breakdown ({evaluation.clusters.length})</span>
           </div>
@@ -150,14 +150,14 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
             {evaluation.clusters.map((cluster) => (
               <div
                 key={cluster.clusterId}
-                className="p-2 rounded-lg bg-surface-50 border border-surface-200 text-[11px] space-y-1"
+                className="p-2 rounded-lg bg-elevated border border-border-default text-[11px] space-y-1"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-surface-900">
+                    <span className="font-semibold text-fg-primary">
                       {cluster.isPrimary ? 'Primary Cluster' : cluster.clusterId}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-200 text-surface-700 font-medium">
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-fg-secondary font-medium">
                       {cluster.parcelSg26s.length} parcel{cluster.parcelSg26s.length === 1 ? '' : 's'}
                     </span>
                     {cluster.sliverGapHealed && (
@@ -166,7 +166,7 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
                       </span>
                     )}
                   </div>
-                  <span className="font-mono text-surface-700">
+                  <span className="font-mono text-fg-secondary">
                     {Math.round(cluster.totalAreaSqm).toLocaleString()} m²
                   </span>
                 </div>
@@ -175,7 +175,7 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
                     {cluster.zoningBreakdown.map((slice) => (
                       <span
                         key={`${cluster.clusterId}-${slice.zoningCode}`}
-                        className="text-[10px] px-1.5 py-0.5 rounded bg-surface-100 border border-surface-200 text-surface-600"
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-muted border border-border-default text-fg-secondary"
                       >
                         {slice.zoningCode}: {slice.percentage.toFixed(0)}%
                       </span>
@@ -190,7 +190,7 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
 
       {isAuthoritative && evaluation.advisories.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-surface-500">
+          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
             <ShieldAlert className="w-3 h-3" aria-hidden="true" />
             <span>Statutory Advisories ({evaluation.advisories.length})</span>
           </div>
@@ -198,10 +198,10 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
             {evaluation.advisories.map((advisory, idx) => (
               <li
                 key={`${advisory.code}-${idx}`}
-                className="p-2 rounded-lg bg-surface-50 border border-surface-200 space-y-1"
+                className="p-2 rounded-lg bg-elevated border border-border-default space-y-1"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-surface-900">
+                  <span className="text-[11px] font-bold text-fg-primary">
                     {advisory.title}
                   </span>
                   <span
@@ -210,8 +210,8 @@ export const ContiguityStatusBanner: React.FC<ContiguityStatusBannerProps> = ({
                     {advisory.severity}
                   </span>
                 </div>
-                <p className="text-[10px] font-mono text-surface-500">{advisory.code}</p>
-                <p className="text-[11px] text-surface-600 leading-snug">{advisory.message}</p>
+                <p className="text-[10px] font-mono text-fg-secondary">{advisory.code}</p>
+                <p className="text-[11px] text-fg-secondary leading-snug">{advisory.message}</p>
               </li>
             ))}
           </ul>
