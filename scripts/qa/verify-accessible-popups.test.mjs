@@ -186,8 +186,9 @@ test('static ARIA and keyboard audit passes for all five remediated popup widget
   // 4. TenantSwitcher.tsx
   const tenant = read('src/components/TenantSwitcher.tsx');
   assert.match(tenant, /usePopupKeyboard/);
-  const ariaControlsMatches = tenant.match(/aria-controls=\{listboxId\}/g) ?? [];
-  assert.ok(ariaControlsMatches.length >= 2, 'TenantSwitcher must wire aria-controls on collapsed and expanded triggers');
+  const ariaControlsMatches = tenant.match(/aria-controls=\{isOpen \? listboxId : undefined\}/g) ?? [];
+  assert.ok(ariaControlsMatches.length >= 2, 'TenantSwitcher must wire conditional aria-controls on collapsed and expanded triggers');
+  assert.doesNotMatch(tenant, /if\s*\(isCollapsed\)\s*\{\s*return\s*\(/, 'TenantSwitcher must not return early in collapsed mode without rendering the listbox popup');
   assert.match(tenant, /role="group"\s+aria-labelledby=\{platformGroupLabelId\}/);
   assert.match(tenant, /role="group"\s+aria-labelledby=\{assignedGroupLabelId\}/);
   assert.equal(lintPopupRule(tenant).length, 0, 'TenantSwitcher.tsx must pass require-accessible-popup');
