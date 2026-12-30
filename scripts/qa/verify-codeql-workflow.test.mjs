@@ -292,7 +292,7 @@ export function validateCodeqlWorkflow(yamlText) {
       violations.push('Missing weekly `on.schedule` cron trigger (`0 6 * * 1`).');
     }
 
-    if (!/^  workflow_dispatch:\s*$/m.test(onBlock)) {
+    if (!/^ {2}workflow_dispatch:\s*$/m.test(onBlock)) {
       violations.push('Missing `on.workflow_dispatch` manual trigger.');
     }
   }
