@@ -15,8 +15,9 @@
  *     [-35,-30] to [17.5,20] (lng, lat) before features reach the map
  *   - Mount a clustered GeoJSON source (clusterRadius 50px,
  *     clusterMaxZoom 15) with cluster circles + count badge symbol
- *   - Render individual markers at zoom >= 15, clusters below
- *   - Click: dispatch capewise:unit-selected + call onUnitSelect(unit)
+ *   - Render individual markers at zoom >= 15 (minzoom: CLUSTER_MAX_ZOOM), clusters below
+ *   - Click: record pending selection, call onUnitSelect(unit), and dispatch
+ *     bubbling capewise:unit-selected CustomEvent
  *   - All paint via maplibreTokens design tokens; no raw hex
  *
  * ARCHITECTURE ROLE:
@@ -49,6 +50,7 @@ import type { MapMouseEvent } from 'react-map-gl/maplibre';
 import { Source, Layer, type LayerProps } from 'react-map-gl/maplibre';
 import type { Feature, FeatureCollection, Point } from 'geojson';
 import { readMapPaintTokens } from './maplibreTokens';
+import { setPendingSectionalUnitSelection } from './sectionalUnitSelection';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
 import type { SectionalUnitRecord } from '@/types/sectionalTitle';
 
@@ -60,7 +62,7 @@ export const SECTIONAL_UNITS_LAYER_IDS = {
 } as const;
 
 export const CLUSTER_RADIUS = 50; // px
-export const CLUSTER_MAX_ZOOM = 15; // clusters below this zoom; individual markers at >= 15
+export const CLUSTER_MAX_ZOOM = 15; // clusters below zoom 15; individual markers at >= 15
 export const UNIT_MARKER_MIN_ZOOM = CLUSTER_MAX_ZOOM;
 const WC_MIN_LNG = 17.5;
 const WC_MAX_LNG = 20.0;
@@ -150,10 +152,11 @@ function SectionalUnitsLayer({
         .filter((f): f is SectionalFeature => f !== null && f.geometry.type === 'Point');
       if (built.length === 0 && units.length > 0) {
         setError('No renderable unit coordinates (all features rejected by bounds/Null-Island guard)');
+        setFeatures([]);
       } else {
+        setFeatures(built);
         setError(null);
       }
-      setFeatures(built);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Sectional units layer failed to build');
       setFeatures([]);
@@ -170,6 +173,32 @@ function SectionalUnitsLayer({
     const mapInstance = mapRef.current?.getMap();
     if (!mapInstance) return;
 
+    const emitUnitSelection = (unit: SectionalUnitRecord, lngLat: [number, number]) => {
+      if (unit.id != null) {
+        setPendingSectionalUnitSelection({
+          parentErfId: parentErfId ?? null,
+          unitId: String(unit.id),
+        });
+      }
+      onUnitSelect?.(unit, lngLat);
+      const detail = { unit, lngLat, parentErfId };
+      const container = mapInstance.getContainer();
+      container.dispatchEvent(
+        new CustomEvent(CAPEWISE_UNIT_SELECTED, {
+          bubbles: true,
+          detail,
+        })
+      );
+      if (!container.isConnected && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(CAPEWISE_UNIT_SELECTED, {
+            bubbles: true,
+            detail,
+          })
+        );
+      }
+    };
+
     const handleMarkerClick = (e: MapMouseEvent) => {
       const rendered = mapInstance.queryRenderedFeatures(e.point, {
         layers: [SECTIONAL_UNITS_LAYER_IDS.markers],
@@ -179,13 +208,7 @@ function SectionalUnitsLayer({
       const unit = { ...props };
       delete unit.index;
       const lngLat: [number, number] = [e.lngLat.lng, e.lngLat.lat];
-      onUnitSelect?.(unit, lngLat);
-      mapInstance.getContainer().dispatchEvent(
-        new CustomEvent(CAPEWISE_UNIT_SELECTED, {
-          bubbles: true,
-          detail: { unit, lngLat, parentErfId },
-        })
-      );
+      emitUnitSelection(unit, lngLat);
     };
 
     const handleClusterClick = (e: MapMouseEvent) => {
@@ -210,13 +233,7 @@ function SectionalUnitsLayer({
             const mProps = markerFeatures[0].properties as SectionalUnitRecord & { index: number };
             const unit = { ...mProps };
             delete unit.index;
-            onUnitSelect?.(unit, [coords[0], coords[1]]);
-            mapInstance.getContainer().dispatchEvent(
-              new CustomEvent(CAPEWISE_UNIT_SELECTED, {
-                bubbles: true,
-                detail: { unit, lngLat: [coords[0], coords[1]], parentErfId },
-              })
-            );
+            emitUnitSelection(unit, [coords[0], coords[1]]);
           }
         }
       } else {
