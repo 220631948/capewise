@@ -43,6 +43,10 @@
  *     (esapqa.capetown.gov.za, overpass-api.de, overpass.kumi.systems,
  *     earthquake.usgs.gov, planetarycomputer.microsoft.com) and a client src/
  *     scanner rejecting direct external fetch() hosts absent from connect-src.
+ *   - 2026-12-30: Registered server-only Beyond Limits Cycle 3 services
+ *     (sentinelCogSampler.ts, gridCapacityService.ts, developmentPipelineService.ts)
+ *     in SERVER_ONLY_SRC_FILES so server-side citymaps.capetown.gov.za calls
+ *     are not misclassified as browser fetches.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -213,10 +217,13 @@ const SERVER_ONLY_SRC_DIRS = new Set([
   '__tests__',
 ]);
 
-// Server-only services located under src/services/ (imported only by server.ts / src/server/).
+// Server-only services located under src/services/ (imported only by server.ts / src/server/ / src/agent-core/).
 const SERVER_ONLY_SRC_FILES = new Set([
   'src/services/commercial/CommercialRecoveryEmailService.ts',
   'src/services/commercial/PaymentGatewayService.ts',
+  'src/services/earthObservation/sentinelCogSampler.ts',
+  'src/services/infrastructure/gridCapacityService.ts',
+  'src/services/planning/developmentPipelineService.ts',
   'src/services/tenancy/InviteEmailService.ts',
   'src/services/solar/pvgisAdapter.ts',
   'src/services/urban/ValhallaNetworkProvider.ts',
