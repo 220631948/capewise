@@ -14,7 +14,7 @@
  *     repository substantiates; no invented benchmarks, ROI or accuracy figures
  *   - Provide onboarding CTAs that are either guest-reachable or labelled
  *     sign-in required
- *   - Per-persona LandingMiniMap (180px) over a sample parcel + zoning code
+ *   - Per-persona ParcelSchematicPreview (180px) over a sample parcel + zoning code
  *   - Deterministic spatial pipeline tag list per persona
  *
  * ARCHITECTURE ROLE:
@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - React (useState); motion/react; lucide-react icons; react-router Link
- *   - ./LandingMiniMap (lazy)
+ *   - ./ParcelSchematicPreview (lazy, zero @turf/* imports)
  *   - @/components/ui/SkeletonBlock
  *   - @/components/landing/DataSourceChip
  *   - @/components/landing/spatial/SpatialPrimitives
@@ -36,6 +36,8 @@
  *   Output: Rendered industry capability breakdown with mini-map and pipeline
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Switched from LandingMiniMap to zero-Turf ParcelSchematicPreview so
+ *     CustomerSolutionsSection has no static or dynamic reference to vendor-turf.
  *   - 2026-10-09 truthfulness pass: removed all four unbenchmarked headline
  *     metrics (a speed multiplier, a parcel-match rate, a completeness rate
  *     and a query-latency figure). No benchmark, dataset or test in this repo
@@ -131,7 +133,7 @@ import {
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
 
-const LandingMiniMap = React.lazy(() => import("./LandingMiniMap"));
+const ParcelSchematicPreview = React.lazy(() => import("./ParcelSchematicPreview"));
 
 interface PersonaSolution {
   id: string;
@@ -188,13 +190,13 @@ const PERSONAS: PersonaSolution[] = [
   {
     id: "valuers",
     role: "Municipal Valuers",
-    badge: "FY2025 Rate Model",
+    badge: "FY2026/27 Rate Model",
     icon: Calculator,
-    headline: "Sliding-tier municipal property rates modelled from the FY2025 band table",
+    headline: "Uniform municipal property rates modelled on the FY2026/27 post-SAPOA schedule",
     description:
-      "Run a parcel's monthly rates through this product's own FY2025 band model, then line it up against comparable sales and deed history. Those bands are a table in the code, not an enacted tariff list — confirm current rates with the City. Comparable-sales and deed inputs are demo data until a licensed feed is connected.",
+      "Run a parcel's monthly rates through City of Cape Town FY2026/27 post-SAPOA uniform rating factors and the R 620,000 residential exemption threshold, then line it up against comparable sales and deed history. Modelled figures are advisory — confirm current tariffs with the City. Comparable-sales and deed inputs are demo data until a licensed feed is connected.",
     capabilities: [
-      "Sliding-tier rate model with the residential exemption",
+      "FY2026/27 post-SAPOA uniform rate model with R 620,000 residential exemption",
       "Cadastre search by erf or address, badged by source",
       "Comparable clustering with distance weighting (demo data)",
       "CSV and GeoJSON exports that open cleanly in Excel",
@@ -207,8 +209,8 @@ const PERSONAS: PersonaSolution[] = [
     center: [18.4112, -33.931],
     erfNumber: "Erf 4410",
     zoningCode: "MU2",
-    spatialPipeline: ["Cadastre lookup (erf/address)", "FY2025 band model", "Comparable cluster (demo)"],
-    enginePill: "FY2025 band model · advisory",
+    spatialPipeline: ["Cadastre lookup (erf/address)", "FY2026/27 uniform model", "Comparable cluster (demo)"],
+    enginePill: "FY2026/27 post-SAPOA · advisory",
     accentClass: "border-accent-emerald-500/40 bg-accent-emerald-500/5",
     iconBg: "bg-accent-emerald-500/10",
     iconColor: "text-accent-emerald-400",
@@ -410,7 +412,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                     </div>
                   }
                 >
-                  <LandingMiniMap
+                  <ParcelSchematicPreview
                     center={current.center}
                     erfNumber={current.erfNumber}
                     zoningCode={current.zoningCode}

@@ -111,6 +111,10 @@ export interface ConsentPrerequisiteResult {
   statutoryNotice: string;
   evaluatedAt: string;
   code?: string;
+  accessTier?: 'GUEST_PREVIEW' | 'AUTHENTICATED';
+  headlineCitation?: string;
+  lockedChecklistCount?: number;
+  requiresAuthForChecklist?: boolean;
 }
 
 export interface EvaluatePrerequisiteOptions {
@@ -798,6 +802,52 @@ export class ConsentPrerequisiteService {
 }
 
 /**
+ * Redacts a full prerequisite evaluation result into a safe tiered guest preview.
+ * Exposes verdict, matched statutory use, scale threshold status, headline statutory
+ * citation, and locked checklist count without leaking full MPBL procedural checklist
+ * instructions or pathway implementation notes.
+ */
+export function filterPrerequisiteForGuestView(
+  result: ConsentPrerequisiteResult
+): ConsentPrerequisiteResult {
+  const firstPathway = result.pathways[0];
+  const headlineParts = [
+    firstPathway?.applicationType?.citation,
+    firstPathway?.schemeReference?.citation,
+  ].filter((part): part is string => Boolean(part && part.trim()));
+  const headlineCitation = headlineParts.length > 0 ? headlineParts.join(' · ') : undefined;
+
+  const redactedPathways: PrerequisitePathway[] = result.pathways.map((pathway) => ({
+    verdict: pathway.verdict,
+    basis: pathway.basis,
+    ...(pathway.applicationType ? { applicationType: pathway.applicationType } : {}),
+    schemeReference: pathway.schemeReference,
+  }));
+
+  const lockedChecklistCount = result.checklist?.length ?? 0;
+
+  return {
+    status: result.status,
+    correlationId: result.correlationId,
+    sg26: result.sg26,
+    zoning: result.zoning,
+    concept: result.concept,
+    primaryVerdict: result.primaryVerdict,
+    pathways: redactedPathways,
+    ...(result.conditionAssessment ? { conditionAssessment: result.conditionAssessment } : {}),
+    ...(result.ambiguity ? { ambiguity: result.ambiguity } : {}),
+    coverage: result.coverage,
+    statutoryNotice: result.statutoryNotice,
+    evaluatedAt: result.evaluatedAt,
+    ...(result.code ? { code: result.code } : {}),
+    accessTier: 'GUEST_PREVIEW',
+    ...(headlineCitation ? { headlineCitation } : {}),
+    lockedChecklistCount,
+    requiresAuthForChecklist: lockedChecklistCount > 0,
+  };
+}
+
+/**
  * HTTP request handler for POST /api/permitwise/parcels/:sg26/prerequisite-eval
  */
 export async function handleConsentPrerequisiteRequest(
@@ -805,9 +855,9 @@ export async function handleConsentPrerequisiteRequest(
   res: any,
   deps?: PrerequisiteRouteDeps
 ): Promise<void> {
-  // 1. Feature flag guard
-  const flagEnabled = process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'true';
-  if (!flagEnabled) {
+  // 1. Feature flag guard (explicit kill-switch when set to 'false')
+  const flagDisabled = process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'false';
+  if (flagDisabled) {
     res.status(503).json({
       error: 'PermitWise prerequisite engine is disabled',
       code: 'FEATURE_DISABLED',
@@ -815,20 +865,15 @@ export async function handleConsentPrerequisiteRequest(
     return;
   }
 
-  // 2. Authentication check (requireAuth parity)
+  // 2. Authentication check (optional guest-fallback mode matching zoning-feasibility)
   const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
-    mode: 'required',
+    mode: 'optional',
     includeSuccessField: false,
-    responses: {
-      missingToken: { error: 'Authentication required. Missing Bearer token.' },
-      unconfiguredProvider: {
-        status: 401,
-        code: 'UNAUTHENTICATED',
-        error: 'Authentication provider unconfigured',
-      },
-    },
+    unconfiguredGuestWarning:
+      '[PERMITWISE] Auth provider unconfigured for POST prerequisite-eval; falling back to unauthenticated guest preview.',
   });
   if (!auth.ok) return;
+  const isAuthenticated = auth.authenticated;
 
   // 3. Cadastral SG26 validation
   const sg26Result = validatePermitwiseSg26Param(req, res, {
@@ -889,5 +934,9 @@ export async function handleConsentPrerequisiteRequest(
     scheduleRepo: deps?.scheduleRepo,
   });
 
-  res.status(200).json(result);
+  const payload = isAuthenticated
+    ? result
+    : filterPrerequisiteForGuestView(result);
+
+  res.status(200).json(payload);
 }

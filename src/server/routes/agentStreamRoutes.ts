@@ -50,8 +50,14 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  type AgentEngineDeps,
+  type AgentStreamEvent,
+  type HostResolver,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
@@ -97,10 +103,12 @@ export interface AgentStreamRouteDeps {
   createEngine?: typeof createEngine;
   now?: () => number;
   fetchImpl?: typeof fetch;
+  resolveHost?: HostResolver;
   ttlMs?: number;
   maxSessions?: number;
   maxReplayEvents?: number;
   sweepIntervalMs?: number;
+  bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -208,6 +216,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const createEngineImpl = deps.createEngine ?? createEngine;
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  const resolveHost: HostResolver =
+    deps.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
   const maxSessions = Math.max(1, deps.maxSessions ?? DEFAULT_MAX_AGENT_SESSIONS);
   const maxReplayEvents = Math.max(1, deps.maxReplayEvents ?? DEFAULT_MAX_AGENT_REPLAY_EVENTS);
@@ -263,18 +273,35 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     sweepTimer.unref();
   }
 
-  const extractIdentity = (req: Request) => {
+  const extractIdentity = (
+    req: Request
+  ): { verifiedUserId: string; verifiedTenantId: string } | null => {
     const auth = (req as AuthedRequest).auth;
     const decodedToken = auth?.decodedToken;
     const identity = auth?.identity;
-    const verifiedUserId = decodedToken?.uid || 'anonymous';
-    const verifiedTenantId =
-      identity?.tenantId || (decodedToken as Record<string, unknown> | undefined)?.tenantId as string | undefined || 'default';
-    return { verifiedUserId, verifiedTenantId };
+    const rawUid =
+      typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
+    if (!rawUid || rawUid.toLowerCase() === 'anonymous') {
+      return null;
+    }
+    const tokenTenantId = (decodedToken as Record<string, unknown> | undefined)
+      ?.tenantId;
+    const rawTenantId =
+      (typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '') ||
+      (typeof tokenTenantId === 'string' ? tokenTenantId.trim() : '') ||
+      rawUid;
+    return { verifiedUserId: rawUid, verifiedTenantId: rawTenantId };
   };
 
   const streamHandler = async (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const caller = extractIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = caller;
 
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -513,6 +540,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
+        resolveHost,
       });
 
       const primaryListener: AgentStreamListener = {
@@ -601,7 +630,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   };
 
   const cancelHandler = (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const caller = extractIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = caller;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const runId =
       typeof body.runId === 'string' && body.runId.trim().length > 0
