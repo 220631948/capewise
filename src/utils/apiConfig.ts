@@ -3,6 +3,8 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-28: Exported shared isAbortError(err: unknown) helper so frontend hooks and
+ *     workspace components reuse one canonical AbortError check without extra top-level imports.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
  *     (same-origin deployments) so /api/* requests always attach the Firebase Bearer token, while
  *     preserving any caller-supplied Authorization header (such as a refreshed token from fetchWithAuthRetry).
@@ -27,6 +29,14 @@
  */
 
 import { getActiveViewAsToken, VIEW_AS_HEADER_NAME } from '@/utils/viewAsTokenStore';
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { name?: unknown }).name === 'AbortError'
+  );
+}
 
 export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
@@ -263,24 +273,34 @@ export function installApiFetchInterceptor() {
   if (!apiBase) return;
 
   const originalOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
+  XMLHttpRequest.prototype.open = function(
+    method: string,
+    url: string | URL,
+    async?: boolean,
+    username?: string | null,
+    password?: string | null
+  ) {
+    const callOriginal = (targetUrl: string | URL) =>
+      async === undefined
+        ? originalOpen.call(this, method, targetUrl, true)
+        : originalOpen.call(this, method, targetUrl, async, username, password);
     try {
       if (typeof url === 'string') {
         if (url.startsWith('/api/')) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url), ...rest] as any);
+          return callOriginal(resolveApiUrl(url));
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url.substring(apiOrigin!.length)), ...rest] as any);
+          return callOriginal(resolveApiUrl(url.substring(apiOrigin!.length)));
         }
       } else if (url instanceof URL) {
         if (apiOrigin && url.origin === apiOrigin && url.pathname.startsWith('/api/')) {
           const relative = url.pathname + url.search + url.hash;
-          return originalOpen.apply(this, [method, resolveApiUrl(relative), ...rest] as any);
+          return callOriginal(resolveApiUrl(relative));
         }
       }
-    } catch (e) {
+    } catch {
       // Fall through
     }
-    return originalOpen.apply(this, [method, url, ...rest] as any);
+    return callOriginal(url);
   };
 }
