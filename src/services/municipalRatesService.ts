@@ -352,6 +352,40 @@ export const COCT_FY2025_STANDARD_FACTORS = {
 };
 
 /**
+ * Classifies a City of Cape Town DMS zoning code or description into a
+ * CoctRatesCategory using the canonical token-prefix and keyword rules.
+ * Token-prefix matching avoids 'IN' substring false-positives in
+ * e.g. 'Single Residential'.
+ */
+export function classifyCoctZoningToCategory(zoning?: string | null): CoctRatesCategory {
+  if (!zoning) return 'residential';
+  const zoningUpper = String(zoning).toUpperCase().trim();
+  const zoningLower = String(zoning).toLowerCase();
+  const codeToken = zoningUpper.split(/[\s-]+/)[0] || '';
+
+  if (
+    zoningLower.includes('industrial') ||
+    codeToken.startsWith('GI') ||
+    codeToken.startsWith('IN')
+  ) {
+    return 'industrial';
+  }
+
+  if (
+    zoningLower.includes('business') ||
+    zoningLower.includes('mixed') ||
+    zoningLower.includes('commercial') ||
+    codeToken.startsWith('GB') ||
+    codeToken.startsWith('MU') ||
+    codeToken.startsWith('CO')
+  ) {
+    return 'commercial';
+  }
+
+  return 'residential';
+}
+
+/**
  * Formulates a standard municipal utility rates matrix from nominal OFC_VAL parameters using versioned schemas.
  */
 export function computeValuationMatrix(
@@ -361,23 +395,7 @@ export function computeValuationMatrix(
 ): ValuationMatrixResult {
   const rawValuation = Number(valuation);
   const cleanValue = isNaN(rawValuation) ? 0 : Math.max(0, rawValuation);
-  // Commercial when description keywords OR code prefixes match
-  // (GB1, MU, SR2-Commercial). Token-prefix avoids 'IN' substring
-  // false-positives in e.g. 'Single Residential'.
-  const zoningUpper = String(zoning || '').toUpperCase().trim();
-  const zoningLower = String(zoning || '').toLowerCase();
-  const codeToken = zoningUpper.split(/[\s-]+/)[0] || '';
-  const isCommercial = zoning ? (
-    zoningLower.includes('business') ||
-    zoningLower.includes('mixed') ||
-    zoningLower.includes('commercial') ||
-    zoningLower.includes('industrial') ||
-    codeToken.startsWith('GB') ||
-    codeToken.startsWith('MU') ||
-    codeToken.startsWith('GI') ||
-    codeToken.startsWith('CO') ||
-    codeToken.startsWith('IN')
-  ) : false;
+  const isCommercial = classifyCoctZoningToCategory(zoning) !== 'residential';
 
   // Resolve fiscal year based on CoCT's July 1st fiscal shift cycle
   let fiscalYear = '2025'; // Standard fallback/default cycle
