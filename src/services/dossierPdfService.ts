@@ -1080,17 +1080,9 @@ export async function buildProvincialFarmDossierPdf(
     { isProvincialFarm: true, municipality, district }
   );
 
-  const fallbackSeed = JSON.stringify({
-    jurisdictionMode: 'provincial_farm',
-    prclKey,
-    farmTitle,
-    portionNo,
-    coordinates: input.coordinates,
-    generatedAt,
-  });
-  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
-  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
-  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+  const shortCode = input.sealShortCode?.trim() || null;
+  const digestHex = input.sealDigestHex?.trim() || null;
+  const isSealed = Boolean(shortCode && digestHex);
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizePdfText(`Western Cape Provincial Farm Due Diligence - ${farmTitle} (${portionNo})`));
@@ -1101,7 +1093,13 @@ export async function buildProvincialFarmDossierPdf(
         : 'CapeWise Spatial Intelligence Engine'
     )
   );
-  pdfDoc.setSubject(sanitizePdfText(`Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`));
+  pdfDoc.setSubject(
+    sanitizePdfText(
+      isSealed
+        ? `Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`
+        : `Provincial Farm Due Diligence [UNVERIFIED DRAFT] - ${prclKey}`
+    )
+  );
   pdfDoc.setCreationDate(new Date(generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -1134,7 +1132,7 @@ export async function buildProvincialFarmDossierPdf(
     bottomGap: 14,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: isSealed ? `SEAL CODE: ${shortCode}` : 'UNVERIFIED DRAFT', bold: true, size: 8.5 },
       { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
     ],
   });
@@ -1246,7 +1244,11 @@ export async function buildProvincialFarmDossierPdf(
   });
 
   const ndviSummary = input.ndvi?.acquisitionDate
-    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (Cloud cover: ${
+    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (${
+        typeof input.ndvi.ndviScore === 'number' && Number.isFinite(input.ndvi.ndviScore)
+          ? `NDVI: ${input.ndvi.ndviScore.toFixed(2)}, `
+          : ''
+      }Cloud cover: ${
         typeof input.ndvi.cloudCoverPercent === 'number'
           ? `${input.ndvi.cloudCoverPercent.toFixed(1)}%`
           : 'Unverified'
@@ -1375,7 +1377,9 @@ export async function buildProvincialFarmDossierPdf(
     noticeText:
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationText: isSealed
+      ? `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`
+      : `UNVERIFIED DRAFT — NOT REGISTERED ON VERIFICATION LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,

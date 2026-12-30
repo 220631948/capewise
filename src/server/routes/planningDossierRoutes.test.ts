@@ -47,6 +47,8 @@ import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
+  sanitizeProvincialFarmNdviInput,
+  sanitizeProvincialFarmWildfireInput,
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
@@ -728,4 +730,99 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+});
+
+test('provincial farm dossier generate validates ndvi/wildfire payloads, renders telemetry, and registers seal in ledger', async () => {
+  // Unit validation checks for type safety and length limits
+  assert.equal(sanitizeProvincialFarmNdviInput(null), null);
+  assert.equal(sanitizeProvincialFarmNdviInput({ cloudCoverPercent: 12 }), null);
+  const sanitizedNdvi = sanitizeProvincialFarmNdviInput({
+    sceneId: 'S2A_'.repeat(60),
+    acquisitionDate: '2026-12-20T08:30:00Z',
+    cloudCoverPercent: 12.5,
+    ndviScore: 0.71,
+    sceneCount: 4,
+  });
+  assert.ok(sanitizedNdvi);
+  assert.equal(sanitizedNdvi.sceneId?.length, 120);
+  assert.equal(sanitizedNdvi.ndviScore, 0.71);
+  assert.equal(
+    sanitizeProvincialFarmNdviInput({
+      acquisitionDate: '2026-12-20',
+      cloudCoverPercent: 999,
+      ndviScore: 5,
+    })?.cloudCoverPercent,
+    null
+  );
+
+  assert.equal(sanitizeProvincialFarmWildfireInput({ riskTier: 'UNAVAILABLE' }), null);
+  assert.equal(sanitizeProvincialFarmWildfireInput({ riskTier: 'UNKNOWN_TIER' }), null);
+  const sanitizedWildfire = sanitizeProvincialFarmWildfireInput({
+    riskTier: 'high',
+    activeFiresWithin10km: 3,
+    historicalFiresWithin5km: 7,
+    nearestFireDistanceMeters: 2400,
+    wuiDistanceMeters: -10,
+  });
+  assert.ok(sanitizedWildfire);
+  assert.equal(sanitizedWildfire.riskTier, 'HIGH');
+  assert.equal(sanitizedWildfire.activeFiresWithin10km, 3);
+  assert.equal(sanitizedWildfire.wuiDistanceMeters, null);
+
+  // Full HTTP round-trip for provincial farm with valid telemetry
+  const res = await post({
+    jurisdictionMode: 'provincial_farm',
+    isProvincialFarm: true,
+    PRCL_KEY: 'W053C009000000000162000440',
+    FARM_NAME: 'BEAUFORT WEST Farm',
+    PORTION_NO: '44/162',
+    RD_name: 'BEAUFORT WEST',
+    DISTRICT: 'Central Karoo',
+    MUNICNAME: 'Beaufort West',
+    AREA_M2: 450_000,
+    coordinates: [22.5829, -32.3567],
+    ndvi: {
+      sceneId: 'S2A_34HBH_20261220_0_L2A',
+      acquisitionDate: '2026-12-20',
+      cloudCoverPercent: 6.4,
+      ndviScore: 0.68,
+      sceneCount: 3,
+    },
+    wildfire: {
+      riskTier: 'MODERATE',
+      activeFiresWithin10km: 1,
+      historicalFiresWithin5km: 4,
+      nearestFireDistanceMeters: 6200,
+    },
+  });
+
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as {
+    success: boolean;
+    jurisdictionMode: string;
+    shortCode: string;
+    sha256Digest: string;
+    pdfBase64: string;
+    certificate: { status: string };
+  };
+  assert.equal(json.success, true);
+  assert.equal(json.jurisdictionMode, 'provincial_farm');
+  assert.match(json.shortCode, /^CW-[A-F0-9]{8}$/);
+  assert.equal(json.certificate.status, 'valid');
+  assert.ok(
+    ledger.has(json.sha256Digest.toLowerCase()),
+    'provincial farm digest must be registered in verificationLedger'
+  );
+
+  const pdfBytes = Buffer.from(json.pdfBase64, 'base64');
+  const pagesOps = await extractPdfPageTextOps(pdfBytes);
+  const fullText = pagesOps.flat().map((op) => op.text).join(' ');
+  assert.ok(fullText.includes('2026-12-20'), 'PDF must include Sentinel-2 NDVI acquisition date');
+  assert.ok(fullText.includes('0.68'), 'PDF must include Sentinel-2 NDVI score');
+  assert.ok(fullText.includes('MODERATE tier'), 'PDF must include NASA FIRMS wildfire tier');
+  assert.ok(
+    fullText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
+    'Sealed provincial farm PDF must include registered VERIFY URL'
+  );
+  assert.ok(!fullText.includes('UNVERIFIED DRAFT'), 'Sealed PDF must not include UNVERIFIED DRAFT');
 });

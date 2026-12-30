@@ -41,6 +41,8 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Validated and bounded client-supplied ndvi and wildfire
+ *     telemetry fields on provincial farm dossier generation requests.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -82,6 +84,10 @@ import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import type {
+  ProvincialFarmNdviSnapshot,
+  ProvincialFarmWildfireSnapshot,
+} from '../../services/dossierPdfService.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -94,6 +100,75 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+
+const ALLOWED_WILDFIRE_RISK_TIERS = new Set(['LOW', 'MODERATE', 'HIGH', 'EXTREME']);
+
+function sanitizeBoundedString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== 'string') return null;
+  let cleaned = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    cleaned += code < 0x20 || code === 0x7f ? ' ' : value[i];
+  }
+  const trimmed = cleaned.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+function sanitizeFiniteRange(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value < min || value > max) return null;
+  return value;
+}
+
+function sanitizeNonNegativeInt(value: unknown, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < 0 || rounded > max) return null;
+  return rounded;
+}
+
+export function sanitizeProvincialFarmNdviInput(raw: unknown): ProvincialFarmNdviSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const sceneId = sanitizeBoundedString(obj.sceneId, 120);
+  const acquisitionDate = sanitizeBoundedString(obj.acquisitionDate, 40);
+  if (!acquisitionDate && !sceneId) {
+    return null;
+  }
+
+  return {
+    sceneId,
+    acquisitionDate,
+    cloudCoverPercent: sanitizeFiniteRange(obj.cloudCoverPercent, 0, 100),
+    ndviScore: sanitizeFiniteRange(obj.ndviScore, -1, 1),
+    sceneCount: sanitizeNonNegativeInt(obj.sceneCount, 10_000),
+    previousAcquisitionDate: sanitizeBoundedString(obj.previousAcquisitionDate, 40),
+    retrievedAt: sanitizeBoundedString(obj.retrievedAt, 40),
+  };
+}
+
+export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFarmWildfireSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawTier = sanitizeBoundedString(obj.riskTier, 24)?.toUpperCase() ?? null;
+  if (!rawTier || !ALLOWED_WILDFIRE_RISK_TIERS.has(rawTier)) {
+    return null;
+  }
+
+  return {
+    riskTier: rawTier,
+    activeFiresWithin10km: sanitizeNonNegativeInt(obj.activeFiresWithin10km, 100_000),
+    historicalFiresWithin5km: sanitizeNonNegativeInt(obj.historicalFiresWithin5km, 100_000),
+    nearestFireDistanceMeters: sanitizeFiniteRange(obj.nearestFireDistanceMeters, 0, 5_000_000),
+    wuiDistanceMeters: sanitizeFiniteRange(obj.wuiDistanceMeters, 0, 5_000_000),
+    queriedAt: sanitizeBoundedString(obj.queriedAt, 40),
+  };
+}
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -152,12 +227,15 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           jurisdictionMode: 'provincial_farm',
         };
 
+        const sanitizedNdvi = sanitizeProvincialFarmNdviInput(raw.ndvi);
+        const sanitizedWildfire = sanitizeProvincialFarmWildfireInput(raw.wildfire);
+
         const sealed = await buildAndSealProvincialFarmDossier(
           {
             properties: farmProperties,
             coordinates: [coordLng, coordLat],
-            ndvi: raw.ndvi ?? null,
-            wildfire: raw.wildfire ?? null,
+            ndvi: sanitizedNdvi,
+            wildfire: sanitizedWildfire,
             generatedAt: timestamp,
           },
           {

@@ -345,12 +345,74 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(sealed.model.jurisdictionMode, 'provincial_farm');
     assert.equal(sealed.model.omitUrbanSections, true);
 
-    // Direct PDF builder matches format cleanly too
+    // Direct PDF builder without seal inputs renders UNVERIFIED DRAFT with no VERIFY URL
+    const draftDrawTexts: string[] = [];
     const directBytes = await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        ndviScore: 0.64,
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+      },
+      wildfire: null,
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          if (typeof rec.text === 'string') draftDrawTexts.push(rec.text);
+        }
+      },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const combinedDraftText = draftDrawTexts.join('\n');
+    assert.ok(
+      combinedDraftText.includes('UNVERIFIED DRAFT'),
+      'Unsealed draft PDF must label itself UNVERIFIED DRAFT'
+    );
+    assert.ok(
+      !combinedDraftText.includes('VERIFY: https://capewise.io/verify/'),
+      'Unsealed draft PDF must never print a VERIFY URL'
+    );
+    assert.ok(
+      !combinedDraftText.includes('SEAL CODE:'),
+      'Unsealed draft PDF must never print a SEAL CODE'
+    );
+    assert.ok(
+      combinedDraftText.includes('2026-09-14') && combinedDraftText.includes('0.64'),
+      'Draft PDF must include prefetched NDVI telemetry when available'
+    );
+    assert.ok(
+      combinedDraftText.includes('NASA FIRMS thermal telemetry not retrieved at export time') &&
+        combinedDraftText.includes('Unavailable'),
+      'Draft PDF must mark only the missing wildfire telemetry row as unavailable'
+    );
+
+    // Sealed PDF explicitly includes SEAL CODE and VERIFY URL
+    const sealedDrawTexts: string[] = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: sealed.sealRecord.shortCode,
+      sealDigestHex: sealed.sealRecord.id,
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          if (typeof rec.text === 'string') sealedDrawTexts.push(rec.text);
+        }
+      },
+    });
+    const combinedSealedText = sealedDrawTexts.join('\n');
+    assert.ok(
+      combinedSealedText.includes(`SEAL CODE: ${sealed.sealRecord.shortCode}`),
+      'Sealed PDF must render SEAL CODE in header'
+    );
+    assert.ok(
+      combinedSealedText.includes(`VERIFY: https://capewise.io/verify/${sealed.sealRecord.shortCode}`),
+      'Sealed PDF must render VERIFY URL in footer'
+    );
+    assert.ok(
+      !combinedSealedText.includes('UNVERIFIED DRAFT'),
+      'Sealed PDF must not render UNVERIFIED DRAFT'
+    );
   });
 });

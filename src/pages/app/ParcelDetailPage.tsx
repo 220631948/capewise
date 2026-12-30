@@ -40,6 +40,11 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired client-side Sentinel-2 NDVI and NASA FIRMS wildfire
+ *     telemetry prefetch for provincial farm exports, routing authenticated
+ *     requests through POST /api/planning/dossier/generate and offering guests
+ *     or HTTP 402 callers an explicit choice between sign-in/upgrade and an
+ *     UNVERIFIED DRAFT client PDF.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -90,6 +95,14 @@ import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/Dialog';
+import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -122,6 +135,10 @@ import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { isProvincialFarmProperties } from '@/services/provincialFarmService';
+import {
+  prefetchProvincialFarmTelemetry,
+  type PrefetchedProvincialFarmTelemetry,
+} from '@/services/provincialFarmTelemetryPrefetch';
 
 const ProvincialFarmComplianceCard = lazy(() =>
   import('@/components/property/ProvincialFarmComplianceCard').then((m) => ({
@@ -216,6 +233,25 @@ class PrintReportErrorBoundary extends React.Component<
   }
 }
 
+interface FarmExportChoiceState {
+  reason: 'unauthenticated' | 'payment_required';
+  message?: string;
+  upgradeUrl?: string;
+  coordinates: [number, number];
+  erfNumber: string;
+  suburb: string;
+  telemetry: PrefetchedProvincialFarmTelemetry;
+}
+
+function decodeBase64ToPdfBlob(base64Data: string): Blob {
+  const binaryString = window.atob(base64Data);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
 }
@@ -255,6 +291,8 @@ const ParcelDetailPageContent = () => {
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [isDownloadingDraft, setIsDownloadingDraft] = useState(false);
+  const [farmExportChoice, setFarmExportChoice] = useState<FarmExportChoiceState | null>(null);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
   const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
@@ -292,9 +330,10 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print state when navigating to a different parcel
+    // Reset any pending print or farm export dialog state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
+    setFarmExportChoice(null);
   }, [parcelId]);
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby (authenticated only)
@@ -398,6 +437,58 @@ const ParcelDetailPageContent = () => {
     [parcelData]
   );
 
+  const handleDownloadDraftProvincialFarmDossier = async () => {
+    if (!farmExportChoice || !parcelData || isDownloadingDraft) return;
+    setIsDownloadingDraft(true);
+    try {
+      const { coordinates, erfNumber, suburb, telemetry } = farmExportChoice;
+      const [resolvedBranding, dossierPdfModule] = await Promise.all([
+        fetchActiveTenantBranding(),
+        import('@/services/dossierPdfService'),
+      ]);
+
+      const pdfBytes = await dossierPdfModule.buildProvincialFarmDossierPdf({
+        properties: {
+          ...(parcelData.properties ?? {}),
+          erfNumber,
+          allotmentArea: suburb,
+          municipality: parcelData.municipality,
+          zoning: parcelData.zoning,
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+        },
+        coordinates,
+        ndvi: telemetry.ndvi,
+        wildfire: telemetry.wildfire,
+        branding: resolvedBranding,
+      });
+
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const baseSlug = `provincial-farm-dossier-${safeErf}-unverified-draft.pdf`;
+      const filename = buildBrandedFilename(resolvedBranding, baseSlug, {
+        defaultFilename: `capewise-${baseSlug}`,
+        lowercase: true,
+      });
+      downloadBlob(blob, filename);
+      setFarmExportChoice(null);
+
+      toast({
+        title: 'Unverified Draft PDF Downloaded',
+        description: `Downloaded unverified draft preview for ${String(parcelData.properties?.FARM_NAME ?? erfNumber)}.`,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to generate draft PDF dossier.';
+      toast({
+        title: 'Draft Download Failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDownloadingDraft(false);
+    }
+  };
+
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
@@ -411,41 +502,133 @@ const ParcelDetailPageContent = () => {
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      if (isProvincialFarm) {
+        const props = (parcelData?.properties ?? {}) as Record<string, unknown>;
+        const parcelKey = String(
+          props.PRCL_KEY ?? parcelData?.prclKey ?? parcelData?.id ?? parcelId ?? erfNumber
+        );
+        const telemetry = await prefetchProvincialFarmTelemetry({
+          coordinates,
+          parcelKey,
+          isAuthenticated,
+        });
+
+        if (!isAuthenticated) {
+          setFarmExportChoice({
+            reason: 'unauthenticated',
+            coordinates,
+            erfNumber,
+            suburb,
+            telemetry,
+          });
+          return;
+        }
+
+        const farmProperties: Record<string, unknown> = {
+          ...props,
+          erfNumber,
+          allotmentArea: suburb,
+          municipality: parcelData?.municipality,
+          zoning: parcelData?.zoning,
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+        };
+
+        const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jurisdictionMode: 'provincial_farm',
+            isProvincialFarm: true,
+            parcelId: parcelData?.id ?? parcelId,
+            erfNumber,
+            suburb,
+            zoningCode: parcelData?.zoning || 'Agricultural',
+            extentM2: props.AREA_M2 ?? props.SHAPE_Area ?? parcelData?.areaSqm,
+            coordinates,
+            PRCL_KEY: props.PRCL_KEY ?? parcelData?.prclKey,
+            FARM_NAME: props.FARM_NAME ?? parcelData?.farmName,
+            PORTION_NO: props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber,
+            RD_name: props.RD_name ?? parcelData?.rdName,
+            DISTRICT: props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district,
+            MUNICNAME: props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb,
+            CSG_link: props.CSG_link ?? parcelData?.csgLink,
+            AREA_M2: props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm,
+            properties: farmProperties,
+            ndvi: telemetry.ndvi,
+            wildfire: telemetry.wildfire,
+          }),
+        });
+
+        if (response.status === 402 || response.status === 401) {
+          const errPayload = (await response.json().catch(() => null)) as {
+            error?: string;
+            upgradeUrl?: string;
+          } | null;
+          setFarmExportChoice({
+            reason: response.status === 401 ? 'unauthenticated' : 'payment_required',
+            message: typeof errPayload?.error === 'string' ? errPayload.error : undefined,
+            upgradeUrl:
+              typeof errPayload?.upgradeUrl === 'string'
+                ? errPayload.upgradeUrl
+                : '/app/settings?tab=billing',
+            coordinates,
+            erfNumber,
+            suburb,
+            telemetry,
+          });
+          return;
+        }
+
+        if (!response.ok) {
+          const errPayload = (await response.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(
+            errPayload?.error || `Unable to generate certified provincial farm dossier (HTTP ${response.status}).`
+          );
+        }
+
+        const payload = (await response.json()) as {
+          pdfBase64?: string;
+          filename?: string;
+          shortCode?: string;
+        };
+        if (typeof payload.pdfBase64 !== 'string' || payload.pdfBase64.length === 0) {
+          throw new Error('The certified dossier response did not contain a PDF file.');
+        }
+
+        const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const fallbackFilename = `capewise-provincial-farm-dossier-${safeErf}.pdf`;
+        const blob = decodeBase64ToPdfBlob(payload.pdfBase64);
+        downloadBlob(blob, payload.filename || fallbackFilename);
+
+        toast({
+          title: 'Certified Provincial Farm Dossier Downloaded',
+          description: payload.shortCode
+            ? `Issued sealed due-diligence PDF (${payload.shortCode}) for ${String(props.FARM_NAME ?? erfNumber)}.`
+            : `Issued sealed due-diligence PDF for ${String(props.FARM_NAME ?? erfNumber)}.`,
+        });
+        return;
+      }
+
       const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
 
-      const pdfBytes = isProvincialFarm
-        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
-            properties: {
-              ...(parcelData?.properties ?? {}),
-              erfNumber,
-              allotmentArea: suburb,
-              municipality: parcelData?.municipality,
-              zoning: parcelData?.zoning,
-              jurisdictionMode: 'provincial_farm',
-              isProvincialFarm: true,
-            },
-            coordinates,
-            branding: resolvedBranding,
-          })
-        : await dossierPdfModule.buildDossierPdfDocument({
-            erfNumber,
-            suburb,
-            coordinates,
-            zoningCode: parcelData?.zoning || undefined,
-            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-            marketEstimateZar: valuation?.estimatedValue ?? null,
-            branding: resolvedBranding,
-          });
+      const pdfBytes = await dossierPdfModule.buildDossierPdfDocument({
+        erfNumber,
+        suburb,
+        coordinates,
+        zoningCode: parcelData?.zoning || undefined,
+        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+        marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
+      });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const baseSlug = isProvincialFarm
-        ? `provincial-farm-dossier-${safeErf}.pdf`
-        : `feasibility-dossier-erf-${safeErf}.pdf`;
+      const baseSlug = `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
         baseSlug,
@@ -457,12 +640,8 @@ const ParcelDetailPageContent = () => {
       downloadBlob(blob, filename);
 
       toast({
-        title: isProvincialFarm
-          ? 'Provincial Farm Dossier Downloaded'
-          : 'Feasibility Dossier Downloaded',
-        description: isProvincialFarm
-          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
-          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: 'Feasibility Dossier Downloaded',
+        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -1492,6 +1671,76 @@ const ParcelDetailPageContent = () => {
           />
         </Suspense>
       )}
+
+      <Dialog
+        open={Boolean(farmExportChoice)}
+        onOpenChange={(open) => {
+          if (!open && !isDownloadingDraft) {
+            setFarmExportChoice(null);
+          }
+        }}
+      >
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle>
+              {farmExportChoice?.reason === 'payment_required'
+                ? 'Upgrade Required for Certified Dossier'
+                : 'Sign In for a Certified Farm Dossier'}
+            </DialogTitle>
+            <DialogDescription>
+              {farmExportChoice?.reason === 'payment_required'
+                ? farmExportChoice.message ||
+                  'An active workspace plan or export credit is required to issue a sealed, verifiable provincial farm dossier. You can upgrade now or download an unverified draft PDF for preview.'
+                : 'Sign in to issue a sealed provincial farm dossier registered on the verification ledger, or download an unverified draft PDF for preview.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning space-y-1">
+            <p className="font-semibold">Unverified Draft Notice</p>
+            <p>
+              Draft PDFs include available Sentinel-2 vegetation and wildfire snapshots, are clearly
+              marked as UNVERIFIED DRAFT, and do not carry a verification link.
+            </p>
+          </div>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDownloadingDraft}
+              onClick={() => {
+                void handleDownloadDraftProvincialFarmDossier();
+              }}
+              className="min-h-[44px]"
+            >
+              {isDownloadingDraft ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+              )}
+              {isDownloadingDraft ? 'Generating Draft...' : 'Download Unverified Draft PDF'}
+            </Button>
+            {farmExportChoice?.reason === 'payment_required' ? (
+              <Link
+                to={farmExportChoice.upgradeUrl || '/app/settings?tab=billing'}
+                onClick={() => setFarmExportChoice(null)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                Upgrade for Certified Copy
+              </Link>
+            ) : (
+              <Link
+                to="/sign-in"
+                state={signInState}
+                onClick={() => setFarmExportChoice(null)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <LogIn className="w-4 h-4" aria-hidden="true" />
+                Sign in for Certified Copy
+              </Link>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {parcelData && printRequestId > 0 && (
         <PrintReportErrorBoundary key={printRequestId} onError={handlePrintError}>
