@@ -119,6 +119,9 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      - name: Verify DMS 2015 statutory schedule schema
+        run: npm run qa:dms-schedule
+
       - name: Run ESLint and TypeScript typecheck
         uses: ./.github/actions/run-gates
 
