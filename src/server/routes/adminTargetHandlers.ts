@@ -478,7 +478,7 @@ export function createForcePasswordResetHandler(
       res.json({
         success: true,
         tokensRevoked: true,
-        message: 'Refresh tokens revoked. User must complete password recovery via Firebase Auth self-service.',
+        message: 'Refresh tokens revoked. User must complete password recovery via account self-service.',
       });
     } catch (err: unknown) {
       console.error('Password Reset Error', err);
