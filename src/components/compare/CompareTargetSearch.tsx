@@ -55,6 +55,7 @@
  *     CompareContext.addToCompare(item) mutations and polite status announcements
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated remaining legacy surface-* classes to semantic bg-muted/text-fg-secondary tokens.
  *   - 2026-12-28: Created reusable WAI-ARIA 1.2 inline compare search combobox
  *     for ComparePage and CompareTray.
  *
@@ -930,7 +931,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
           isDisabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer',
           isHighlighted
             ? 'bg-primary-500/10 ring-1 ring-inset ring-primary-500/30'
-            : 'hover:bg-surface-100',
+            : 'hover:bg-muted',
         )}
       >
         <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -956,7 +957,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
               {option.secondaryLabel}
               {option.metaLabel ? ` · ${option.metaLabel}` : ''}
             </p>
-            <p className="text-caption text-surface-500 truncate">
+            <p className="text-caption text-fg-secondary truncate">
               Source: {option.confidence.source}
             </p>
           </div>
@@ -1006,7 +1007,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
 
       <div className="relative">
         <Search
-          className="w-4 h-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          className="w-4 h-4 text-fg-secondary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
           aria-hidden="true"
         />
         <input
@@ -1047,7 +1048,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
             type="button"
             onClick={handleClearQuery}
             aria-label="Clear search query"
-            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-surface-500 hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -1100,7 +1101,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
                 <div role="group" aria-labelledby={parcelsGroupId} className="space-y-1">
                   <div
                     id={parcelsGroupId}
-                    className="px-2.5 pt-1 pb-0.5 text-caption font-bold uppercase tracking-wider text-surface-500"
+                    className="px-2.5 pt-1 pb-0.5 text-caption font-bold uppercase tracking-wider text-fg-secondary"
                   >
                     Parcels ({parcelOptions.length})
                   </div>
@@ -1112,7 +1113,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
                 <div role="group" aria-labelledby={suburbsGroupId} className="space-y-1">
                   <div
                     id={suburbsGroupId}
-                    className="px-2.5 pt-1 pb-0.5 text-caption font-bold uppercase tracking-wider text-surface-500"
+                    className="px-2.5 pt-1 pb-0.5 text-caption font-bold uppercase tracking-wider text-fg-secondary"
                   >
                     Suburbs &amp; Areas ({suburbOptions.length})
                   </div>
