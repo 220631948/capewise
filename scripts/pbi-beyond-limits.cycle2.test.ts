@@ -11,7 +11,7 @@
  * RESPONSIBILITIES:
  *   - Verify live ODP_SPLIT_3 GeoJSON parsing (Polygon + MultiPolygon), TTL cache,
  *     gazette metadata enrichment, and fail-soft static fallback.
- *   - Verify all 20 tools in REGISTERED_TOOL_NAMES are documented in
+ *   - Verify all 24 tools in REGISTERED_TOOL_NAMES are documented in
  *     LLM_PLANNER_SYSTEM_PROMPT and accepted by validateDagPlan.
  *   - Verify deterministicPlanner routes precedent, heritage, flood, comparables,
  *     and composite parcel_due_diligence queries cleanly within MAX_STEPS = 8.
