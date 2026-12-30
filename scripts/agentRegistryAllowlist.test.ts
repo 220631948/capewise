@@ -38,6 +38,7 @@ const stubDeps: AgentEngineDeps = {
   fetch: (async () => new Response('{}')) as unknown as typeof fetch,
   now: () => new Date(),
   newId: () => 'stub-id',
+  resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
 };
 
 describe('registry ↔ planner allowlist', () => {

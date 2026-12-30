@@ -59,6 +59,7 @@ import {
   type HostResolver,
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { createPinnedEgressFetch } from '../http/pinnedEgressFetch.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -178,7 +179,7 @@ export function computeAgentRequestFingerprint(
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
-function createAbortableFetch(
+export function createAbortableFetch(
   baseFetch: typeof fetch,
   signal: AbortSignal
 ): typeof fetch {
@@ -206,12 +207,33 @@ function formatSseFrame(eventId: number | null, event: AgentStreamEvent): string
   return `${idLine}event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
+export function extractAgentCallerIdentity(
+  req: Request
+): { verifiedUserId: string; verifiedTenantId: string } | null {
+  const auth = (req as AuthedRequest).auth;
+  const decodedToken = auth?.decodedToken;
+  const identity = auth?.identity;
+  const rawUid =
+    typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
+  if (!rawUid || rawUid.toLowerCase() === 'anonymous') {
+    return null;
+  }
+  const tokenTenantId = (decodedToken as Record<string, unknown> | undefined)
+    ?.tenantId;
+  const rawTenantId =
+    (typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '') ||
+    (typeof tokenTenantId === 'string' ? tokenTenantId.trim() : '') ||
+    rawUid;
+  return { verifiedUserId: rawUid, verifiedTenantId: rawTenantId };
+}
+
 export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const createEngineImpl = deps.createEngine ?? createEngine;
   const now = deps.now ?? (() => Date.now());
-  const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const resolveHost: HostResolver =
     deps.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
+  const baseFetch =
+    deps.fetchImpl ?? createPinnedEgressFetch({ resolveHost }).fetch;
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
 
   const sessions = new Map<string, AgentRunSession>();
@@ -234,25 +256,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     }
   };
 
-  const extractIdentity = (
-    req: Request
-  ): { verifiedUserId: string; verifiedTenantId: string } | null => {
-    const auth = (req as AuthedRequest).auth;
-    const decodedToken = auth?.decodedToken;
-    const identity = auth?.identity;
-    const rawUid =
-      typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
-    if (!rawUid || rawUid.toLowerCase() === 'anonymous') {
-      return null;
-    }
-    const tokenTenantId = (decodedToken as Record<string, unknown> | undefined)
-      ?.tenantId;
-    const rawTenantId =
-      (typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '') ||
-      (typeof tokenTenantId === 'string' ? tokenTenantId.trim() : '') ||
-      rawUid;
-    return { verifiedUserId: rawUid, verifiedTenantId: rawTenantId };
-  };
+  const extractIdentity = extractAgentCallerIdentity;
 
   const streamHandler = async (req: Request, res: Response) => {
     const caller = extractIdentity(req);

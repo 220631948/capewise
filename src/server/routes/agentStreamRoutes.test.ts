@@ -660,6 +660,7 @@ describe('agentStreamRoutes integration', () => {
       fetch: globalThis.fetch.bind(globalThis),
       now: () => new Date(),
       newId: () => 'id-1',
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     });
 
     await assert.rejects(

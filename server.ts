@@ -492,7 +492,12 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
-import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import {
+  createAbortableFetch,
+  createAgentStreamHandlers,
+  extractAgentCallerIdentity,
+} from './src/server/routes/agentStreamRoutes.ts';
+import { createPinnedEgressFetch } from './src/server/http/pinnedEgressFetch.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
@@ -4998,8 +5003,27 @@ async function startServer() {
     })();
   });
 
+  const agentRunResolveHost = (hostname: string) => dnsLookup(hostname, { all: true });
+  const pinnedAgentEgress = createPinnedEgressFetch({ resolveHost: agentRunResolveHost });
+
   app.post('/api/agent/run', geminiLimiter, requireAuth(), async (req, res) => {
+    const caller = extractAgentCallerIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = caller;
     const { decodedToken, identity } = (req as AuthedRequest).auth;
+
+    const abortController = new AbortController();
+    const onClientClose = () => {
+      if (!res.writableEnded && !abortController.signal.aborted) {
+        abortController.abort(new Error('Client disconnected'));
+      }
+    };
+    res.on('close', onClientClose);
 
     try {
       const body = req.body ?? {};
@@ -5021,15 +5045,13 @@ async function startServer() {
         }
       }
 
-      const verifiedUserId = decodedToken.uid;
-      const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
       const isSuperAdmin =
         identity?.role === 'super_admin' ||
         decodedToken.role === 'super_admin' ||
         decodedToken.isSuperAdmin === true;
 
       const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
+        fetch: createAbortableFetch(pinnedAgentEgress.fetch, abortController.signal),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
         bylawRagSearch: async (ragInput, ragCtx) => {
@@ -5049,7 +5071,7 @@ async function startServer() {
             latencyMs: ragResult.latencyMs,
           };
         },
-        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
+        resolveHost: agentRunResolveHost,
       });
 
       const run = await engine.run(
@@ -5069,13 +5091,23 @@ async function startServer() {
           sessionId: String(typeof body.sessionId === 'string' ? body.sessionId : 'cli').slice(0, 64),
           traceId: crypto.randomUUID(),
           budgetRemainingCent: 200,
+          signal: abortController.signal,
         }
       );
 
+      if (abortController.signal.aborted || res.writableEnded || res.headersSent) {
+        return;
+      }
+
       res.json({ run });
     } catch (err) {
+      if (abortController.signal.aborted || res.writableEnded || res.headersSent) {
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message });
+    } finally {
+      res.off('close', onClientClose);
     }
   });
 

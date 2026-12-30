@@ -62,9 +62,11 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { createPinnedEgressFetch } from '../server/http/pinnedEgressFetch.ts';
 import {
   AgentEngine,
   createDefaultRegistry,
@@ -480,10 +482,14 @@ export function createCapewiseMcpServerWithDeps(
     : `mcp-${crypto.randomUUID()}`;
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
+  const mcpResolveHost = (hostname: string) => dnsLookup(hostname, { all: true });
+  const mcpPinnedEgress = createPinnedEgressFetch({ resolveHost: mcpResolveHost });
+
   const engineDeps: AgentEngineDeps = {
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: mcpPinnedEgress.fetch,
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
+    resolveHost: mcpResolveHost,
     parcelLookup: createMcpParcelLookup(),
   };
 

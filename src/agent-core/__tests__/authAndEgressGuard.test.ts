@@ -58,6 +58,7 @@ import {
   type AgentEngineDeps,
   type AgentToolContext,
   type CapeWiseTool,
+  type HostResolver,
 } from '../index.ts';
 
 function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps {
@@ -65,6 +66,7 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
     fetch: (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch,
     now: () => new Date('2026-12-29T00:00:00.000Z'),
     newId: () => 'test-id-1',
+    resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     ...overrides,
   };
 }
@@ -227,9 +229,27 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
       { ip: 'fd12:3456::1', family: 6 },
       { ip: '::ffff:127.0.0.1', family: 6 },
       { ip: '::ffff:7f00:1', family: 6 },
+      // 12+ empirical bypass cases: expanded IPv4-mapped IPv6, expanded loopback/unspecified,
+      // NAT64 (64:ff9b::/96), IPv6 multicast (ff00::/8), and reserved IPv4 blocks
+      { ip: '0:0:0:0:0:ffff:127.0.0.1', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:ffff:7f00:0001', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:0000:0000:0001', family: 6 },
+      { ip: '0000:0000:0000:0000:0000:0000:0000:0000', family: 6 },
+      { ip: '::0001', family: 6 },
+      { ip: '0:0::1', family: 6 },
+      { ip: '64:ff9b::169.254.169.254', family: 6 },
+      { ip: '64:ff9b::a9fe:a9fe', family: 6 },
+      { ip: 'ff02::1', family: 6 },
+      { ip: '192.0.0.1', family: 4 },
+      { ip: '198.18.0.1', family: 4 },
+      { ip: '198.19.255.254', family: 4 },
+      { ip: '224.0.0.1', family: 4 },
+      { ip: '240.0.0.1', family: 4 },
+      { ip: '255.255.255.255', family: 4 },
     ];
     for (const { ip, family } of blocked) {
       assert.equal(isPrivateIpAddress(ip, family), true, `Expected ${ip} to be blocked`);
+      assert.equal(isPrivateIpAddress(ip), true, `Expected ${ip} (no family) to be blocked`);
     }
 
     const allowed = [
@@ -237,11 +257,27 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
       { ip: '104.18.2.3', family: 4 },
       { ip: '172.32.0.1', family: 4 },
       { ip: '100.128.0.1', family: 4 },
+      { ip: '192.0.1.1', family: 4 },
+      { ip: '198.20.0.1', family: 4 },
       { ip: '2606:4700:4700::1111', family: 6 },
     ];
     for (const { ip, family } of allowed) {
       assert.equal(isPrivateIpAddress(ip, family), false, `Expected ${ip} to be allowed`);
     }
+  });
+
+  it('throws EGRESS_DNS_RESOLVER_REQUIRED when createToolEgressFetch is called without resolveHost', () => {
+    assert.throws(
+      () =>
+        createToolEgressFetch({
+          toolName: 'cct_parcels',
+          allowedHosts: ['services6.arcgis.com'],
+          baseFetch: (async () => new Response('{}')) as unknown as typeof fetch,
+          resolveHost: undefined as unknown as HostResolver,
+        }),
+      (err: unknown) =>
+        err instanceof EgressPolicyError && err.code === 'EGRESS_DNS_RESOLVER_REQUIRED'
+    );
   });
 
   it('rejects any fetch when tool.egress is empty', async () => {
@@ -253,6 +289,7 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
         baseCalled = true;
         return new Response('{}');
       }) as unknown as typeof fetch,
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     });
 
     await assert.rejects(

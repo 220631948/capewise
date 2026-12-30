@@ -231,7 +231,7 @@ export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
-  resolveHost?: HostResolver;
+  resolveHost: HostResolver;
   parcelLookup?: (
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext

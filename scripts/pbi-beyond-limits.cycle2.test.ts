@@ -332,6 +332,7 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
       fetch: mockFetch,
       now: () => new Date('2026-12-06T10:00:00Z'),
       newId: () => 'cycle2-test',
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const engine = new AgentEngine(registry, deps);
@@ -366,6 +367,7 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
       fetch: (async () => new Response('{}')) as unknown as typeof fetch,
       now: () => new Date(),
       newId: () => 'id-1',
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     };
     const registry = createDefaultRegistry(deps);
     const heritageTool = registry.find((t) => t.name === 'heritage_lookup');

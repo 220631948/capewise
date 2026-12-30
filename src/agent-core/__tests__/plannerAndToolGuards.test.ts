@@ -92,6 +92,7 @@ function makeDeps(fetchImpl: typeof fetch): AgentEngineDeps {
     fetch: fetchImpl,
     now: () => new Date('2026-12-28T12:00:00.000Z'),
     newId: () => 'id-test',
+    resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
   };
 }
 
