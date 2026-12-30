@@ -893,6 +893,16 @@ const pmtilesDescriptorLimiter = rateLimit({
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
 });
 
+// Baseline API rate limiter applied to /api/* ahead of route-level auth and
+// stricter per-route limiters so authorization handlers are always bounded.
+const apiBaselineLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -1228,6 +1238,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)

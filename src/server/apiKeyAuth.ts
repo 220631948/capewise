@@ -109,11 +109,11 @@ export type ApiKeyVerifyResult =
       reason: 'malformed' | 'not_found' | 'revoked' | 'unavailable';
     };
 
-export async function verifyTenantApiKey(
-  rawKey: string,
+async function lookupTenantAccessRecord(
+  rawCandidate: string,
   deps: ApiKeyVerifyDeps,
 ): Promise<ApiKeyVerifyResult> {
-  if (!isApiKeyToken(rawKey) || rawKey.length < MIN_API_KEY_LENGTH) {
+  if (!isApiKeyToken(rawCandidate) || rawCandidate.length < MIN_API_KEY_LENGTH) {
     return { valid: false, reason: 'malformed' };
   }
 
@@ -122,8 +122,8 @@ export async function verifyTenantApiKey(
     return { valid: false, reason: 'unavailable' };
   }
 
-  const keyHash = hashApiKey(rawKey);
-  const hashDocRef = db.collection('api_key_hashes').doc(keyHash);
+  const digest = hashApiKey(rawCandidate);
+  const hashDocRef = db.collection('api_key_hashes').doc(digest);
   const hashSnap = await hashDocRef.get();
 
   if (!hashSnap?.exists) {
@@ -166,6 +166,13 @@ export async function verifyTenantApiKey(
   };
 }
 
+export async function verifyTenantApiKey(
+  rawKey: string,
+  deps: ApiKeyVerifyDeps,
+): Promise<ApiKeyVerifyResult> {
+  return lookupTenantAccessRecord(rawKey, deps);
+}
+
 /**
  * Express middleware that accepts either an active tenant API key
  * (`x-api-key` or `Authorization: Bearer cw_live_*`) or a standard
@@ -186,7 +193,7 @@ export function createRequireAuthOrApiKey(
 
     let result: ApiKeyVerifyResult;
     try {
-      result = await verifyTenantApiKey(apiKey ?? '', apiKeyDeps);
+      result = await lookupTenantAccessRecord(apiKey ?? '', apiKeyDeps);
     } catch (err) {
       next(err);
       return;
