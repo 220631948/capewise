@@ -177,4 +177,168 @@ describe('validateDagPlan', () => {
     });
     assert.strictEqual(result.valid, false);
   });
+
+  it('builds 23 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters', () => {
+    const registry = createDefaultRegistry(stubDeps);
+    assert.strictEqual(registry.length, 23);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 23);
+    for (const name of ['valuation_estimate', 'site_assembly_evaluate', 'parcel_mcda_compare']) {
+      assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
+      const tool = registry.find((t) => t.name === name);
+      assert.ok(tool, `${name} must be built by createDefaultRegistry`);
+      assert.strictEqual(tool.costEstimateCent, 0, `${name} must have costEstimateCent 0`);
+      assert.deepStrictEqual(tool.egress, [], `${name} must have zero egress`);
+    }
+  });
+
+  it('accepts plans calling valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare', () => {
+    const result = validateDagPlan({
+      query: 'Underwrite valuation, site assembly bulk lift, and MCDA ranking for candidate Cape Town parcels',
+      steps: [
+        {
+          stepId: 's1',
+          toolName: 'valuation_estimate',
+          input: { parcelAreaSqm: 600, zoning: 'GR4', coordinates: [18.4241, -33.9249] },
+          rationale: 'estimate market valuation from comparables',
+        },
+        {
+          stepId: 's2',
+          toolName: 'site_assembly_evaluate',
+          input: { parcels: [], proposedZoningCode: 'MU2' },
+          rationale: 'evaluate rezoning bulk lift',
+        },
+        {
+          stepId: 's3',
+          toolName: 'parcel_mcda_compare',
+          input: { items: [] },
+          rationale: 'rank candidate parcels by MCDA score',
+        },
+        {
+          stepId: 's4',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile underwriting evidence',
+        },
+      ],
+    });
+    assert.strictEqual(result.valid, true, `rejected: ${result.error}`);
+  });
+
+  it('executes valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare with Tier-0 evidence', async () => {
+    const registry = createDefaultRegistry(stubDeps);
+    const ctx = {
+      userId: 'analyst-1',
+      tenantId: 'tenant-1',
+      sessionId: 'sess-1',
+      traceId: 'trace-underwriting-1',
+      budgetRemainingCent: 100,
+    };
+
+    const valuationTool = registry.find((t) => t.name === 'valuation_estimate')!;
+    const valRes = await valuationTool.handler(
+      {
+        parcelAreaSqm: 500,
+        zoning: 'SR1',
+        coordinates: [18.4241, -33.9249],
+        municipalValuationZar: 2_500_000,
+        recentSales: [
+          {
+            id: 'comp-1',
+            price: 3_000_000,
+            areaSqm: 500,
+            date: '2026-06-01',
+            distanceMeter: 180,
+            zoning: 'SR1',
+            coordinates: [18.425, -33.925],
+          },
+          {
+            id: 'comp-2',
+            price: 3_300_000,
+            areaSqm: 550,
+            date: '2026-08-15',
+            distanceMeter: 240,
+            zoning: 'SR1',
+            coordinates: [18.4235, -33.9245],
+          },
+        ],
+      },
+      ctx,
+    );
+    assert.strictEqual(valRes.evidence.length, 1);
+    assert.strictEqual(valRes.evidence[0].tier, 0);
+    assert.strictEqual(valRes.evidence[0].toolName, 'valuation_estimate');
+
+    const assemblyTool = registry.find((t) => t.name === 'site_assembly_evaluate')!;
+    const asmRes = await assemblyTool.handler(
+      {
+        proposedZoningCode: 'GR4',
+        parcels: [
+          {
+            id: 'p1',
+            erfNumber: '1001',
+            suburb: 'Sea Point',
+            municipality: 'City of Cape Town',
+            areaSqm: 500,
+            currentZoning: 'SR1',
+            currentValuationZar: 3_000_000,
+            geometry: {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[18.388, -33.918], [18.3885, -33.918], [18.3885, -33.9175], [18.388, -33.9175], [18.388, -33.918]]],
+              },
+            },
+          },
+          {
+            id: 'p2',
+            erfNumber: '1002',
+            suburb: 'Sea Point',
+            municipality: 'City of Cape Town',
+            areaSqm: 500,
+            currentZoning: 'SR1',
+            currentValuationZar: 3_100_000,
+            geometry: {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[18.3885, -33.918], [18.389, -33.918], [18.389, -33.9175], [18.3885, -33.9175], [18.3885, -33.918]]],
+              },
+            },
+          },
+        ],
+      },
+      ctx,
+    );
+    assert.strictEqual(asmRes.evidence.length, 1);
+    assert.strictEqual(asmRes.evidence[0].tier, 0);
+    assert.strictEqual(asmRes.evidence[0].toolName, 'site_assembly_evaluate');
+
+    const mcdaTool = registry.find((t) => t.name === 'parcel_mcda_compare')!;
+    const mcdaRes = await mcdaTool.handler(
+      {
+        items: [
+          {
+            id: 'cand-1',
+            type: 'parcel',
+            title: 'Erf 1001 Sea Point',
+            projectId: null,
+            data: { extentM2: 600, valuationZar: 3_200_000, zoningCode: 'GR4' },
+          },
+          {
+            id: 'cand-2',
+            type: 'parcel',
+            title: 'Erf 2002 Woodstock',
+            projectId: null,
+            data: { extentM2: 900, valuationZar: 2_800_000, zoningCode: 'MU2' },
+          },
+        ],
+      },
+      ctx,
+    );
+    assert.strictEqual(mcdaRes.evidence.length, 1);
+    assert.strictEqual(mcdaRes.evidence[0].tier, 0);
+    assert.strictEqual(mcdaRes.evidence[0].toolName, 'parcel_mcda_compare');
+  });
 });

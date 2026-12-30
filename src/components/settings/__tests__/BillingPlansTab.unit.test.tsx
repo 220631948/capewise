@@ -13,7 +13,11 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import {
+  BillingPlansTab,
+  buildCancelConfirmationDescription,
+  type BillingPlansTabProps,
+} from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -134,32 +138,23 @@ describe('BillingPlansTab UI states', () => {
     );
   });
 
-  it('renders Resume Auto-Renewal when cancelAtPeriodEnd is true and redirects to checkoutUrl on mode: checkout', async () => {
+  it('displays remaining access date, canceled banner, and Resubscribe button calling POST /api/billing/create-checkout-session when status is canceled', async () => {
+    let checkoutPayload: Record<string, unknown> | null = null;
     let resumeCalled = false;
     let redirectedUrl: string | null = null;
+    const futurePeriodEnd = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
     const mockFetch: typeof fetch = async (input: any, init?: any) => {
       const url = String(input);
-      if (url.includes('/api/billing/subscription/resume') && init?.method === 'POST') {
+      if (url.includes('/api/billing/subscription/resume')) {
         resumeCalled = true;
+        return new Response('{}', { status: 409 });
+      }
+      if (url.includes('/api/billing/create-checkout-session') && init?.method === 'POST') {
+        checkoutPayload = JSON.parse(String(init.body || '{}'));
         return new Response(
           JSON.stringify({
-            success: true,
-            mode: 'checkout',
-            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?session_id=pf_resume_123',
-            subscription: {
-              tenantId: 'tenant-1',
-              planId: 'pro',
-              status: 'active',
-              currentPeriodStart: '2026-12-01T00:00:00.000Z',
-              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
-              exportQuota: 50,
-              exportsUsed: 10,
-              maxUsers: 5,
-              monthlyPriceZar: 299,
-              cancelAtPeriodEnd: true,
-              canceledAt: '2026-12-10T00:00:00.000Z',
-            },
-            message: 'Complete PayFast checkout to activate a new recurring mandate and resume auto-renewal.',
+            sessionId: 'pf_resub_1',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?m_payment_id=pf_resub_1',
           }),
           { status: 200 }
         );
@@ -170,9 +165,9 @@ describe('BillingPlansTab UI states', () => {
             subscription: {
               tenantId: 'tenant-1',
               planId: 'pro',
-              status: 'active',
+              status: 'canceled',
               currentPeriodStart: '2026-12-01T00:00:00.000Z',
-              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              currentPeriodEnd: futurePeriodEnd,
               exportQuota: 50,
               exportsUsed: 10,
               maxUsers: 5,
@@ -198,30 +193,40 @@ describe('BillingPlansTab UI states', () => {
         tenantId: 'tenant-1',
         tenantName: 'Alpha',
         canManageBilling: true,
-        onRedirect: (url) => {
+        onCheckoutRedirect: (url) => {
           redirectedUrl = url;
         },
       },
       mockFetch,
       async ({ container }) => {
         const cancelBtn = container.querySelector('[data-testid="cancel-auto-renewal-btn"]');
-        const resumeBtn = container.querySelector('[data-testid="resume-auto-renewal-btn"]') as HTMLButtonElement | null;
+        const legacyResumeBtn = container.querySelector('[data-testid="resume-auto-renewal-btn"]');
+        const resubscribeBtn = container.querySelector('[data-testid="resubscribe-btn"]') as HTMLButtonElement | null;
+        const periodDate = container.querySelector('[data-testid="billing-period-date"]');
+        const canceledBanner = container.querySelector('[data-testid="billing-canceled-banner"]');
 
-        assert.equal(cancelBtn, null, 'Cancel button must be hidden when cancelAtPeriodEnd is true');
-        assert.ok(resumeBtn, 'Resume Auto-Renewal button must render when cancelAtPeriodEnd is true');
-        assert.match(resumeBtn.textContent || '', /Resume Auto-Renewal/);
+        assert.equal(cancelBtn, null, 'Cancel button must be hidden when subscription is canceled');
+        assert.equal(legacyResumeBtn, null, 'Broken Resume Auto-Renewal button must not render');
+        assert.ok(resubscribeBtn, 'Resubscribe button must render for canceled subscriptions');
+        assert.match(resubscribeBtn.textContent || '', /Resubscribe/);
+        assert.ok(periodDate, 'Remaining access date must render');
+        assert.match(periodDate.textContent || '', /Active until /);
+        assert.ok(canceledBanner, 'Canceled status banner must render');
+        assert.match(canceledBanner.textContent || '', /continue until/i);
+        assert.match(canceledBanner.textContent || '', /new PayFast checkout/i);
 
         await act(async () => {
-          resumeBtn.click();
+          resubscribeBtn.click();
           await Promise.resolve();
           await Promise.resolve();
         });
 
-        assert.equal(resumeCalled, true, 'Clicking Resume Auto-Renewal must invoke POST /api/billing/subscription/resume');
+        assert.equal(resumeCalled, false, 'Clicking Resubscribe must never call /api/billing/subscription/resume');
+        assert.ok(checkoutPayload, 'Clicking Resubscribe must POST to /api/billing/create-checkout-session');
+        assert.equal(checkoutPayload?.planId, 'pro');
         assert.equal(
           redirectedUrl,
-          'https://sandbox.payfast.co.za/eng/process?session_id=pf_resume_123',
-          'Resume Auto-Renewal must redirect to payload.checkoutUrl when mode is checkout'
+          'https://sandbox.payfast.co.za/eng/process?m_payment_id=pf_resub_1'
         );
         assert.equal(
           container.querySelector('[data-testid="cancel-auto-renewal-btn"]'),
@@ -278,6 +283,13 @@ describe('BillingPlansTab UI states', () => {
         assert.match(scheduledBadge.textContent || '', /Scheduled/);
       }
     );
+  });
+
+  it('explains continued access until currentPeriodEnd and new checkout reactivation in the cancel confirmation dialog', () => {
+    const description = buildCancelConfirmationDescription('Pro', '2027-01-15T00:00:00.000Z');
+    assert.match(description, /stop immediately/i);
+    assert.match(description, /Pro paid access continues until/i);
+    assert.match(description, /new PayFast checkout/i);
   });
 
   it('renders read-only plan & quota summary for non-admin members without manage_billing jargon or invoices', async () => {
