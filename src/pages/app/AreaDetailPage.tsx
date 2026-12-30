@@ -36,6 +36,10 @@
  *     Tabbed area analysis UI; compare tray updates; bookmark creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Made AreaDetailPage guest-aware via useAuth(): loads public
+ *     GET /api/suburbs stats for guests, skips bookmark/project fetches when
+ *     signed out, and gates Bookmark Area, Link to Project, and Area Summary
+ *     behind clear sign-in prompts with return-URL state preservation.
  *   - 2026-12-27: Fixed Compare handoff (displayAreaName + hydrated GV2025 metrics),
  *     separated /api/suburbs HTTP 429/502/504/network errors with Retry from HTTP 200
  *     not-found states, removed stale DEMO warning banner and Population & Density
@@ -57,8 +61,8 @@
  * ============================================================
  */
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useParams, Link } from 'react-router';
-import { Map as MapIcon, MapPin, ChevronRight, Activity, Layers, Info, FolderPlus, FolderKanban, Bookmark, ArrowUpRight, RefreshCw } from 'lucide-react';
+import { useParams, Link, useLocation } from 'react-router';
+import { Map as MapIcon, MapPin, ChevronRight, Activity, Layers, Info, FolderPlus, FolderKanban, Bookmark, ArrowUpRight, RefreshCw, LogIn } from 'lucide-react';
 import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -67,6 +71,7 @@ import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import {
   AreaSpatialSummaryPanel,
@@ -123,6 +128,9 @@ function formatZar(value: number | null | undefined): string {
 
 export const AreaDetailPage = () => {
   const { areaId } = useParams();
+  const location = useLocation();
+  const { user } = useAuth();
+  const isAuthenticated = Boolean(user);
   const normalizedArea = areaId ? normalizeAreaSlug(areaId) : '';
   const formattedArea = normalizedArea
     ? normalizedArea.replace(/\b\w/g, (c) => c.toUpperCase())
@@ -142,6 +150,7 @@ export const AreaDetailPage = () => {
   const [activeTab, setActiveTab] = useState('overview');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [guestPromptAction, setGuestPromptAction] = useState<string | null>(null);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { toast } = useToast();
   const {
@@ -149,13 +158,13 @@ export const AreaDetailPage = () => {
     isLoading: isLoadingBookmarks,
     error: bookmarksError,
     fetchBookmarks,
-  } = useBookmarks();
+  } = useBookmarks(undefined, { enabled: isAuthenticated });
   const {
     projects,
     isLoading: isLoadingProjects,
     error: projectsError,
     fetchProjects,
-  } = useProjects();
+  } = useProjects({ enabled: isAuthenticated });
 
   const displayAreaName = matchedSuburb?.suburb || formattedArea || areaId || 'Area';
   const mapSuburbQuery = matchedSuburb?.suburb || formattedArea || normalizedArea;
@@ -246,6 +255,10 @@ export const AreaDetailPage = () => {
   }, []);
 
   const handleGenerateAreaSummary = useCallback(async () => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('generate an AI area summary');
+      return;
+    }
     if (!bboxValidation.ok) return;
 
     summaryAbortRef.current?.abort();
@@ -340,7 +353,25 @@ export const AreaDetailPage = () => {
         summaryAbortRef.current = null;
       }
     }
-  }, [bboxValidation]);
+  }, [bboxValidation, isAuthenticated]);
+
+  const handleBookmarkClick = () => {
+    if (!areaId) return;
+    if (!isAuthenticated) {
+      setGuestPromptAction('bookmark this area');
+      return;
+    }
+    setBookmarkDialogOpen(true);
+  };
+
+  const handleLinkToProjectClick = () => {
+    if (!areaId) return;
+    if (!isAuthenticated) {
+      setGuestPromptAction('link this area to a workspace project');
+      return;
+    }
+    setLinkDialogOpen(true);
+  };
 
   const handleCompareClick = () => {
     if (!areaId) return;
@@ -444,7 +475,7 @@ export const AreaDetailPage = () => {
                 variant="outline"
                 size="sm"
                 className="min-h-[44px]"
-                onClick={() => setBookmarkDialogOpen(true)}
+                onClick={handleBookmarkClick}
                 disabled={!areaId}
               >
                 <Bookmark className="w-4 h-4 mr-2" aria-hidden="true" />
@@ -454,7 +485,7 @@ export const AreaDetailPage = () => {
                 variant="outline"
                 size="sm"
                 className="min-h-[44px]"
-                onClick={() => setLinkDialogOpen(true)}
+                onClick={handleLinkToProjectClick}
                 disabled={!areaId}
               >
                 <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
@@ -486,6 +517,49 @@ export const AreaDetailPage = () => {
 
       <div role="region" aria-label="Area Detail Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
+          {!isAuthenticated && guestPromptAction && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+            >
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-surface-900">
+                  Sign in to {guestPromptAction}
+                </p>
+                <p className="text-xs text-surface-600">
+                  You will return directly to {displayAreaName} after signing in.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  to="/sign-in"
+                  state={{ from: location }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Sign in</span>
+                </Link>
+                <Link
+                  to="/sign-up"
+                  state={{ from: location }}
+                  className="inline-flex items-center justify-center min-h-[44px] px-3 py-2 rounded-lg border border-surface-300 bg-surface-50 hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                >
+                  Create account
+                </Link>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => setGuestPromptAction(null)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          )}
+
           {isLoadingSuburb ? (
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-4 space-y-2">
               <Skeleton className="h-4 w-48" />
@@ -581,6 +655,8 @@ export const AreaDetailPage = () => {
                 tabContext="planning"
                 bboxValidation={bboxValidation}
                 state={areaSummaryState}
+                isGuest={!isAuthenticated}
+                signInState={{ from: location }}
                 onGenerate={() => {
                   void handleGenerateAreaSummary();
                 }}
@@ -640,6 +716,8 @@ export const AreaDetailPage = () => {
                 tabContext="infrastructure"
                 bboxValidation={bboxValidation}
                 state={areaSummaryState}
+                isGuest={!isAuthenticated}
+                signInState={{ from: location }}
                 onGenerate={() => {
                   void handleGenerateAreaSummary();
                 }}
@@ -660,7 +738,7 @@ export const AreaDetailPage = () => {
                     variant="outline"
                     size="sm"
                     className="min-h-[44px]"
-                    onClick={() => setLinkDialogOpen(true)}
+                    onClick={handleLinkToProjectClick}
                     disabled={!areaId}
                   >
                     <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
@@ -668,7 +746,32 @@ export const AreaDetailPage = () => {
                   </Button>
                 </div>
 
-                {isLoadingBookmarks || isLoadingProjects ? (
+                {!isAuthenticated ? (
+                  <div className="flex flex-col items-center py-8 text-center">
+                    <LogIn className="w-10 h-10 text-primary-500 mb-3" aria-hidden="true" />
+                    <h3 className="text-base font-semibold text-surface-900">Sign in to link workspace projects</h3>
+                    <p className="text-sm text-surface-600 max-w-md mt-1">
+                      Save {displayAreaName} to bookmarks, attach due-diligence notes, and track linked workspace projects after signing in.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3 mt-4">
+                      <Link
+                        to="/sign-in"
+                        state={{ from: location }}
+                        className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                      >
+                        <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Sign in</span>
+                      </Link>
+                      <Link
+                        to="/sign-up"
+                        state={{ from: location }}
+                        className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-lg border border-surface-300 bg-surface-50 hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                      >
+                        Create account
+                      </Link>
+                    </div>
+                  </div>
+                ) : isLoadingBookmarks || isLoadingProjects ? (
                   <div className="space-y-3" aria-label="Loading linked projects">
                     <Skeleton className="h-20 w-full rounded-lg" />
                     <Skeleton className="h-20 w-full rounded-lg" />
@@ -784,25 +887,29 @@ export const AreaDetailPage = () => {
         </div>
       </div>
 
-      <AddBookmarkDialog 
-        isOpen={bookmarkDialogOpen} 
-        onClose={() => setBookmarkDialogOpen(false)} 
-        currentFeatureId={areaId}
-      />
+      {isAuthenticated && bookmarkDialogOpen && (
+        <AddBookmarkDialog 
+          isOpen={bookmarkDialogOpen} 
+          onClose={() => setBookmarkDialogOpen(false)} 
+          currentFeatureId={areaId}
+        />
+      )}
 
-      <LinkToProjectDialog
-        isOpen={linkDialogOpen}
-        onClose={() => setLinkDialogOpen(false)}
-        entityId={areaId || ''}
-        entityLabel={displayAreaName}
-        entityType="area"
-        entitySuburb={matchedSuburb?.suburb || formattedArea || undefined}
-        defaultProjectTitle={displayAreaName ? `${displayAreaName} Area Study` : ''}
-        onLinked={() => {
-          void fetchProjects();
-          void fetchBookmarks();
-        }}
-      />
+      {isAuthenticated && linkDialogOpen && (
+        <LinkToProjectDialog
+          isOpen={linkDialogOpen}
+          onClose={() => setLinkDialogOpen(false)}
+          entityId={areaId || ''}
+          entityLabel={displayAreaName}
+          entityType="area"
+          entitySuburb={matchedSuburb?.suburb || formattedArea || undefined}
+          defaultProjectTitle={displayAreaName ? `${displayAreaName} Area Study` : ''}
+          onLinked={() => {
+            void fetchProjects();
+            void fetchBookmarks();
+          }}
+        />
+      )}
     </Tabs>
   );
 };
