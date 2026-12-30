@@ -44,15 +44,36 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { auth } from '@/lib/firebase';
+import { scorecardToIsochronesGeoJSON } from '@/services/urban/scorecardGeoJson';
+import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import { loadPlanningOverlayServices } from './planningOverlayLoader';
 
 interface UsePlanningOverlaysDeps {
   activeLayers: string[];
   selectedErf: any;
   toast: (opts: any) => void;
+  fetchImpl?: typeof fetch;
+  getIdToken?: () => Promise<string | null>;
 }
 
-export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePlanningOverlaysDeps) {
+async function defaultGetIdToken(): Promise<string | null> {
+  const user = auth?.currentUser;
+  if (!user || typeof user.getIdToken !== 'function') return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+export function usePlanningOverlays({
+  activeLayers,
+  selectedErf,
+  toast,
+  fetchImpl = fetch,
+  getIdToken = defaultGetIdToken,
+}: UsePlanningOverlaysDeps) {
   const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
   const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
@@ -73,29 +94,65 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
           ? [selectedErf.center[0], selectedErf.center[1]]
           : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
       : [18.4735, -34.0583]; // Cafda Village / Retreat center
-    // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
-    // stale layer/erf change from writing over the newer one (the previous body was
-    // synchronous and did not need it).
+    const parcelSg26 = String(selectedErf?.sg26 || selectedErf?.id || 'capetown-viewport');
     let cancelled = false;
+    const controller = new AbortController();
     setPlanningOverlayLoading(true);
     setPlanningOverlayError(null);
-    loadPlanningOverlayServices()
-      .then(({ FifteenMinuteCityService }) => {
+
+    (async () => {
+      try {
+        const token = await getIdToken();
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        };
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const response = await fetchImpl('/api/accessibility/scorecard', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            parcelSg26,
+            origin: center,
+          }),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as { message?: string };
+          throw new Error(payload.message || `Accessibility scorecard request failed (HTTP ${response.status}).`);
+        }
+
+        const scorecard = (await response.json()) as AccessibilityScorecard;
         if (cancelled) return;
-        setPlanningIsochronesGeoJSON(FifteenMinuteCityService.getIsochronesGeoJSON(center));
-      })
-      .catch((err: any) => {
-        if (cancelled) return;
-        console.error('Failed to generate 15-minute city isochrones:', err);
-        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
-      })
-      .finally(() => {
+
+        const geojson = scorecardToIsochronesGeoJSON(scorecard);
+        if (!geojson) {
+          setPlanningIsochronesGeoJSON(null);
+          setPlanningOverlayError(
+            scorecard.unavailableReason ||
+              'Pedestrian street-network routing is currently unavailable for this parcel.'
+          );
+          return;
+        }
+        setPlanningIsochronesGeoJSON(geojson);
+      } catch (err: any) {
+        if (cancelled || err?.name === 'AbortError') return;
+        console.error('Failed to load network-backed 15-minute city isochrones:', err);
+        setPlanningIsochronesGeoJSON(null);
+        setPlanningOverlayError(err?.message || 'Failed to compute walking contours');
+      } finally {
         if (!cancelled) setPlanningOverlayLoading(false);
-      });
+      }
+    })();
+
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [activeLayers, selectedErf?.id, selectedErf?.center, selectedCenterStr]);
+  }, [activeLayers, selectedErf?.id, selectedErf?.sg26, selectedErf?.center, selectedCenterStr, fetchImpl, getIdToken]);
 
   useEffect(() => {
     let cancelled = false;
