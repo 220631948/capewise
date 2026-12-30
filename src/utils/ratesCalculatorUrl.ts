@@ -23,6 +23,7 @@
  *   - inferRatesCategoryFromZoning
  *   - buildRatesCalculatorSearchParams
  *   - buildRatesCalculatorPath
+ *   - buildMapParcelPath
  *
  * DEPENDENCIES:
  *   - @/services/SpatialComputationService (CoctRatesCategory)
@@ -30,9 +31,10 @@
  *
  * DATA FLOW:
  *   Input: URLSearchParams or parcel context fields
- *   Output: validated calculator inputs or canonical /rates URL path
+ *   Output: validated calculator inputs or canonical /rates and /app/map URL paths
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added pure buildMapParcelPath() helper for /app/map?erf= handoffs.
  *   - 2026-12-27: Created to unify /rates query parsing, industrial category
  *     support, and parcel fallback deep links.
  *
@@ -129,4 +131,12 @@ export function buildRatesCalculatorSearchParams(input: RatesCalculatorQueryInpu
 export function buildRatesCalculatorPath(input: RatesCalculatorQueryInput): string {
   const query = buildRatesCalculatorSearchParams(input).toString();
   return query ? `/rates?${query}` : '/rates';
+}
+
+export function buildMapParcelPath(erfNumber?: string | null): string {
+  const trimmed = typeof erfNumber === 'string' ? erfNumber.trim() : '';
+  if (!trimmed) {
+    return '/app/map';
+  }
+  return `/app/map?erf=${encodeURIComponent(trimmed)}`;
 }

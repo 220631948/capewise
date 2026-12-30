@@ -188,7 +188,7 @@ export function createNeighborhoodProfileTool(
         });
 
         if (res.ok) {
-          const body = (await res.json()) as any;
+          const body = (await res.json()) as { places?: typeof rawPlaces; provider?: typeof provider };
           if (Array.isArray(body.places) && body.places.length > 0) {
             rawPlaces = body.places;
             provider = body.provider || 'fixture';

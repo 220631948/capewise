@@ -37,7 +37,7 @@
  *   - react (useEffect, useRef, useState)
  *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
  *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (fetchWithAuthRetry, isAbortError)
  *   - @/hooks/useErfSearch (useErfSearch, ParcelRecord)
  *
  * DATA FLOW:
@@ -48,6 +48,7 @@
  *     results, googleResults, erfResults, erfAuthNotice, isSearching, isGoogleSearching
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced local isAbortError definition with import/re-export from @/utils/apiConfig.
  *   - 2026-12-26: Extracted unified async search lifecycle from OmniSearchPalette
  *     with shared AbortController, monotonic generation guard, composite LRU/dedup
  *     keying, and AbortError suppression.
@@ -67,9 +68,11 @@ import {
   buildAuthHeaders,
 } from '@/lib/algolia';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, isAbortError } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
 import { parseCoordinateQuery, type CoordinateParseResult } from '@/utils/coordinateParser';
+
+export { isAbortError };
 
 export type OmniSearchFilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
 
@@ -155,15 +158,6 @@ const MAX_CACHE_ENTRIES = 100;
 const DEFAULT_ALGOLIA_DEBOUNCE_MS = 250;
 const DEFAULT_GOOGLE_DEBOUNCE_MS = 300;
 const DEFAULT_ERF_DEBOUNCE_MS = 250;
-
-export function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return (
-    name === 'AbortError' ||
-    (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError')
-  );
-}
 
 function buildCompositeKey(
   filterMode: OmniSearchFilterMode,

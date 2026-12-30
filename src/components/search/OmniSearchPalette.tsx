@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added coordinate-pin ParcelRecord display, GPS confidence source, and
+ *     zero-safe numeric lng/lat checks for map:center-on-feature handoff.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
  *     provider orchestration into useOmniSearchController with shared AbortController,
  *     monotonic generation guards, and composite LRU/in-flight keying.
@@ -196,10 +198,34 @@ export function isCachedOfflineHit(hit: any): boolean {
   );
 }
 
+export function isCoordinatePinHit(hit: unknown): boolean {
+  if (!hit || typeof hit !== 'object') return false;
+  const candidate = hit as {
+    _isCoordinatePin?: unknown;
+    status?: unknown;
+    id?: unknown;
+    properties?: { isCoordinatePin?: unknown } | null;
+  };
+  return Boolean(
+    candidate._isCoordinatePin === true ||
+    candidate.status === 'coordinate' ||
+    candidate.status === 'coordinate_pin' ||
+    candidate.properties?.isCoordinatePin === true ||
+    (typeof candidate.id === 'string' && candidate.id.startsWith('coord-'))
+  );
+}
+
 export function resolveSearchHitConfidence(hit: any): {
   tier: DataConfidenceTier;
   source: string;
 } {
+  if (isCoordinatePinHit(hit)) {
+    return {
+      tier: DataConfidenceTier.VERIFIED,
+      source: hit?.status === 'coordinate_pin' ? 'GPS Coordinates' : 'WGS84 / Lo19',
+    };
+  }
+
   if (isDemoFixtureHit(hit)) {
     return {
       tier: DataConfidenceTier.UNAVAILABLE,
@@ -211,13 +237,6 @@ export function resolveSearchHitConfidence(hit: any): {
     return {
       tier: DataConfidenceTier.ESTIMATED,
       source: 'Cached CoCT Cadastre',
-    };
-  }
-
-  if (hit?._isCoordinatePin || hit?.status === 'coordinate' || hit?.properties?.isCoordinatePin) {
-    return {
-      tier: DataConfidenceTier.VERIFIED,
-      source: 'WGS84 / Lo19',
     };
   }
 
@@ -571,7 +590,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
     const guarded = normalizeAndGuard({ ...r, lng: r.center?.lng, lat: r.center?.lat });
     if (!guarded) return null;
-    const isCoordPin = r.status === 'coordinate' || Boolean(r.properties?.isCoordinatePin);
+    const isCoordPin = isCoordinatePinHit(r);
+    const hasCoords = typeof guarded.lng === 'number' && typeof guarded.lat === 'number';
     return {
       objectID: r.id,
       id: r.id,
@@ -584,7 +604,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       lng: guarded.lng,
       lat: guarded.lat,
       status: r.status,
-      geometry: r.geometry || (guarded.lng && guarded.lat ? { type: 'Point' as const, coordinates: [guarded.lng, guarded.lat] } : undefined),
+      geometry: r.geometry || (hasCoords ? { type: 'Point' as const, coordinates: [guarded.lng, guarded.lat] } : undefined),
       properties: r.properties || r,
       zoning: r.zoning,
       extentSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
@@ -809,20 +829,21 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }
     }
 
-    const isCoordPin = Boolean(hit._isCoordinatePin || hit.status === 'coordinate' || hit.properties?.isCoordinatePin);
+    const hasValidCoords = typeof lng === 'number' && typeof lat === 'number';
+    const isCoordPin = isCoordinatePinHit(hit);
     const formattedRecord: ParcelRecord = {
       id: hit.objectID || hit.id || `erf-${Date.now()}`,
       erfNumber: isCoordPin ? 'Coordinate Pin' : (hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id || ''}`),
       allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
-      address: hit.formattedAddress || hit.address?.street || hit.name || (lat && lng ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Cape Town Property'),
+      address: hit.formattedAddress || hit.address?.street || hit.name || (hasValidCoords ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Cape Town Property'),
       suburb: isCoordPin ? undefined : (hit.suburb || hit.allotmentArea || 'Cape Town'),
       municipality: hit.municipality || 'City of Cape Town',
-      status: isCoordPin ? 'coordinate' : hit.status,
+      status: isCoordPin ? (hit.status || 'coordinate') : hit.status,
       zoning: isCoordPin ? undefined : (hit.zoning || hit.zoningCode || 'SR1'),
       lastValuation: isCoordPin ? undefined : (hit.lastValuation || hit.valuationZar || hit.price || 2500000),
       areaSqm: isCoordPin ? undefined : (hit.areaSqm || hit.extentSqm || hit.extentM2 || hit.properties?.SHAPE_Area || 500),
-      center: lng && lat ? { lng, lat } : undefined,
-      geometry: hit.geometry || (lng && lat ? { type: 'Point', coordinates: [lng, lat] } : undefined),
+      center: hasValidCoords ? { lng, lat } : undefined,
+      geometry: hit.geometry || (hasValidCoords ? { type: 'Point', coordinates: [lng, lat] } : undefined),
       properties: hit.properties || hit
     };
 
@@ -831,7 +852,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
     window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: formattedRecord }));
     // Also emit map:center-on-feature for MapPage listeners
-    if (lng && lat) {
+    if (hasValidCoords) {
       window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: formattedRecord.geometry, parcelId: formattedRecord.id } }));
     }
     if (!location.pathname.includes('/map')) {
@@ -1609,7 +1630,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                         : `Parcels & Places (${combinedAddressResults.length})`}
                   </span>
                   {combinedAddressResults.map((hit, idx) => {
-                    const isCoordPin = Boolean(hit._isCoordinatePin || hit.status === 'coordinate' || hit.properties?.isCoordinatePin);
+                    const isCoordPin = isCoordinatePinHit(hit);
                     const sg26 = extractSg26(hit);
                     const zoningBadge = isCoordPin ? null : extractZoningBadge(hit);
                     const isLowLying = isCoordPin ? false : isStormwaterRisk(hit);

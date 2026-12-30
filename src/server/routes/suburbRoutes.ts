@@ -170,7 +170,6 @@ const suburbLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { error: 'Too many suburb dashboard requests, please try again later.' },
-  validate: { trustProxy: false, forwardedHeader: false },
 });
 
 /** Sort keys the dashboard may request. Anything else is a 400. */

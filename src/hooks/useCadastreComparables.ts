@@ -276,7 +276,7 @@ function stripCadastrePrefix(id: string): string {
 }
 
 function offlineRecordToCandidate(rec: OfflineParcelMetadata): ComparableCandidateInput | null {
-  if (rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+  if (rec.recordProvenance !== OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) {
     return null;
   }
   if (!rec.center || !isValidCapeTownCoord([rec.center.lng, rec.center.lat])) {
@@ -389,7 +389,7 @@ export async function fetchCoctSpatialNeighbors(
         'ADR_NO_SFX',
         'OFC_SBRB_NAME',
         'LU_LGL_STS_DSCR',
-        'SHAPE_Area',
+        'Shape__Area',
       ],
       maxFeatures: 25,
     },
@@ -421,7 +421,7 @@ export async function fetchCoctSpatialNeighbors(
       address = suburb ? `${streetPart}, ${suburb}` : streetPart;
     }
 
-    const rawArea = Number(props.SHAPE_Area ?? props['SHAPE.STArea()']);
+    const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()']);
     const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
 
     const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();
