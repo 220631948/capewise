@@ -36,6 +36,9 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Converted /app/services/arrears to a hidden redirect alias
+ *     targeting /app/services/billing (showInSidebar: false, searchable: false)
+ *     while arrears and prepaid datasets await publication.
  *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
  *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
@@ -366,21 +369,6 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['billing', 'electricity', 'water', 'municipal', 'suburb', 'consumption', 'tariff', 'rates'],
-  },
-  {
-    path: 'services/arrears',
-    fullPath: '/app/services/arrears',
-    canonicalTarget: '/app/services/arrears',
-    disposition: 'nav',
-    label: 'Municipal Arrears & Prepaid',
-    description: 'Suburb-level municipal arrears ageing by service type (2025 to September 2026) and prepaid electricity sales by tariff (January 2024 to November 2026), from City of Cape Town open data',
-    icon: FileText,
-    iconName: 'FileText',
-    navGroup: 'spatial',
-    guard: 'public',
-    showInSidebar: true,
-    searchable: true,
-    keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
   {
     path: 'services/valuations',
@@ -968,6 +956,21 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     searchable: false,
     keywords: ['areas', 'precincts'],
     redirectTo: '/app/suburbs',
+  },
+  {
+    path: 'services/arrears',
+    fullPath: '/app/services/arrears',
+    canonicalTarget: '/app/services/billing',
+    disposition: 'redirect',
+    label: 'Municipal Arrears & Prepaid (Redirect)',
+    description: 'Redirect alias to Municipal Billing while arrears and prepaid datasets await publication',
+    icon: FileText,
+    iconName: 'FileText',
+    guard: 'public',
+    showInSidebar: false,
+    searchable: false,
+    keywords: ['arrears', 'prepaid'],
+    redirectTo: '/app/services/billing',
   },
   {
     path: 'workspace',

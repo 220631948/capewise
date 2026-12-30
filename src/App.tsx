@@ -39,6 +39,9 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Removed services/arrears from APP_ROUTE_COMPONENTS so
+ *     /app/services/arrears redirects to /app/services/billing via
+ *     renderManifestRouteElement, passing redirectedFrom in router state.
  *   - 2026-11-29 (landmark contract): LoadingFallback no longer renders a
  *     <main>. It is the fallback of the outer <Suspense> that wraps <Routes>,
  *     so it mounts INSIDE the layout's landmark. PublicLayout has no inner
@@ -192,7 +195,6 @@ const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(
 const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
 const ServicesValuationsPage = lazy(() => import('@/pages/app/ServicesValuationsPage').then(m => ({ default: m.ServicesValuationsPage })));
 const BillingExplorerPage = lazy(() => import('@/pages/app/BillingExplorerPage').then(m => ({ default: m.BillingExplorerPage })));
-const ArrearsPrepaidPage = lazy(() => import('@/pages/app/services/ArrearsPrepaidPage').then(m => ({ default: m.ArrearsPrepaidPage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -256,7 +258,6 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   deals: DealsPage,
   suburbs: SuburbIndexPage,
   'services/billing': BillingExplorerPage,
-  'services/arrears': ArrearsPrepaidPage,
   'services/valuations': ServicesValuationsPage,
   'areas/:areaId': AreaDetailPage,
   compare: ComparePage,
@@ -276,7 +277,13 @@ const PROTECTED_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard !== '
 
 function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactElement {
   if (route.disposition === 'redirect' && route.redirectTo) {
-    return <Navigate to={route.redirectTo} replace />;
+    return (
+      <Navigate
+        to={route.redirectTo}
+        replace
+        state={{ redirectedFrom: route.fullPath }}
+      />
+    );
   }
 
   const Component = APP_ROUTE_COMPONENTS[route.path];

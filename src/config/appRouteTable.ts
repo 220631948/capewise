@@ -30,6 +30,9 @@
  *     strict 1:1 parity against APP_ROUTE_MANIFEST by routeManifest.unit.test.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Converted /app/services/arrears to a public redirect alias
+ *     targeting /app/services/billing while arrears and prepaid datasets await
+ *     publication.
  *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
  *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-23: Split zero-dependency routing table out of routeManifest.ts
@@ -79,7 +82,6 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'solar', fullPath: '/app/solar', canonicalTarget: '/app/solar', disposition: 'nav', guard: 'auth' },
   { path: 'suburbs', fullPath: '/app/suburbs', canonicalTarget: '/app/suburbs', disposition: 'nav', guard: 'public' },
   { path: 'services/billing', fullPath: '/app/services/billing', canonicalTarget: '/app/services/billing', disposition: 'nav', guard: 'public' },
-  { path: 'services/arrears', fullPath: '/app/services/arrears', canonicalTarget: '/app/services/arrears', disposition: 'nav', guard: 'public' },
   { path: 'services/valuations', fullPath: '/app/services/valuations', canonicalTarget: '/app/services/valuations', disposition: 'nav', guard: 'public' },
   { path: 'appeals', fullPath: '/app/appeals', canonicalTarget: '/app/appeals', disposition: 'nav', guard: 'auth' },
 
@@ -131,6 +133,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
 
   // Legacy redirect aliases
   { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/suburbs', disposition: 'redirect', guard: 'public', redirectTo: '/app/suburbs' },
+  { path: 'services/arrears', fullPath: '/app/services/arrears', canonicalTarget: '/app/services/billing', disposition: 'redirect', guard: 'public', redirectTo: '/app/services/billing' },
   { path: 'workspace', fullPath: '/app/workspace', canonicalTarget: '/app/projects', disposition: 'redirect', guard: 'auth', redirectTo: '/app/projects' },
   { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'auth', redirectTo: '/app/verification' },
   { path: 'rezoning-wizard', fullPath: '/app/rezoning-wizard', canonicalTarget: '/app/planning/wizard', disposition: 'redirect', guard: 'auth', redirectTo: '/app/planning/wizard' },

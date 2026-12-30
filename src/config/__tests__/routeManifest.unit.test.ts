@@ -31,6 +31,9 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated redirect and guest search assertions after converting
+ *     /app/services/arrears into a hidden redirect alias targeting
+ *     /app/services/billing.
  *   - 2026-12-25: Updated navigation assertions to verify /app/solar is hidden
  *     from default sidebar and OmniSearch and surfaces only when solarPreviewEnabled
  *     is active, while keeping /app/solar mounted and its icon unique.
@@ -252,16 +255,61 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(areasAlias.showInSidebar, false);
     assert.strictEqual(areasAlias.searchable, false);
 
+    const arrearsAlias = APP_ROUTE_MANIFEST_BY_PATH['services/arrears'];
+    assert.ok(arrearsAlias, 'services/arrears alias must exist in manifest');
+    assert.strictEqual(arrearsAlias.disposition, 'redirect');
+    assert.strictEqual(arrearsAlias.canonicalTarget, '/app/services/billing');
+    assert.strictEqual(arrearsAlias.redirectTo, '/app/services/billing');
+    assert.strictEqual(arrearsAlias.guard, 'public');
+    assert.strictEqual(arrearsAlias.showInSidebar, false);
+    assert.strictEqual(arrearsAlias.searchable, false);
+
     const standardAccess = {
       isAuthenticated: true,
       claims: { role: 'standard_user' },
       isSuperAdmin: false,
       isTenantAdmin: false,
     };
+    const allRoleContexts = [
+      { isAuthenticated: false },
+      standardAccess,
+      {
+        isAuthenticated: true,
+        claims: { role: 'tenant_admin' },
+        isSuperAdmin: false,
+        isTenantAdmin: true,
+      },
+      {
+        isAuthenticated: true,
+        claims: { role: 'super_admin' },
+        isSuperAdmin: true,
+        isTenantAdmin: false,
+      },
+    ];
+    for (const ctx of allRoleContexts) {
+      const sidebarPaths = getSidebarGroups(ctx, 'general').flatMap((g) => g.items.map((i) => i.fullPath));
+      assert.ok(
+        !sidebarPaths.includes('/app/services/arrears'),
+        'sidebar must exclude /app/services/arrears for all roles',
+      );
+      const searchPaths = searchManifestRoutes('', ctx).map((r) => r.fullPath);
+      assert.ok(
+        !searchPaths.includes('/app/services/arrears'),
+        'command search must exclude /app/services/arrears for all roles',
+      );
+      assert.ok(
+        !searchManifestRoutes('arrears', ctx).some((r) => r.fullPath === '/app/services/arrears'),
+        'arrears query must not return /app/services/arrears for any role',
+      );
+    }
+
     const spatialGroup = getSidebarGroups(standardAccess, 'general').find((g) => g.key === 'spatial');
     const spatialPaths = spatialGroup?.items.map((i) => i.fullPath) ?? [];
     assert.ok(spatialPaths.includes('/app/suburbs'), 'spatial sidebar group must include /app/suburbs');
+    assert.ok(spatialPaths.includes('/app/services/billing'), 'spatial sidebar group must include /app/services/billing');
+    assert.ok(spatialPaths.includes('/app/services/valuations'), 'spatial sidebar group must include /app/services/valuations');
     assert.ok(!spatialPaths.includes('/app/areas'), 'spatial sidebar group must not include /app/areas');
+    assert.ok(!spatialPaths.includes('/app/services/arrears'), 'spatial sidebar group must not include /app/services/arrears');
     assert.strictEqual(searchManifestRoutes('areas', standardAccess)[0]?.fullPath, '/app/suburbs');
     assert.strictEqual(searchManifestRoutes('precincts', standardAccess)[0]?.fullPath, '/app/suburbs');
   });
@@ -323,7 +371,6 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/heritage',
         '/app/map',
         '/app/map3d',
-        '/app/services/arrears',
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',

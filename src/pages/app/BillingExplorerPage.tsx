@@ -57,6 +57,8 @@
  * data-availability note
  *
  * CHANGE NOTES:
+ * - 2026-12-30: Added a plain-language, dismissible InlineAlert status notice
+ *   when arriving via the /app/services/arrears redirect.
  * - Search is debounced >= 300ms (instant-feedback rule: only search is
  * delayed here; no draw/pan/zoom/sliders on this page).
  * - layerDataRights('suburb_boundaries') !== 'approved' fails closed:
@@ -74,7 +76,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import {
   AlertCircle,
   Banknote,
@@ -105,6 +107,7 @@ import { getLayer, layerDataRights } from '@/registry/mapLayerRegistry';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -312,7 +315,22 @@ const PAGE_SIZE = 25;
 
 export const BillingExplorerPage: React.FC = () => {
  useRouteMeta({ title: 'Municipal Billing Explorer — CapeWise GIS' });
+ const location = useLocation();
  const navigate = useNavigate();
+
+ const redirectedFromArrears =
+   (location.state as { redirectedFrom?: string } | null)?.redirectedFrom === '/app/services/arrears';
+ const [dismissedLocationKey, setDismissedLocationKey] = useState<string | null>(null);
+ const showArrearsRedirectNotice =
+   redirectedFromArrears && dismissedLocationKey !== location.key;
+
+ const handleDismissArrearsNotice = useCallback(() => {
+   setDismissedLocationKey(location.key);
+   navigate(`${location.pathname}${location.search}${location.hash}`, {
+     replace: true,
+     state: null,
+   });
+ }, [location.hash, location.key, location.pathname, location.search, navigate]);
 
  const [suburb, setSuburb] = useState<string | null>(null);
  const [searchQuery, setSearchQuery] = useState('');
@@ -511,6 +529,21 @@ export const BillingExplorerPage: React.FC = () => {
 
       <div role="region" aria-label="Municipal billing explorer" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
+          {showArrearsRedirectNotice && (
+            <InlineAlert
+              variant="info"
+              title="Municipal arrears and prepaid data is not yet available"
+              onDismiss={handleDismissArrearsNotice}
+              dismissLabel="Dismiss redirect notice"
+              data-testid="arrears-redirect-notice"
+            >
+              <p>
+                You were redirected from Municipal Arrears &amp; Prepaid because those
+                City of Cape Town datasets have not yet been published. Live electricity
+                and water billing data is available below.
+              </p>
+            </InlineAlert>
+          )}
 
           {/* 1. Suburb selection */}
           <section

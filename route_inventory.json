@@ -248,10 +248,10 @@
           },
           {
             "path": "/app/services/arrears",
-            "element": "ArrearsPrepaidPage",
-            "protection": "public",
-            "disposition": "nav",
-            "lazy": true
+            "element": "Navigate(/app/services/billing, replace)",
+            "protection": "redirect",
+            "disposition": "redirect",
+            "redirectTo": "/app/services/billing"
           },
           {
             "path": "/app/services/valuations",
