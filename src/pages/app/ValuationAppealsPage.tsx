@@ -1110,7 +1110,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400">
+                      <label htmlFor={motivationTextareaId} className="text-xs font-medium text-fg-secondary">
                         Objection Motivation Summary
                       </label>
                       {motivationProvenance && (
@@ -1153,9 +1153,9 @@ export const ValuationAppealsPage: React.FC = () => {
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
                     placeholder="Draft or enter MPRA Section 49 objection motivation..."
-                    className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full rounded-xl border border-border-control bg-canvas p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
-                  <p className="text-[10px] text-surface-500 leading-relaxed">
+                  <p className="text-[10px] text-fg-secondary leading-relaxed">
                     {MPRA_ADVISORY_DISCLAIMER}
                   </p>
                 </div>

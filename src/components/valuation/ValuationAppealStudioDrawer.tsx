@@ -713,7 +713,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       onChange={(e) => setMotivationText(e.target.value)}
                       className="w-full text-xs p-2.5 rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
-                    <p className="text-[10px] text-surface-500 leading-relaxed">
+                    <p className="text-[10px] text-fg-secondary leading-relaxed">
                       {MPRA_ADVISORY_DISCLAIMER}
                     </p>
                   </div>

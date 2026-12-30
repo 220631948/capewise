@@ -73,6 +73,14 @@ import type {
 } from '@/components/deals/dossier/dealDossierDerivations';
 import { formatZar } from '@/utils/formatters';
 
+export {
+  IC_MEMO_STATUTORY_ADVISORY_DISCLAIMER,
+  buildDeterministicDealExecutiveSummary,
+  buildDealExecutiveSummaryPrompt,
+  draftDealExecutiveSummary,
+  type DealExecutiveSummaryDraftResult,
+} from '@/components/deals/dossier/dealExecutiveSummaryDrafter';
+
 export type CopilotProvenance = 'gemini' | 'fallback';
 
 export interface CopilotDraftResult {

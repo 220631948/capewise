@@ -879,14 +879,14 @@ export default function DealsPage() {
 
         <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
-            <div className="inline-flex items-center rounded-xl border border-border-control bg-surface-50 p-0.5 shrink-0" role="group" aria-label="Search mode">
+            <div className="inline-flex items-center rounded-xl border border-border-control bg-canvas p-0.5 shrink-0" role="group" aria-label="Search mode">
               <button
                 type="button"
                 onClick={() => setIsNlFilterMode(false)}
                 aria-pressed={!isNlFilterMode}
                 className={cn(
                   'min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  !isNlFilterMode ? 'bg-primary-600 text-white' : 'text-surface-600 hover:text-surface-900'
+                  !isNlFilterMode ? 'bg-primary-600 text-white' : 'text-fg-secondary hover:text-fg-primary'
                 )}
               >
                 Text
@@ -897,7 +897,7 @@ export default function DealsPage() {
                 aria-pressed={isNlFilterMode}
                 className={cn(
                   'min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  isNlFilterMode ? 'bg-primary-600 text-white' : 'text-surface-600 hover:text-surface-900'
+                  isNlFilterMode ? 'bg-primary-600 text-white' : 'text-fg-secondary hover:text-fg-primary'
                 )}
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -915,7 +915,7 @@ export default function DealsPage() {
                     onChange={(e) => setNlQueryInput(e.target.value)}
                     aria-label="Natural-language deal pipeline filter"
                     placeholder="e.g. high-priority MU2 or GB5 deals in valuation under R15M"
-                    className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono"
+                    className="w-full min-h-[44px] bg-elevated border border-border-control text-fg-primary text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono"
                   />
                 </div>
                 <button
@@ -929,15 +929,15 @@ export default function DealsPage() {
               </form>
             ) : (
               <div className="relative flex-1 min-w-0">
-                <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-                <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+                <Search className="h-4 w-4 text-fg-secondary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+                <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-elevated border border-border-control text-fg-primary text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
               </div>
             )}
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
               aria-label="Filter deals by priority"
-              className="min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
+              className="min-h-[44px] bg-elevated border border-border-control text-fg-primary text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
               <option value="ALL">All Priorities</option>
               <option value="High">High Priority</option>
@@ -977,7 +977,7 @@ export default function DealsPage() {
               <button
                 type="button"
                 onClick={handleClearNlFilter}
-                className="inline-flex min-h-[32px] items-center rounded-full border border-surface-300 bg-surface-50 px-2.5 py-1 text-xs font-mono text-surface-600 hover:text-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[32px] items-center rounded-full border border-border-default bg-canvas px-2.5 py-1 text-xs font-mono text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Clear AI filters
               </button>

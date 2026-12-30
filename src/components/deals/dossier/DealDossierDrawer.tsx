@@ -581,13 +581,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               </div>
 
               {/* AI Underwriting Narrative Panel */}
-              <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-800">
+              <div className="p-4 bg-elevated border border-border-default rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border-default">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Sparkles className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                    <Sparkles className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                     <label
                       htmlFor={narrativeTextareaId}
-                      className="text-xs font-bold text-surface-100"
+                      className="text-xs font-bold text-fg-primary"
                     >
                       AI Underwriting Narrative (IC Memo)
                     </label>
@@ -596,7 +596,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                         className={cn(
                           'text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded border',
                           narrativeProvenance === 'gemini'
-                            ? 'bg-primary-500/15 text-primary-300 border-primary-500/30'
+                            ? 'bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/30'
                             : 'bg-state-warning/15 text-state-warning border-state-warning/30'
                         )}
                       >
@@ -617,16 +617,16 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     disabled={isDraftingNarrative}
                     aria-busy={isDraftingNarrative}
                     onClick={() => void handleDraftUnderwritingNarrative()}
-                    className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-100 text-xs gap-1.5 min-h-[36px]"
+                    className="bg-muted hover:bg-muted/80 border-border-control text-fg-primary text-xs gap-1.5 min-h-[36px]"
                   >
                     {isDraftingNarrative ? (
                       <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary-400" aria-hidden="true" />
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary-600 dark:text-primary-400" aria-hidden="true" />
                         <span>Drafting…</span>
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                        <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                         <span>{narrativeText ? 'Regenerate Narrative' : 'Draft IC Narrative'}</span>
                       </>
                     )}
@@ -653,10 +653,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   value={narrativeText}
                   onChange={(e) => setNarrativeText(e.target.value)}
                   placeholder="Click 'Draft IC Narrative' to synthesize an executive summary grounded in this deal's frozen dossier, CoCT FY2025 rates, DMS 2015 zoning, and due-diligence status. Any edits made here are embedded into the exported IC Memo PDF."
-                  className="w-full rounded-lg border border-border-control bg-surface-900 p-2.5 text-xs text-surface-100 placeholder:text-fg-placeholder font-sans leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full rounded-lg border border-border-control bg-canvas p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder font-sans leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
 
-                <p className="text-[10px] text-surface-400 leading-relaxed">
+                <p className="text-[10px] text-fg-secondary leading-relaxed">
                   {UNDERWRITING_ADVISORY_DISCLAIMER}
                 </p>
               </div>
