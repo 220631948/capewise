@@ -98,6 +98,7 @@ const PUBLIC_NOT_GATED = [
   '/api/map/style-config',
   '/api/layers/udz',
   '/api/context/weather',
+  '/api/raster/stac/sample?lng=18.42&lat=-33.92',
   // Public by contract: endpoints.tsv row 17 lists /api/auth/status with no guard.
   // It answers { exists: boolean } from a limit(1) read, so it is cheap and
   // credential-free — exactly the kind of route a pathless gate silently swallows.
@@ -115,6 +116,8 @@ const PRIVATE_FAIL_CLOSED = [
   // Requires Firebase Admin and Firestore to initialize — adminRequireRole answers
   // 500, not 401, when either is missing. Observed 401 here on a clean boot (2026-11-06).
   '/api/admin/auth-diagnostics',
+  '/api/planning/parcels/C01600000000000100000/development-pipeline',
+  '/api/infrastructure/grid-capacity?lng=18.42&lat=-33.92',
 ];
 
 /**
