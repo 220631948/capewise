@@ -4,7 +4,7 @@ PURPOSE: Route authentication & authorization audit inventory for CapeWise. Enum
   defined in server.ts and src/server/routes/, records its guard (requireAuth / requireRole /
   requireEntitlement / custom / none), the data it returns, and whether it is reachable without
   authentication. Identifies all unauthenticated or weakly-guarded endpoints and recommended fixes.
-LAST-VERIFIED: 2026-12-22
+LAST-VERIFIED: 2026-12-26
 SOURCE: server.ts (route registrations, master @ 64f73433d) + src/server/routes/*.ts
 GUARDS: requireAuth(), requireRole(), requireEntitlement() from src/server/authGuard.ts
 STATUS: Draft audit report only — no production code was modified.
@@ -210,13 +210,15 @@ STATUS: Draft audit report only — no production code was modified.
 | `cadastreTilesHealthRoute.ts` | GET | `/api/tiles/cadastre/health` | `planningLimiter` | no | `{healthy, tileType, rootDirectoryLength}` | Yes | Low | Intended public health probe. OK. |
 | `contextRoutes.ts` | GET/POST | `/api/context/weather\|air-quality\|fires\|seismic\|earth-observation` | none | no (public by design) | External provider data (Open-Meteo, OpenAQ, NASA FIRMS, USGS, Copernicus STAC) | Yes | Low | Intended public environmental context. OK — Null-Island + bounds validated. |
 | `developmentPrecedentRoutes.ts` | GET | `/api/planning/parcels/:sg26/development-precedent` | `requireAuth()` | yes | CoCT building-plan register history | No | Low | OK. |
+| `developmentPipelineRoutes.ts` | GET | `/api/planning/parcels/:sg26/development-pipeline` | `requireAuth()` (`mapsLimiter`) | yes | Live CoCT submitted BDM & LUM cases (DATA-031) | No | Low | OK (verified 401 in `route-reachability.test.ts`). |
+| `gridCapacityRoutes.ts` | GET | `/api/infrastructure/grid-capacity` | `requireAuth()` (`mapsLimiter`) | yes | Live CoCT electricity Tx/Dx capacity zones (DATA-032) | No | Low | OK (verified 401 in `route-reachability.test.ts`). |
 | `earthEngineRoutes.ts` | GET | `/api/earth-engine/status\|catalog\|tiles/*` | none | no (public by design) | Credential presence/catalog/tiles | Yes | Low/Medium | Intended public; tiles require server EE key. OK. |
 | `environmentalRiskRoutes.ts` | POST | `/api/environmental/risk` | `requireAuth()` | yes | Wildfire risk | No | Low | OK. |
 | `fieldObservationsRoutes.ts` | GET/POST | `/api/db/field-observations/:propertyId` | `requireAuth()` | yes | Observations (RequesterScope) | No | Low | OK. |
 | `geocodeRoutes.ts` | POST | `/api/geocode/forward\|reverse` | `requireAuth()` at mount | yes | Geocode candidates | No | Low | OK. |
 | `healthRoute.ts` | GET | `/api/health` | none | no | `{status, timestamp, mode, hasAdmin}` | Yes | Low | OK. |
 | `importRoutes.ts` | POST/GET | `/api/import/csv`, `/api/import/:jobId/status` | `requireAuth()` at mount | yes | Import jobs + parcels (tenant-scoped) | No | Low | OK — tenantId/ownerId from verified identity only. |
-| `ndviRoutes.ts` | GET | `/api/raster/stac/ndvi`, `/api/raster/stac/tiles/:z/:x/:y.png` | `mapsLimiter` only | no | NDVI scenes + tiles | Yes | Low | Public raster data. OK. |
+| `ndviRoutes.ts` | GET | `/api/raster/stac/sample`, `/api/raster/stac/ndvi`, `/api/raster/stac/tiles/:z/:x/:y.png` | `mapsLimiter` only | no | Public Sentinel-2 COG spectral samples, STAC scenes & tiles | Yes | Low | Public raster data by design (`QDR-145`; SSRF allowlisted). OK. |
 | `placesRoutes.ts` | GET/POST/GET | `/api/places/nearby\|nearbySearch\|details/:placeId` | `mapsLimiter` only | no (public by design) | Google Places POIs / fixture POIs | Yes | Low | Intended public; rate-limited; token verification non-fatal. OK. |
 | `planningDossierRoutes.ts` | POST | `/api/planning/dossier/generate` | `requireAuth()` + `dossierEntitlementMiddleware` | yes | Attested PDF + seal | No | Low | OK. |
 | `propertyLeadsRoutes.ts` | GET/POST | `/api/db/property-leads/:propertyId` | `requireAuth()` | yes | Leads (RequesterScope) | No | Low | OK. |
