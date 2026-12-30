@@ -270,7 +270,7 @@ jobs:
               for area_lbl in "${missing_area_labels[@]}"; do
                 edit_args+=(--add-label "$area_lbl")
               done
-              area_note="; added area labels: $(printf '`%s`, ' "${missing_area_labels[@]}" | sed 's/, $//')"
+              area_note="; added area labels: $(printf '\140%s\140, ' "${missing_area_labels[@]}" | sed 's/, $//')"
             fi
 
             risk_exit=0
