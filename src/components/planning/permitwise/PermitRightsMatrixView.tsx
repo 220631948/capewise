@@ -917,14 +917,14 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           </div>
 
           {/* Frosted Glass Foreground CTA Card */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-surface-900/75 backdrop-blur-md">
-            <div className="w-9 h-9 rounded-full bg-primary-500/20 border border-primary-500/30 flex items-center justify-center mb-2">
-              <Lock className="w-4 h-4 text-primary-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-elevated/90 backdrop-blur-md">
+            <div className="w-9 h-9 rounded-full bg-primary-500/15 border border-primary-500/30 flex items-center justify-center mb-2">
+              <Lock className="w-4 h-4 text-primary-600 dark:text-primary-400" />
             </div>
-            <h4 className="text-xs font-bold text-surface-50 mb-1">
+            <h4 className="text-xs font-bold text-fg-primary mb-1">
               Unlock Full Land Use & Consent Matrix
             </h4>
-            <p className="text-micro text-surface-200 max-w-xs mb-3">
+            <p className="text-micro text-fg-secondary max-w-xs mb-3">
               Order an instant R450 Feasibility Dossier for this parcel or sign in to unlock the full statutory matrix and MPBL checklists.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -932,7 +932,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="default"
                 onClick={() => setIsCheckoutOpen(true)}
-                className="text-xs font-semibold min-h-[44px] px-4 bg-primary-500 hover:bg-primary-600 text-surface-50 cursor-pointer"
+                className="text-xs font-semibold min-h-[44px] px-4 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
                 Get R450 Feasibility Dossier
@@ -941,7 +941,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="outline"
                 onClick={() => navigate('/signin')}
-                className="text-xs font-semibold min-h-[44px] px-4 border-surface-400/50 bg-surface-800/80 text-surface-50 hover:bg-surface-700 cursor-pointer"
+                className="text-xs font-semibold min-h-[44px] px-4 border-border-control bg-elevated text-fg-primary hover:bg-muted cursor-pointer"
               >
                 Sign in to unlock full matrix
               </Button>

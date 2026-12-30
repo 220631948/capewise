@@ -199,19 +199,19 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <button
             type="button"
             aria-label="Expand Street View preview"
-            className="absolute inset-0 bg-linear-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            className="absolute inset-0 bg-linear-to-t from-overlay-scrim/85 via-overlay-scrim/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
             onClick={() => setExpanded(true)}
           >
              <span className="flex items-center justify-between w-full">
                 <span className="flex items-center gap-2">
-                   <span className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
-                      <MapPin className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                   <span className="p-1.5 bg-overlay-scrim/80 backdrop-blur-md rounded-lg border border-overlay-fg/20 shadow-sm">
+                      <MapPin className="w-3.5 h-3.5 text-primary-300" aria-hidden="true" />
                    </span>
-                   <span className="text-caption font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
+                   <span className="text-caption font-bold text-overlay-fg uppercase tracking-wider">Property POV (Click to Expand)</span>
                 </span>
                 <span
                   aria-hidden="true"
-                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-surface-900/60 group-hover:bg-surface-900/80 text-surface-100 border border-surface-700/60 backdrop-blur-md transition-colors"
+                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-overlay-scrim/70 group-hover:bg-overlay-scrim/85 text-overlay-fg border border-overlay-fg/20 backdrop-blur-md transition-colors"
                 >
                    <Maximize2 className="h-4 w-4" />
                 </span>

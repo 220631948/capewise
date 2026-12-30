@@ -1077,7 +1077,7 @@ const ParcelDetailPageContent = () => {
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h3 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h3>
-                <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
+                <div className="p-6 rounded-xl bg-elevated text-fg-primary border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                     <RatesServicesScorecard />
                   </Suspense>
@@ -1128,7 +1128,7 @@ const ParcelDetailPageContent = () => {
                             />
                           </Suspense>
                           {isStreetViewLoaded && (
-                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-micro px-2 py-0.5 rounded pointer-events-none">
+                            <div className="absolute top-2 right-2 bg-overlay-scrim/75 backdrop-blur-sm text-overlay-fg text-micro px-2 py-0.5 rounded pointer-events-none">
                                Google Street View™
                             </div>
                           )}

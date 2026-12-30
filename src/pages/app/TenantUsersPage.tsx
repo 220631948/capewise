@@ -136,10 +136,10 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
       await impersonateUser(targetUid, justification);
       setPendingViewAsTarget(null);
       navigate('/app/map');
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "View-As Failed",
-        description: err.message,
+        description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
     } finally {
@@ -164,10 +164,10 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
         description: `Successfully removed ${userToRemove.fullName || 'user'} from the organization.`,
         variant: "success",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Removal Failed",
-        description: err.message,
+        description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
     } finally {
@@ -321,10 +321,10 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
             </div>
           </div>
           
-          <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
-            <Compass className="w-6 h-6 text-primary-300" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
-            <p className="text-micro text-primary-100 leading-relaxed">
+          <div className="bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 text-fg-primary p-5 rounded-2xl shadow-sm space-y-3">
+            <Compass className="w-6 h-6 text-primary-600 dark:text-primary-400" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">Regulatory Security</h3>
+            <p className="text-micro text-fg-secondary leading-relaxed">
               Every member assigned to this spatial boundary must undergo validation check-ups. Use direct credentials impersonation only with active audit protocols.
             </p>
           </div>
