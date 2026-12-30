@@ -124,6 +124,7 @@ npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/
 npm run ui:tokens
 npm run build
 npm run qa:lazy-chunks
+npm run qa:maplibre-worker
 npm run test:discover
 npm run qa:conflict-markers
 npm run qa:test-scripts
