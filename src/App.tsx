@@ -363,6 +363,21 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
+/**
+ * Forward query parameters (e.g. ?plan=, ?returnTo=), hash, and router state
+ * when redirecting legacy auth aliases (/signin, /login, /signup) to canonical routes.
+ */
+const LegacyAuthRedirect: React.FC<{ to: '/sign-in' | '/sign-up' }> = ({ to }) => {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: to, search: location.search, hash: location.hash }}
+      state={location.state}
+      replace
+    />
+  );
+};
+
 export default function App() {
   useEffect(() => {
     const el = document.getElementById('debug-initial-load');
@@ -389,10 +404,10 @@ export default function App() {
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/sign-in" element={<SignInPage />} />
-                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/signin" element={<LegacyAuthRedirect to="/sign-in" />} />
+                    <Route path="/login" element={<LegacyAuthRedirect to="/sign-in" />} />
                     <Route path="/sign-up" element={<SignUpPage />} />
-                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/signup" element={<LegacyAuthRedirect to="/sign-up" />} />
                     <Route path="/join" element={<JoinPage />} />
                     <Route path="/register-tenant" element={<RegisterTenantPage />} />
                     <Route element={<SourcesHealthLayout />}>

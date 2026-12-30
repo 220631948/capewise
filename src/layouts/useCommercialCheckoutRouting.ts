@@ -26,6 +26,7 @@
 
 import { useEffect } from 'react';
 import type { NavigateFunction } from 'react-router';
+import { buildAuthEntryPath } from '@/utils/returnPath';
 
 export const COMMERCIAL_CHECKOUT_EVENT = 'capewise:open-commercial-checkout';
 
@@ -75,8 +76,10 @@ export function useCommercialCheckoutRouting(
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
+      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
+
       if (!isAuthenticated) {
-        navigate('/sign-up');
+        navigate(buildAuthEntryPath('/sign-up', target), { state: { from: target } });
         return;
       }
 
@@ -89,7 +92,6 @@ export function useCommercialCheckoutRouting(
         return;
       }
 
-      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
       navigate(target);
     };
     window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);

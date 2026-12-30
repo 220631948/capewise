@@ -656,7 +656,10 @@ export const LiveMvpGisCard: React.FC = () => {
                     </Link>
                   </Button>
                   <Button asChild size="sm" className="h-8 text-xs font-bold bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white">
-                    <Link to="/app/planning" state={{ selectedErf: { id: current.id, erfNumber: current.erfNumber, address: current.address, suburb: current.suburb, center: { lng: current.coordinates[0], lat: current.coordinates[1] } } }}>
+                    <Link
+                      to={`/app/planning?${new URLSearchParams({ erf: current.id, suburb: current.suburb }).toString()}`}
+                      state={{ selectedErf: { id: current.id, erfNumber: current.erfNumber, address: current.address, suburb: current.suburb, center: { lng: current.coordinates[0], lat: current.coordinates[1] } } }}
+                    >
                       Open Planning (sign in) <ArrowRight className="w-3.5 h-3.5 ml-1" />
                     </Link>
                   </Button>

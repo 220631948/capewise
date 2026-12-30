@@ -54,6 +54,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { buildAuthEntryPath } from '@/utils/returnPath';
 
 const WorkspaceOnboardingModal = React.lazy(() =>
   import('@/components/WorkspaceOnboardingModal').then((m) => ({
@@ -101,8 +102,8 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   }
 
   if (!user) {
-    // If not authenticated, redirect to sign-in page, storing original target
-    return <Navigate to="/sign-in" state={{ from: location }} replace />;
+    // If not authenticated, redirect to sign-in page, storing original target in URL and router state
+    return <Navigate to={buildAuthEntryPath('/sign-in', location)} state={{ from: location }} replace />;
   }
 
   // Developer force bypass is strictly restricted to non-production environments

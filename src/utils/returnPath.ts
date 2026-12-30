@@ -9,17 +9,30 @@
  * RESPONSIBILITIES:
  *   - Validate candidate return paths as internal paths starting with a
  *     single '/' and containing no '//' or backslashes (preventing open redirects)
+ *   - Reject auth-only paths (/sign-in, /signin, /login, /sign-up, /signup,
+ *     /register-tenant) as return targets to prevent redirect loops
+ *   - Read and prioritize URL ?returnTo= (and legacy ?next=), then router
+ *     location.state.from, then ?plan=<tier>, then fallback (/app/map)
  *   - Restore full internal destinations including pathname, search, and hash
+ *   - Build canonical /sign-in and /sign-up URLs with encoded ?returnTo= targets
  *
  * ARCHITECTURE ROLE:
- *   Pure utility module imported by auth pages to preserve deep links
- *   across sign-in, sign-up, and workspace creation flows.
+ *   Pure utility module imported by auth pages, guards, and navigation hooks
+ *   to preserve deep links across sign-in, sign-up, and workspace creation flows.
  *
  * KEY ELEMENTS:
  *   - ReturnLocationLike
  *   - ResolvedReturnDestination
+ *   - AuthEntryRoute
+ *   - AUTH_ONLY_PATHS
  *   - isSafeInternalPath
+ *   - isAuthOnlyPath
+ *   - parseReturnToParam
+ *   - formatReturnPath
+ *   - buildAuthEntryPath
+ *   - buildAuthSwitchPath
  *   - resolveInternalReturnDestination
+ *   - isInviteJoinReturnDestination
  *   - parseRequestedPaidPlan
  *   - resolveBillingPlanReturnPath
  *   - resolvePostAuthDestination
@@ -32,6 +45,10 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Standardized URL ?returnTo= (and legacy ?next=) parsing and
+ *     precedence, rejected auth-only paths as return targets, extended
+ *     isInviteJoinReturnDestination to read location.search, and added shared
+ *     buildAuthEntryPath / buildAuthSwitchPath helpers.
  *   - 2026-12-28: Added paid-plan query validation (parseRequestedPaidPlan,
  *     resolveBillingPlanReturnPath, resolvePostAuthDestination) so ?plan=<tier>
  *     routes into /app/settings?tab=billing&plan=<tier> when no safe explicit return path exists.
@@ -40,6 +57,7 @@
  *
  * AI AGENT NOTES:
  *   - Never relax the '//' or backslash checks; both are standard open-redirect bypasses.
+ *   - Never store sensitive user data, tokens, or PII inside returnTo parameters.
  * ============================================================
  */
 
@@ -59,13 +77,130 @@ export type ResolvedReturnDestination =
       hash: string;
     };
 
+export type AuthEntryRoute = '/sign-in' | '/sign-up';
+
+export const AUTH_ONLY_PATHS = [
+  '/sign-in',
+  '/signin',
+  '/login',
+  '/sign-up',
+  '/signup',
+  '/register-tenant',
+] as const;
+
 export function isSafeInternalPath(pathname: unknown): pathname is string {
   return (
     typeof pathname === 'string' &&
     pathname.startsWith('/') &&
     !pathname.startsWith('//') &&
-    !pathname.includes('\\')
+    !pathname.includes('\\') &&
+    !/[\r\n]/.test(pathname)
   );
+}
+
+function extractPathname(candidate: string): string {
+  const withoutHash = candidate.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  const trimmed = withoutQuery.trim().toLowerCase();
+  if (trimmed.length > 1 && trimmed.endsWith('/')) {
+    return trimmed.replace(/\/+$/, '');
+  }
+  return trimmed;
+}
+
+export function isAuthOnlyPath(candidate: unknown): boolean {
+  let rawPath: string | null = null;
+  if (typeof candidate === 'string') {
+    rawPath = candidate;
+  } else if (candidate && typeof candidate === 'object') {
+    const pathname = (candidate as ReturnLocationLike).pathname;
+    if (typeof pathname === 'string') {
+      rawPath = pathname;
+    }
+  }
+
+  if (!rawPath) return false;
+  const normalized = extractPathname(rawPath);
+  return AUTH_ONLY_PATHS.some(
+    (authPath) => normalized === authPath || normalized.startsWith(`${authPath}/`),
+  );
+}
+
+export function parseReturnToParam(search: string | null | undefined): string | null {
+  if (typeof search !== 'string' || !search.trim()) return null;
+  const params = new URLSearchParams(search);
+  for (const key of ['returnTo', 'next'] as const) {
+    const raw = params.get(key)?.trim();
+    if (raw && isSafeInternalPath(raw) && !isAuthOnlyPath(raw)) {
+      return raw;
+    }
+  }
+  return null;
+}
+
+export function formatReturnPath(target: unknown): string | null {
+  if (typeof target === 'string') {
+    const trimmed = target.trim();
+    if (!isSafeInternalPath(trimmed) || isAuthOnlyPath(trimmed)) {
+      return null;
+    }
+    return trimmed;
+  }
+
+  if (target && typeof target === 'object') {
+    const candidate = target as ReturnLocationLike;
+    if (typeof candidate.pathname === 'string') {
+      const search = typeof candidate.search === 'string' ? candidate.search : '';
+      const hash = typeof candidate.hash === 'string' ? candidate.hash : '';
+      if (isAuthOnlyPath(candidate.pathname)) {
+        return parseReturnToParam(search);
+      }
+      const combined = `${candidate.pathname}${search}${hash}`;
+      if (isSafeInternalPath(combined) && !isAuthOnlyPath(combined)) {
+        return combined;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function buildAuthEntryPath(
+  authRoute: AuthEntryRoute,
+  returnTarget?: unknown,
+): string {
+  const safeTarget = formatReturnPath(returnTarget);
+  if (!safeTarget) {
+    return authRoute;
+  }
+  return `${authRoute}?returnTo=${encodeURIComponent(safeTarget)}`;
+}
+
+export function buildAuthSwitchPath(
+  authRoute: AuthEntryRoute,
+  currentSearch?: string | null,
+  fallbackFrom?: unknown,
+): string {
+  const params = new URLSearchParams(typeof currentSearch === 'string' ? currentSearch : '');
+
+  // Strip unsafe or loop-inducing returnTo / next params if present
+  const existingSafeReturnTo = parseReturnToParam(currentSearch);
+  params.delete('returnTo');
+  params.delete('next');
+
+  const resolvedReturnTo = existingSafeReturnTo ?? formatReturnPath(fallbackFrom);
+  const queryParts: string[] = [];
+
+  if (resolvedReturnTo) {
+    queryParts.push(`returnTo=${encodeURIComponent(resolvedReturnTo)}`);
+  }
+
+  const remaining = params.toString();
+  if (remaining) {
+    queryParts.push(remaining);
+  }
+
+  return queryParts.length > 0 ? `${authRoute}?${queryParts.join('&')}` : authRoute;
 }
 
 export function resolveInternalReturnDestination(
@@ -73,12 +208,13 @@ export function resolveInternalReturnDestination(
   fallback = '/app/map',
 ): ResolvedReturnDestination {
   if (typeof from === 'string') {
-    return isSafeInternalPath(from) ? from : fallback;
+    const trimmed = from.trim();
+    return isSafeInternalPath(trimmed) && !isAuthOnlyPath(trimmed) ? trimmed : fallback;
   }
 
   if (from && typeof from === 'object') {
     const candidate = from as ReturnLocationLike;
-    if (isSafeInternalPath(candidate.pathname)) {
+    if (isSafeInternalPath(candidate.pathname) && !isAuthOnlyPath(candidate.pathname)) {
       return {
         pathname: candidate.pathname,
         search: typeof candidate.search === 'string' ? candidate.search : '',
@@ -90,23 +226,28 @@ export function resolveInternalReturnDestination(
   return fallback;
 }
 
-export function isInviteJoinReturnDestination(from: unknown): boolean {
-  const resolved = resolveInternalReturnDestination(from, '');
+export function isInviteJoinReturnDestination(
+  from: unknown,
+  search?: string | null,
+): boolean {
+  const urlReturn = parseReturnToParam(search);
+  const resolved = urlReturn ?? resolveInternalReturnDestination(from, '');
   if (!resolved) return false;
 
   let pathname = '';
-  let search = '';
+  let resolvedSearch = '';
   if (typeof resolved === 'string') {
-    const qIndex = resolved.indexOf('?');
-    pathname = qIndex >= 0 ? resolved.slice(0, qIndex) : resolved;
-    search = qIndex >= 0 ? resolved.slice(qIndex) : '';
+    const withoutHash = resolved.split('#')[0] ?? resolved;
+    const qIndex = withoutHash.indexOf('?');
+    pathname = qIndex >= 0 ? withoutHash.slice(0, qIndex) : withoutHash;
+    resolvedSearch = qIndex >= 0 ? withoutHash.slice(qIndex) : '';
   } else {
     pathname = resolved.pathname;
-    search = resolved.search;
+    resolvedSearch = resolved.search;
   }
 
   if (pathname !== '/join') return false;
-  const inviteCode = new URLSearchParams(search).get('invite');
+  const inviteCode = new URLSearchParams(resolvedSearch).get('invite');
   return typeof inviteCode === 'string' && inviteCode.trim().length > 0;
 }
 
@@ -126,6 +267,11 @@ export function resolvePostAuthDestination(
   search?: string | null,
   fallback = '/app/map',
 ): ResolvedReturnDestination {
+  const urlReturn = parseReturnToParam(search);
+  if (urlReturn) {
+    return urlReturn;
+  }
+
   const explicitReturn = resolveInternalReturnDestination(from, '');
   if (explicitReturn) {
     return explicitReturn;

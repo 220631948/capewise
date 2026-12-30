@@ -70,10 +70,15 @@ import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const { getAuthLinkProps } = useAuthRedirect();
+  const publicAuthReturnTarget = location.pathname === '/' ? null : undefined;
+  const signInLinkProps = getAuthLinkProps('/sign-in', publicAuthReturnTarget);
+  const signUpLinkProps = getAuthLinkProps('/sign-up', publicAuthReturnTarget);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
@@ -166,10 +171,10 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to="/sign-in">Sign In</Link>
+                  <Link {...signInLinkProps}>Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to="/sign-up">Get Started</Link>
+                  <Link {...signUpLinkProps}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -242,7 +247,7 @@ export const PublicLayout: React.FC = () => {
               </Link>
               {!user ? (
                 <Link
-                  to="/sign-in"
+                  {...signInLinkProps}
                   onClick={() => setMobileNavOpen(false)}
                   className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >

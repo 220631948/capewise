@@ -80,10 +80,11 @@ test('Requirement 2: SignUpPage and SignInPage do not render logged-out /registe
   }
 });
 
-test('Requirement 3 & 6: RegisterTenantPage preserves state={{ from: location }} on auth links and restores destination after provisioning', () => {
+test('Requirement 3 & 6: RegisterTenantPage preserves returnTo and state.from on auth links and restores destination after provisioning', () => {
   const code = readCode('src/pages/RegisterTenantPage.tsx');
-  assert.match(code, /to="\/sign-up"\s+state=\{\{\s*from:\s*location\s*\}\}/);
-  assert.match(code, /to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}/);
+  assert.match(code, /buildAuthSwitchPath\('\/sign-up',\s*location\.search,\s*location\.state\?\.from\)/);
+  assert.match(code, /buildAuthSwitchPath\('\/sign-in',\s*location\.search,\s*location\.state\?\.from\)/);
+  assert.match(code, /state=\{\{\s*from:\s*location\.state\?\.from\s*\?\?\s*location\s*\}\}/);
   assert.match(code, /location\.state/);
 });
 
@@ -97,11 +98,11 @@ test('Requirement 5: AuthContext provisions personal workspace via /api/workspac
   assert.ok(signUpCode.includes('provisionPersonalWorkspace'));
 });
 
-test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline while preserving sign-in redirect state', () => {
+test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline while preserving sign-in redirect state and returnTo', () => {
   const code = readCode('src/components/TenantAuthGuard.tsx');
   assert.match(code, /<WorkspaceOnboardingModal\s*\/>/);
   assert.doesNotMatch(code, /<Navigate\s+to="\/register-tenant"/);
-  assert.match(code, /<Navigate\s+to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
+  assert.match(code, /<Navigate\s+to=\{buildAuthEntryPath\('\/sign-in',\s*location\)\}\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
 });
 
 test('Requirement 4: server.ts mounts POST /api/workspace/auto-provision with requireAuth() and autoProvisionLimiter', () => {

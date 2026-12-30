@@ -59,7 +59,10 @@ import { motion } from 'motion/react';
 import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import {
+  buildAuthSwitchPath,
+  resolvePostAuthDestination,
+} from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
@@ -112,11 +115,7 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const destination = resolveInternalReturnDestination(location.state?.from);
-      const target =
-        typeof destination !== 'string' && destination.pathname === '/register-tenant'
-          ? '/app/map'
-          : destination;
+      const target = resolvePostAuthDestination(location.state?.from, location.search);
       navigate(target, { replace: true });
     } catch (err: any) {
       console.error(err);
@@ -146,10 +145,20 @@ export const RegisterTenantPage: React.FC = () => {
           </p>
           <div className="flex flex-col gap-3">
             <Button asChild className="w-full font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-              <Link to="/sign-up" state={{ from: location }}>Create Account</Link>
+              <Link
+                to={buildAuthSwitchPath('/sign-up', location.search, location.state?.from)}
+                state={{ from: location.state?.from ?? location }}
+              >
+                Create Account
+              </Link>
             </Button>
             <Button variant="ghost" asChild className="w-full min-h-[48px] rounded-xl text-surface-300 hover:text-white hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-              <Link to="/sign-in" state={{ from: location }}>Sign In Instead</Link>
+              <Link
+                to={buildAuthSwitchPath('/sign-in', location.search, location.state?.from)}
+                state={{ from: location.state?.from ?? location }}
+              >
+                Sign In Instead
+              </Link>
             </Button>
           </div>
           <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
