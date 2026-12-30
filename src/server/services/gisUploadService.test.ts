@@ -237,6 +237,7 @@ test('rejects incomplete Shapefile bundle missing .dbf with structured 400 error
       assert.strictEqual(err.statusCode, 400);
       assert.strictEqual(err.code, 'INCOMPLETE_SHAPEFILE');
       assert.match(err.message, /\.dbf/i);
+      assert.deepEqual(err.details?.missingFiles, ['.dbf']);
       return true;
     },
   );

@@ -453,7 +453,10 @@ export function parseKmlToFeatures(kmlXml: string): GeoJSON.Feature[] {
     attributeNamePrefix: '@_',
     textNodeName: '#text',
     removeNSPrefix: true,
-    processEntities: true,
+    processEntities: {
+      enabled: true,
+      maxEntityCount: 0,
+    },
     htmlEntities: false,
     parseTagValue: false,
     trimValues: true,

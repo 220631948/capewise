@@ -375,8 +375,8 @@ export function convertGeoJsonToKml(geojson: GeoJsonExportInput): string {
     const rawName = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
     const desc = Object.entries(f.properties || {})
       .map(([k, v]) => {
-        const rendered = typeof v === 'object' && v !== null ? JSON.stringify(v) : v;
-        return `<b>${escapeXmlText(k)}:</b> ${escapeXmlText(rendered)}`;
+        const rendered = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '');
+        return `<b>${k}:</b> ${rendered}`;
       })
       .join('<br/>');
 
