@@ -35,6 +35,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation alongside extraction of feasibilityDossierBuilder.ts.
+ *   - 2026-12-29: Updated unresolved-zone fixture from MU3 to MU9 after MU3 became a canonical DMS 2015 zone.
  * ============================================================
  */
 
