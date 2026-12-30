@@ -31,6 +31,7 @@ import assert from 'node:assert/strict';
 import {
   ConsentPrerequisiteService,
   handleConsentPrerequisiteRequest,
+  filterPrerequisiteForGuestView,
   extractScaleFromQuery,
   type ConsentPrerequisiteResult,
 } from '../src/services/permitwise/ConsentPrerequisiteService';
@@ -344,16 +345,63 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       // Enable flag for remaining sub-tests
       process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = 'true';
 
-      // 9.2: NO_AUTH -> 401 UNAUTHENTICATED
-      await t.test('9.2: NO_AUTH yields 401 UNAUTHENTICATED', async () => {
+      // 9.2: NO_AUTH -> 200 GUEST_PREVIEW (tiered redacted response)
+      await t.test('9.2: NO_AUTH yields 200 GUEST_PREVIEW without MPBL procedural checklist instructions', async () => {
         const { res, getStatusCode, getBody } = createMockRes();
         await handleConsentPrerequisiteRequest(
           {
             params: { sg26: VALID_SG26 },
             headers: {},
-            body: { canonicalUse: 'Guest house' },
+            body: { canonicalUse: 'Guest house', zoning: 'SR1', scale: { guest_rooms: 6 } },
           },
           res
+        );
+        assert.strictEqual(getStatusCode(), 200);
+        const body = getBody() as ConsentPrerequisiteResult;
+        assert.strictEqual(body.accessTier, 'GUEST_PREVIEW');
+        assert.strictEqual(body.primaryVerdict, 'CONSENT_REQUIRED');
+        assert.strictEqual(body.concept.resolvedStatutoryUse, 'Guest house');
+        assert.strictEqual(body.conditionAssessment, 'SATISFIED');
+        assert.ok(
+          body.headlineCitation && body.headlineCitation.includes('Section 42(i)'),
+          'Guest preview must include headline statutory citation'
+        );
+        assert.ok(
+          (body.lockedChecklistCount ?? 0) > 0,
+          'Guest preview must expose lockedChecklistCount'
+        );
+        assert.strictEqual(body.requiresAuthForChecklist, true);
+        assert.strictEqual(
+          body.checklist,
+          undefined,
+          'Guest preview must NOT expose full MPBL procedural checklist instructions'
+        );
+        assert.strictEqual(
+          body.checklistProvenance,
+          undefined,
+          'Guest preview must NOT expose checklistProvenance'
+        );
+        for (const pathway of body.pathways) {
+          assert.strictEqual(pathway.notes, undefined, 'Guest preview must strip pathway notes');
+          assert.strictEqual(pathway.conditions, undefined, 'Guest preview must strip pathway conditions');
+        }
+      });
+
+      // 9.2b: INVALID_TOKEN -> 401 UNAUTHENTICATED
+      await t.test('9.2b: INVALID_TOKEN yields 401 UNAUTHENTICATED', async () => {
+        const { res, getStatusCode, getBody } = createMockRes();
+        await handleConsentPrerequisiteRequest(
+          {
+            params: { sg26: VALID_SG26 },
+            headers: { authorization: 'Bearer invalid-token' },
+            body: { canonicalUse: 'Guest house', zoning: 'SR1' },
+          },
+          res,
+          {
+            verifyToken: async () => {
+              throw new Error('Invalid token');
+            },
+          }
         );
         assert.strictEqual(getStatusCode(), 401);
         assert.strictEqual(getBody().code, 'UNAUTHENTICATED');
@@ -437,8 +485,8 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     const repo = new InMemoryDmsScheduleRepository();
     const pattern = /^CoCT MPBL Item \d+\([a-c]\)/;
 
-    // 10.1: Drift Guard on all 22 zones (expanded with LB1, LB2, GR3, GR5, GR6, GB2, GB3, GB5, GB6, MU3)
-    assert.strictEqual(repo.zoneCodes.length, 22, 'Must have exactly 22 covered zones');
+    // 10.1: Drift Guard on all 27 standard CoCT DMS 2015 zones
+    assert.strictEqual(repo.zoneCodes.length, 27, 'Must have all 27 standard CoCT DMS 2015 covered zones');
     for (const code of repo.zoneCodes) {
       const rules = repo.getZone(code);
       assert.ok(rules, `Zone rules must exist for ${code}`);
@@ -653,5 +701,43 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     } finally {
       process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = originalFlag;
     }
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 17: Tiered Guest Preview Redaction vs Authenticated Full Parity
+  // -------------------------------------------------------------------------
+  test('Case 17: filterPrerequisiteForGuestView redacts checklist while preserving verdict, scale status, and headline citation', () => {
+    const fullConsent = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      intentQuery: 'creche 15 children',
+    });
+
+    assert.strictEqual(fullConsent.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.ok(fullConsent.checklist && fullConsent.checklist.length > 0);
+
+    const guestPreview = filterPrerequisiteForGuestView(fullConsent);
+    assert.strictEqual(guestPreview.accessTier, 'GUEST_PREVIEW');
+    assert.strictEqual(guestPreview.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(guestPreview.concept.resolvedStatutoryUse, 'Place of instruction');
+    assert.strictEqual(guestPreview.checklist, undefined);
+    assert.strictEqual(guestPreview.lockedChecklistCount, fullConsent.checklist.length);
+    assert.strictEqual(guestPreview.requiresAuthForChecklist, true);
+    assert.ok(guestPreview.headlineCitation?.includes('Section 42(i)'));
+
+    const serializedGuest = JSON.stringify(guestPreview);
+    assert.ok(!serializedGuest.includes('CHK-CONS-01'), 'Guest preview must not leak checklist item IDs');
+    assert.ok(!serializedGuest.includes('LUM01'), 'Guest preview must not leak LUM01 procedural instructions');
+
+    // Primary right has 0 locked checklist items
+    const fullPrimary = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Home occupation',
+    });
+    const guestPrimary = filterPrerequisiteForGuestView(fullPrimary);
+    assert.strictEqual(guestPrimary.primaryVerdict, 'PRIMARY_RIGHT');
+    assert.strictEqual(guestPrimary.lockedChecklistCount, 0);
+    assert.strictEqual(guestPrimary.requiresAuthForChecklist, false);
   });
 });
