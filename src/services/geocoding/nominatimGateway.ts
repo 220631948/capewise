@@ -181,15 +181,46 @@ function isDisallowedUserAgent(value: string): boolean {
   );
 }
 
-function isPlaceholderContact(value: string): boolean {
-  const lower = value.toLowerCase();
-  return (
-    lower.includes('ops@capewise.example') ||
-    lower.includes('example.com') ||
-    lower.includes('example.org') ||
-    lower.includes('.example') ||
-    lower === 'my_app_url'
+const PLACEHOLDER_DOMAINS = ['example.com', 'example.org', 'example.net', 'example'] as const;
+
+function isPlaceholderHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/\.+$/, '');
+  if (!normalized) return false;
+  return PLACEHOLDER_DOMAINS.some(
+    (domain) => normalized === domain || normalized.endsWith(`.${domain}`),
   );
+}
+
+function extractContactHost(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname) {
+      return parsed.hostname;
+    }
+  } catch {
+    // Not a full URL; fall through to email / bare hostname parsing.
+  }
+
+  const atIndex = trimmed.lastIndexOf('@');
+  if (atIndex !== -1) {
+    const domainPart = trimmed.slice(atIndex + 1).trim();
+    if (domainPart) {
+      return domainPart;
+    }
+  }
+
+  return trimmed;
+}
+
+function isPlaceholderContact(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.toLowerCase() === 'my_app_url') return true;
+  const host = extractContactHost(trimmed);
+  return host !== null && isPlaceholderHost(host);
 }
 
 /**
@@ -294,10 +325,13 @@ export function getNominatimReferer(): string {
     process.env.APP_URL?.trim(),
   ];
   for (const candidate of candidates) {
-    if (!candidate || isPlaceholderContact(candidate)) continue;
+    if (!candidate) continue;
     try {
       const parsed = new URL(candidate);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      if (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+        !isPlaceholderHost(parsed.hostname)
+      ) {
         return candidate;
       }
     } catch {

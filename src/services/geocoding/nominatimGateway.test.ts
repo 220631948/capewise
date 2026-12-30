@@ -298,6 +298,25 @@ describe('Centralized Nominatim Gateway', () => {
       // Valid custom User-Agent is honoured.
       process.env.NOMINATIM_USER_AGENT = 'CapeWise-Prod/2.0 (https://capewise.co.za)';
       assert.equal(getNominatimUserAgent(), 'CapeWise-Prod/2.0 (https://capewise.co.za)');
+
+      // Placeholder hosts in contact/referer are rejected, while legitimate hosts containing
+      // "example.com"/"example.org" as a substring or path segment are allowed.
+      delete process.env.NOMINATIM_USER_AGENT;
+      process.env.NOMINATIM_CONTACT_EMAIL = 'ops@example.com';
+      assert.equal(getNominatimUserAgent(), 'CapeWise/1.0 (https://capewise-fd-dev.web.app)');
+      process.env.NOMINATIM_CONTACT_EMAIL = 'ops@sub.example.org';
+      assert.equal(getNominatimUserAgent(), 'CapeWise/1.0 (https://capewise-fd-dev.web.app)');
+      process.env.NOMINATIM_CONTACT_EMAIL = 'gis@notexample.com';
+      assert.equal(getNominatimUserAgent(), 'CapeWise/1.0 (gis@notexample.com)');
+
+      process.env.NOMINATIM_REFERER = 'https://example.com/app';
+      assert.equal(getNominatimHeaders().Referer, 'https://capewise-fd-dev.web.app');
+      process.env.NOMINATIM_REFERER = 'https://sub.example.org/app';
+      assert.equal(getNominatimHeaders().Referer, 'https://capewise-fd-dev.web.app');
+      process.env.NOMINATIM_REFERER = 'https://notexample.com/app';
+      assert.equal(getNominatimHeaders().Referer, 'https://notexample.com/app');
+      process.env.NOMINATIM_REFERER = 'https://capewise.co.za/docs/example.com';
+      assert.equal(getNominatimHeaders().Referer, 'https://capewise.co.za/docs/example.com');
     } finally {
       if (prevUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
       else process.env.NOMINATIM_USER_AGENT = prevUa;
