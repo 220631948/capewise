@@ -96,31 +96,31 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   );
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Second-Dwelling Screener</span>
+        <span className="text-fg-secondary">Second-Dwelling Screener</span>
       </nav>
 
       <div className="max-w-4xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Home className="w-4 h-4" aria-hidden="true" />
             Free Public Planning Screener · CoCT DMS 2015
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Cape Town Second-Dwelling Screener
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-2xl">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
             Screen indicative City of Cape Town MPBL §35 second-dwelling rights for SR1 and SR2
             residential properties — including the 120m² floor cap, height ceilings, 5-tier coverage
             and setbacks, PT2 parking relief, and MPBL Item 139 Development Charges advisory.
@@ -138,7 +138,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
           onStateChange={handleStateChange}
         />
 
-        <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
+        <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>
             Indicative planning estimates only — does not replace an official City of Cape Town
             zoning certificate, town planning opinion, or municipal Development Charges calculation.
