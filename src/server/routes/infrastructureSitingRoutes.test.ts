@@ -10,13 +10,13 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 import { handleInfrastructureSitingRequest } from './infrastructureSitingRoutes.ts';
 import { clearGridCapacityCache } from '../../services/infrastructure/gridCapacityService.ts';
 import type { InfrastructureAssetProfile } from '../../types/infrastructureSiting.ts';
 
 function makeRes(): {
-  res: Response;
+  res: ExpressResponse;
   getStatus: () => number;
   getBody: () => Record<string, unknown>;
 } {
@@ -31,7 +31,7 @@ function makeRes(): {
       body = payload;
       return this;
     },
-  } as unknown as Response;
+  } as unknown as ExpressResponse;
 
   return {
     res,
