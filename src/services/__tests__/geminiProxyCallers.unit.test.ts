@@ -202,7 +202,7 @@ describe('geminiService.streamMarketChat proxy contract', () => {
             chunks.push(chunk);
           }
           assert.ok(
-            chunks.join('').includes('Zoning Overview'),
+            chunks.join('').includes('Local Market Analysis'),
             `HTTP ${status} must fall back to local market chat engine`,
           );
         }

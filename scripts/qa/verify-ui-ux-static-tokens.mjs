@@ -29,6 +29,9 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added CSS shadow contract assertion verifying @theme --shadow-2xs..2xl
+ *     and --shadow-elevation-1/2/3 resolve through :root and .dark custom properties
+ *     and flagging raw hardcoded box-shadow: declarations in src/index.css.
  *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
  *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
  *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
@@ -88,6 +91,12 @@ function getArgValue(flag) {
 const STRICT = process.argv.includes('--strict');
 const SRC_DIR = path.resolve(getArgValue('--src-dir') || 'src');
 const CSS_PATH = path.resolve(getArgValue('--css-path') || 'src/index.css');
+const DEFAULT_MAX_LEGACY_SURFACE_REFS = 7587;
+const maxLegacyArg = getArgValue('--max-legacy-surface-refs');
+const MAX_LEGACY_SURFACE_REFS =
+  maxLegacyArg !== null && Number.isFinite(Number(maxLegacyArg))
+    ? Number(maxLegacyArg)
+    : DEFAULT_MAX_LEGACY_SURFACE_REFS;
 
 console.log('--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---');
 if (STRICT) console.log('Mode: --strict (ledger classes are failures)\n');
@@ -153,12 +162,28 @@ function declarations(block) {
   return out;
 }
 
+function allCustomProperties(block) {
+  const clean = block.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out = {};
+  for (const m of clean.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    out[m[1]] = m[2].trim();
+  }
+  return out;
+}
+
 const css = fs.readFileSync(CSS_PATH, 'utf8');
-const rootTokens = declarations(readBlock(css, ':root'));
-const darkTokens = declarations(readBlock(css, '\\.dark'));
-const editorialTokens = declarations(readBlock(css, '\\.public-editorial'));
+const rootBlock = readBlock(css, ':root');
+const darkBlock = readBlock(css, '\\.dark');
+const editorialBlock = readBlock(css, '\\.public-editorial');
+const themeBlock = readBlock(css, '@theme');
+const rootTokens = declarations(rootBlock);
+const darkTokens = declarations(darkBlock);
+const editorialTokens = declarations(editorialBlock);
 // Palette primaries live in the Tailwind @theme block, not in :root.
-const themeTokens = declarations(readBlock(css, '@theme'));
+const themeTokens = declarations(themeBlock);
+const rootAllProps = allCustomProperties(rootBlock);
+const darkAllProps = allCustomProperties(darkBlock);
+const themeAllProps = allCustomProperties(themeBlock);
 const definedZTokens = new Set(
   Array.from(css.matchAll(/(--z-[a-z0-9-]+)\s*:\s*-?\d+\s*;/g), (m) => m[1])
 );
@@ -230,6 +255,7 @@ const pairs = [
   ['Light Mode: Placeholder text on canvas (fg-placeholder on bg-canvas)', rootTokens['fg-placeholder'], rootTokens['bg-canvas'], 4.5],
   ['Light Mode: Placeholder text on elevated (fg-placeholder on bg-elevated)', rootTokens['fg-placeholder'], rootTokens['bg-elevated'], 4.5],
   ['Light Mode: Placeholder text on muted (fg-placeholder on bg-muted)', rootTokens['fg-placeholder'], rootTokens['bg-muted'], 4.5],
+  ['Light Mode: Overlay scrim foreground (overlay-fg on overlay-scrim)', rootTokens['overlay-fg'], rootTokens['overlay-scrim'], 4.5],
   ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
   ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
   ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
@@ -260,6 +286,7 @@ const pairs = [
   ['Dark Mode: Placeholder text on canvas (fg-placeholder on bg-canvas)', darkTokens['fg-placeholder'], darkTokens['bg-canvas'], 4.5],
   ['Dark Mode: Placeholder text on elevated (fg-placeholder on bg-elevated)', darkTokens['fg-placeholder'], darkTokens['bg-elevated'], 4.5],
   ['Dark Mode: Placeholder text on muted (fg-placeholder on bg-muted)', darkTokens['fg-placeholder'], darkTokens['bg-muted'], 4.5],
+  ['Dark Mode: Overlay scrim foreground (overlay-fg on overlay-scrim)', darkTokens['overlay-fg'], darkTokens['overlay-scrim'], 4.5],
   ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Inline prose link G183 (--link-prose vs color-surface-200 prose)', editorialTokens['link-prose'], editorialTokens['color-surface-200'], 3.0],
@@ -278,6 +305,7 @@ const pairs = [
   ['Public Editorial: Placeholder text on canvas (fg-placeholder on bg-canvas)', editorialTokens['fg-placeholder'], editorialTokens['bg-canvas'], 4.5],
   ['Public Editorial: Placeholder text on elevated (fg-placeholder on bg-elevated)', editorialTokens['fg-placeholder'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
+  ['Public Editorial: Overlay scrim foreground (overlay-fg on overlay-scrim)', editorialTokens['overlay-fg'], editorialTokens['overlay-scrim'], 4.5],
   ...semanticRolePairs,
 ];
 
@@ -333,6 +361,110 @@ for (const req of REQUIRED_FONT_WEIGHT_RANGES) {
   );
 }
 
+const REQUIRED_THEME_SHADOW_TOKENS = [
+  'shadow-2xs',
+  'shadow-xs',
+  'shadow-sm',
+  'shadow-md',
+  'shadow-lg',
+  'shadow-xl',
+  'shadow-2xl',
+  'shadow-elevation-1',
+  'shadow-elevation-2',
+  'shadow-elevation-3',
+];
+
+console.log('\n1c. Theme shadow tokens & CSS box-shadow contract:');
+let shadowContractFails = 0;
+for (const tokenName of REQUIRED_THEME_SHADOW_TOKENS) {
+  const value = themeAllProps[tokenName];
+  if (!value) {
+    shadowContractFails++;
+    console.log(`  ✖ FAIL @theme --${tokenName}: missing from @theme block`);
+    continue;
+  }
+  const refs = Array.from(value.matchAll(/var\(\s*--([a-z0-9-]+)\s*(?:,|\))/g), (m) => m[1]).filter(
+    (ref) => ref !== 'tw-shadow-color'
+  );
+  const hasRawColor = /(?:rgba?\(|#[0-9a-fA-F]{3,8}\b)/i.test(value);
+  const missingRoot = refs.filter((ref) => !(ref in rootAllProps));
+  const missingDark = refs.filter((ref) => !(ref in darkAllProps));
+  const pass = refs.length > 0 && !hasRawColor && missingRoot.length === 0 && missingDark.length === 0;
+  if (!pass) shadowContractFails++;
+  if (pass) {
+    console.log(`  ✔ PASS @theme --${tokenName}: resolves via ${refs.map((r) => `--${r}`).join(', ')} in :root and .dark`);
+  } else {
+    const reasons = [];
+    if (refs.length === 0) reasons.push('does not reference any :root/.dark custom property');
+    if (hasRawColor) reasons.push('contains raw color literal');
+    if (missingRoot.length > 0) reasons.push(`missing in :root (${missingRoot.map((r) => `--${r}`).join(', ')})`);
+    if (missingDark.length > 0) reasons.push(`missing in .dark (${missingDark.map((r) => `--${r}`).join(', ')})`);
+    console.log(`  ✖ FAIL @theme --${tokenName}: ${reasons.join('; ')}`);
+  }
+}
+
+function isVarOnlyBoxShadow(value) {
+  let i = 0;
+  const len = value.length;
+  let count = 0;
+
+  while (i < len) {
+    while (i < len && /\s/.test(value[i])) i++;
+    if (count > 0) {
+      if (value[i] !== ',') return false;
+      i++;
+      while (i < len && /\s/.test(value[i])) i++;
+    }
+    if (!value.slice(i, i + 4).toLowerCase().startsWith('var(')) return false;
+    i += 4;
+    while (i < len && /\s/.test(value[i])) i++;
+    if (value[i] !== '-' || value[i + 1] !== '-') return false;
+    i += 2;
+    const nameStart = i;
+    while (i < len && /[a-z0-9-]/i.test(value[i])) i++;
+    if (i === nameStart) return false;
+    while (i < len && /\s/.test(value[i])) i++;
+    if (value[i] === ',') {
+      i++;
+      let depth = 1;
+      while (i < len && depth > 0) {
+        if (value[i] === '(') depth++;
+        else if (value[i] === ')') depth--;
+        i++;
+      }
+      if (depth !== 0) return false;
+    } else if (value[i] === ')') {
+      i++;
+    } else {
+      return false;
+    }
+    count++;
+    while (i < len && /\s/.test(value[i])) i++;
+  }
+  return count > 0;
+}
+
+const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+const rawCssBoxShadows = [];
+for (const m of cssWithoutComments.matchAll(/(?<![a-zA-Z0-9_-])box-shadow\s*:\s*([^;]+);/g)) {
+  const rawVal = m[1].trim();
+  const normalized = rawVal.replace(/\s*!important$/i, '').trim();
+  const isKeyword = /^(?:none|initial|inherit|unset)$/i.test(normalized);
+  const isVarOnly = isVarOnlyBoxShadow(normalized);
+  if (!isKeyword && !isVarOnly) {
+    rawCssBoxShadows.push(rawVal.replace(/\s+/g, ' '));
+  }
+}
+if (rawCssBoxShadows.length === 0) {
+  console.log('  ✔ PASS Raw hardcoded box-shadow declarations in CSS: 0');
+} else {
+  shadowContractFails += rawCssBoxShadows.length;
+  console.log(`  ✖ FAIL Raw hardcoded box-shadow declarations in CSS: ${rawCssBoxShadows.length}`);
+  for (const item of rawCssBoxShadows) {
+    console.log(`      - box-shadow: ${item};`);
+  }
+}
+
 // ------------------------------------------------------------------ scan ---
 // Whole-line comments and block comments only. `//` inside a URL string once
 // swallowed the rest of the line and hid real violations.
@@ -363,9 +495,10 @@ const RAW_CHROMATIC_PALETTES =
 const DEPRECATED_TAILWIND_V3_RE =
   /(?<![a-zA-Z0-9_-])(?:bg-gradient-to-[a-z0-9-]*|flex-shrink-[a-z0-9[\]._-]*|flex-grow(?:-[a-z0-9[\]._-]+)?(?![a-zA-Z0-9_:-]))/g;
 const DARK_DOUBLE_INVERTED_BG_RE =
-  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*(?:bg|from|via|to)-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+const LEGACY_SURFACE_REF_RE = /\bsurface-\d{2,3}\b/g;
 const UNBACKED_ANIMATION_RE =
   /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
 const RADIX_OVERLAY_PRIMITIVE_RE =
@@ -389,6 +522,8 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  invertedDarkSurfaceLightText: [],
+  textWhiteOnLightSurface: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -473,12 +608,18 @@ const OPAQUE_LIGHT_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:50|100|200)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
 const OPAQUE_DARK_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:700|800|900)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const UNPREFIXED_DARK_SURFACE_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:bg|from|via|to)-surface-(?:800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const NON_INVERTING_LIGHT_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])text-(?:white|fg-primary|fg-inverse|primary-(?:50|100|200|300|400))(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const TEXT_WHITE_RE =
+  /(?<![a-zA-Z0-9_:-])text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
-  /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted|inverse|primary|surface|state|white|black|transparent|linear|radial|conic|\[)/;
+  /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -598,7 +739,7 @@ function getUnconditionalBgSurfacePolarity(initializer) {
   return null;
 }
 
-function scanAst(rel, raw, filePath) {
+function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
   const sourceFile = ts.createSourceFile(
     rel,
     raw,
@@ -628,17 +769,25 @@ function scanAst(rel, raw, filePath) {
       );
     }
   };
-  const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedBg = null) => {
+  const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedState = null) => {
+    const inheritedBg = inheritedState?.polarityBg ?? null;
+    const inheritedDarkSurf = inheritedState?.darkSurf ?? null;
+    const inheritedLightSurf = inheritedState?.lightSurf ?? null;
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
     );
     if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) {
-      return inheritedBg;
+      return inheritedState;
     }
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
 
     const hasTextChildren = jsxChildren.some(childrenNameTheButton);
     const variants = extractClassVariants(classAttr.initializer, sourceFile);
+    let directDarkSurfFlagged = false;
+    let directWhiteOnLightFlagged = false;
+    let ownDarkSurf = null;
+    let ownLightSurf = null;
+    let allVariantsHaveOwnBg = true;
     for (const variantText of variants) {
       const highOpacityMatch = variantText.match(STATE_HIGH_OPACITY_BG_RE)?.[0];
       if (highOpacityMatch) {
@@ -658,6 +807,56 @@ function scanAst(rel, raw, filePath) {
         if (badFgMatch || (hasTextChildren && !hasOnSolidText)) {
           findings.stateOpacityContrast.push(`${rel}:${line} (${solidMatch} + ${badFgMatch ?? 'text children'})`);
           break;
+        }
+      }
+    }
+
+    if (isAuthenticatedAppFile) {
+      for (const variantText of variants) {
+        const darkSurfMatch = variantText.match(UNPREFIXED_DARK_SURFACE_BG_RE)?.[0];
+        const nonInvLightText = variantText.match(NON_INVERTING_LIGHT_TEXT_RE)?.[0];
+        if (darkSurfMatch && nonInvLightText && !directDarkSurfFlagged) {
+          findings.invertedDarkSurfaceLightText.push(
+            `${rel}:${line} (${darkSurfMatch} + ${nonInvLightText})`
+          );
+          directDarkSurfFlagged = true;
+        }
+        const lightBgMatch = variantText.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
+        const whiteTextMatch = variantText.match(TEXT_WHITE_RE)?.[0];
+        if (lightBgMatch && whiteTextMatch && !directWhiteOnLightFlagged) {
+          findings.textWhiteOnLightSurface.push(
+            `${rel}:${line} (${lightBgMatch} + ${whiteTextMatch})`
+          );
+          directWhiteOnLightFlagged = true;
+        }
+        if (darkSurfMatch && !ownDarkSurf) ownDarkSurf = darkSurfMatch;
+        if (lightBgMatch && !ownLightSurf) ownLightSurf = lightBgMatch;
+        if (!ANY_BG_CLASS_RE.test(variantText)) allVariantsHaveOwnBg = false;
+      }
+      if (!directDarkSurfFlagged && !allVariantsHaveOwnBg && inheritedDarkSurf) {
+        for (const variantText of variants) {
+          if (!ANY_BG_CLASS_RE.test(variantText)) {
+            const nonInvLightText = variantText.match(NON_INVERTING_LIGHT_TEXT_RE)?.[0];
+            if (nonInvLightText) {
+              findings.invertedDarkSurfaceLightText.push(
+                `${rel}:${line} (inherited ${inheritedDarkSurf} + ${nonInvLightText})`
+              );
+              break;
+            }
+          }
+        }
+      }
+      if (!directWhiteOnLightFlagged && !allVariantsHaveOwnBg && inheritedLightSurf) {
+        for (const variantText of variants) {
+          if (!ANY_BG_CLASS_RE.test(variantText)) {
+            const whiteTextMatch = variantText.match(TEXT_WHITE_RE)?.[0];
+            if (whiteTextMatch) {
+              findings.textWhiteOnLightSurface.push(
+                `${rel}:${line} (inherited ${inheritedLightSurf} + ${whiteTextMatch})`
+              );
+              break;
+            }
+          }
         }
       }
     }
@@ -706,9 +905,14 @@ function scanAst(rel, raw, filePath) {
       }
     }
 
-    if (ownBg) return ownBg;
-    if (hasAnyOwnBg) return { polarity: 'other', token: null };
-    return inheritedBg;
+    const nextPolarityBg = ownBg ? ownBg : hasAnyOwnBg ? { polarity: 'other', token: null } : inheritedBg;
+    const nextDarkSurf = ownDarkSurf ? ownDarkSurf : allVariantsHaveOwnBg ? null : inheritedDarkSurf;
+    const nextLightSurf = ownLightSurf ? ownLightSurf : allVariantsHaveOwnBg ? null : inheritedLightSurf;
+    return {
+      polarityBg: nextPolarityBg,
+      darkSurf: nextDarkSurf,
+      lightSurf: nextLightSurf,
+    };
   };
 
   const visit = (node, inheritedBg = null) => {
@@ -738,6 +942,8 @@ function scanAst(rel, raw, filePath) {
   };
   visit(sourceFile, null);
 }
+
+let legacySurfaceRefCount = 0;
 
 for (const filePath of files) {
   const rel = path.relative(process.cwd(), filePath);
@@ -769,6 +975,11 @@ for (const filePath of files) {
   }
   const srcRel = path.relative(SRC_DIR, filePath);
   const isAuthenticatedAppFile = !isTestFile(srcRel) && !isPublicEditorialFile(srcRel, content);
+
+  if (!isTestFile(srcRel)) {
+    const surfaceMatches = content.match(LEGACY_SURFACE_REF_RE);
+    if (surfaceMatches) legacySurfaceRefCount += surfaceMatches.length;
+  }
 
   if (isAuthenticatedAppFile) {
     for (const m of content.matchAll(/\b(bg|border)-(white|black)\b(?!\/)/g)) {
@@ -825,7 +1036,7 @@ for (const filePath of files) {
     }
   }
 
-  scanAst(rel, raw, filePath);
+  scanAst(rel, raw, filePath, isAuthenticatedAppFile);
 }
 
 let failClassCount = 0;
@@ -854,9 +1065,11 @@ gatesFailed += report('Icon-only button without accessible name', findings.iconA
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
-gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
+gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
+gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
@@ -867,6 +1080,18 @@ gatesFailed += report('white/black surface or border utility', findings.whiteBla
 gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
 gatesFailed += report('Arbitrary pixel text utility >=10px (migrate incrementally to @theme --text-* tokens)', findings.arbitraryTextPx, { fail: false, show: 5 });
 
+if (legacySurfaceRefCount > MAX_LEGACY_SURFACE_REFS) {
+  failClassCount++;
+  gatesFailed++;
+  console.log(
+    `  ✖ FAIL Legacy surface-* reference ceiling exceeded: ${legacySurfaceRefCount} > ${MAX_LEGACY_SURFACE_REFS} (migrate to semantic bg-canvas/bg-elevated/bg-muted/text-fg-* tokens)`
+  );
+} else {
+  console.log(
+    `  ✔ Legacy surface-* reference ceiling: ${legacySurfaceRefCount} / ${MAX_LEGACY_SURFACE_REFS}`
+  );
+}
+
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
   for (const e of exemptions) console.log(`      - ${e}`);
@@ -875,15 +1100,16 @@ if (exemptions.length > 0) {
 console.log('\n--- Summary ---');
 console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
 console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIRED_FONT_WEIGHT_RANGES.length - fontWeightFails} passing, ${fontWeightFails} failing)`);
+console.log(`Shadow contract checks: ${REQUIRED_THEME_SHADOW_TOKENS.length + 1} (${Math.max(0, REQUIRED_THEME_SHADOW_TOKENS.length + 1 - shadowContractFails)} passing, ${shadowContractFails} failing)`);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
     ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
 );
 
-if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {
+if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
   process.exit(0);
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${gatesFailed} contract class(es).`);
+console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
 process.exit(1);
