@@ -22,6 +22,7 @@
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
+#   - jobs.storage-rules (Firebase Storage security rules emulator suite via npm run test:storage-rules)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
@@ -76,6 +77,8 @@
 #     SHA-256-verified `./.github/actions/setup-gitleaks` composite action and
 #     `scripts/quality/security-gate.sh` (`--range` for PR/push commits, `--full` fallback) to
 #     eliminate GitHub REST API license-lookup rate-limit failures while keeping `--dir .` working-tree scanning.
+#   - 2026-12-30: added blocking `storage-rules` job running `npm run test:storage-rules` against
+#     an isolated Firebase Storage Emulator and wired it into `jobs.gate.needs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -451,9 +454,40 @@ jobs:
       - name: Build functions
         run: npm --prefix functions run build
 
+  storage-rules:
+    name: Storage Security Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Ensure Java 21 is active for Firebase Storage Emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -x "${JAVA_HOME_21_X64}/bin/java" ]; then
+            echo "${JAVA_HOME_21_X64}/bin" >> "$GITHUB_PATH"
+            echo "JAVA_HOME=${JAVA_HOME_21_X64}" >> "$GITHUB_ENV"
+          fi
+          java -version
+
+      - name: Install Firebase CLI
+        shell: bash
+        run: npm install -g firebase-tools@15.40.0
+
+      - name: Run Firebase Storage security rules emulator tests
+        run: npm run test:storage-rules
+
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
+    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build, storage-rules]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -465,3 +499,4 @@ jobs:
           echo "security-compliance: ${{ needs.security-compliance.result }}"
           echo "a11y-audit: ${{ needs.a11y-audit.result }}"
           echo "functions-build: ${{ needs.functions-build.result }}"
+          echo "storage-rules: ${{ needs.storage-rules.result }}"

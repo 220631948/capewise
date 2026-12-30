@@ -24,6 +24,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
+- `npm run test:storage-rules` — isolated Firebase Storage Emulator security rules suite (`scripts/qa/storage-rules-emulator-runner.mjs` + `scripts/qa/storage-rules-suite.mjs`; requires JDK + Firebase CLI; blocking CI `storage-rules` job)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
 - `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
 - `npm run citations:gate` — verify instruction citations have no dead numbered sections above the ratchet baseline (`scripts/qa/citation-drift-baseline.json`) or unresolved heading references; after cleaning up legacy numbered cites, run `npm run citations:gate -- --update-baseline` (CI `security-compliance` job)
@@ -158,6 +159,12 @@ Accessibility audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; br
 ```bash
 npm run build
 node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+```
+
+Firebase Storage security rules emulator tests (mirrors `jobs.storage-rules` in `.github/workflows/ci.yml`; requires JDK + Firebase CLI, run separately from fast local `npm run gates`):
+
+```bash
+npm run test:storage-rules
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
