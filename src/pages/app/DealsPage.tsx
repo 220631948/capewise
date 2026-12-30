@@ -937,11 +937,11 @@ export default function DealsPage() {
                     onClick={() => setIsColMenuOpen(v => !v)}
                     aria-describedby={`${dealsIdPrefix}-cols-desc`}
                     aria-expanded={isColMenuOpen}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-elevated border border-border-subtle hover:border-border-default px-3 py-1.5 text-xs font-mono text-fg-secondary hover:text-fg-primary transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Columns3 className="h-3.5 w-3.5 text-primary-400" aria-hidden />
                     <span>Columns</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-surface-100 text-surface-700 font-bold">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-fg-secondary font-bold">
                       {Object.values(visibleColumns).filter(Boolean).length}/8
                     </span>
                   </button>
@@ -950,9 +950,9 @@ export default function DealsPage() {
                   </span>
 
                   {isColMenuOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-tool-strip space-y-2 backdrop-blur-xl">
-                      <div className="flex items-center justify-between border-b border-surface-200 pb-2">
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-700">Visible Columns</span>
+                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-elevated border border-border-default/80 p-3 shadow-2xl z-tool-strip space-y-2 backdrop-blur-xl">
+                      <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-fg-secondary">Visible Columns</span>
                         <button
                           type="button"
                           onClick={() => setVisibleColumns({
@@ -989,7 +989,7 @@ export default function DealsPage() {
                             />
                             <label
                               htmlFor={`deals-col-${key}`}
-                              className="cursor-pointer text-xs text-surface-700 hover:text-surface-900 select-none flex-1"
+                              className="cursor-pointer text-xs text-fg-secondary hover:text-fg-primary select-none flex-1"
                             >
                               {label}
                             </label>
@@ -1000,8 +1000,8 @@ export default function DealsPage() {
                   )}
                 </div>
 
-                <div className="text-[11px] font-mono text-surface-500">
-                  Showing <span className="text-surface-900 font-bold">{sortedDeals.length}</span> of {enrichedDeals.length}
+                <div className="text-[11px] font-mono text-fg-muted">
+                  Showing <span className="text-fg-primary font-bold">{sortedDeals.length}</span> of {enrichedDeals.length}
                 </div>
               </div>
             </div>
@@ -1010,7 +1010,7 @@ export default function DealsPage() {
             {selectedDealIds.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 bg-primary-950/40 border border-primary-500/40 rounded-2xl px-4 py-2.5 backdrop-blur-md shadow-lg motion-enter-fade">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-[11px] font-mono font-bold text-surface-900">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-[11px] font-mono font-bold text-fg-on-primary">
                     {selectedDealIds.size}
                   </span>
                   <span className="text-xs font-mono font-semibold text-primary-200">
@@ -1036,7 +1036,7 @@ export default function DealsPage() {
                         ? 'Centers the map on the first selected deal (single-parcel focus)'
                         : 'View selected deal on map'
                     }
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-elevated hover:bg-muted text-fg-secondary hover:text-fg-primary border border-border-default font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden />{' '}
                     {selectedDealIds.size > 1 ? 'Locate First on Map' : 'View on Map'}
@@ -1044,14 +1044,14 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={() => setIsExportOpen(true)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-elevated hover:bg-muted text-fg-secondary hover:text-fg-primary border border-border-default font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Download className="h-3.5 w-3.5 text-state-success" aria-hidden /> Export ({selectedDealIds.size})
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedDealIds(new Set())}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl text-surface-500 hover:text-surface-900 font-mono text-xs px-2.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl text-fg-muted hover:text-fg-primary font-mono text-xs px-2.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden /> Deselect
                   </button>
@@ -1059,11 +1059,11 @@ export default function DealsPage() {
               </div>
             )}
 
-            <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
+            <div className="bg-elevated border border-border-subtle rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
               <div ref={tableScrollRef} data-scroll-padding-container="true" className="overflow-auto max-h-[70vh] scroll-pad-sticky-header">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
-                  <thead ref={tableHeaderRef} className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-status">
+                  <thead ref={tableHeaderRef} className="bg-elevated border-b border-border-subtle text-fg-muted font-mono text-[11px] uppercase tracking-wider sticky top-0 z-status">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <div className="flex items-center justify-center">
@@ -1083,14 +1083,14 @@ export default function DealsPage() {
                       <SortableTableHead
                         sortDirection={sortField === 'projectName' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                         onSort={() => { setSortField('projectName'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
-                        className="h-auto py-3 px-4 text-surface-500"
-                        buttonClassName="hover:text-surface-900"
+                        className="h-auto py-3 px-4 text-fg-muted"
+                        buttonClassName="hover:text-fg-primary"
                       >
                         <span>Project / Opportunity</span>
                         {sortField === 'projectName' ? (
                           sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                         ) : (
-                          <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" aria-hidden="true" />
+                          <ChevronsUpDown className="h-3 w-3 text-fg-secondary opacity-60" aria-hidden="true" />
                         )}
                       </SortableTableHead>
                       {visibleColumns.address && <th scope="col" className="py-3 px-4">Address & Erf</th>}
@@ -1098,14 +1098,14 @@ export default function DealsPage() {
                         <SortableTableHead
                           sortDirection={sortField === 'stage' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                           onSort={() => { setSortField('stage'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
-                          className="h-auto py-3 px-4 text-surface-500"
-                          buttonClassName="hover:text-surface-900"
+                          className="h-auto py-3 px-4 text-fg-muted"
+                          buttonClassName="hover:text-fg-primary"
                         >
                           <span>Stage</span>
                           {sortField === 'stage' ? (
                             sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                           ) : (
-                            <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" aria-hidden="true" />
+                            <ChevronsUpDown className="h-3 w-3 text-fg-secondary opacity-60" aria-hidden="true" />
                           )}
                         </SortableTableHead>
                       )}
@@ -1113,14 +1113,14 @@ export default function DealsPage() {
                         <SortableTableHead
                           sortDirection={sortField === 'priority' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                           onSort={() => { setSortField('priority'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
-                          className="h-auto py-3 px-4 text-surface-500"
-                          buttonClassName="hover:text-surface-900"
+                          className="h-auto py-3 px-4 text-fg-muted"
+                          buttonClassName="hover:text-fg-primary"
                         >
                           <span>Priority</span>
                           {sortField === 'priority' ? (
                             sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                           ) : (
-                            <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" aria-hidden="true" />
+                            <ChevronsUpDown className="h-3 w-3 text-fg-secondary opacity-60" aria-hidden="true" />
                           )}
                         </SortableTableHead>
                       )}
@@ -1128,14 +1128,14 @@ export default function DealsPage() {
                         <SortableTableHead
                           sortDirection={sortField === 'value' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                           onSort={() => { setSortField('value'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
-                          className="h-auto py-3 px-4 text-surface-500"
-                          buttonClassName="hover:text-surface-900"
+                          className="h-auto py-3 px-4 text-fg-muted"
+                          buttonClassName="hover:text-fg-primary"
                         >
                           <span>Valuation (ZAR)</span>
                           {sortField === 'value' ? (
                             sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                           ) : (
-                            <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" aria-hidden="true" />
+                            <ChevronsUpDown className="h-3 w-3 text-fg-secondary opacity-60" aria-hidden="true" />
                           )}
                         </SortableTableHead>
                       )}
@@ -1143,14 +1143,14 @@ export default function DealsPage() {
                         <SortableTableHead
                           sortDirection={sortField === 'rates' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                           onSort={() => { setSortField('rates'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
-                          className="h-auto py-3 px-4 text-surface-500"
-                          buttonClassName="hover:text-surface-900"
+                          className="h-auto py-3 px-4 text-fg-muted"
+                          buttonClassName="hover:text-fg-primary"
                         >
                           <span>Rates / mo</span>
                           {sortField === 'rates' ? (
                             sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                           ) : (
-                            <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" aria-hidden="true" />
+                            <ChevronsUpDown className="h-3 w-3 text-fg-secondary opacity-60" aria-hidden="true" />
                           )}
                         </SortableTableHead>
                       )}
@@ -1158,14 +1158,14 @@ export default function DealsPage() {
                         <SortableTableHead
                           sortDirection={sortField === 'yield' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
                           onSort={() => { setSortField('yield'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
-                          className="h-auto py-3 px-4 text-surface-500"
-                          buttonClassName="hover:text-surface-900"
+                          className="h-auto py-3 px-4 text-fg-muted"
+                          buttonClassName="hover:text-fg-primary"
                         >
                           <span>Net Yield</span>
                           {sortField === 'yield' ? (
                             sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                           ) : (
-                            <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" aria-hidden="true" />
+                            <ChevronsUpDown className="h-3 w-3 text-fg-secondary opacity-60" aria-hidden="true" />
                           )}
                         </SortableTableHead>
                       )}
@@ -1174,9 +1174,9 @@ export default function DealsPage() {
                       <th scope="col" className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-200/60">
+                  <tbody className="divide-y divide-border-subtle/60">
                     {sortedDeals.length === 0 ? (
-                      <tr><td colSpan={11} className="py-12 text-center text-surface-600 font-mono">No transactions match your search filter criteria.</td></tr>
+                      <tr><td colSpan={11} className="py-12 text-center text-fg-muted font-mono">No transactions match your search filter criteria.</td></tr>
                     ) : sortedDeals.map((deal, idx) => {
                       const stg = PIPELINE_STAGES.find(s => s.id === deal.stage) || PIPELINE_STAGES[0];
                       const assignee = (deal.assignedTo ?? []).join(', ') || deal.ownerUid;
@@ -1194,27 +1194,27 @@ export default function DealsPage() {
                           key={deal.id}
                           className={cn(
                             'transition-colors',
-                            isSelected ? 'bg-primary-950/30 hover:bg-primary-950/50' : 'hover:bg-surface-200/50'
+                            isSelected ? 'bg-primary-950/30 hover:bg-primary-950/50' : 'hover:bg-muted/50'
                           )}
                         >
-                          <td className={cn(rowPadding, 'w-12 text-center font-mono text-surface-600 text-[11px]')}>
+                          <td className={cn(rowPadding, 'w-12 text-center font-mono text-fg-muted text-[11px]')}>
                             <div className="flex items-center justify-center gap-1">
                               <Checkbox
                                 checked={isSelected}
                                 onCheckedChange={() => handleToggleSelectDeal(deal.id)}
                                 aria-label={`Select deal ${deal.projectName}`}
                               />
-                              <span className="text-[10px] text-surface-600 w-4 text-right">{idx + 1}</span>
+                              <span className="text-[10px] text-fg-muted w-4 text-right">{idx + 1}</span>
                             </div>
                           </td>
-                          <td className={cn(rowPadding, 'font-bold text-surface-700 font-display', fontSize)}>
+                          <td className={cn(rowPadding, 'font-bold text-fg-secondary font-display', fontSize)}>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as unknown as ActiveDossierDeal)}
-                                className="flex min-h-6 items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                className="flex min-h-6 items-center gap-1.5 text-left font-bold text-fg-secondary hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
-                                <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
+                                <GripVertical className="h-3.5 w-3.5 text-fg-muted shrink-0" aria-hidden="true" />
                                 <span id={itemIds.headingId}>{deal.projectName}</span>
                               </button>
                               {pendingDealIds.has(deal.id) && (
@@ -1227,9 +1227,9 @@ export default function DealsPage() {
                                 </span>
                               )}
                             </div>
-                            {deal.notes && <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">{deal.notes}</div>}
+                            {deal.notes && <div className="text-[10px] text-fg-muted font-normal font-sans truncate max-w-xs">{deal.notes}</div>}
                             <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                              <span className="text-[10px] text-surface-600 font-mono">Next: {nextActionForStage(deal.stage as DealStage)}</span>
+                              <span className="text-[10px] text-fg-muted font-mono">Next: {nextActionForStage(deal.stage as DealStage)}</span>
                               {(deal.zoningCode === 'AG' || deal.zoning === 'AG') && (
                                 <Link
                                   to={`/app/agriculture?farm=${encodeURIComponent(deal.parcelId)}`}
@@ -1242,7 +1242,7 @@ export default function DealsPage() {
                             </div>
                           </td>
                           {visibleColumns.address && (
-                            <td className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}>
+                            <td className={cn(rowPadding, 'text-fg-secondary font-mono', fontSize)}>
                               <span className="text-primary-400">[{deal.parcelId}]</span> {deal.address || 'Cape Town Metro'}
                             </td>
                           )}
@@ -1253,7 +1253,7 @@ export default function DealsPage() {
                                 value={deal.stage}
                                 disabled={busyStageDealIds.has(deal.id)}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-100 border border-border-control rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="ml-2 bg-elevated border border-border-control rounded px-1 py-0.5 text-[11px] text-fg-secondary disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>
