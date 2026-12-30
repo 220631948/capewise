@@ -34,6 +34,8 @@
  *   Output: validated calculator inputs or canonical /rates and /app/map URL paths
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional sg26 query support and optional suburb/sg26/tab options on
+ *     buildMapParcelPath() for unified PublicParcelContext cross-tool handoffs.
  *   - 2026-12-28: Added pure buildMapParcelPath() helper for /app/map?erf= handoffs.
  *   - 2026-12-27: Created to unify /rates query parsing, industrial category
  *     support, and parcel fallback deep links.
@@ -56,6 +58,13 @@ export interface RatesCalculatorQueryInput {
   meter?: CoctWaterMeterSizeMm | null;
   erf?: string | null;
   suburb?: string | null;
+  sg26?: string | null;
+}
+
+export interface MapParcelPathOptions {
+  suburb?: string | null;
+  sg26?: string | null;
+  tab?: string | null;
 }
 
 export function parseRatesCategory(raw: string | null): CoctRatesCategory | undefined {
@@ -125,6 +134,10 @@ export function buildRatesCalculatorSearchParams(input: RatesCalculatorQueryInpu
   if (suburb) {
     params.set('suburb', suburb);
   }
+  const sg26 = typeof input.sg26 === 'string' ? input.sg26.trim().toUpperCase() : '';
+  if (sg26) {
+    params.set('sg26', sg26);
+  }
   return params;
 }
 
@@ -133,10 +146,35 @@ export function buildRatesCalculatorPath(input: RatesCalculatorQueryInput): stri
   return query ? `/rates?${query}` : '/rates';
 }
 
-export function buildMapParcelPath(erfNumber?: string | null): string {
-  const trimmed = typeof erfNumber === 'string' ? erfNumber.trim() : '';
-  if (!trimmed) {
-    return '/app/map';
+export function buildMapParcelPath(
+  erfNumber?: string | null,
+  options?: MapParcelPathOptions
+): string {
+  const trimmedErf = typeof erfNumber === 'string' ? erfNumber.trim() : '';
+  const trimmedSuburb = typeof options?.suburb === 'string' ? options.suburb.trim() : '';
+  const trimmedSg26 = typeof options?.sg26 === 'string' ? options.sg26.trim().toUpperCase() : '';
+  const trimmedTab = typeof options?.tab === 'string' ? options.tab.trim() : '';
+
+  if (!trimmedSuburb && !trimmedSg26 && !trimmedTab) {
+    if (!trimmedErf) {
+      return '/app/map';
+    }
+    return `/app/map?erf=${encodeURIComponent(trimmedErf)}`;
   }
-  return `/app/map?erf=${encodeURIComponent(trimmed)}`;
+
+  const params = new URLSearchParams();
+  if (trimmedErf) {
+    params.set('erf', trimmedErf);
+  }
+  if (trimmedSuburb) {
+    params.set('suburb', trimmedSuburb);
+  }
+  if (trimmedSg26) {
+    params.set('sg26', trimmedSg26);
+  }
+  if (trimmedTab) {
+    params.set('tab', trimmedTab);
+  }
+  const query = params.toString();
+  return query ? `/app/map?${query}` : '/app/map';
 }

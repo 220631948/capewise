@@ -29,6 +29,9 @@
  *   Output: Rendered .public-editorial rates calculator experience
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence,
+ *     tracked live valuation and sg26, and updated /str-screener and /app/map links
+ *     to forward live val, erf, suburb, and sg26 parameters.
  *   - 2026-12-28: Added zoning & consent-use screening cross-link card forwarding erf/suburb
  *     to /app/map and lazy-loaded R450 TIER_2_FEASIBILITY checkout modal when an erf is present.
  *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
@@ -40,22 +43,28 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator, Link as LinkIcon, MapPin, FileText, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Button } from '@/components/ui/Button';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
+import {
   RatesCalculatorPanel,
   type RatesCalculatorStateSnapshot,
 } from '@/components/rates/RatesCalculatorPanel';
 import {
+  buildMapParcelPath,
   buildRatesCalculatorSearchParams,
   parseRatesCategory,
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import { buildStrScreenerPath } from '@/utils/strScreenerUrl';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -72,6 +81,7 @@ export const RatesCalculatorPage: React.FC = () => {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const user = useOptionalAuth()?.user ?? null;
+  const publicParcel = useOptionalPublicParcel();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [dossierTarget, setDossierTarget] = useState<{
     erfNumber: string;
@@ -87,27 +97,69 @@ export const RatesCalculatorPage: React.FC = () => {
     searchParams.has('cat') ||
     searchParams.has('meter') ||
     searchParams.has('erf') ||
-    searchParams.has('suburb');
+    searchParams.has('suburb') ||
+    searchParams.has('sg26');
 
-  const initialValuationZar = parseRatesValuation(searchParams.get('val'));
+  const urlValuationZar = parseRatesValuation(searchParams.get('val'));
   const initialCategory = parseRatesCategory(searchParams.get('cat'));
   const initialMeterSizeMm = parseRatesMeterSize(searchParams.get('meter'));
-  const initialErf = searchParams.get('erf')?.trim() || undefined;
-  const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlErf = searchParams.get('erf')?.trim() || undefined;
+  const urlSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
+
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf ?? null,
+        suburb: urlSuburb ?? null,
+        sg26: urlSg26 ?? null,
+        valuationZar: urlValuationZar ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialValuationZar = initialResolved.parcel.valuationZar ?? undefined;
+  const initialErf = initialResolved.parcel.erf ?? undefined;
+  const initialSuburb = initialResolved.parcel.suburb ?? undefined;
+  const initialSg26 = initialResolved.parcel.sg26 ?? undefined;
+  const initialZoning = initialResolved.parcel.zoning ?? undefined;
 
   const [activeErf, setActiveErf] = useState<string>(initialErf ?? '');
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb ?? '');
+  const [activeSg26, setActiveSg26] = useState<string>(initialSg26 ?? '');
+  const [activeValuationZar, setActiveValuationZar] = useState<number | undefined>(
+    initialValuationZar
+  );
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    } else if (initialResolved.usedUrlOverride) {
+      publicParcel.setParcel({
+        valuationZar: initialResolved.parcel.valuationZar,
+      });
+    }
+  }, [publicParcel, initialResolved]);
 
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
       setActiveErf((state.erfNumber ?? '').trim());
       setActiveSuburb((state.suburb ?? '').trim());
+      setActiveSg26((state.sg26 ?? '').trim().toUpperCase());
+      setActiveValuationZar(state.marketValueZar);
       const nextParams = buildRatesCalculatorSearchParams({
         val: state.marketValueZar,
         cat: state.category,
         meter: state.meterSizeMm,
         erf: state.erfNumber ?? null,
         suburb: state.suburb ?? null,
+        sg26: state.sg26 ?? null,
       });
       setSearchParams(
         (prev) => {
@@ -122,13 +174,56 @@ export const RatesCalculatorPage: React.FC = () => {
     [setSearchParams]
   );
 
+  const handleLiveValuationChange = useCallback(
+    (nextVal: number) => {
+      setActiveValuationZar(nextVal);
+      publicParcel?.setParcel({ valuationZar: nextVal });
+    },
+    [publicParcel]
+  );
+
+  const handleLiveParcelChange = useCallback(
+    (next: { erfNumber: string; suburb: string; sg26: string }) => {
+      setActiveErf(next.erfNumber.trim());
+      setActiveSuburb(next.suburb.trim());
+      setActiveSg26(next.sg26.trim().toUpperCase());
+    },
+    []
+  );
+
   const mapScreenerHref = useMemo(() => {
-    const params = new URLSearchParams();
-    if (activeErf) params.set('erf', activeErf);
-    if (activeSuburb) params.set('suburb', activeSuburb);
-    params.set('tab', 'planning');
-    return `/app/map?${params.toString()}`;
-  }, [activeErf, activeSuburb]);
+    if (publicParcel) {
+      return publicParcel.buildMapLink({
+        erf: activeErf || null,
+        suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
+        tab: 'planning',
+      });
+    }
+    return buildMapParcelPath(activeErf || null, {
+      suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
+      tab: 'planning',
+    });
+  }, [publicParcel, activeErf, activeSuburb, activeSg26]);
+
+  const strScreenerHref = useMemo(() => {
+    const val = activeValuationZar !== undefined ? Math.round(activeValuationZar) : null;
+    if (publicParcel) {
+      return publicParcel.buildStrScreenerLink({
+        val,
+        erf: activeErf || null,
+        suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
+      });
+    }
+    return buildStrScreenerPath({
+      val,
+      erf: activeErf || null,
+      suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
+    });
+  }, [publicParcel, activeValuationZar, activeErf, activeSuburb, activeSg26]);
 
   const handleRequestDossier = useCallback(
     (context: { erfNumber: string; suburb: string }) => {
@@ -190,8 +285,12 @@ export const RatesCalculatorPage: React.FC = () => {
           initialMeterSizeMm={initialMeterSizeMm}
           erfNumber={initialErf}
           initialSuburb={initialSuburb}
-          hasExplicitUrlParams={hasExplicitUrlParams}
+          initialSg26={initialSg26}
+          zoning={initialZoning}
+          hasExplicitUrlParams={hasExplicitUrlParams || Boolean(publicParcel?.hasActiveParcel)}
           onStateChange={handleStateChange}
+          onValuationChange={handleLiveValuationChange}
+          onParcelChange={handleLiveParcelChange}
           onRequestDossier={handleRequestDossier}
         />
 
@@ -260,11 +359,7 @@ export const RatesCalculatorPage: React.FC = () => {
             </p>
           </div>
           <Link
-            to={
-              initialValuationZar !== undefined
-                ? `/str-screener?val=${Math.round(initialValuationZar)}`
-                : '/str-screener'
-            }
+            to={strScreenerHref}
             className="inline-flex min-h-[44px] items-center rounded-xl bg-primary-600 hover:bg-primary-700 px-4 py-2.5 text-xs font-bold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Open STR Screener

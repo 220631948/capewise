@@ -28,6 +28,7 @@
  *   Output: Validated screener inputs or canonical /str-screener URL path
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional sg26 query parameter support for PublicParcelContext handoffs.
  *   - 2026-12-28: Created for /str-screener shareable query parameter sync.
  *
  * AI AGENT NOTES:
@@ -44,6 +45,7 @@ export interface StrScreenerQueryInput {
   zone?: string | null;
   erf?: string | null;
   suburb?: string | null;
+  sg26?: string | null;
 }
 
 const STRICT_ZONE_CODE_RE = /^[A-Z]{2,4}\d{0,2}$/;
@@ -114,6 +116,10 @@ export function buildStrScreenerSearchParams(input: StrScreenerQueryInput): URLS
   const suburb = typeof input.suburb === 'string' ? input.suburb.trim() : '';
   if (suburb) {
     params.set('suburb', suburb);
+  }
+  const sg26 = typeof input.sg26 === 'string' ? input.sg26.trim().toUpperCase() : '';
+  if (sg26) {
+    params.set('sg26', sg26);
   }
   return params;
 }

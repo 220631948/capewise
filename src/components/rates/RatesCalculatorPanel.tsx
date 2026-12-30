@@ -34,6 +34,9 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced duplicated editorial lookup form with unified
+ *     PublicParcelLookupCard, added sg26 tracking and live valuation/parcel callbacks
+ *     for PublicParcelContext handoffs.
  *   - 2026-12-29: Added toggleable Short-Term Rental (STR) Commercial Reclassification
  *     Delta panel using canonical computeStrRatesReclassificationDelta() with side-by-side
  *     Residential vs Commercial cards, SAPOA/budget notices, and parcel zoning handoff.
@@ -69,10 +72,9 @@ import {
   Download,
   FileText,
   Link2,
-  Search,
-  MapPin,
-  Building2,
   ShieldCheck,
+  Building2,
+  MapPin,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -90,7 +92,11 @@ import {
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
-import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
+import {
+  PublicParcelLookupCard,
+  type MissingZoningNotice,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildMapParcelPath,
@@ -113,6 +119,7 @@ export interface RatesCalculatorStateSnapshot {
   meterSizeMm: CoctWaterMeterSizeMm;
   erfNumber?: string;
   suburb?: string;
+  sg26?: string;
 }
 
 interface RatesDraftRecord {
@@ -122,14 +129,6 @@ interface RatesDraftRecord {
   includeFixedUtilities?: boolean;
   erfNumber?: string;
   suburb?: string;
-}
-
-interface LiveErfParcelContext {
-  erfNumber: string;
-  suburb: string;
-  zoning: string;
-  extentM2: number | null;
-  address: string;
 }
 
 interface SuburbMedianPrefill {
@@ -294,9 +293,12 @@ export interface RatesCalculatorPanelProps {
   initialMeterSizeMm?: CoctWaterMeterSizeMm;
   erfNumber?: string;
   initialSuburb?: string;
+  initialSg26?: string;
   zoning?: string;
   hasExplicitUrlParams?: boolean;
   onStateChange?: (state: RatesCalculatorStateSnapshot) => void;
+  onValuationChange?: (marketValueZar: number) => void;
+  onParcelChange?: (parcel: { erfNumber: string; suburb: string; sg26: string }) => void;
   onRequestDossier?: (context: { erfNumber: string; suburb: string }) => void;
   uiFlagsOverride?: Partial<RatesUiFlags>;
   onClose?: () => void;
@@ -333,9 +335,12 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   initialMeterSizeMm,
   erfNumber,
   initialSuburb,
+  initialSg26,
   zoning,
   hasExplicitUrlParams = false,
   onStateChange,
+  onValuationChange,
+  onParcelChange,
   onRequestDossier,
   uiFlagsOverride,
   onClose,
@@ -367,6 +372,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
   const resolvedInitialErf = (erfNumber ?? initialDraft?.erfNumber ?? '').trim();
   const resolvedInitialSuburb = (initialSuburb ?? initialDraft?.suburb ?? '').trim();
+  const resolvedInitialSg26 = (initialSg26 ?? '').trim().toUpperCase();
 
   const [rawInput, setRawInput] = useState<string>(
     Number.isFinite(resolvedInitialValuation) && resolvedInitialValuation >= 0
@@ -382,13 +388,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   );
   const [activeErfNumber, setActiveErfNumber] = useState<string>(resolvedInitialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(resolvedInitialSuburb);
+  const [activeSg26, setActiveSg26] = useState<string>(resolvedInitialSg26);
   const [activeZoning, setActiveZoning] = useState<string>(zoning ?? '');
-  const [erfInput, setErfInput] = useState<string>(resolvedInitialErf);
-  const [suburbInput, setSuburbInput] = useState<string>(resolvedInitialSuburb);
-  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
-  const [erfLookupError, setErfLookupError] = useState<string | null>(null);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
-  const [resolvedParcel, setResolvedParcel] = useState<LiveErfParcelContext | null>(null);
   const [suburbMedian, setSuburbMedian] = useState<SuburbMedianPrefill | null>(null);
   const [isLoadingSuburbMedian, setIsLoadingSuburbMedian] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
@@ -495,6 +496,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       };
       if (activeErfNumber) snapshot.erfNumber = activeErfNumber;
       if (activeSuburb) snapshot.suburb = activeSuburb;
+      if (activeSg26) snapshot.sg26 = activeSg26;
       onStateChangeRef.current?.(snapshot);
     }, 2000);
 
@@ -503,7 +505,15 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         clearTimeout(persistTimerRef.current);
       }
     };
-  }, [calculation, category, meterSizeMm, includeFixedUtilities, activeErfNumber, activeSuburb]);
+  }, [
+    calculation,
+    category,
+    meterSizeMm,
+    includeFixedUtilities,
+    activeErfNumber,
+    activeSuburb,
+    activeSg26,
+  ]);
 
   const resolvedUiState = deriveRatesUiState({
     isLoading: uiFlagsOverride?.isLoading ?? false,
@@ -523,6 +533,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     setRawInput(String(suggestedZar));
     setTouched(false);
     setSaveNotice('idle');
+    onValuationChange?.(suggestedZar);
   };
 
   const fetchSuburbMedian = useCallback(async (suburbName: string, requestId: number) => {
@@ -571,134 +582,74 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   }, []);
 
-  const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
-      const erfQuery = (overrideErf ?? erfInput).trim();
-      const suburbQuery = (overrideSuburb ?? suburbInput).trim();
-      if (!erfQuery) {
-        setErfLookupError('Enter an Erf number to look up City of Cape Town parcel details.');
-        setAmbiguousSuburbs([]);
-        return;
-      }
-      if (typeof fetch !== 'function') {
-        setErfLookupError(
-          'Live Erf lookup is unavailable in this environment. Enter a municipal valuation manually below.'
-        );
-        return;
-      }
-
+  const handleParcelResolved = useCallback(
+    (parcel: ResolvedPublicParcel) => {
       const requestId = lookupRequestIdRef.current + 1;
       lookupRequestIdRef.current = requestId;
-
-      setIsLookingUpErf(true);
-      setErfLookupError(null);
-      setAmbiguousSuburbs([]);
       setSuburbMedian(null);
-
-      try {
-        const params = new URLSearchParams({ erfNumber: erfQuery });
-        if (suburbQuery) {
-          params.set('suburb', suburbQuery);
-        }
-        const response = await fetch(`/api/commercial/lookup/erf?${params.toString()}`);
-        if (lookupRequestIdRef.current !== requestId) return;
-
-        let payload: Record<string, unknown> = {};
-        try {
-          payload = (await response.json()) as Record<string, unknown>;
-        } catch {
-          payload = {};
-        }
-
-        if (response.status === 409) {
-          const suburbs = Array.isArray(payload.suburbs)
-            ? payload.suburbs.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-            : [];
-          if (suburbs.length > 0) {
-            setAmbiguousSuburbs(suburbs);
-          } else {
-            setErfLookupError(
-              'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter a valuation manually.'
-            );
-          }
-          return;
-        }
-
-        if (response.status === 404) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still enter a valuation manually below.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter a valuation manually below.`
-          );
-          return;
-        }
-
-        if (response.status === 503 || !response.ok) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter a municipal valuation manually below.'
-          );
-          return;
-        }
-
-        const nextErf =
-          typeof payload.erfNumber === 'string' && payload.erfNumber.trim()
-            ? payload.erfNumber.trim()
-            : erfQuery;
-        const nextSuburb =
-          typeof payload.suburb === 'string' ? payload.suburb.trim() : suburbQuery;
-        const nextZoning = typeof payload.zoning === 'string' ? payload.zoning.trim() : '';
-        const nextExtent =
-          typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2)
-            ? payload.extentM2
-            : null;
-        const nextAddress = typeof payload.address === 'string' ? payload.address.trim() : '';
-
-        setResolvedParcel({
-          erfNumber: nextErf,
-          suburb: nextSuburb,
-          zoning: nextZoning,
-          extentM2: nextExtent,
-          address: nextAddress,
-        });
-        setActiveErfNumber(nextErf);
-        setActiveSuburb(nextSuburb);
-        setActiveZoning(nextZoning);
-        setErfInput(nextErf);
-        setSuburbInput(nextSuburb);
-        if (nextZoning) {
-          setCategory(inferRatesCategoryFromZoning(nextZoning));
-        }
-
-        if (nextSuburb) {
-          void fetchSuburbMedian(nextSuburb, requestId);
-        }
-      } catch {
-        if (lookupRequestIdRef.current !== requestId) return;
-        setResolvedParcel(null);
-        setErfLookupError(
-          'Unable to reach City of Cape Town cadastre lookup. You can still enter a municipal valuation manually below.'
-        );
-      } finally {
-        if (lookupRequestIdRef.current === requestId) {
-          setIsLookingUpErf(false);
-        }
+      setActiveErfNumber(parcel.erfNumber);
+      setActiveSuburb(parcel.suburb);
+      setActiveSg26(parcel.sg26Code ?? '');
+      setActiveZoning(parcel.zoning);
+      onParcelChange?.({
+        erfNumber: parcel.erfNumber,
+        suburb: parcel.suburb,
+        sg26: parcel.sg26Code ?? '',
+      });
+      if (parcel.zoning) {
+        setCategory(inferRatesCategoryFromZoning(parcel.zoning));
+      }
+      if (parcel.suburb) {
+        void fetchSuburbMedian(parcel.suburb, requestId);
       }
     },
-    [erfInput, suburbInput, fetchSuburbMedian]
+    [fetchSuburbMedian, onParcelChange]
   );
 
-  const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
-    setSuburbInput(selectedSuburb);
-    void handleErfLookup(erfInput, selectedSuburb);
-  };
+  const handleMissingZoning = useCallback(
+    (notice: MissingZoningNotice) => {
+      const nextErf = notice.erfNumber ?? '';
+      const nextSuburb = notice.suburb ?? '';
+      const nextSg26 = notice.sg26 ?? '';
+      setActiveErfNumber(nextErf);
+      setActiveSuburb(nextSuburb);
+      setActiveSg26(nextSg26);
+      setActiveZoning('');
+      setSuburbMedian(null);
+      onParcelChange?.({
+        erfNumber: nextErf,
+        suburb: nextSuburb,
+        sg26: nextSg26,
+      });
+    },
+    [onParcelChange]
+  );
+
+  const handleParcelCleared = useCallback(() => {
+    lookupRequestIdRef.current += 1;
+    setActiveErfNumber('');
+    setActiveSuburb('');
+    setActiveSg26('');
+    setActiveZoning('');
+    setSuburbMedian(null);
+    setIsLoadingSuburbMedian(false);
+    onParcelChange?.({ erfNumber: '', suburb: '', sg26: '' });
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage?.removeItem(RATES_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore restricted storage environments cleanly
+      }
+    }
+  }, [onParcelChange]);
 
   const handleApplySuburbMedian = () => {
     if (!suburbMedian) return;
-    setRawInput(String(Math.round(suburbMedian.medianValueZar)));
+    const rounded = Math.round(suburbMedian.medianValueZar);
+    setRawInput(String(rounded));
     setTouched(false);
     setSaveNotice('idle');
+    onValuationChange?.(rounded);
     toast({
       title: 'Suburb Median Applied',
       description: `Prefilled ${suburbMedian.suburb} GV2025 median (${formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}).`,
@@ -714,6 +665,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       meter: meterSizeMm,
       erf: activeErfNumber || null,
       suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
     });
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
@@ -877,8 +829,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     ? 'bg-surface-800 border-surface-700 text-surface-50 placeholder:text-surface-400'
     : 'bg-surface-50 border-surface-300 text-surface-900 placeholder:text-surface-500';
 
-  const handoffErf = resolvedParcel?.erfNumber || activeErfNumber;
-  const handoffSuburb = resolvedParcel?.suburb || activeSuburb;
+  const handoffErf = activeErfNumber;
+  const handoffSuburb = activeSuburb;
 
   return (
     <section aria-label="City of Cape Town FY2026/27 Rates Calculator" className="space-y-5">
@@ -964,186 +916,65 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           </div>
         )}
 
-        {/* Live Erf Lookup (Editorial Mode) */}
+        {/* Unified Guest Parcel Lookup (Editorial Mode) */}
         {isEditorial && (
-          <div className="mt-5 rounded-lg border border-border-default bg-elevated p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary-600 dark:text-primary-400">
-                  Start with a Cape Town Street Address or Erf (Optional)
-                </p>
-                <p className={`text-xs ${subtleTextClass}`}>
-                  Look up live City of Cape Town parcel zoning and suburb context to infer rating
-                  category and preview the GV2025 suburb median valuation.
-                </p>
-              </div>
-            </div>
-
-            <CoctAddressAutocompleteInput
-              id="rates-street-address-input"
-              label="Search by Cape Town street address"
+          <div className="mt-5">
+            <PublicParcelLookupCard
+              idPrefix="rates"
+              heading="Start with a Cape Town Street Address or Erf (Optional)"
+              description="Look up live City of Cape Town parcel zoning and suburb context to infer rating category and preview the GV2025 suburb median valuation."
               variant="editorial"
-              suburbHint={suburbInput}
-              onSelectMatch={(match) => {
-                setErfInput(match.erfNumber);
-                setSuburbInput(match.suburb);
-                void handleErfLookup(match.erfNumber, match.suburb);
-              }}
-            />
-
-            <form
-              onSubmit={(e: React.SyntheticEvent) => {
-                e.preventDefault();
-                void handleErfLookup();
-              }}
-              className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end"
-            >
-              <div className="space-y-1">
-                <label
-                  htmlFor="rates-erf-input"
-                  className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}
-                >
-                  Erf Number
-                </label>
-                <input
-                  id="rates-erf-input"
-                  type="text"
-                  value={erfInput}
-                  onChange={(e) => setErfInput(e.target.value)}
-                  placeholder="e.g. 1234"
-                  className={`w-full min-h-[44px] rounded-lg border px-3 py-2 font-mono text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${inputSurfaceClass}`}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="rates-suburb-input"
-                  className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}
-                >
-                  Suburb (Optional)
-                </label>
-                <input
-                  id="rates-suburb-input"
-                  type="text"
-                  value={suburbInput}
-                  onChange={(e) => setSuburbInput(e.target.value)}
-                  placeholder="e.g. Sea Point"
-                  className={`w-full min-h-[44px] rounded-lg border px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${inputSurfaceClass}`}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isLookingUpErf}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 disabled:opacity-60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                {isLookingUpErf ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Search className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>{isLookingUpErf ? 'Looking up...' : 'Look up Erf'}</span>
-              </button>
-            </form>
-
-            {ambiguousSuburbs.length > 0 && (
-              <div
-                role="region"
-                aria-label="Select suburb to disambiguate Erf"
-                className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 space-y-2"
-              >
-                <p className="text-xs font-semibold text-state-warning">
-                  Multiple suburbs match Erf {erfInput.trim()}. Choose a suburb to continue:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {ambiguousSuburbs.map((suburbOption) => (
-                    <button
-                      key={suburbOption}
-                      type="button"
-                      onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 bg-surface-900 px-3 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                    >
-                      {suburbOption}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {erfLookupError && (
-              <p
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-state-error/40 bg-state-error/10 px-3 py-2 text-xs text-state-error"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{erfLookupError}</span>
-              </p>
-            )}
-
-            {resolvedParcel && (
-              <div className="rounded-lg border border-primary-500/30 bg-muted/70 p-3.5 space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <p className="font-semibold text-fg-primary flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                      <span>
-                        Erf {resolvedParcel.erfNumber}
-                        {resolvedParcel.suburb ? ` · ${resolvedParcel.suburb}` : ''}
+              enableErfLookup
+              enableSg26Lookup={false}
+              erfSubmitLabel="Look up Erf"
+              initialErf={activeErfNumber}
+              initialSuburb={activeSuburb}
+              initialSg26={activeSg26}
+              hasActiveParcel={Boolean(activeErfNumber || activeSuburb || activeSg26)}
+              onParcelResolved={handleParcelResolved}
+              onMissingZoning={handleMissingZoning}
+              onParcelCleared={handleParcelCleared}
+              renderResolvedExtras={() => (
+                <div className="space-y-2.5">
+                  {suburbMedian && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
+                      <span className={subtleTextClass}>
+                        GV2025 suburb benchmark for {suburbMedian.suburb}:{' '}
+                        <strong className="font-mono text-fg-primary">
+                          {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}
+                        </strong>
                       </span>
+                      <button
+                        type="button"
+                        onClick={handleApplySuburbMedian}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        Use {suburbMedian.suburb} median (
+                        {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)})
+                      </button>
+                    </div>
+                  )}
+
+                  {isLoadingSuburbMedian && (
+                    <p className={`text-[11px] ${subtleTextClass}`}>
+                      Checking GV2025 suburb median valuation benchmark...
                     </p>
-                    {resolvedParcel.address && (
-                      <p className={subtleTextClass}>{resolvedParcel.address}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                    {resolvedParcel.zoning && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-border-default bg-elevated px-2 py-0.5 text-fg-primary">
-                        <Building2 className="h-3 w-3 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                        {resolvedParcel.zoning}
-                      </span>
-                    )}
-                    {resolvedParcel.extentM2 != null && (
-                      <span className="inline-flex items-center rounded-md border border-border-default bg-elevated px-2 py-0.5 text-fg-primary">
-                        {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  )}
 
-                {suburbMedian && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
-                    <span className={subtleTextClass}>
-                      GV2025 suburb benchmark for {suburbMedian.suburb}:{' '}
-                      <strong className="font-mono text-fg-primary">
-                        {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}
-                      </strong>
+                  <p className="flex items-start gap-1.5 text-[11px] text-fg-secondary border-t border-border-subtle pt-2">
+                    <Info
+                      className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
+                      zoning, and suburb context without individual parcel GV2025 valuation roll
+                      values. Confirm your certified municipal valuation notice figure below.
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleApplySuburbMedian}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                    >
-                      Use {suburbMedian.suburb} median ({formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)})
-                    </button>
-                  </div>
-                )}
-
-                {isLoadingSuburbMedian && (
-                  <p className={`text-[11px] ${subtleTextClass}`}>
-                    Checking GV2025 suburb median valuation benchmark...
                   </p>
-                )}
-
-                <p className="flex items-start gap-1.5 text-[11px] text-fg-secondary border-t border-border-subtle pt-2">
-                  <Info className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" aria-hidden="true" />
-                  <span>
-                    Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
-                    zoning, and suburb context without individual parcel GV2025 valuation roll
-                    values. Confirm your certified municipal valuation notice figure below.
-                  </span>
-                </p>
-              </div>
-            )}
+                </div>
+              )}
+            />
           </div>
         )}
 
@@ -1165,8 +996,14 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               step={10000}
               value={rawInput}
               onChange={(e) => {
-                setRawInput(e.target.value);
+                const nextRaw = e.target.value;
+                setRawInput(nextRaw);
                 setSaveNotice('idle');
+                const nextTrimmed = nextRaw.trim();
+                const nextNum = nextTrimmed === '' ? Number.NaN : Number(nextTrimmed);
+                if (Number.isFinite(nextNum) && nextNum >= 0) {
+                  onValuationChange?.(nextNum);
+                }
               }}
               onBlur={() => setTouched(true)}
               placeholder="e.g. 2500000"
@@ -1505,7 +1342,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                     Need base zoning, DMS Item 137 parking, and seasonal STR yield underwriting?
                   </span>
                   <Link
-                    to="/app/map"
+                    to={buildMapParcelPath(handoffErf, {
+                      suburb: handoffSuburb,
+                      sg26: activeSg26,
+                      tab: 'planning',
+                    })}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/40 bg-primary-500/10 px-3 py-1.5 text-xs font-semibold text-primary-500 hover:bg-primary-500/20 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />

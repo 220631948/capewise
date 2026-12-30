@@ -23,9 +23,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { SecondDwellingScreenerPage } from '@/pages/SecondDwellingScreenerPage';
+import { PublicParcelProvider, writeStoredPublicParcel } from '@/contexts/PublicParcelContext';
 import { MPBL_ITEM_139_ENGINEERING_SECTORS } from '@/components/planning/SecondDwellingScreenerPanel';
 import {
   buildSecondDwellingPath,
@@ -214,13 +215,32 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
+    let signInFromState: { pathname?: string; search?: string } | null = null;
+    const SignInCapture: React.FC = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: { pathname?: string; search?: string } } | null;
+      signInFromState = state?.from ?? null;
+      return React.createElement('div', { id: 'sign-in-capture' }, 'Sign In');
+    };
+
     try {
       await act(async () => {
         root.render(
           React.createElement(
             MemoryRouter,
             { initialEntries: ['/second-dwelling?zone=GB1&area=800'] },
-            React.createElement(SecondDwellingScreenerPage)
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/second-dwelling',
+                element: React.createElement(SecondDwellingScreenerPage),
+              }),
+              React.createElement(Route, {
+                path: '/sign-in',
+                element: React.createElement(SignInCapture),
+              })
+            )
           )
         );
       });
@@ -228,8 +248,18 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       assert.ok(
         container.textContent?.includes('MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only')
       );
-      assert.ok(container.querySelector('a[href="/app/map"]'), 'Must link to /app/map');
-      assert.ok(container.querySelector('a[href="/sign-in"]'), 'Must link to /sign-in');
+      assert.ok(
+        container.querySelector('a[href="/app/map?tab=planning"]'),
+        'Must link to /app/map?tab=planning'
+      );
+      const signInLink = container.querySelector('a[href="/sign-in"]') as HTMLAnchorElement | null;
+      assert.ok(signInLink, 'Must link to /sign-in');
+
+      await act(async () => {
+        signInLink.click();
+      });
+      assert.strictEqual(signInFromState?.pathname, '/second-dwelling');
+      assert.strictEqual(signInFromState?.search, '?zone=GB1&area=800');
     } finally {
       await act(async () => {
         root.unmount();
@@ -359,6 +389,135 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       globalThis.fetch = prevFetch;
       g.window = prevWindow;
       g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('jsdom: supports Erf lookup, preserves parcel on /app/map and /rates links, passes state.from to /sign-in, and honors URL-over-storage precedence', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/second-dwelling',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevSessionStorage = g.sessionStorage;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+    const prevFetch = globalThis.fetch;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.sessionStorage = dom.window.sessionStorage;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '2048',
+            suburb: 'CLAREMONT',
+            sg26Code: 'C01600070000204800000',
+            zoning: 'SR1',
+            extentM2: 680,
+            address: '5 Main Rd, Claremont',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      // Seed sessionStorage with stale parcel; explicit URL params must override it
+      writeStoredPublicParcel({
+        erf: '9999',
+        suburb: 'STALE SUBURB',
+        sg26: 'C01600070000999900000',
+        zoning: 'SR1',
+        extentM2: 999,
+        valuationZar: null,
+      });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/second-dwelling?zone=GB1&area=500'] },
+            React.createElement(
+              PublicParcelProvider,
+              null,
+              React.createElement(SecondDwellingScreenerPage)
+            )
+          )
+        );
+      });
+
+      // URL zone=GB1 overrode stored SR1
+      const zoneSelect = container.querySelector('#screener-zone-select') as HTMLSelectElement;
+      assert.strictEqual(zoneSelect.value, 'GB1');
+
+      // Street address input renders via PublicParcelLookupCard
+      assert.ok(
+        container.querySelector('#screener-street-address-input'),
+        'Street address autocomplete input must render on /second-dwelling'
+      );
+
+      // Perform Erf lookup
+      const erfInput = container.querySelector('#screener-erf-input') as HTMLInputElement;
+      const erfBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Look up Erf')
+      ) as HTMLButtonElement;
+      assert.ok(erfInput && erfBtn);
+
+      await act(async () => {
+        setNativeValue(erfInput, '2048');
+      });
+      await act(async () => {
+        erfBtn.click();
+      });
+
+      // Verify /app/map and /rates links preserve resolved parcel
+      const mapLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.getAttribute('href') || '').startsWith('/app/map')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(mapLink, 'Must render /app/map link');
+      const mapHref = mapLink.getAttribute('href') || '';
+      assert.ok(mapHref.includes('erf=2048'));
+      assert.ok(mapHref.includes('suburb=CLAREMONT'));
+      assert.ok(mapHref.includes('sg26=C01600070000204800000'));
+      assert.ok(mapHref.includes('tab=planning'));
+
+      const ratesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.getAttribute('href') || '').startsWith('/rates')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(ratesLink, 'Must render footer /rates link');
+      const ratesHref = ratesLink.getAttribute('href') || '';
+      assert.ok(ratesHref.includes('erf=2048'));
+      assert.ok(ratesHref.includes('suburb=CLAREMONT'));
+      assert.ok(ratesHref.includes('sg26=C01600070000204800000'));
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.sessionStorage = prevSessionStorage;
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }

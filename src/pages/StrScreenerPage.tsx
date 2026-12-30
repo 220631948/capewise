@@ -44,6 +44,10 @@
  *           Tier 2 dossier checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced duplicated Erf lookup with unified PublicParcelLookupCard
+ *     (street-address autocomplete + Erf/suburb fallback), wired PublicParcelContext
+ *     with URL-over-storage precedence, and updated /rates links to preserve active
+ *     erf, suburb, sg26, and live valuation.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
  * AI AGENT NOTES:
@@ -66,15 +70,17 @@ import {
   Info,
   Link2,
   Link as LinkIcon,
-  MapPin,
   Minus,
   Plus,
-  Search,
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { useToast } from '@/components/ui/useToast';
 import { checkValuationSanityZar } from '@/services/SpatialComputationService';
 import {
@@ -83,7 +89,13 @@ import {
   screenStrCompliance,
 } from '@/services/permitwise/strComplianceScreener';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import {
+  PublicParcelLookupCard,
+  type MissingZoningNotice,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
 import { formatZar } from '@/utils/formatters';
+import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import {
   buildStrScreenerPath,
   buildStrScreenerSearchParams,
@@ -104,14 +116,6 @@ const DEFAULT_VALUATION_ZAR = 5_000_000;
 const DEFAULT_GUEST_ROOMS = 4;
 const DEFAULT_ZONE_CODE = 'SR1';
 
-interface ResolvedStrParcel {
-  erfNumber: string;
-  suburb: string;
-  zoning: string;
-  extentM2: number | null;
-  address: string;
-}
-
 export const StrScreenerPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town Short-Term Rental Compliance & Rates Shock Screener — CapeWise GIS',
@@ -121,15 +125,38 @@ export const StrScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const publicParcel = useOptionalPublicParcel();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialValuation = parseStrValuation(searchParams.get('val')) ?? DEFAULT_VALUATION_ZAR;
+  const urlValuation = parseStrValuation(searchParams.get('val'));
   const initialRooms = parseStrRooms(searchParams.get('rooms')) ?? DEFAULT_GUEST_ROOMS;
   const initialResident = parseStrResident(searchParams.get('resident')) ?? true;
-  const initialZone = parseStrZone(searchParams.get('zone')) ?? DEFAULT_ZONE_CODE;
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? '';
+  const urlZone = parseStrZone(searchParams.get('zone'));
+  const urlErf = searchParams.get('erf')?.trim() || null;
+  const urlSuburb = searchParams.get('suburb')?.trim() || null;
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() || null;
+
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf,
+        suburb: urlSuburb,
+        sg26: urlSg26,
+        zoning: urlZone ?? null,
+        valuationZar: urlValuation ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialValuation = initialResolved.parcel.valuationZar ?? DEFAULT_VALUATION_ZAR;
+  const initialZone = parseStrZone(initialResolved.parcel.zoning) ?? DEFAULT_ZONE_CODE;
+  const initialErf = initialResolved.parcel.erf ?? '';
+  const initialSuburb = initialResolved.parcel.suburb ?? '';
+  const initialSg26 = initialResolved.parcel.sg26 ?? '';
 
   const [rawValuation, setRawValuation] = useState<string>(String(initialValuation));
   const [valuationTouched, setValuationTouched] = useState<boolean>(false);
@@ -137,19 +164,27 @@ export const StrScreenerPage: React.FC = () => {
   const [residentOperator, setResidentOperator] = useState<boolean>(initialResident);
   const [zoneCode, setZoneCode] = useState<string>(initialZone);
 
-  const [erfInput, setErfInput] = useState<string>(initialErf);
-  const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
-  const [resolvedParcel, setResolvedParcel] = useState<ResolvedStrParcel | null>(null);
-  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
-  const [erfLookupError, setErfLookupError] = useState<string | null>(null);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
+  const [activeSg26, setActiveSg26] = useState<string>(initialSg26);
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
 
-  const lookupRequestIdRef = useRef<number>(0);
   const urlSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    } else if (initialResolved.usedUrlOverride) {
+      publicParcel.setParcel({
+        zoning: initialResolved.parcel.zoning,
+        valuationZar: initialResolved.parcel.valuationZar,
+      });
+    }
+  }, [publicParcel, initialResolved]);
 
   const trimmedValuation = rawValuation.trim();
   const parsedValuation = trimmedValuation === '' ? Number.NaN : Number(trimmedValuation);
@@ -199,6 +234,7 @@ export const StrScreenerPage: React.FC = () => {
         zone: zoneCode,
         erf: activeErfNumber || null,
         suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
       });
       setSearchParams(
         (prev) => (prev.toString() === nextParams.toString() ? prev : nextParams),
@@ -218,136 +254,45 @@ export const StrScreenerPage: React.FC = () => {
     zoneCode,
     activeErfNumber,
     activeSuburb,
+    activeSg26,
     setSearchParams,
   ]);
 
-  const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
-      const erfQuery = (overrideErf ?? erfInput).trim();
-      const suburbQuery = (overrideSuburb ?? suburbInput).trim();
+  const handleParcelResolved = useCallback((parcel: ResolvedPublicParcel) => {
+    setActiveErfNumber(parcel.erfNumber);
+    setActiveSuburb(parcel.suburb);
+    setActiveSg26(parcel.sg26Code ?? '');
+    const parsedZone = parseStrZone(parcel.zoning);
+    if (parsedZone) {
+      setZoneCode(parsedZone);
+    }
+  }, []);
 
-      if (!erfQuery) {
-        setErfLookupError('Enter an Erf number to look up City of Cape Town base zoning.');
-        setAmbiguousSuburbs([]);
-        return;
-      }
+  const handleMissingZoning = useCallback((notice: MissingZoningNotice) => {
+    setActiveErfNumber(notice.erfNumber ?? '');
+    setActiveSuburb(notice.suburb ?? '');
+    setActiveSg26(notice.sg26 ?? '');
+  }, []);
 
-      if (typeof fetch !== 'function') {
-        setErfLookupError(
-          'Live parcel lookup is unavailable in this environment. Select your base zoning manually below.'
-        );
-        return;
-      }
+  const handleParcelCleared = useCallback(() => {
+    setActiveErfNumber('');
+    setActiveSuburb('');
+    setActiveSg26('');
+  }, []);
 
-      const requestId = lookupRequestIdRef.current + 1;
-      lookupRequestIdRef.current = requestId;
-
-      setIsLookingUpErf(true);
-      setErfLookupError(null);
-      setAmbiguousSuburbs([]);
-
-      try {
-        const params = new URLSearchParams({ erfNumber: erfQuery });
-        if (suburbQuery) {
-          params.set('suburb', suburbQuery);
-        }
-
-        const response = await fetch(`/api/commercial/lookup/erf?${params.toString()}`);
-        if (lookupRequestIdRef.current !== requestId) return;
-
-        let payload: Record<string, unknown> = {};
-        try {
-          payload = (await response.json()) as Record<string, unknown>;
-        } catch {
-          payload = {};
-        }
-
-        if (response.status === 409) {
-          const suburbs = Array.isArray(payload.suburbs)
-            ? payload.suburbs.filter(
-                (item): item is string => typeof item === 'string' && item.trim().length > 0
-              )
-            : [];
-          if (suburbs.length > 0) {
-            setAmbiguousSuburbs(suburbs);
-          } else {
-            setErfLookupError(
-              'Multiple suburbs match this Erf number. Enter a suburb and try again, or select your base zoning manually.'
-            );
-          }
-          return;
-        }
-
-        if (response.status === 404) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still select your base zoning manually below.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or select your base zoning manually below.`
-          );
-          return;
-        }
-
-        if (response.status === 503 || !response.ok) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. You can still select your base zoning and enter your municipal roll valuation manually below.'
-          );
-          return;
-        }
-
-        const nextErf =
-          typeof payload.erfNumber === 'string' && payload.erfNumber.trim()
-            ? payload.erfNumber.trim()
-            : erfQuery;
-        const nextSuburb =
-          typeof payload.suburb === 'string' ? payload.suburb.trim() : suburbQuery;
-        const nextZoning = typeof payload.zoning === 'string' ? payload.zoning.trim() : '';
-        const nextExtent =
-          typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2)
-            ? payload.extentM2
-            : null;
-        const nextAddress = typeof payload.address === 'string' ? payload.address.trim() : '';
-
-        setResolvedParcel({
-          erfNumber: nextErf,
-          suburb: nextSuburb,
-          zoning: nextZoning,
-          extentM2: nextExtent,
-          address: nextAddress,
-        });
-        setActiveErfNumber(nextErf);
-        setActiveSuburb(nextSuburb);
-        setErfInput(nextErf);
-        setSuburbInput(nextSuburb);
-
-        const parsedZone = parseStrZone(nextZoning);
-        if (parsedZone) {
-          setZoneCode(parsedZone);
-        }
-      } catch {
-        if (lookupRequestIdRef.current !== requestId) return;
-        setResolvedParcel(null);
-        setErfLookupError(
-          'Unable to reach City of Cape Town cadastre lookup. You can still select your base zoning and calculate your rates shock manually below.'
-        );
-      } finally {
-        if (lookupRequestIdRef.current === requestId) {
-          setIsLookingUpErf(false);
-        }
-      }
-    },
-    [erfInput, suburbInput]
-  );
-
-  const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
-    setSuburbInput(selectedSuburb);
-    void handleErfLookup(erfInput, selectedSuburb);
+  const handleValuationChange = (nextRaw: string) => {
+    setRawValuation(nextRaw);
+    const trimmed = nextRaw.trim();
+    const numeric = trimmed === '' ? Number.NaN : Number(trimmed);
+    if (publicParcel && Number.isFinite(numeric) && numeric >= 0) {
+      publicParcel.setParcel({ valuationZar: numeric });
+    }
   };
 
   const handleApplySuggestedZar = (suggestedZar: number) => {
     setRawValuation(String(suggestedZar));
     setValuationTouched(false);
+    publicParcel?.setParcel({ valuationZar: suggestedZar });
   };
 
   const handleCopyShareableLink = async () => {
@@ -359,6 +304,7 @@ export const StrScreenerPage: React.FC = () => {
       zone: zoneCode,
       erf: activeErfNumber || null,
       suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
     });
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
@@ -400,189 +346,91 @@ export const StrScreenerPage: React.FC = () => {
   const hasCustomZoneInSelect =
     !STR_SUPPORTED_ZONES.some((z) => z.code === zoneCode) && zoneCode.trim().length > 0;
 
+  const fullRatesHref = useMemo(() => {
+    const val = ratesShock ? Math.round(ratesShock.marketValueZar) : null;
+    if (publicParcel) {
+      return publicParcel.buildRatesLink({
+        val,
+        erf: activeErfNumber || null,
+        suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
+      });
+    }
+    return buildRatesCalculatorPath({
+      val,
+      erf: activeErfNumber || null,
+      suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
+    });
+  }, [publicParcel, ratesShock, activeErfNumber, activeSuburb, activeSg26]);
+
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-5xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-5xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">STR Compliance &amp; Rates Screener</span>
+        <span className="text-fg-secondary">STR Compliance &amp; Rates Screener</span>
       </nav>
 
       <div className="max-w-5xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Home className="w-4 h-4" aria-hidden="true" />
             Free Public Cape Town Host Tool · DMS 2015 &amp; FY2026/27 Rates
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Cape Town Short-Term Rental Compliance &amp; Rates Shock Screener
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-3xl">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-3xl">
             Check your indicative City of Cape Town DMS 2015 zoning pathway for Airbnb or holiday
             letting and estimate the FY2026/27 residential-to-commercial municipal rates shock in
             under 60 seconds — no sign-in required.
           </p>
         </header>
 
-        {/* Optional Live Parcel Lookup */}
-        <section
-          aria-labelledby="str-erf-lookup-heading"
-          className="rounded-2xl border border-surface-800 bg-surface-900 p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h2
-                id="str-erf-lookup-heading"
-                className="text-base font-bold text-surface-50 flex items-center gap-2"
-              >
-                <MapPin className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
-                Optional: Look Up Your Parcel&apos;s Base Zoning by Erf Number
-              </h2>
-              <p className="text-xs text-surface-300">
-                Fetch your live City of Cape Town base zoning code automatically, or skip this step
-                and choose your zone manually below.
-              </p>
-            </div>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleErfLookup();
-            }}
-            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-          >
-            <div className="space-y-1.5">
-              <label
-                htmlFor="str-erf-input"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
-              >
-                Erf Number
-              </label>
-              <input
-                id="str-erf-input"
-                type="text"
-                value={erfInput}
-                onChange={(e) => setErfInput(e.target.value)}
-                placeholder="e.g. 1234"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-sm text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="str-suburb-input"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
-              >
-                Suburb (optional)
-              </label>
-              <input
-                id="str-suburb-input"
-                type="text"
-                value={suburbInput}
-                onChange={(e) => setSuburbInput(e.target.value)}
-                placeholder="e.g. Sea Point, Camps Bay"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-sm text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLookingUpErf}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-700 disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-              {isLookingUpErf ? 'Looking up...' : 'Look Up Zoning'}
-            </button>
-          </form>
-
-          {ambiguousSuburbs.length > 0 && (
-            <div
-              role="region"
-              aria-label="Suburb disambiguation"
-              className="rounded-xl border border-state-warning/30 bg-state-warning-bg p-4 space-y-3"
-            >
-              <p className="text-xs font-semibold text-state-warning flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Multiple suburbs match Erf {erfInput.trim()}. Select your suburb to continue:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {ambiguousSuburbs.map((suburbOption) => (
-                  <button
-                    key={suburbOption}
-                    type="button"
-                    onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-surface-700 bg-surface-900 px-3.5 py-2 text-xs font-semibold text-surface-100 hover:border-primary-500 hover:text-primary-300 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  >
-                    {suburbOption}
-                  </button>
-                ))}
-              </div>
-            </div>
+        {/* Unified Guest Parcel Lookup */}
+        <PublicParcelLookupCard
+          idPrefix="str"
+          heading="Optional: Look Up Your Parcel's Base Zoning by Street Address or Erf"
+          description="Search by Cape Town street address or Erf number to fetch live City of Cape Town base zoning automatically, or skip this step and choose your zone manually below."
+          variant="editorial"
+          enableErfLookup
+          enableSg26Lookup={false}
+          erfSubmitLabel="Look Up Zoning"
+          initialErf={activeErfNumber}
+          initialSuburb={activeSuburb}
+          initialSg26={activeSg26}
+          hasActiveParcel={Boolean(activeErfNumber || activeSuburb || activeSg26)}
+          onParcelResolved={handleParcelResolved}
+          onMissingZoning={handleMissingZoning}
+          onParcelCleared={handleParcelCleared}
+          renderResolvedExtras={() => (
+            <p className="text-xs text-fg-secondary border-t border-border-subtle pt-2">
+              City of Cape Town parcel records do not publish municipal roll valuations. Enter your
+              GV2025 municipal valuation roll figure below to calculate your exact rates shock.
+            </p>
           )}
-
-          {erfLookupError && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-state-warning/30 bg-state-warning-bg p-3.5 text-xs text-state-warning flex items-start gap-2.5"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{erfLookupError}</span>
-            </div>
-          )}
-
-          {resolvedParcel && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-state-success/30 bg-state-success-bg p-4 space-y-2"
-            >
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-state-success">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Resolved Erf {resolvedParcel.erfNumber}
-                  {resolvedParcel.suburb ? ` · ${resolvedParcel.suburb}` : ''}
-                </span>
-                {resolvedParcel.zoning && (
-                  <span className="rounded-full border border-state-success/40 bg-surface-900 px-2.5 py-0.5 font-mono text-surface-100">
-                    Zoning: {resolvedParcel.zoning}
-                  </span>
-                )}
-                {resolvedParcel.extentM2 !== null && (
-                  <span className="font-mono text-surface-200">
-                    Extent: {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-surface-200">
-                City of Cape Town parcel records do not publish municipal roll valuations. Enter
-                your GV2025 municipal valuation roll figure below to calculate your exact rates
-                shock.
-              </p>
-            </div>
-          )}
-        </section>
+        />
 
         {/* Main Screener Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Inputs */}
           <section
             aria-labelledby="str-inputs-heading"
-            className="lg:col-span-5 rounded-2xl border border-surface-800 bg-surface-900 p-5 sm:p-6 space-y-6"
+            className="lg:col-span-5 rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-6"
           >
             <div className="flex items-center justify-between gap-2">
               <h2
                 id="str-inputs-heading"
-                className="text-base font-bold text-surface-50 flex items-center gap-2"
+                className="text-base font-bold text-fg-primary flex items-center gap-2"
               >
                 <Calculator className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
                 Property &amp; Letting Inputs
@@ -591,7 +439,7 @@ export const StrScreenerPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleCopyShareableLink()}
                 disabled={!ratesShock}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-700 bg-surface-950 px-3 py-2 text-xs font-semibold text-surface-200 hover:border-primary-500 hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-2 text-xs font-semibold text-fg-secondary hover:border-primary-500 hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                 Share Link
@@ -602,7 +450,7 @@ export const StrScreenerPage: React.FC = () => {
             <div className="space-y-2">
               <label
                 htmlFor="str-valuation-input"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
+                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
               >
                 Municipal Roll Valuation (ZAR)
               </label>
@@ -620,7 +468,7 @@ export const StrScreenerPage: React.FC = () => {
                   min={0}
                   step="50000"
                   value={rawValuation}
-                  onChange={(e) => setRawValuation(e.target.value)}
+                  onChange={(e) => handleValuationChange(e.target.value)}
                   onBlur={() => setValuationTouched(true)}
                   placeholder="e.g. 5000000"
                   aria-invalid={valuationTouched && (isValuationEmpty || isValuationInvalid)}
@@ -686,7 +534,7 @@ export const StrScreenerPage: React.FC = () => {
             <div className="space-y-2">
               <label
                 htmlFor="str-rooms-input"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
+                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
               >
                 Guest Bedrooms Let Short-Term
               </label>
@@ -696,7 +544,7 @@ export const StrScreenerPage: React.FC = () => {
                   aria-label="Decrease guest rooms"
                   onClick={() => setGuestRooms((prev) => Math.max(1, prev - 1))}
                   disabled={guestRooms <= 1}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-700 bg-surface-950 text-surface-100 hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-muted text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Minus className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -713,19 +561,19 @@ export const StrScreenerPage: React.FC = () => {
                       setGuestRooms(Math.round(next));
                     }
                   }}
-                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-center text-base font-mono font-bold text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3.5 py-2.5 text-center text-base font-mono font-bold text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
                 <button
                   type="button"
                   aria-label="Increase guest rooms"
                   onClick={() => setGuestRooms((prev) => Math.min(50, prev + 1))}
                   disabled={guestRooms >= 50}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-700 bg-surface-950 text-surface-100 hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-muted text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 SR1 Additional Use caps at 3 guest bedrooms (6 paying guests); 4–6 rooms trigger
                 Section 42(i) Consent Use; above 6 rooms triggers Section 42(a) Rezoning.
               </p>
@@ -733,7 +581,7 @@ export const StrScreenerPage: React.FC = () => {
 
             {/* Resident Operator Toggle */}
             <fieldset className="space-y-2">
-              <legend className="block text-xs font-semibold text-surface-200 uppercase tracking-wider">
+              <legend className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Does the Operator Permanently Reside on the Property?
               </legend>
               <div className="grid grid-cols-2 gap-2">
@@ -744,7 +592,7 @@ export const StrScreenerPage: React.FC = () => {
                   className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     residentOperator
                       ? 'border-primary-500 bg-primary-600/20 text-primary-300'
-                      : 'border-surface-700 bg-surface-950 text-surface-300 hover:border-surface-600'
+                      : 'border-border-control bg-muted text-fg-secondary hover:border-primary-500/60'
                   }`}
                 >
                   Yes — Resident Host
@@ -756,7 +604,7 @@ export const StrScreenerPage: React.FC = () => {
                   className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     !residentOperator
                       ? 'border-primary-500 bg-primary-600/20 text-primary-300'
-                      : 'border-surface-700 bg-surface-950 text-surface-300 hover:border-surface-600'
+                      : 'border-border-control bg-muted text-fg-secondary hover:border-primary-500/60'
                   }`}
                 >
                   No — Whole-Home / Off-Site
@@ -768,7 +616,7 @@ export const StrScreenerPage: React.FC = () => {
             <div className="space-y-2">
               <label
                 htmlFor="str-zone-select"
-                className="block text-xs font-semibold text-surface-200 uppercase tracking-wider"
+                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
               >
                 Base Zoning (CoCT DMS 2015)
               </label>
@@ -776,7 +624,7 @@ export const StrScreenerPage: React.FC = () => {
                 id="str-zone-select"
                 value={zoneCode}
                 onChange={(e) => setZoneCode(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-3.5 py-2.5 text-sm text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3.5 py-2.5 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 {STR_SUPPORTED_ZONES.map((z) => (
                   <option key={z.code} value={z.code}>
@@ -1027,11 +875,7 @@ export const StrScreenerPage: React.FC = () => {
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
                 <Link
-                  to={
-                    ratesShock
-                      ? `/rates?val=${Math.round(ratesShock.marketValueZar)}`
-                      : '/rates'
-                  }
+                  to={fullRatesHref}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-surface-700 bg-surface-950 px-4 py-2.5 text-xs font-semibold text-surface-200 hover:border-primary-500 hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Full Rates Calculator
@@ -1048,7 +892,7 @@ export const StrScreenerPage: React.FC = () => {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to="/rates"
+              to={fullRatesHref}
               className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
             >
               Rates Calculator
