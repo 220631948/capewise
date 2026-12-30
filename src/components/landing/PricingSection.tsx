@@ -185,10 +185,17 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Buy a single-parcel statutory feasibility dossier instantly as a guest (from R199), or launch a CapeWise workspace with transparent monthly ZAR plans and self-serve PayFast billing."
+          subtitle="Buy a single-parcel statutory feasibility dossier instantly as a guest (from R199), or launch a CapeWise workspace with automated City of Cape Town building-plan, HPOZ, and zoning alerts."
         >
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <DataSourceChip />
+            <Link
+              to="/street-alerts"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-primary-500/40 bg-primary-500/10 px-4 py-2 text-xs font-semibold text-primary-300 transition-colors hover:bg-primary-500/20 hover:text-primary-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Preview live Cape Town street alerts
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
           </div>
         </SpatialSectionHeader>
 

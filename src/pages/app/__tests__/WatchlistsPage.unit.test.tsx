@@ -49,6 +49,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import type { Watchlist, MatchLog, useWatchlists } from '@/hooks/useWatchlists';
+import type { PlanTier } from '@/services/billing/types';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -80,6 +81,11 @@ interface DomHarness {
       suburbFetcher?: () => Promise<string[]>;
       onMapNavigate?: (url: string) => void;
       monitorRunner?: (watchlistId: string) => Promise<{ checkedWatchlists: number; createdMatchLogs: number }>;
+      planTierOverride?: PlanTier;
+      authOverride?: {
+        role: string | null;
+        hasPermission?: (permission: string) => boolean;
+      };
     }
   ) => Promise<void>;
   unmount: () => Promise<void>;
@@ -194,6 +200,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
                     deleteDelayMs,
                     suburbFetcher: options?.suburbFetcher,
                     monitorRunner: options?.monitorRunner,
+                    planTierOverride: options?.planTierOverride,
+                    authOverride: options?.authOverride,
                   }),
                 }),
                 ReactMod.createElement(Route, {
@@ -748,7 +756,7 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     })) as unknown as typeof useWatchlists;
 
     await withDom(async (h) => {
-      await h.mountPage(hook, 80);
+      await h.mountPage(hook, 80, { planTierOverride: 'pro' });
 
       await h.click(h.findButtonByText('New Watchlist'));
 
@@ -819,6 +827,7 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
 
     await withDom(async (h) => {
       await h.mountPage(hook, 80, {
+        planTierOverride: 'pro',
         monitorRunner: async (watchlistId) => {
           checkedWatchlistIds.push(watchlistId);
           return { checkedWatchlists: 1, createdMatchLogs: 2 };
@@ -862,6 +871,66 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       assert.ok(checkBtn, 'Expected Check Now button on watchlist card');
       await h.click(checkBtn);
       assert.deepEqual(checkedWatchlistIds, ['wl-1']);
+    });
+  });
+
+  it('shows Pilot (Free) quota indicators, locks daily cadence, and renders a role-aware Pro upgrade banner', async () => {
+    const hook = makeWatchlistsHook({ watchlists: [] });
+
+    // 1. Billing admin on Pilot (Free) sees locked daily option and link to /app/settings?tab=billing
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        planTierOverride: 'free',
+        authOverride: {
+          role: 'tenant_admin',
+          hasPermission: (perm) => perm === 'manage_billing',
+        },
+      });
+
+      const quotaBar = h.doc.querySelector('[data-testid="watchlist-quota-bar"]');
+      assert.ok(quotaBar?.textContent?.includes('0 / 1'), 'Quota bar must show 0 / 1 on Pilot (Free)');
+
+      const upgradeBanner = h.doc.querySelector('[data-testid="watchlist-pro-upgrade-banner"]');
+      assert.ok(upgradeBanner?.textContent?.includes('R299/mo'), 'Upgrade banner must display dynamic Pro price');
+      const billingLink = upgradeBanner?.querySelector('a[href="/app/settings?tab=billing"]');
+      assert.ok(billingLink, 'Billing admin must see upgrade CTA linking to /app/settings?tab=billing');
+
+      const disclaimer = h.doc.querySelector('[data-testid="watchlist-advisory-disclaimer"]');
+      assert.ok(disclaimer?.textContent?.includes('City of Cape Town Open Data'), 'Advisory disclaimer must render');
+
+      await h.click(h.findButtonByText('New Watchlist'));
+      const dailyOpt = h.doc.querySelector('#watchlist-cadence option[value="daily"]') as HTMLOptionElement | null;
+      assert.ok(dailyOpt, 'Daily cadence option must exist');
+      assert.equal(dailyOpt.disabled, true, 'Daily cadence option must be locked for Pilot (Free)');
+    });
+
+    // 2. Non-admin analyst on grandfathered over-quota Pilot (Free) sees existing watchlists preserved, New Watchlist disabled, and admin guidance
+    const overQuotaHook = makeWatchlistsHook({ watchlists: SAMPLE_WATCHLISTS });
+    await withDom(async (h) => {
+      await h.mountPage(overQuotaHook, 80, {
+        planTierOverride: 'free',
+        authOverride: {
+          role: 'standard_user',
+          hasPermission: () => false,
+        },
+      });
+
+      const quotaBar = h.doc.querySelector('[data-testid="watchlist-quota-bar"]');
+      assert.ok(quotaBar?.textContent?.includes('2 / 1'), 'Grandfathered Free workspace must show 2 / 1');
+
+      const newBtn = h.findButtonByText('New Watchlist');
+      assert.ok(newBtn?.disabled, 'New Watchlist button must be disabled when Free workspace is at/over quota');
+
+      const upgradeBanner = h.doc.querySelector('[data-testid="watchlist-pro-upgrade-banner"]');
+      assert.ok(
+        upgradeBanner?.textContent?.includes('Ask your workspace admin'),
+        'Non-admin analyst must be directed to their workspace admin'
+      );
+      assert.equal(
+        upgradeBanner?.querySelector('a[href="/app/settings?tab=billing"]'),
+        null,
+        'Non-admin analyst must not see direct billing link'
+      );
     });
   });
 });

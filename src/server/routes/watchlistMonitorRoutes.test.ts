@@ -49,11 +49,13 @@ import type {
   WatchlistMonitorStateDoc,
   WatchlistMonitorStore,
 } from '../services/watchlistMonitorService.ts';
+import type { SubscriptionRecord } from '../../services/billing/types.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 function createInMemoryStore(seed: {
   watchlists: StoredWatchlist[];
   userTenants: Record<string, string | null>;
+  subscriptions?: Record<string, SubscriptionRecord | null>;
 }) {
   const watchlists = new Map<string, StoredWatchlist>(
     seed.watchlists.map((w) => [w.id, w]),
@@ -82,6 +84,7 @@ function createInMemoryStore(seed: {
       };
     },
     getUserTenantId: async (ownerUid) => seed.userTenants[ownerUid] ?? null,
+    getSubscription: async (tenantId) => seed.subscriptions?.[tenantId] ?? null,
     getMonitorState: async (watchlistId) => monitorStates.get(watchlistId) ?? null,
     saveMonitorState: async (state) => {
       monitorStates.set(state.watchlistId, {
@@ -477,6 +480,124 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(page2.processed, 1);
       assert.equal(page2.createdMatchLogs, 1);
       assert.equal(page2.nextCursor, null);
+    });
+  });
+
+  it('returns HTTP 403 PLAN_UPGRADE_REQUIRED when a Free workspace exceeds quota or requests daily cadence, while allowing Pro/Team/Enterprise', async () => {
+    const { store } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-free-old',
+          ownerUid: 'free-user',
+          name: 'Old Camps Bay',
+          alertsEnabled: true,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          filters: {
+            bbox: [18.37, -33.96, 18.39, -33.94],
+            externalRegisters: ['building_plans'],
+          },
+        },
+        {
+          id: 'wl-free-new',
+          ownerUid: 'free-user',
+          name: 'New Sea Point',
+          alertsEnabled: true,
+          createdAt: '2026-12-10T10:00:00.000Z',
+          filters: {
+            bbox: [18.37, -33.93, 18.39, -33.91],
+            externalRegisters: ['building_plans'],
+          },
+        },
+        {
+          id: 'wl-pro-1',
+          ownerUid: 'pro-user',
+          name: 'Pro Daily Monitor',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          createdAt: '2026-12-10T10:00:00.000Z',
+          filters: {
+            bbox: [18.37, -33.96, 18.39, -33.94],
+            externalRegisters: ['building_plans'],
+          },
+        },
+      ],
+      userTenants: {
+        'free-user': 'tenant-free',
+        'pro-user': 'tenant-pro',
+      },
+      subscriptions: {
+        'tenant-free': {
+          tenantId: 'tenant-free',
+          planId: 'free',
+          status: 'active',
+          currentPeriodStart: '2026-12-01T00:00:00.000Z',
+          currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+          exportQuota: 5,
+          exportsUsed: 0,
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        'tenant-pro': {
+          tenantId: 'tenant-pro',
+          planId: 'pro',
+          status: 'active',
+          currentPeriodStart: '2026-12-01T00:00:00.000Z',
+          currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+          exportQuota: 50,
+          exportsUsed: 0,
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      },
+    });
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl: createStubCoctFetch([]),
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      // 1. Free workspace targeting excess (older) watchlist -> 403 PLAN_UPGRADE_REQUIRED
+      const excessRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-free-old' }),
+      });
+      assert.equal(excessRes.status, 403);
+      const excessBody = (await excessRes.json()) as { code?: string; planId?: string; maxWatchlists?: number };
+      assert.equal(excessBody.code, 'PLAN_UPGRADE_REQUIRED');
+      assert.equal(excessBody.planId, 'free');
+      assert.equal(excessBody.maxWatchlists, 1);
+
+      // 2. Free workspace requesting daily cadence -> 403 PLAN_UPGRADE_REQUIRED
+      const cadenceRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-free-new', cadence: 'daily' }),
+      });
+      assert.equal(cadenceRes.status, 403);
+      const cadenceBody = (await cadenceRes.json()) as { code?: string; monitorCadence?: string };
+      assert.equal(cadenceBody.code, 'PLAN_UPGRADE_REQUIRED');
+      assert.equal(cadenceBody.monitorCadence, 'weekly_preview');
+
+      // 3. Pro workspace running daily watchlist -> 200 OK
+      const proRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer pro-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-pro-1', cadence: 'daily' }),
+      });
+      assert.equal(proRes.status, 200);
+      const proBody = (await proRes.json()) as { checkedWatchlists: number };
+      assert.equal(proBody.checkedWatchlists, 1);
     });
   });
 });

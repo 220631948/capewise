@@ -27,6 +27,9 @@
  *   Output: Authoritative plan definition or VAT breakdown in ZAR
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added maxWatchlists and monitorCadence quotas across all four tiers,
+ *     automated CoCT building-plan/HPOZ/zoning alert feature bullets, and watchlist
+ *     entitlement helper functions.
  *   - 2026-12-21: Initial canonical ZAR plan catalog aligned with local SA property SaaS tiers.
  * ============================================================
  */
@@ -34,6 +37,8 @@
 import { isPlanTier, type PlanTier } from './types.js';
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
+export type PlanMonitorCadence = 'weekly_preview' | 'daily';
+export type WatchlistScheduleCadence = 'daily' | 'weekly' | 'paused';
 
 export interface SubscriptionPlanDefinition {
   id: PlanTier;
@@ -44,6 +49,10 @@ export interface SubscriptionPlanDefinition {
   billingCycle: 'none' | 'monthly';
   maxUsers: number;
   exportQuota: number;
+  /** Maximum active spatial watchlists allowed; null indicates unlimited. */
+  maxWatchlists: number | null;
+  /** Highest automated municipal monitoring cadence allowed on this tier. */
+  monitorCadence: PlanMonitorCadence;
   popular?: boolean;
   features: readonly string[];
 }
@@ -60,9 +69,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'none',
     maxUsers: 2,
     exportQuota: 5,
+    maxWatchlists: 1,
+    monitorCadence: 'weekly_preview',
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
+      '1 spatial watchlist (manual or weekly preview alerts)',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
     ],
@@ -76,10 +88,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 5,
     exportQuota: 50,
+    maxWatchlists: 10,
+    monitorCadence: 'daily',
     features: [
       'Up to 5 workspace seats',
       '50 monthly parcel dossier & CSV exports',
-      'Saved maps, watchlists & spatial buffers',
+      '10 watchlists with daily CoCT building-plan, HPOZ & zoning alerts',
+      'Saved maps & spatial buffers',
       'VAT-ready monthly payment receipts',
     ],
   },
@@ -92,10 +107,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 15,
     exportQuota: 200,
+    maxWatchlists: 50,
+    monitorCadence: 'daily',
     popular: true,
     features: [
       'Up to 15 workspace seats',
       '200 monthly parcel dossier & CSV exports',
+      '50 watchlists with daily CoCT building-plan, HPOZ & zoning alerts',
       'Team role permissions & audit log trail',
       'Priority support & VAT-ready invoicing',
     ],
@@ -109,14 +127,62 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 50,
     exportQuota: 1000,
+    maxWatchlists: null,
+    monitorCadence: 'daily',
     features: [
       'Up to 50 workspace seats',
       '1,000 monthly parcel dossier & CSV exports',
+      'Unlimited watchlists with daily CoCT building-plan, HPOZ & zoning alerts',
       'Custom workspace branding & API access',
       'Dedicated onboarding & VAT invoicing',
     ],
   },
 };
+
+export interface WatchlistPlanEntitlement {
+  planId: PlanTier;
+  planName: string;
+  maxWatchlists: number | null;
+  monitorCadence: PlanMonitorCadence;
+  allowsDailyAlerts: boolean;
+}
+
+export function getWatchlistEntitlementForPlan(planId: PlanTier): WatchlistPlanEntitlement {
+  const plan = PLAN_CATALOG[planId];
+  return {
+    planId: plan.id,
+    planName: plan.name,
+    maxWatchlists: plan.maxWatchlists,
+    monitorCadence: plan.monitorCadence,
+    allowsDailyAlerts: plan.monitorCadence === 'daily',
+  };
+}
+
+export function isWatchlistCadenceAllowed(
+  planId: PlanTier,
+  cadence: WatchlistScheduleCadence
+): boolean {
+  if (cadence === 'paused' || cadence === 'weekly') {
+    return true;
+  }
+  return PLAN_CATALOG[planId].monitorCadence === 'daily';
+}
+
+export function isWatchlistQuotaExceeded(activeCount: number, planId: PlanTier): boolean {
+  const maxWatchlists = PLAN_CATALOG[planId].maxWatchlists;
+  if (maxWatchlists === null) {
+    return false;
+  }
+  return activeCount > maxWatchlists;
+}
+
+export function isAtWatchlistLimit(activeCount: number, planId: PlanTier): boolean {
+  const maxWatchlists = PLAN_CATALOG[planId].maxWatchlists;
+  if (maxWatchlists === null) {
+    return false;
+  }
+  return activeCount >= maxWatchlists;
+}
 
 export function getPlanDefinition(planId: unknown): SubscriptionPlanDefinition | null {
   if (!isPlanTier(planId)) return null;

@@ -114,6 +114,23 @@ const FIRESTORE_BATCH_WRITE_LIMIT = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
+export type AgentPlanTier = 'free' | 'pro' | 'team' | 'enterprise';
+
+export interface AgentWatchlistPlanQuota {
+  maxWatchlists: number | null;
+  allowsDaily: boolean;
+}
+
+/**
+ * Mirrors canonical PLAN_CATALOG watchlist quotas (self-contained inside functions/).
+ */
+export const WATCHLIST_PLAN_QUOTAS: Readonly<Record<AgentPlanTier, AgentWatchlistPlanQuota>> = {
+  free: { maxWatchlists: 1, allowsDaily: false },
+  pro: { maxWatchlists: 10, allowsDaily: true },
+  team: { maxWatchlists: 50, allowsDaily: true },
+  enterprise: { maxWatchlists: null, allowsDaily: true },
+};
+
 export interface NormalizedRegisterRecord {
   recordKey: string;
   erfNumber: string;
@@ -158,9 +175,15 @@ export interface SpatialErfDoc {
   data: () => Record<string, unknown> | undefined;
 }
 
+export interface SpatialSubscriptionDoc {
+  exists: boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
 export interface SpatialMonitoringDbAdapter {
   getWatchlists: () => Promise<SpatialWatchlistDoc[]>;
   getUserDoc: (uid: string) => Promise<SpatialUserDoc>;
+  getSubscriptionDoc?: (tenantId: string) => Promise<SpatialSubscriptionDoc | null>;
   getSnapshot: (snapshotId: string) => Promise<MonitorSnapshotDoc | null>;
   saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) => Promise<void>;
   getErfsForTenant: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
@@ -808,6 +831,9 @@ export function createSpatialMonitoringFirestoreAdapter(
     getUserDoc: async (uid: string) => {
       return (await db.collection('users').doc(uid).get()) as SpatialUserDoc;
     },
+    getSubscriptionDoc: async (tenantId: string) => {
+      return (await db.collection('subscriptions').doc(tenantId).get()) as SpatialSubscriptionDoc;
+    },
     getSnapshot: async (snapshotId: string) => {
       const snap = await db.collection('watchlist_monitor_snapshots').doc(snapshotId).get();
       if (!snap.exists) return null;
@@ -853,6 +879,40 @@ export function createSpatialMonitoringFirestoreAdapter(
   };
 }
 
+export function resolveSubscriptionPlanTier(
+  subData: Record<string, unknown> | undefined,
+  nowDate: Date
+): AgentPlanTier {
+  if (!subData) {
+    return 'free';
+  }
+  const rawPlan = subData.planId;
+  if (rawPlan !== 'free' && rawPlan !== 'pro' && rawPlan !== 'team' && rawPlan !== 'enterprise') {
+    return 'free';
+  }
+  const status = subData.status;
+  if (status === 'active') {
+    return rawPlan;
+  }
+  if (status === 'canceled' && subData.cancelAtPeriodEnd === true) {
+    const rawPeriodEnd = typeof subData.currentPeriodEnd === 'string' ? subData.currentPeriodEnd : '';
+    const periodEndMs = rawPeriodEnd ? Date.parse(rawPeriodEnd) : NaN;
+    if (Number.isFinite(periodEndMs) && periodEndMs > nowDate.getTime()) {
+      return rawPlan;
+    }
+  }
+  return 'free';
+}
+
+function getWatchlistRecencyMs(data: Record<string, unknown>): number {
+  const raw =
+    (typeof data.createdAt === 'string' && data.createdAt) ||
+    (typeof data.updatedAt === 'string' && data.updatedAt) ||
+    '';
+  const parsed = raw ? Date.parse(raw) : NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export async function runScheduledSpatialMonitoring(
   deps: SpatialMonitoringDeps = {}
 ): Promise<MonitoringRunSummary> {
@@ -878,11 +938,58 @@ export async function runScheduledSpatialMonitoring(
 
   const watchlistDocs = await adapter.getWatchlists();
 
-  await mapWithConcurrency(watchlistDocs, maxConcurrent, async (doc) => {
+  // Cache owner tenantId and resolved subscription plan tier per run
+  const ownerTenantCache = new Map<string, string | null>();
+  const tenantPlanCache = new Map<string, AgentPlanTier>();
+
+  const resolveOwnerTenantIdCached = async (ownerUid: string): Promise<string | null> => {
+    if (ownerTenantCache.has(ownerUid)) {
+      return ownerTenantCache.get(ownerUid) ?? null;
+    }
+    const userSnap = await adapter.getUserDoc(ownerUid);
+    if (!userSnap || !userSnap.exists) {
+      ownerTenantCache.set(ownerUid, null);
+      return null;
+    }
+    const rawTenant = userSnap.data()?.tenantId;
+    const tenantId =
+      typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
+    ownerTenantCache.set(ownerUid, tenantId);
+    return tenantId;
+  };
+
+  const resolveOwnerPlanTierCached = async (ownerUid: string): Promise<AgentPlanTier> => {
+    if (!adapter.getSubscriptionDoc) {
+      return 'free';
+    }
+    const tenantId = await resolveOwnerTenantIdCached(ownerUid);
+    if (!tenantId) {
+      return 'free';
+    }
+    if (tenantPlanCache.has(tenantId)) {
+      return tenantPlanCache.get(tenantId) ?? 'free';
+    }
+    const subSnap = await adapter.getSubscriptionDoc(tenantId);
+    const tier =
+      subSnap && subSnap.exists ? resolveSubscriptionPlanTier(subSnap.data(), nowDate) : 'free';
+    tenantPlanCache.set(tenantId, tier);
+    return tier;
+  };
+
+  interface ValidatedCandidate {
+    doc: SpatialWatchlistDoc;
+    recencyMs: number;
+    config: ReturnType<typeof extractWatchlistMonitoringConfig>;
+    aoi: SpatialAoi;
+  }
+
+  const candidatesByOwner = new Map<string, ValidatedCandidate[]>();
+
+  for (const doc of watchlistDocs) {
     const data = doc.data();
     if (!data) {
       summary.skippedWatchlists += 1;
-      return;
+      continue;
     }
 
     const config = extractWatchlistMonitoringConfig(data);
@@ -895,35 +1002,58 @@ export async function runScheduledSpatialMonitoring(
       !config.rawAoi
     ) {
       summary.skippedWatchlists += 1;
-      return;
+      continue;
     }
 
     const aoiValidation = validateSpatialAoi(config.rawAoi);
     if (!aoiValidation.valid || !aoiValidation.normalized) {
       summary.invalidAoiWatchlists += 1;
-      return;
+      continue;
     }
 
-    const aoi = aoiValidation.normalized;
+    const list = candidatesByOwner.get(config.ownerUid) ?? [];
+    list.push({
+      doc,
+      recencyMs: getWatchlistRecencyMs(data),
+      config,
+      aoi: aoiValidation.normalized,
+    });
+    candidatesByOwner.set(config.ownerUid, list);
+  }
+
+  const entitledCandidates: ValidatedCandidate[] = [];
+
+  for (const [ownerUid, ownerCandidates] of candidatesByOwner.entries()) {
+    const planTier = await resolveOwnerPlanTierCached(ownerUid);
+    const quota = WATCHLIST_PLAN_QUOTAS[planTier];
+
+    // Sort newest first so grandfathered over-quota workspaces keep their newest active slots
+    const sorted = [...ownerCandidates].sort((a, b) => {
+      if (b.recencyMs !== a.recencyMs) return b.recencyMs - a.recencyMs;
+      return b.doc.id.localeCompare(a.doc.id);
+    });
+
+    const capped =
+      quota.maxWatchlists === null ? sorted : sorted.slice(0, Math.max(0, quota.maxWatchlists));
+    summary.skippedWatchlists += sorted.length - capped.length;
+
+    for (const candidate of capped) {
+      if (candidate.config.cadence === 'daily' && !quota.allowsDaily) {
+        summary.skippedWatchlists += 1;
+        continue;
+      }
+      entitledCandidates.push(candidate);
+    }
+  }
+
+  await mapWithConcurrency(entitledCandidates, maxConcurrent, async ({ doc, config, aoi }) => {
     summary.evaluatedWatchlists += 1;
 
     const existingHashes = await adapter.getExistingChangeHashes(doc.id);
     const seenHashes = new Set<string>(existingHashes);
     const newMatchLogs: Array<Record<string, unknown>> = [];
 
-    let cachedOwnerTenantId: string | null | undefined;
-    const resolveOwnerTenantId = async (): Promise<string | null> => {
-      if (cachedOwnerTenantId !== undefined) return cachedOwnerTenantId;
-      const userSnap = await adapter.getUserDoc(config.ownerUid);
-      if (!userSnap || !userSnap.exists) {
-        cachedOwnerTenantId = null;
-        return null;
-      }
-      const rawTenant = userSnap.data()?.tenantId;
-      cachedOwnerTenantId =
-        typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
-      return cachedOwnerTenantId;
-    };
+    const resolveOwnerTenantId = () => resolveOwnerTenantIdCached(config.ownerUid);
 
     for (const register of config.registers) {
       const snapshotId = buildSnapshotId(doc.id, register);
@@ -966,7 +1096,7 @@ export async function runScheduledSpatialMonitoring(
           const result = await pollErfValuations(aoi, config.ownerUid, adapter);
           currentRecords = result.records;
           ownerTenantId = result.ownerTenantId;
-          cachedOwnerTenantId = ownerTenantId;
+          ownerTenantCache.set(config.ownerUid, ownerTenantId);
         }
 
         const diffs = computeRegisterDiff(

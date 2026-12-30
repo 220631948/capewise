@@ -677,6 +677,7 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
+import { createStreetAlertsRouter } from './src/server/routes/streetAlertsRoutes.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
@@ -5634,6 +5635,7 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
+  app.use(createStreetAlertsRouter());
   const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));

@@ -152,6 +152,37 @@ describe('PricingSection', () => {
         assert.ok(enterpriseCard?.textContent?.includes('R1,990'), 'Enterprise card must display R1,990');
         assert.ok(enterpriseCard?.textContent?.includes('/mo'), 'Enterprise card must display /mo');
 
+        // Verify watchlist quotas & automated CoCT alert merchandising
+        assert.strictEqual(plans[0].maxWatchlists, 1);
+        assert.strictEqual(plans[0].monitorCadence, 'weekly_preview');
+        assert.strictEqual(plans[1].maxWatchlists, 10);
+        assert.strictEqual(plans[1].monitorCadence, 'daily');
+        assert.strictEqual(plans[2].maxWatchlists, 50);
+        assert.strictEqual(plans[2].monitorCadence, 'daily');
+        assert.strictEqual(plans[3].maxWatchlists, null);
+        assert.strictEqual(plans[3].monitorCadence, 'daily');
+
+        assert.ok(
+          freeCard?.textContent?.includes('1 spatial watchlist'),
+          'Pilot (Free) card must highlight 1 spatial watchlist preview limit'
+        );
+        assert.ok(
+          proCard?.textContent?.includes('daily CoCT building-plan, HPOZ & zoning alerts'),
+          'Pro card must highlight daily CoCT building-plan, HPOZ & zoning alerts'
+        );
+        assert.ok(
+          teamCard?.textContent?.includes('50 watchlists with daily CoCT building-plan, HPOZ & zoning alerts'),
+          'Team card must highlight 50 watchlists with daily CoCT alerts'
+        );
+        assert.ok(
+          enterpriseCard?.textContent?.includes('Unlimited watchlists with daily CoCT building-plan, HPOZ & zoning alerts'),
+          'Enterprise card must highlight unlimited watchlists with daily CoCT alerts'
+        );
+
+        // Public /street-alerts preview link is surfaced from PricingSection
+        const streetAlertsLink = container.querySelector('a[href="/street-alerts"]');
+        assert.ok(streetAlertsLink, 'PricingSection must link to /street-alerts for anonymous visitors');
+
         // All 4 subscription CTA links route logged-out visitors to /sign-up
         const planLinks = Array.from(
           container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')

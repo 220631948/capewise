@@ -78,6 +78,7 @@ const CAMPS_BAY_RADIUS_AOI: SpatialAoi = {
 function createInMemoryAdapter(options: {
   watchlists: Array<{ id: string; data: Record<string, unknown> }>;
   users: Record<string, { tenantId?: string }>;
+  subscriptions?: Record<string, Record<string, unknown> | null>;
   erfs?: Array<{ id: string; data: Record<string, unknown> }>;
   snapshots?: Record<string, MonitorSnapshotDoc>;
   existingMatchLogs?: Array<Record<string, unknown>>;
@@ -98,6 +99,20 @@ function createInMemoryAdapter(options: {
       return {
         exists: Boolean(user),
         data: () => user,
+      };
+    },
+    getSubscriptionDoc: async (tenantId: string) => {
+      if (options.subscriptions && Object.prototype.hasOwnProperty.call(options.subscriptions, tenantId)) {
+        const sub = options.subscriptions[tenantId];
+        return {
+          exists: Boolean(sub),
+          data: () => sub ?? undefined,
+        };
+      }
+      // Default existing polling-mechanics fixtures to active Pro tier unless explicitly specified
+      return {
+        exists: true,
+        data: () => ({ planId: 'pro', status: 'active' }),
       };
     },
     getSnapshot: async (snapshotId: string) => snapshots.get(snapshotId) ?? null,
@@ -601,4 +616,86 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('tier gating skips daily polling and excess watchlists for Free workspaces while allowing paid tiers', async () => {
+  let fetchCalls = 0;
+  const fetchImpl = (async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ features: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  const { adapter } = createInMemoryAdapter({
+    watchlists: [
+      // Free user with 2 weekly watchlists -> only newest (wl-free-2) should be evaluated
+      {
+        id: 'wl-free-1',
+        data: {
+          ownerUid: 'free-owner',
+          alertsEnabled: true,
+          monitoringCadence: 'weekly',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-11-01T00:00:00.000Z',
+        },
+      },
+      {
+        id: 'wl-free-2',
+        data: {
+          ownerUid: 'free-owner',
+          alertsEnabled: true,
+          monitoringCadence: 'weekly',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-15T00:00:00.000Z',
+        },
+      },
+      // Free user requesting daily -> must be skipped completely
+      {
+        id: 'wl-free-daily',
+        data: {
+          ownerUid: 'free-daily-owner',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-20T00:00:00.000Z',
+        },
+      },
+      // Paid Pro user with daily cadence -> must be evaluated
+      {
+        id: 'wl-pro-daily',
+        data: {
+          ownerUid: 'pro-owner',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-20T00:00:00.000Z',
+        },
+      },
+    ],
+    users: {
+      'free-owner': { tenantId: 'tenant-free-1' },
+      'free-daily-owner': { tenantId: 'tenant-free-2' },
+      'pro-owner': { tenantId: 'tenant-pro-1' },
+    },
+    subscriptions: {
+      'tenant-free-1': { planId: 'free', status: 'active' },
+      'tenant-free-2': null,
+      'tenant-pro-1': { planId: 'pro', status: 'active' },
+    },
+  });
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2026-12-29T12:00:00.000Z'),
+  });
+
+  // Evaluated: wl-free-2 (newest free weekly) + wl-pro-daily (paid daily) = 2
+  // Skipped: wl-free-1 (excess free watchlist) + wl-free-daily (free daily disallowed) = 2
+  assert.equal(summary.evaluatedWatchlists, 2);
+  assert.equal(summary.skippedWatchlists, 2);
+  assert.equal(fetchCalls, 2);
 });

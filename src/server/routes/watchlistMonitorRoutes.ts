@@ -53,6 +53,7 @@ import type { AuthedRequest } from '../authGuard.ts';
 import {
   WatchlistMonitorForbiddenError,
   WatchlistMonitorNotFoundError,
+  WatchlistMonitorPlanUpgradeError,
   WatchlistMonitorValidationError,
   runBatchWatchlistMonitor,
   runUserWatchlistMonitor,
@@ -128,9 +129,11 @@ export async function handleWatchlistMonitorRun(
     const summary = await runUserWatchlistMonitor(
       {
         ownerUid: uid,
+        isSuperAdmin: Boolean(authedReq.auth?.identity?.isSuperAdmin),
         watchlistId,
         bbox: body.bbox,
         externalRegisters: body.externalRegisters,
+        cadence: body.cadence ?? body.monitoringCadence,
       },
       {
         store,
@@ -143,6 +146,16 @@ export async function handleWatchlistMonitorRun(
   } catch (error) {
     if (error instanceof WatchlistMonitorValidationError) {
       return res.status(400).json({ code: error.code, error: error.message });
+    }
+    if (error instanceof WatchlistMonitorPlanUpgradeError) {
+      return res.status(403).json({
+        code: error.code,
+        error: error.message,
+        planId: error.planId,
+        maxWatchlists: error.maxWatchlists,
+        monitorCadence: error.monitorCadence,
+        upgradePath: error.upgradePath,
+      });
     }
     if (error instanceof WatchlistMonitorForbiddenError) {
       return res.status(403).json({ code: error.code, error: error.message });
