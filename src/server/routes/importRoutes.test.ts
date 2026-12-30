@@ -312,6 +312,8 @@ function makeFakeFirestore() {
   const writtenFeatures: Array<{ layerId: string; id: string; data: unknown }> = [];
   const writtenJobs: Record<string, Record<string, unknown>> = {};
   const writtenJobChunks: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
+  const stagedUploads: Record<string, Record<string, unknown>> = {};
+  const stagedUploadChunks: Record<string, Record<string, Record<string, unknown>>> = {};
 
   function buildQuery(
     colName: string,
@@ -327,7 +329,12 @@ function makeFakeFirestore() {
         buildQuery(colName, filters, field, dir, limitVal),
       limit: (n: number) => buildQuery(colName, filters, orderField, orderDir, n),
       get: async () => {
-        const store = colName === 'import_jobs' ? writtenJobs : {};
+        const store =
+          colName === 'import_jobs'
+            ? writtenJobs
+            : colName === 'gis_staged_uploads'
+              ? stagedUploads
+              : {};
         let entries = Object.entries(store).filter(([, data]) =>
           filters.every((f) => data[f.field] === f.value),
         );
@@ -359,38 +366,93 @@ function makeFakeFirestore() {
         set: async (data: Record<string, unknown>) => {
           if (colName === 'imported_geojson') writtenLayers[docId] = data;
           if (colName === 'import_jobs') writtenJobs[docId] = data;
+          if (colName === 'gis_staged_uploads') stagedUploads[docId] = data;
         },
         get: async () => {
           if (colName === 'import_jobs' && writtenJobs[docId]) {
             return { id: docId, exists: true, data: () => writtenJobs[docId] };
           }
+          if (colName === 'gis_staged_uploads' && stagedUploads[docId]) {
+            return { id: docId, exists: true, data: () => stagedUploads[docId] };
+          }
+          if (colName === 'imported_geojson' && writtenLayers[docId]) {
+            return { id: docId, exists: true, data: () => writtenLayers[docId] };
+          }
           return { id: docId, exists: false, data: () => undefined };
         },
+        delete: async () => {
+          if (colName === 'gis_staged_uploads') {
+            delete stagedUploads[docId];
+          }
+          if (colName === 'import_jobs') {
+            delete writtenJobs[docId];
+          }
+        },
         collection: (subName: string) => ({
-          doc: (subId: string) => ({ __colName: colName, __layerId: docId, __subName: subName, __subId: subId }),
+          doc: (subId: string) => ({
+            __colName: colName,
+            __layerId: docId,
+            __subName: subName,
+            __subId: subId,
+            delete: async () => {
+              if (colName === 'gis_staged_uploads' && subName === 'chunks' && stagedUploadChunks[docId]) {
+                delete stagedUploadChunks[docId][subId];
+              }
+            },
+          }),
           get: async () => {
-            const chunks = colName === 'import_jobs' && subName === 'rows' ? (writtenJobChunks[docId] ?? []) : [];
-            return {
-              docs: chunks.map((c) => ({ id: c.id, exists: true, data: () => c.data })),
-            };
+            if (colName === 'import_jobs' && subName === 'rows') {
+              const chunks = writtenJobChunks[docId] ?? [];
+              return {
+                docs: chunks.map((c) => ({ id: c.id, exists: true, data: () => c.data })),
+              };
+            }
+            if (colName === 'gis_staged_uploads' && subName === 'chunks') {
+              const chunkMap = stagedUploadChunks[docId] ?? {};
+              return {
+                docs: Object.entries(chunkMap).map(([id, data]) => ({
+                  id,
+                  exists: true,
+                  data: () => data,
+                })),
+              };
+            }
+            return { docs: [] };
           },
         }),
       }),
     }),
     batch: () => {
-      const ops: Array<{ ref: { __colName: string; __layerId: string; __subName: string; __subId: string }; data: Record<string, unknown> }> = [];
+      const setOps: Array<{ ref: { __colName: string; __layerId: string; __subName: string; __subId: string }; data: Record<string, unknown> }> = [];
+      const deleteOps: Array<{ __colName: string; __layerId: string; __subName: string; __subId: string }> = [];
       return {
         set: (ref: { __colName: string; __layerId: string; __subName: string; __subId: string }, data: Record<string, unknown>) => {
-          ops.push({ ref, data });
+          setOps.push({ ref, data });
+        },
+        delete: (ref: { __colName: string; __layerId: string; __subName: string; __subId: string }) => {
+          deleteOps.push(ref);
         },
         commit: async () => {
-          for (const op of ops) {
+          for (const op of setOps) {
             if (op.ref.__colName === 'imported_geojson') {
               writtenFeatures.push({ layerId: op.ref.__layerId, id: op.ref.__subId, data: op.data });
             } else if (op.ref.__colName === 'import_jobs' && op.ref.__subName === 'rows') {
               const list = writtenJobChunks[op.ref.__layerId] ?? [];
-              list.push({ id: op.ref.__subId, data: op.data });
+              const existingIdx = list.findIndex((c) => c.id === op.ref.__subId);
+              if (existingIdx >= 0) {
+                list[existingIdx] = { id: op.ref.__subId, data: op.data };
+              } else {
+                list.push({ id: op.ref.__subId, data: op.data });
+              }
               writtenJobChunks[op.ref.__layerId] = list;
+            } else if (op.ref.__colName === 'gis_staged_uploads' && op.ref.__subName === 'chunks') {
+              stagedUploadChunks[op.ref.__layerId] = stagedUploadChunks[op.ref.__layerId] ?? {};
+              stagedUploadChunks[op.ref.__layerId][op.ref.__subId] = op.data;
+            }
+          }
+          for (const ref of deleteOps) {
+            if (ref.__colName === 'gis_staged_uploads' && ref.__subName === 'chunks' && stagedUploadChunks[ref.__layerId]) {
+              delete stagedUploadChunks[ref.__layerId][ref.__subId];
             }
           }
         },
@@ -398,7 +460,7 @@ function makeFakeFirestore() {
     },
   };
 
-  return { db, writtenLayers, writtenFeatures, writtenJobs, writtenJobChunks };
+  return { db, writtenLayers, writtenFeatures, writtenJobs, writtenJobChunks, stagedUploads, stagedUploadChunks };
 }
 
 test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng with live CoCT stub and persists to tenant layer', async () => {
@@ -769,6 +831,10 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
   const layerBatchSizes: number[] = [];
   let layerParentDoc: Record<string, any> | null = null;
   const jobChunkDocs: Array<{ docId: string; rowCount: number }> = [];
+  const stagedDocs: Record<string, Record<string, unknown>> = {};
+  const stagedChunks: Record<string, Record<string, Record<string, unknown>>> = {};
+  const jobDocs: Record<string, Record<string, unknown>> = {};
+  const jobRows: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
 
   const mockDb = {
     collection: (name: string) => ({
@@ -776,22 +842,57 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
         set: async (data: Record<string, any>) => {
           if (name === 'imported_geojson') {
             layerParentDoc = data;
+          } else if (name === 'gis_staged_uploads') {
+            stagedDocs[docId] = data;
+          } else if (name === 'import_jobs') {
+            jobDocs[docId] = data;
           }
+        },
+        get: async () => {
+          if (name === 'gis_staged_uploads' && stagedDocs[docId]) {
+            return { id: docId, exists: true, data: () => stagedDocs[docId] };
+          }
+          if (name === 'import_jobs' && jobDocs[docId]) {
+            return { id: docId, exists: true, data: () => jobDocs[docId] };
+          }
+          return { id: docId, exists: false, data: () => undefined };
+        },
+        delete: async () => {
+          if (name === 'gis_staged_uploads') delete stagedDocs[docId];
         },
         collection: (subName: string) => ({
           doc: (subDocId: string) => ({
             __colName: name,
+            __docId: docId,
             __subName: subName,
             __subDocId: subDocId,
           }),
+          get: async () => {
+            if (name === 'gis_staged_uploads' && subName === 'chunks') {
+              const map = stagedChunks[docId] ?? {};
+              return {
+                docs: Object.entries(map).map(([id, data]) => ({ id, exists: true, data: () => data })),
+              };
+            }
+            if (name === 'import_jobs' && subName === 'rows') {
+              return {
+                docs: (jobRows[docId] ?? []).map((c) => ({ id: c.id, exists: true, data: () => c.data })),
+              };
+            }
+            return { docs: [] };
+          },
         }),
       }),
     }),
     batch: () => {
-      const ops: Array<{ colName: string; subName: string; subDocId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; docId: string; subName: string; subDocId: string; data: Record<string, any> }> = [];
+      const deletes: Array<{ colName: string; docId: string; subName: string; subDocId: string }> = [];
       return {
-        set: (ref: { __colName: string; __subName: string; __subDocId: string }, data: Record<string, any>) => {
-          ops.push({ colName: ref.__colName, subName: ref.__subName, subDocId: ref.__subDocId, data });
+        set: (ref: { __colName: string; __docId: string; __subName: string; __subDocId: string }, data: Record<string, any>) => {
+          ops.push({ colName: ref.__colName, docId: ref.__docId, subName: ref.__subName, subDocId: ref.__subDocId, data });
+        },
+        delete: (ref: { __colName: string; __docId: string; __subName: string; __subDocId: string }) => {
+          deletes.push({ colName: ref.__colName, docId: ref.__docId, subName: ref.__subName, subDocId: ref.__subDocId });
         },
         commit: async () => {
           const geoOps = ops.filter((o) => o.colName === 'imported_geojson');
@@ -801,6 +902,18 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
           const jobOps = ops.filter((o) => o.colName === 'import_jobs' && o.subName === 'rows');
           for (const op of jobOps) {
             jobChunkDocs.push({ docId: op.subDocId, rowCount: Number(op.data.rowCount ?? 0) });
+            jobRows[op.docId] = jobRows[op.docId] ?? [];
+            jobRows[op.docId].push({ id: op.subDocId, data: op.data });
+          }
+          const stagedOps = ops.filter((o) => o.colName === 'gis_staged_uploads' && o.subName === 'chunks');
+          for (const op of stagedOps) {
+            stagedChunks[op.docId] = stagedChunks[op.docId] ?? {};
+            stagedChunks[op.docId][op.subDocId] = op.data;
+          }
+          for (const del of deletes) {
+            if (del.colName === 'gis_staged_uploads' && del.subName === 'chunks' && stagedChunks[del.docId]) {
+              delete stagedChunks[del.docId][del.subDocId];
+            }
           }
         },
       };
@@ -1097,6 +1210,264 @@ test('CSV and GIS persistence handlers call invalidateLayerTileCache for the wri
         eventLog.indexOf(`set:imported_geojson/${gisBody.layerId}`),
       'GIS cache invalidation must occur after parent layer doc persistence',
     );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('Firestore GIS staging & job status survive across fresh router instances with tenant isolation and TTL expiration', async () => {
+  const fakeFs = makeFakeFirestore();
+
+  const mountRouterInstance = async (overrides?: { stagedUploadTtlMs?: number; jobTtlMs?: number }) => {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-cloudrun';
+      const uid = (r.headers['x-test-uid'] as string) || 'user-cloudrun';
+      (r as unknown as { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+        identity: { uid, tenantId: tenant },
+      };
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => fakeFs.db as unknown as import('firebase-admin/firestore').Firestore,
+        getAdminApp: stubDeps.getAdminApp,
+        stagedUploadTtlMs: overrides?.stagedUploadTtlMs,
+        jobTtlMs: overrides?.jobTtlMs,
+        enrichmentDeps: {
+          queryParcelsByPoint: async (lng, lat) => [
+            {
+              type: 'Feature',
+              properties: { PRTY_NMBR: '5001', OFC_SBRB_NAME: 'CLAREMONT' },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[lng, lat], [lng + 0.0005, lat], [lng + 0.0005, lat + 0.0005], [lng, lat + 0.0005], [lng, lat]]],
+              },
+            },
+          ],
+          queryZoningByPoint: async () => ({
+            type: 'Feature',
+            properties: { INT_ZONE_CODE: 'SR1', INT_ZONE_DESC: 'Single Residential 1' },
+            geometry: null as unknown as GeoJSON.Geometry,
+          }),
+        },
+      }),
+    );
+
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${port}` };
+  };
+
+  // Instance 1: stage a 150-feature GeoJSON upload (forces multiple chunks in gis_staged_uploads/{uploadId}/chunks)
+  const instance1 = await mountRouterInstance();
+  let uploadId = '';
+  try {
+    const features = Array.from({ length: 150 }, (_, i) => ({
+      type: 'Feature',
+      properties: { label: `Parcel ${i + 1}` },
+      geometry: { type: 'Point', coordinates: [18.42 + i * 0.0001, -33.92] },
+    }));
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/geo+json' }),
+      'multi_instance.geojson',
+    );
+    const previewRes = await fetch(`${instance1.url}/api/import/gis/preview`, { method: 'POST', body: form });
+    assert.strictEqual(previewRes.status, 200);
+    const previewBody = (await previewRes.json()) as { uploadId: string };
+    uploadId = previewBody.uploadId;
+    assert.ok(fakeFs.stagedUploads[uploadId], 'staged upload parent doc must be written to Firestore');
+    assert.ok(
+      Object.keys(fakeFs.stagedUploadChunks[uploadId] ?? {}).length >= 2,
+      '150 staged features must be chunked across >= 2 Firestore chunk docs',
+    );
+  } finally {
+    await new Promise<void>((resolve) => instance1.srv.close(() => resolve()));
+  }
+
+  // Instance 2 (fresh router): cross-tenant confirm must fail 404 without deleting; owning tenant confirm succeeds
+  const instance2 = await mountRouterInstance();
+  let jobId = '';
+  try {
+    const crossTenantConfirm = await fetch(`${instance2.url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-tenant': 'tenant-intruder',
+        'x-test-uid': 'user-intruder',
+      },
+      body: JSON.stringify({ uploadId, async: false }),
+    });
+    assert.strictEqual(crossTenantConfirm.status, 404, 'other tenant must not consume staged upload');
+    assert.ok(fakeFs.stagedUploads[uploadId], 'failed cross-tenant lookup must not delete staged upload');
+
+    const confirmRes = await fetch(`${instance2.url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId, async: false }),
+    });
+    assert.strictEqual(confirmRes.status, 200);
+    const job = (await confirmRes.json()) as { jobId: string; status: string; matchedCount: number };
+    jobId = job.jobId;
+    assert.strictEqual(job.status, 'completed');
+    assert.strictEqual(job.matchedCount, 150);
+    assert.strictEqual(fakeFs.stagedUploads[uploadId], undefined, 'consumed staged upload must be deleted from Firestore');
+    assert.strictEqual(
+      Object.keys(fakeFs.stagedUploadChunks[uploadId] ?? {}).length,
+      0,
+      'consumed staged upload chunks must be deleted from Firestore',
+    );
+  } finally {
+    await new Promise<void>((resolve) => instance2.srv.close(() => resolve()));
+  }
+
+  // Instance 3 (another fresh router): job status polling succeeds for owning tenant and 404s for another tenant
+  const instance3 = await mountRouterInstance({ stagedUploadTtlMs: 1, jobTtlMs: 30_000 });
+  try {
+    const statusRes = await fetch(`${instance3.url}/api/import/${jobId}/status`);
+    assert.strictEqual(statusRes.status, 200);
+    const statusBody = (await statusRes.json()) as { jobId: string; status: string; enrichedRows: unknown[] };
+    assert.strictEqual(statusBody.jobId, jobId);
+    assert.strictEqual(statusBody.status, 'completed');
+    assert.strictEqual(statusBody.enrichedRows.length, 150);
+
+    const otherTenantStatus = await fetch(`${instance3.url}/api/import/${jobId}/status`, {
+      headers: { 'x-test-tenant': 'tenant-intruder', 'x-test-uid': 'user-intruder' },
+    });
+    assert.strictEqual(otherTenantStatus.status, 404);
+
+    // TTL expiration on staged uploads: 1ms TTL expires before confirm
+    const ttlForm = new FormData();
+    ttlForm.append(
+      'file',
+      new Blob(
+        [
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', properties: { name: 'TTL Site' }, geometry: { type: 'Point', coordinates: [18.42, -33.92] } }],
+          }),
+        ],
+        { type: 'application/geo+json' },
+      ),
+      'ttl_site.geojson',
+    );
+    const ttlPreviewRes = await fetch(`${instance3.url}/api/import/gis/preview`, { method: 'POST', body: ttlForm });
+    assert.strictEqual(ttlPreviewRes.status, 200);
+    const ttlPreview = (await ttlPreviewRes.json()) as { uploadId: string };
+    await new Promise((r) => setTimeout(r, 15));
+
+    const expiredConfirm = await fetch(`${instance3.url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: ttlPreview.uploadId, async: false }),
+    });
+    assert.strictEqual(expiredConfirm.status, 404, 'expired staged upload must return 404 UPLOAD_NOT_FOUND');
+  } finally {
+    await new Promise<void>((resolve) => instance3.srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp updates one single linked overlay-* layer', async () => {
+  const fakeFs = makeFakeFirestore();
+
+  const buildRouter = () => {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      (r as unknown as { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+        identity: { uid: 'user-norm', tenantId: 'tenant-norm' },
+      };
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => fakeFs.db as unknown as import('firebase-admin/firestore').Firestore,
+        // Intentionally return null from getAdminApp() and provide deps.adminApp to verify fallback check
+        getAdminApp: () => null,
+        adminApp: { name: 'fallback-admin-app', options: {} } as unknown as import('firebase-admin/app').App,
+        enrichmentDeps: {
+          queryParcelsByPoint: async (lng, lat) => [
+            {
+              type: 'Feature',
+              properties: { PRTY_NMBR: '7777', OFC_SBRB_NAME: 'OBSERVATORY' },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[lng, lat], [lng + 0.0005, lat], [lng + 0.0005, lat + 0.0005], [lng, lat + 0.0005], [lng, lat]]],
+              },
+            },
+          ],
+          queryZoningByPoint: async () => ({
+            type: 'Feature',
+            properties: { INT_ZONE_CODE: 'MU2', INT_ZONE_DESC: 'Mixed Use 2' },
+            geometry: null as unknown as GeoJSON.Geometry,
+          }),
+        },
+      }),
+    );
+    return app;
+  };
+
+  const http = await import('node:http');
+  const srv = http.createServer(buildRouter());
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${port}`;
+
+  try {
+    const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Obs Site</name><Point><coordinates>18.47,-33.94,0</coordinates></Point></Placemark></Document></kml>`;
+    const form = new FormData();
+    form.append('file', new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), 'obs.kml');
+    form.append('layerName', 'Observatory Overlay');
+    form.append('enrichWithCoct', 'true');
+
+    const res = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
+    assert.strictEqual(res.status, 201);
+    const body = (await res.json()) as { layerId: string; jobId: string };
+    assert.ok(typeof body.layerId === 'string' && body.layerId.startsWith('overlay-'));
+    assert.ok(typeof body.jobId === 'string' && body.jobId.startsWith('import-'));
+
+    // Poll job status on a brand-new router instance until background enrichment finishes
+    const srv2 = http.createServer(buildRouter());
+    srv2.listen(0);
+    await new Promise<void>((resolve) => srv2.once('listening', resolve));
+    const { port: port2 } = srv2.address() as { port: number };
+    const url2 = `http://127.0.0.1:${port2}`;
+
+    try {
+      let finalStatus: { status?: string; resultLayerId?: string; warning?: string } | null = null;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const pollRes = await fetch(`${url2}/api/import/${body.jobId}/status`);
+        assert.strictEqual(pollRes.status, 200);
+        finalStatus = (await pollRes.json()) as { status?: string; resultLayerId?: string; warning?: string };
+        if (finalStatus.status === 'completed' || finalStatus.status === 'failed') break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      assert.strictEqual(finalStatus?.status, 'completed');
+      assert.strictEqual(finalStatus?.resultLayerId, body.layerId, 'enrichment job must link to the existing overlay-* layer');
+      assert.strictEqual(finalStatus?.warning, undefined, 'deps.adminApp must satisfy persistence check without warning');
+
+      const layerIds = Object.keys(fakeFs.writtenLayers);
+      assert.deepEqual(
+        layerIds,
+        [body.layerId],
+        'only one single overlay-* layer must exist (no separate unlinked import-layer-* document)',
+      );
+      const layerDoc = fakeFs.writtenLayers[body.layerId] as Record<string, unknown>;
+      assert.strictEqual(layerDoc.jobId, body.jobId);
+      assert.strictEqual(layerDoc.enrichmentStatus, 'completed');
+      assert.strictEqual(layerDoc.featuresVersion, 2);
+      assert.strictEqual(layerDoc.title, 'Observatory Overlay');
+    } finally {
+      await new Promise<void>((resolve) => srv2.close(() => resolve()));
+    }
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
