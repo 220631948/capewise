@@ -35,6 +35,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to replace free-form req.body.query execution in server.ts
  *     with allowlisted parameterized templates and maximumBytesBilled enforcement.
+ *   - 2026-12-29: Delegated BigQuery OSM templates to
+ *     src/server/connectors/bigqueryOsmConnector.ts and returned HTTP 502/503
+ *     on live query/init failures instead of silent HTTP 200 simulated fallback rows.
  *
  * AI AGENT NOTES:
  *   - Never accept raw SQL strings from the client on this endpoint.

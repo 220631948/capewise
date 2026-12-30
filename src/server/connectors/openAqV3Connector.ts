@@ -90,7 +90,7 @@ export const OpenAqV3SensorSchema = z.object({
 
 export const OpenAqV3LocationSchema = z.object({
   id: z.union([z.number().int(), z.string().min(1)]),
-  name: z.string().min(1),
+  name: z.string().min(1).nullable().optional(),
   coordinates: OpenAqV3CoordinatesSchema,
   datetimeLast: OpenAqV3DateTimeSchema.optional().nullable(),
   sensors: z.array(OpenAqV3SensorSchema).default([]),
@@ -103,7 +103,7 @@ export const OpenAqV3LocationsResponseSchema = z.object({
 
 export const OpenAqV3LatestResultItemSchema = z.object({
   datetime: OpenAqV3DateTimeSchema,
-  value: z.number().finite(),
+  value: z.number().finite().nullable().optional(),
   sensorsId: z.union([z.number().int(), z.string().min(1)]),
   locationsId: z.union([z.number().int(), z.string().min(1)]).optional(),
   coordinates: OpenAqV3CoordinatesSchema.optional().nullable(),
@@ -234,7 +234,7 @@ export function decodeOpenAqV3MeasuredStation(
 
   return {
     stationId: location.id,
-    stationName: location.name,
+    stationName: location.name ?? `OpenAQ Station ${location.id}`,
     distanceKm: Number(distanceKm.toFixed(2)),
     coordinates: [location.coordinates.longitude, location.coordinates.latitude],
     measuredAt: new Date(resolvedMs).toISOString(),

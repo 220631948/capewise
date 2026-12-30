@@ -189,6 +189,7 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<
     sql: [
       'SELECT',
       `  ${COL_OSM_ID},`,
+      `  ${COL_FEATURE_TYPE},`,
       `  ${osmTagValueExpr('name')} AS name,`,
       `  ${osmTagValueExpr('amenity')} AS amenity,`,
       `  ST_ASTEXT(${COL_GEOMETRY}) AS geom`,
@@ -206,6 +207,7 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<
     sql: [
       'SELECT',
       `  ${COL_OSM_ID},`,
+      `  ${COL_FEATURE_TYPE},`,
       `  ${osmTagValueExpr('name')} AS name,`,
       `  ${osmTagValueExpr('building')} AS building,`,
       `  ST_AREA(${COL_GEOMETRY}) AS area_sqm,`,
@@ -225,6 +227,7 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<
     sql: [
       'SELECT',
       `  ${COL_OSM_ID},`,
+      `  ${COL_FEATURE_TYPE},`,
       `  ${osmTagValueExpr('name')} AS name,`,
       `  ${osmTagValueExpr('highway')} AS highway,`,
       `  ST_ASTEXT(${COL_GEOMETRY}) AS geom`,
@@ -242,6 +245,7 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<
     sql: [
       'SELECT',
       `  ${COL_OSM_ID},`,
+      `  ${COL_FEATURE_TYPE},`,
       `  ${osmTagValueExpr('name')} AS name,`,
       `  ${osmTagValueExpr('building')} AS building,`,
       `  ${osmTagValueExpr('shop')} AS shop,`,
@@ -295,7 +299,9 @@ export function buildAreaSummaryOsmQuery(
   const query = [
     'SELECT',
     '  COUNT(*) AS feature_count,',
-    `  STRING_AGG(DISTINCT ${COL_FEATURE_TYPE}, ', ' LIMIT 5) AS types`,
+    `  STRING_AGG(DISTINCT ${COL_FEATURE_TYPE}, ', ' LIMIT 5) AS types,`,
+    `  COUNTIF(${osmHasTagExpr('amenity')}) AS amenity_count,`,
+    `  COUNTIF(${osmHasTagExpr('building')}) AS building_count`,
     FROM_PLANET_FEATURES,
     `WHERE ST_INTERSECTS(`,
     `  ${COL_GEOMETRY},`,

@@ -273,6 +273,28 @@ test('simulator fallback keys off validated templateId and still rejects raw SQL
   assert.equal(capturedJobs.length, 0);
 });
 
+test('all planet_features SQL templates extract OSM tags via UNNEST(all_tags) and avoid nonexistent top-level columns', () => {
+  const templateIds = Object.keys(BIGQUERY_ANALYTICS_TEMPLATES) as BigQueryTemplateId[];
+
+  for (const templateId of templateIds) {
+    const sql = BIGQUERY_ANALYTICS_TEMPLATES[templateId].sql;
+    assert.match(sql, /FROM `bigquery-public-data\.geo_openstreetmap\.planet_features`/);
+    assert.match(sql, /\bfeature_type\b/, `${templateId} should select feature_type`);
+    assert.match(sql, /UNNEST\(all_tags\)/, `${templateId} must extract OSM tags via UNNEST(all_tags)`);
+    assert.match(sql, /EXISTS\(\s*SELECT 1 FROM UNNEST\(all_tags\)/, `${templateId} must filter tags via EXISTS(UNNEST(all_tags))`);
+    assert.doesNotMatch(
+      sql,
+      /WHERE\s+(amenity|building|highway|shop)\b/i,
+      `${templateId} must not filter on nonexistent top-level OSM tag columns`,
+    );
+    assert.doesNotMatch(
+      sql,
+      /^\s*(name|amenity|building|highway|shop),$/m,
+      `${templateId} must not select nonexistent top-level OSM tag columns directly`,
+    );
+  }
+});
+
 test('returns HTTP 502 with structured failure diagnostics instead of silent mock rows on live query error', async () => {
   const { baseUrl, capturedJobs } = await startTestServer({
     hasCredentials: true,

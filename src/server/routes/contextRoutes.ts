@@ -38,6 +38,10 @@
  *   Output: provider JSON, GeoJSON FeatureCollection, or a structured 400/500/503.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: createFiresHandler() now returns HTTP 503 with structured
+ *     unavailable provenance when FIRMS_MAP_KEY is unset or NASA FIRMS fails,
+ *     and both createFiresHandler() and createSeismicHandler() attach
+ *     AbortSignal.timeout to upstream fetches.
  *   - Null-Island rejection uses |lon| < 0.001 && |lat| < 0.001, per §3 of the
  *     handbook; the exact error strings are contract-bearing and must not drift.
  *   - air-quality answers 503 with reason 'timeout' for ANY throw, not only
@@ -45,6 +49,13 @@
  *   - OpenAQ failures are swallowed by design: modelled data still answers.
  *   - earth-observation maps Spatial*Failure messages to 400, everything else
  *     to 500, so the provider must keep throwing those literal prefixes.
+ *   - 2026-12-29: Validated OpenAQ v3 /locations and /latest responses with Zod,
+ *     mapped flat sensorsId readings via loc.sensors, switched station distance
+ *     to haversineKilometers, and gated measured badge promotion on at least one
+ *     finite pollutant value.
+ *   - 2026-12-29: Guarded earth-observation GET/POST against null, undefined,
+ *     and UNAVAILABLE / data:null GovernedResponse payloads (returns HTTP 503
+ *     with status: 'unavailable' and omits x-capewise-provenance).
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -56,7 +67,7 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import {
   fetchMeasuredOpenAqStation,
   type MeasuredAirQualityStation,
@@ -195,13 +206,16 @@ export function createFiresHandler(): RequestHandler {
     try {
       const firmsKey = process.env.FIRMS_MAP_KEY;
       if (!firmsKey) {
-        // Return structured keyless monitoring payload (no active fires reported without key)
-        return res.json({
+        return res.status(503).json({
+          status: 'unavailable',
+          reason: 'missing_api_key',
+          error: 'NASA FIRMS live fire feed unavailable: FIRMS_MAP_KEY is not configured',
           type: "FeatureCollection",
           features: [],
           provenance: {
             source: "NASA EOSDIS FIRMS",
-            status: "keyless_baseline_monitoring",
+            status: "unavailable",
+            reason: "missing_api_key",
             note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
           }
         });
@@ -209,9 +223,22 @@ export function createFiresHandler(): RequestHandler {
 
       // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
-        return res.json({ type: "FeatureCollection", features: [] });
+        return res.status(503).json({
+          status: 'unavailable',
+          reason: 'upstream_error',
+          upstreamStatus: response.status,
+          error: `NASA FIRMS upstream returned HTTP ${response.status}`,
+          type: "FeatureCollection",
+          features: [],
+          provenance: {
+            source: "NASA EOSDIS FIRMS",
+            status: "unavailable",
+            reason: "upstream_error",
+            upstreamStatus: response.status
+          }
+        });
       }
 
       const csvText = await response.text();
@@ -254,7 +281,20 @@ export function createFiresHandler(): RequestHandler {
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.json({ type: "FeatureCollection", features });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      const reason = isTimeout ? 'timeout' : 'upstream_error';
+      res.status(503).json({
+        status: 'unavailable',
+        reason,
+        error: safeErrorMessage(err, { status: 503, message: 'NASA FIRMS upstream unavailable' }),
+        type: 'FeatureCollection',
+        features: [],
+        provenance: {
+          source: 'NASA EOSDIS FIRMS',
+          status: 'unavailable',
+          reason
+        }
+      });
     }
   };
 }
@@ -264,7 +304,7 @@ export function createSeismicHandler(): RequestHandler {
   return async (_req, res) => {
     try {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
         return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
       }
@@ -296,6 +336,59 @@ export function createSeismicHandler(): RequestHandler {
   };
 }
 
+const STAC_PROVENANCE_PROVIDER = 'copernicus-sentinel-stac';
+const DEFAULT_EO_UNAVAILABLE_MESSAGE = 'Sentinel-2 Earth Observation data is currently unavailable.';
+
+function resolveUnavailableObservation(
+  observation: unknown,
+): { status: 'unavailable'; provider: typeof STAC_PROVENANCE_PROVIDER; message: string; retrievedAt: string } | null {
+  if (observation === null || observation === undefined) {
+    return {
+      status: 'unavailable',
+      provider: STAC_PROVENANCE_PROVIDER,
+      message: DEFAULT_EO_UNAVAILABLE_MESSAGE,
+      retrievedAt: new Date().toISOString(),
+    };
+  }
+
+  if (typeof observation === 'object') {
+    const record = observation as Record<string, unknown>;
+    if (record.state === 'UNAVAILABLE' || record.data === null) {
+      const message =
+        typeof record.error === 'string' && record.error.trim().length > 0
+          ? record.error
+          : DEFAULT_EO_UNAVAILABLE_MESSAGE;
+      let retrievedAt: string;
+      if (typeof record.retrievedAt === 'number' && Number.isFinite(record.retrievedAt) && record.retrievedAt > 0) {
+        retrievedAt = new Date(record.retrievedAt).toISOString();
+      } else if (typeof record.retrievedAt === 'string' && record.retrievedAt.trim().length > 0) {
+        retrievedAt = record.retrievedAt;
+      } else {
+        retrievedAt = new Date().toISOString();
+      }
+      return {
+        status: 'unavailable',
+        provider: STAC_PROVENANCE_PROVIDER,
+        message,
+        retrievedAt,
+      };
+    }
+  }
+
+  return null;
+}
+
+function sendEarthObservationResponse(res: Response, observation: unknown) {
+  const unavailable = resolveUnavailableObservation(observation);
+  if (unavailable) {
+    return res.status(503).json(unavailable);
+  }
+
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('x-capewise-provenance', STAC_PROVENANCE_PROVIDER);
+  return res.json(observation);
+}
+
 /** GET /api/context/earth-observation?lat=&lon= — Sentinel-2 STAC scene context. */
 export function createEarthObservationGetHandler(deps: ContextRouteDependencies): RequestHandler {
   return async (req, res) => {
@@ -317,9 +410,7 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
 
       const observation = await deps.stacProvider.getParcelObservation(lon, lat);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
+      return sendEarthObservationResponse(res, observation);
     } catch (err: any) {
       console.error('[EO-CONTEXT] Observation error:', err);
       const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
@@ -364,9 +455,7 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
 
       const observation = await deps.stacProvider.getParcelObservation(numLon, numLat);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
+      return sendEarthObservationResponse(res, observation);
     } catch (err: any) {
       console.error('[EO-CONTEXT] POST error:', err);
       const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
