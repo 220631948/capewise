@@ -232,22 +232,38 @@ export interface HousingSuitabilitySpatialContext {
   isMunicipalDisposal?: boolean;
   /** Disposal method from cct-property-disposals (e.g. Auction, Lease, Tender). */
   disposalMethod?: string | null;
+  /** Municipal reserve price in ZAR when published on the disposal record. */
+  reservePriceZar?: number | null;
   /** Geodesic distance in meters to nearest MyCiTi station/stop from cct-myciti-stations. */
   nearestTransitDistanceM?: number | null;
+  /** Alias for geodesic distance in meters to nearest MyCiTi station/stop. */
+  nearestTransitDistanceMeters?: number | null;
   /** Nearest MyCiTi station/stop name when available. */
   nearestTransitStopName?: string | null;
+  /** Alias for nearest MyCiTi station/stop name when available. */
+  nearestTransitStationName?: string | null;
+  /** Count of MyCiTi transit stops within an 800m catchment. */
+  transitStopsWithin800m?: number | null;
   /** Parking management zone classification from cct-parking-zones. */
   parkingZone?: 'Standard' | 'PT1' | 'PT2' | null;
+  /** Matched parking management zone label from cct-parking-zones. */
+  parkingZoneName?: string | null;
   /** Count of civic/social amenities (schools, clinics, libraries) within 1 km. */
   socialAmenitiesWithin1km?: number | null;
+  /** Alias for count of civic/social facilities within 1 km. */
+  socialFacilitiesCountWithin1km?: number | null;
   /** Measured topographical slope gradient in percent. */
   slopePercent?: number | null;
   /** Whether the parcel intersects a 1:100 year floodway or high-risk climate buffer. */
   inFloodZone?: boolean | null;
+  /** Live climate hazard exposure index (0-100, higher = greater risk). */
+  climateHazardRiskScore?: number | null;
   /** Whether the parcel is inside a SARS Section 13quat Urban Development Zone. */
   inUdz?: boolean | null;
   /** Geodesic distance in meters to the nearest UDZ boundary (0 when eligible). */
   udzDistanceM?: number | null;
+  /** Whether the parcel lies within a promulgated CoCT priority urban transformation / UDZ zone. */
+  inPriorityTransformationZone?: boolean | null;
 }
 
 export interface HousingSuitabilityScore {
