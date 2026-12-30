@@ -213,10 +213,10 @@ describe('validateDagPlan', () => {
     assert.strictEqual(result.valid, false);
   });
 
-  it('builds 23 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters and coct_municipal_rates', () => {
+  it('builds 24 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters, coct_municipal_rates, and bylaw_rag_search', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 23);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 23);
+    assert.strictEqual(registry.length, 24);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 24);
     for (const name of ['valuation_estimate', 'site_assembly_evaluate', 'parcel_mcda_compare']) {
       assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
       const tool = registry.find((t) => t.name === name);
