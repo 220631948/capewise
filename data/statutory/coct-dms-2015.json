@@ -24,7 +24,7 @@
       "maxFloorSpaceSqm": null,
       "coveragePct": 75,
       "maxHeightM": 10.0,
-      "streetSetbackM": 3.5,
+      "streetSetbackM": 1.5,
       "commonSetbackM": 0.0,
       "rearSetbackM": 0.0,
       "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >200-350m²)"
@@ -302,7 +302,8 @@
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 39(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 39(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 39(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 39(b)" }
       ],
       "consentUses": [
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
@@ -334,12 +335,14 @@
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 39(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 39(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 39(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 39(b)" }
       ],
       "consentUses": [
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -364,11 +367,13 @@
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 41(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 41(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 41(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 41(b)" }
       ],
       "consentUses": [
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" }
       ],
@@ -394,16 +399,18 @@
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 41(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 41(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 41(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 41(b)" }
       ],
       "consentUses": [
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 2.5,
-      "maxCoveragePct": 40,
+      "maxCoveragePct": 60,
       "maxHeightM": 35.0,
       "streetSetbackM": 4.5,
       "commonSetbackM": 4.5,
@@ -423,9 +430,11 @@
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 41(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 41(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 41(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 41(b)" }
       ],
       "consentUses": [
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" }
@@ -486,6 +495,8 @@
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 56(a)" },
+        { "useName": "Guest house", "sectionReference": "CoCT MPBL Item 56(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 56(a)" }
       ],
       "additionalUses": [
@@ -835,12 +846,14 @@
       ],
       "additionalUses": [
         { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 50(b)" },
-        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 50(b)" }
+        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 50(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 50(b)" }
       ],
       "consentUses": [
         { "useName": "Business premises", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
-        { "useName": "Restaurant", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" }
+        { "useName": "Restaurant", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.0,
@@ -865,12 +878,14 @@
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 55(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 55(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 55(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 55(b)" }
       ],
       "consentUses": [
         { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" },
         { "useName": "Place of assembly", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" },
-        { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" }
+        { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" },
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.0,

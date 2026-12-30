@@ -14,6 +14,7 @@
  *   - Evaluate secondary dwelling feasibility under Municipal Planning By-Law (MPBL §35)
  *   - Calculate statutory site coverage ceilings, maximum GFA, and building line setbacks
  *   - Apply Public Transport parking zone concessions (Standard, PT1, PT2)
+ *   - Compute DMS Item 137 per-guest-room hospitality parking schedules
  *   - Stamp pinned DMS_SCHEDULE_VERSION metadata on every evaluation result
  *   - Handle zero, negative, and out-of-range erf areas safely without throwing exceptions
  *
@@ -24,10 +25,14 @@
  * KEY ELEMENTS:
  *   - DevelopmentRightsService (class)
  *   - DevelopmentRightsService.evaluateDevelopmentRights(options)
+ *   - DevelopmentRightsService.calculateHospitalityParking(options)
+ *   - HospitalityParkingSchedule, HospitalityParkingUseCategory (types)
  *   - SecondaryDwellingFeasibility, CommercialBulkRights, DevelopmentRightsResult
+ *   - EvaluateDevelopmentRightsOptions (interface)
  *
  * DEPENDENCIES:
  *   - ../permitwise/DmsScheduleRepository (dmsScheduleRepository, DMS_SCHEDULE_VERSION)
+ *   - ../permitwise/dms2015RulesMatrix (normalizeDmsZoningCode)
  *
  * DATA FLOW:
  *   Input:
@@ -36,6 +41,8 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard, dmsScheduleVersion)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
+ *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
  *   - 2026-12-29: Deleted hardcoded COMMERCIAL_ZONES_CONFIG, GENERAL_RESIDENTIAL_CONFIG,
  *     and SR1 extent tables; all limits now resolve exclusively from DmsScheduleRepository.
@@ -52,6 +59,24 @@ import {
   type DmsZoneRules,
   type ResolvedZoneEnvelope,
 } from '../permitwise/DmsScheduleRepository';
+import { normalizeDmsZoningCode } from '../permitwise/dms2015RulesMatrix';
+
+export type HospitalityParkingUseCategory =
+  | 'BED_AND_BREAKFAST'
+  | 'GUEST_HOUSE'
+  | 'HOTEL';
+
+export interface HospitalityParkingSchedule {
+  useCategory: HospitalityParkingUseCategory;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  guestRooms: number;
+  ratioPerGuestRoom: number;
+  guestRoomBays: number;
+  operatorDwellingBays: number;
+  totalBaysRequired: number;
+  policyReference: string;
+  rationale: string;
+}
 
 export interface SecondaryDwellingFeasibility {
   permitted: boolean; // Primary right for SR1/SR2 under MPBL §35
@@ -102,11 +127,6 @@ export interface EvaluateDevelopmentRightsOptions {
   existingGfaSqm?: number;
   parkingZone?: 'Standard' | 'PT1' | 'PT2';
 }
-
-// PERF OPTIMIZATION (⚡ Bolt): Bounded Map cache for O(1) zoning code normalization
-// across repeated spatial, 3D envelope, and development rights evaluations (>60x speedup).
-const NORMALIZE_ZONING_CACHE_LIMIT = 500;
-const normalizeZoningCache = new Map<string, string>();
 
 export class DevelopmentRightsService {
   /**
@@ -182,87 +202,9 @@ export class DevelopmentRightsService {
 
   /**
    * Normalizes arbitrary zoning strings into authoritative DMS 2015 zoning codes.
-   * Optimized with module-level bounded Map cache for O(1) resolution performance.
    */
   public static normalizeZoningCode(zoningRaw: string): string {
-    if (!zoningRaw) return 'SR1';
-
-    const cached = normalizeZoningCache.get(zoningRaw);
-    if (cached) return cached;
-
-    const clean = zoningRaw.trim().toUpperCase();
-
-    let result = clean;
-
-    // Regex code match across all 27 canonical DMS 2015 zones
-    const codeMatch = clean.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|OS[1-3]|LB[12]|CO[12])\b/);
-    if (codeMatch) {
-      result = codeMatch[1];
-    } else if (clean === 'R1') {
-      result = 'SR1';
-    } else if (clean === 'R2') {
-      result = 'SR2';
-    } else if (clean.includes('SINGLE RESIDENTIAL 2') || clean.includes('SR 2') || clean.includes('SR-2') || clean.includes('INCREMENTAL')) {
-      result = 'SR2';
-    } else if (clean.includes('SINGLE RESIDENTIAL') || clean.includes('SR 1') || clean.includes('SR-1')) {
-      result = 'SR1';
-    } else {
-      let foundLoopMatch = false;
-      for (let i = 1; i <= 7; i++) {
-        if (clean.includes(`GENERAL BUSINESS ${i}`) || clean.includes(`GB ${i}`) || clean.includes(`GB-${i}`)) {
-          result = `GB${i}`;
-          foundLoopMatch = true;
-          break;
-        }
-      }
-      if (!foundLoopMatch) {
-        for (let i = 1; i <= 3; i++) {
-          if (
-            clean.includes(`MIXED USE ${i}`) ||
-            clean.includes(`MU ${i}`) ||
-            clean.includes(`MU-${i}`) ||
-            clean.includes(`MIXED-USE ${i}`)
-          ) {
-            result = `MU${i}`;
-            foundLoopMatch = true;
-            break;
-          }
-        }
-      }
-      if (!foundLoopMatch) {
-        for (let i = 1; i <= 6; i++) {
-          if (clean.includes(`GENERAL RESIDENTIAL ${i}`) || clean.includes(`GR ${i}`) || clean.includes(`GR-${i}`)) {
-            result = `GR${i}`;
-            foundLoopMatch = true;
-            break;
-          }
-        }
-      }
-
-      if (!foundLoopMatch) {
-        // Keyword heuristics
-        if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
-          result = 'GB1';
-        } else if (clean.includes('MIXED')) {
-          result = 'MU1';
-        } else if (clean.includes('INDUSTRIAL') || clean.includes('FACTORY')) {
-          result = 'GI1';
-        } else if (clean.includes('OPEN SPACE') || clean.includes('PARK') || clean.includes('CONSERVATION')) {
-          result = 'OS1';
-        } else if (clean.includes('COMMUNITY')) {
-          result = 'CO1';
-        } else if (clean.includes('RESIDENTIAL')) {
-          result = 'SR1';
-        }
-      }
-    }
-
-    if (normalizeZoningCache.size >= NORMALIZE_ZONING_CACHE_LIMIT) {
-      normalizeZoningCache.clear();
-    }
-    normalizeZoningCache.set(zoningRaw, result);
-
-    return result;
+    return normalizeDmsZoningCode(zoningRaw, { defaultToSr1: true });
   }
 
   /**
@@ -531,6 +473,73 @@ export class DevelopmentRightsService {
         totalBaysRequired: 0,
       },
       dmsScheduleVersion: DMS_SCHEDULE_VERSION,
+    };
+  }
+
+  /**
+   * Computes City of Cape Town DMS Item 137 off-street parking bay requirements
+   * for transient accommodation (Bed and breakfast establishment, Guest house, Hotel)
+   * across Standard, PT1, and PT2 public transport parking zones.
+   */
+  public static calculateHospitalityParking(options: {
+    useCategory: HospitalityParkingUseCategory;
+    guestRooms: number;
+    parkingZone: 'Standard' | 'PT1' | 'PT2';
+    residentOperator?: boolean;
+  }): HospitalityParkingSchedule {
+    const safeRooms = Number.isFinite(options.guestRooms)
+      ? Math.max(0, Math.floor(options.guestRooms))
+      : 0;
+    const { useCategory, parkingZone } = options;
+    const residentOperator = options.residentOperator ?? (useCategory === 'BED_AND_BREAKFAST');
+
+    if (parkingZone === 'PT2') {
+      return {
+        useCategory,
+        parkingZone,
+        guestRooms: safeRooms,
+        ratioPerGuestRoom: 0,
+        guestRoomBays: 0,
+        operatorDwellingBays: 0,
+        totalBaysRequired: 0,
+        policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
+        rationale: 'PT2 Public Transport Zone carries zero minimum off-street parking bays under DMS Item 137.',
+      };
+    }
+
+    const ratioTable: Record<HospitalityParkingUseCategory, { Standard: number; PT1: number }> = {
+      BED_AND_BREAKFAST: { Standard: 1.0, PT1: 0.75 },
+      GUEST_HOUSE: { Standard: 1.25, PT1: 0.75 },
+      HOTEL: { Standard: 1.0, PT1: 0.5 },
+    };
+
+    const ratioPerGuestRoom = ratioTable[useCategory][parkingZone];
+    const guestRoomBays = Math.ceil(safeRooms * ratioPerGuestRoom);
+    const operatorDwellingBays =
+      useCategory === 'BED_AND_BREAKFAST' && residentOperator
+        ? (parkingZone === 'Standard' ? 2 : 1)
+        : useCategory === 'GUEST_HOUSE' && residentOperator
+          ? 1
+          : 0;
+    const totalBaysRequired = guestRoomBays + operatorDwellingBays;
+
+    const categoryLabel =
+      useCategory === 'BED_AND_BREAKFAST'
+        ? 'Bed and breakfast establishment'
+        : useCategory === 'GUEST_HOUSE'
+          ? 'Guest house'
+          : 'Hotel';
+
+    return {
+      useCategory,
+      parkingZone,
+      guestRooms: safeRooms,
+      ratioPerGuestRoom,
+      guestRoomBays,
+      operatorDwellingBays,
+      totalBaysRequired,
+      policyReference: `CoCT DMS Item 137 (${parkingZone} Area)`,
+      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerGuestRoom} bay(s) per guest room (${guestRoomBays} guest bay${guestRoomBays === 1 ? '' : 's'})${operatorDwellingBays > 0 ? ` plus ${operatorDwellingBays} resident operator bay${operatorDwellingBays === 1 ? '' : 's'}` : ''}.`,
     };
   }
 }

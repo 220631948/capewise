@@ -54,6 +54,7 @@ import {
   dmsScheduleRepository,
   DMS_SCHEDULE_VERSION,
 } from '../permitwise/DmsScheduleRepository';
+import { normalizeDmsZoningCode } from '../permitwise/dms2015RulesMatrix';
 
 export class PlanningScreeningService {
   /**
@@ -66,17 +67,13 @@ export class PlanningScreeningService {
     tenantId = 'capewise-default'
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
-    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').trim().toUpperCase();
-
-    // Resolve against all 27 canonical DMS 2015 zones (exact match, R1/R2 alias, or embedded code)
-    const directRules = dmsScheduleRepository.getZoneRules(rawZoning);
-    const matchedCode =
-      directRules?.code ??
-      dmsScheduleRepository.zoneCodes.find((code) => rawZoning.includes(code)) ??
-      'SR1';
+    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1');
+    const normalizedZoning = normalizeDmsZoningCode(rawZoning, { defaultToSr1: true });
+    const zoneRules =
+      dmsScheduleRepository.getZoneRules(normalizedZoning) ??
+      dmsScheduleRepository.getZoneRules('SR1')!;
 
     const parcelAreaM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || 500);
-    const zoneRules = dmsScheduleRepository.getZoneRules(matchedCode) ?? dmsScheduleRepository.getZoneRules('SR1')!;
     const envelope = dmsScheduleRepository.resolveEnvelope(zoneRules.code, parcelAreaM2)!;
 
     const maxPermissibleFloorAreaM2 = Math.round(envelope.permissibleGfaSqm);
@@ -268,6 +265,7 @@ export class PlanningScreeningService {
       datasetVersions: {
         zoning_scheme: 'CoCT-MPBL-2024.1',
         dms_schedule: DMS_SCHEDULE_VERSION,
+        dms_schedule_version: DMS_SCHEDULE_VERSION,
         cadastre: 'CoCT-Cadastre-2024.3',
         heritage: 'CoCT-HPOZ-2023.4'
       },
