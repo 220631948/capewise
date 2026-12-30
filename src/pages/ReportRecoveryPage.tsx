@@ -8,8 +8,9 @@
  *   download link.
  *
  * RESPONSIBILITIES:
- *   - Pre-fill sealId and display expired-link context from URL query params.
- *   - Submit buyerEmail + sealId to POST /api/commercial/recovery/request.
+ *   - Pre-fill sealId or orderRef/erfNumber and display expired-link context from URL query params.
+ *   - Allow buyers to toggle between recovering with a seal code or with an Erf number / payment reference.
+ *   - Submit buyerEmail + lookup identifier to POST /api/commercial/recovery/request.
  *   - Display a uniform email delivery confirmation without leaking whether
  *     an order exists or exposing download links inline.
  *   - Provide links back to Home, Support, and Public Verification (/verify).
@@ -27,12 +28,14 @@
  *   - lucide-react
  *
  * DATA FLOW:
- *   Input: buyerEmail, sealId / shortCode
+ *   Input: buyerEmail + (sealId / shortCode OR erfNumber / paymentReference)
  *   Output: Uniform confirmation notice for out-of-band email delivery
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Created to mount /support/report-recovery route.
+ *   - 2026-12-28: Added lookup mode toggle for Erf number / payment reference fallback recovery
+ *     and URL query pre-fill for orderRef / paymentReference / erfNumber.
  *   - 2026-12-24: Removed inline download link rendering in favor of out-of-band email delivery.
+ *   - 2026-12-21: Created to mount /support/report-recovery route.
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-*, and focus-ring tokens only.
@@ -54,6 +57,7 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
 type RecoveryStatus = 'idle' | 'submitting' | 'submitted' | 'error';
+type RecoveryLookupMode = 'seal' | 'order';
 
 const DEFAULT_CONFIRMATION_MESSAGE =
   'If a completed purchase matches that email address and seal code, we will send a fresh download link to that email address.';
@@ -67,31 +71,53 @@ export const ReportRecoveryPage: React.FC = () => {
 
   const [searchParams] = useSearchParams();
   const initialSealId = searchParams.get('sealId') || '';
+  const initialOrderRef =
+    searchParams.get('orderRef') || searchParams.get('paymentReference') || '';
+  const initialErfNumber = searchParams.get('erfNumber') || '';
   const expiredReason = searchParams.get('reason') === 'TOKEN_EXPIRED';
 
+  const [lookupMode, setLookupMode] = useState<RecoveryLookupMode>(
+    !initialSealId && (initialOrderRef || initialErfNumber) ? 'order' : 'seal'
+  );
   const [buyerEmail, setBuyerEmail] = useState('');
   const [sealId, setSealId] = useState(initialSealId);
+  const [erfNumber, setErfNumber] = useState(initialErfNumber);
+  const [paymentReference, setPaymentReference] = useState(initialOrderRef);
   const [status, setStatus] = useState<RecoveryStatus>('idle');
   const [message, setMessage] = useState('');
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail.trim());
   const sealValid = sealId.trim().length >= 6;
+  const orderLookupValid =
+    erfNumber.trim().length >= 1 || paymentReference.trim().length >= 4;
+  const identifierValid = lookupMode === 'seal' ? sealValid : orderLookupValid;
 
   const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!emailValid || !sealValid || status === 'submitting') return;
+    if (!emailValid || !identifierValid || status === 'submitting') return;
 
     setStatus('submitting');
     setMessage('');
+
+    const requestBody: Record<string, string> = {
+      buyerEmail: buyerEmail.trim(),
+    };
+    if (lookupMode === 'seal') {
+      requestBody.sealId = sealId.trim();
+    } else {
+      if (erfNumber.trim()) {
+        requestBody.erfNumber = erfNumber.trim();
+      }
+      if (paymentReference.trim()) {
+        requestBody.paymentReference = paymentReference.trim();
+      }
+    }
 
     try {
       const response = await fetch(resolveApiUrl('/api/commercial/recovery/request'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          buyerEmail: buyerEmail.trim(),
-          sealId: sealId.trim(),
-        }),
+        body: JSON.stringify(requestBody),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -145,9 +171,9 @@ export const ReportRecoveryPage: React.FC = () => {
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
             For security, dossier download links expire 24 hours after purchase. Enter the email
-            address used at checkout and your seal ID or short code (for example{' '}
-            <span className="font-mono text-surface-100">CW-A1B2C3D4</span>) to verify your order
-            and generate a fresh download link.
+            address used at checkout along with your seal code (for example{' '}
+            <span className="font-mono text-surface-100">CW-A1B2C3D4</span>) or your Erf number or
+            payment reference to receive a fresh 1-hour download link by email.
           </p>
         </header>
 
@@ -210,27 +236,104 @@ export const ReportRecoveryPage: React.FC = () => {
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="recovery-seal-id"
-              className="block text-xs font-semibold uppercase tracking-wider text-surface-300"
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold uppercase tracking-wider text-surface-300">
+              Lookup Method
+            </span>
+            <div
+              role="group"
+              aria-label="Recovery lookup method"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-2"
             >
-              Seal ID or Short Code
-            </label>
-            <input
-              id="recovery-seal-id"
-              type="text"
-              required
-              value={sealId}
-              onChange={(e) => setSealId(e.target.value)}
-              placeholder="CW-A1B2C3D4 or 64-character SHA-256 seal ID"
-              className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-4 font-mono text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            />
+              <button
+                type="button"
+                aria-pressed={lookupMode === 'seal'}
+                onClick={() => setLookupMode('seal')}
+                className={`min-h-[44px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  lookupMode === 'seal'
+                    ? 'border-primary-500 bg-primary-600/20 text-surface-50'
+                    : 'border-surface-700 bg-surface-950 text-surface-300 hover:bg-surface-800 hover:text-surface-100'
+                }`}
+              >
+                Use Seal Code
+              </button>
+              <button
+                type="button"
+                aria-pressed={lookupMode === 'order'}
+                onClick={() => setLookupMode('order')}
+                className={`min-h-[44px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  lookupMode === 'order'
+                    ? 'border-primary-500 bg-primary-600/20 text-surface-50'
+                    : 'border-surface-700 bg-surface-950 text-surface-300 hover:bg-surface-800 hover:text-surface-100'
+                }`}
+              >
+                Don&apos;t have a seal code? Use Erf or Reference
+              </button>
+            </div>
           </div>
+
+          {lookupMode === 'seal' ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="recovery-seal-id"
+                className="block text-xs font-semibold uppercase tracking-wider text-surface-300"
+              >
+                Seal ID or Short Code
+              </label>
+              <input
+                id="recovery-seal-id"
+                type="text"
+                required
+                value={sealId}
+                onChange={(e) => setSealId(e.target.value)}
+                placeholder="CW-A1B2C3D4 or 64-character SHA-256 seal ID"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-4 font-mono text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs text-surface-300 leading-relaxed">
+                Enter your property Erf number, your PayFast or order payment reference, or both.
+              </p>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="recovery-erf-number"
+                  className="block text-xs font-semibold uppercase tracking-wider text-surface-300"
+                >
+                  Erf Number
+                </label>
+                <input
+                  id="recovery-erf-number"
+                  type="text"
+                  value={erfNumber}
+                  onChange={(e) => setErfNumber(e.target.value)}
+                  placeholder="e.g. 55443"
+                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-4 font-mono text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="recovery-payment-ref"
+                  className="block text-xs font-semibold uppercase tracking-wider text-surface-300"
+                >
+                  Payment or Order Reference
+                </label>
+                <input
+                  id="recovery-payment-ref"
+                  type="text"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                  placeholder="e.g. pf_ord_... or PayFast payment ID"
+                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-4 font-mono text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                />
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
-            disabled={!emailValid || !sealValid || status === 'submitting'}
+            disabled={!emailValid || !identifierValid || status === 'submitting'}
             className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-surface-50 hover:bg-primary-500 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {status === 'submitting' ? (

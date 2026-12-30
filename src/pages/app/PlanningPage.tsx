@@ -107,7 +107,9 @@ import {
   X,
   ShieldAlert,
   Plus,
+  Landmark,
 } from 'lucide-react';
+import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import {
   buildCameraHandoff,
   buildParcelFocusHandoff,
@@ -131,7 +133,8 @@ type StudioTab =
   | 'community'
   | 'screening'
   | 'reports'
-  | 'tax_udz';
+  | 'tax_udz'
+  | 'disposals';
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -698,6 +701,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
+          { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -712,7 +716,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1861,6 +1865,16 @@ export const PlanningPage: React.FC = () => {
                 onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
               />
             </div>
+          </div>
+        )}
+
+        {/* STUDIO 12: MUNICIPAL LAND DISPOSALS SCREENING (MATR) */}
+        {activeTab === 'disposals' && (
+          <div id="studio-panel-disposals" role="tabpanel" aria-labelledby="studio-tab-disposals">
+            <MunicipalDisposalsPanel
+              selectedGeography={selectedGeography}
+              housingWeights={housingWeights}
+            />
           </div>
         )}
       </div>
