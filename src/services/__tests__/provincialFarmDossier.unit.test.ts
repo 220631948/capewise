@@ -361,8 +361,10 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       !unsealedText.includes('VERIFY:'),
       'Unsealed provincial farm PDF must never print a VERIFY URL in the footer',
     );
-    assert.ok(
-      !unsealedText.includes('https://capewise.io/verify/'),
+    const unsealedUrls = (unsealedText.match(/https?:\/\/[^\s|]+/g) ?? []).map((rawUrl) => new URL(rawUrl));
+    assert.equal(
+      unsealedUrls.some((url) => url.hostname === 'capewise.io' && url.pathname.startsWith('/verify/')),
+      false,
       'Unsealed provincial farm PDF must never print an unregistered verification link',
     );
     assert.ok(
