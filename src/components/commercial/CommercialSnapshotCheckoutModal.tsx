@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Delegated /api/commercial/lookup/erf execution and 409/404 response
+ *     parsing to shared commercialErfLookupClient while preserving checkout state machine.
  *   - 2026-12-28: Added CoctAddressAutocompleteInput when parcel is not locked so guests can
  *     search by Cape Town street address to auto-fill erfNumber and suburb.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
@@ -75,6 +77,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupClient';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
@@ -330,46 +333,57 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       setError(null);
 
       try {
-        const url = resolveApiUrl(
-          `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber.trim())}&suburb=${encodeURIComponent(targetSuburb.trim())}`
-        );
-        const response = await fetch(url);
+        const result = await lookupCommercialErf({
+          erfNumber,
+          suburb: targetSuburb,
+          useResolvedApiUrl: true,
+        });
 
-        if (response.status === 409) {
-          const data = await response.json();
+        if (result.kind === 'ambiguous') {
           setState('ambiguous');
-          setAmbiguousSuburbs(data.suburbs || []);
+          setAmbiguousSuburbs(result.suburbs);
           setIsLoading(false);
           return;
         }
 
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          if (response.status === 404) {
-            const lookupCode =
-              errorData.code === 'ERF_NOT_FOUND_IN_SUBURB'
-                ? 'ERF_NOT_FOUND_IN_SUBURB'
-                : 'ERF_NOT_FOUND';
-            const lookupMessage =
-              lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
-                ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
-                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
-            setParcelUnlockedOnError(true);
-            setState('idle');
-            setIsLoading(false);
-            setError({
-              message: lookupMessage,
-              code: lookupCode,
-              retryable: false,
-            });
-            return;
-          }
-          throw new Error(errorData.error || `Lookup failed: ${response.status}`);
+        if (result.kind === 'not_found') {
+          const lookupCode =
+            result.errorCode === 'ERF_NOT_FOUND_IN_SUBURB'
+              ? 'ERF_NOT_FOUND_IN_SUBURB'
+              : 'ERF_NOT_FOUND';
+          const lookupMessage =
+            lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
+              ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
+              : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
+          setParcelUnlockedOnError(true);
+          setState('idle');
+          setIsLoading(false);
+          setError({
+            message: lookupMessage,
+            code: lookupCode,
+            retryable: false,
+          });
+          return;
         }
 
-        const data = await response.json();
-        if (data?.suburb && !targetSuburb) {
-          setSelectedSuburb(data.suburb);
+        if (result.kind === 'unavailable') {
+          throw new Error(result.errorMessage || `Lookup failed: ${result.status}`);
+        }
+
+        if (result.kind === 'network_error') {
+          throw result.error instanceof Error
+            ? result.error
+            : new Error('Lookup failed. Please try again.');
+        }
+
+        if (result.kind === 'fetch_unavailable') {
+          throw new Error('Lookup failed. Please try again.');
+        }
+
+        const data = result.payload;
+        const resolvedSuburb = typeof data.suburb === 'string' ? data.suburb : '';
+        if (resolvedSuburb && !targetSuburb) {
+          setSelectedSuburb(resolvedSuburb);
         }
         // Fail closed before creating a session: the server rejects a falsy
         // buyerEmail with 400, so never spend a request on an invalid address.
@@ -385,7 +399,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           return;
         }
         // Lookup succeeded — proceed to checkout session
-        await handleCreateSession(data, data?.suburb || targetSuburb);
+        await handleCreateSession(data, resolvedSuburb || targetSuburb);
       } catch (err: any) {
         setState('error');
         setError({
