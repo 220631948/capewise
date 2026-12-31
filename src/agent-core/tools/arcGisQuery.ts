@@ -37,9 +37,10 @@
  *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Added optional AbortSignal to FeatureQueryParams and composed
- *     caller cancellation with the 8-second default timeout via AbortSignal.any
- *     (with an AbortController + setTimeout fallback).
+ *   - 2026-12-30: Added optional caller AbortSignal support to FeatureQueryParams
+ *     and queryFeatureServer, composing caller cancellation with the 8-second
+ *     default timeout via AbortSignal.any (with an AbortController + setTimeout
+ *     fallback).
  *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
  *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
  *     /api/proxy contract, which is not yet documented for agent use.
