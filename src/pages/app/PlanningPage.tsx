@@ -52,6 +52,9 @@
  *     fixtures to unified GET /api/planning/workspace hook with live Erf search,
  *     dynamic /api/suburbs directory, provenance badges, Firestore civic/change
  *     persistence, and working Retry recovery.
+ *   - 2026-12-30: Wired Studio 9 (Pre-Screening) to StudioScreeningPanel with
+ *     editable proposal form, numeric bounds validation, abortable POST
+ *     /api/planning/parcel/:id/pre-screen execution, and parcel-switch reset.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326 [lng, lat] with Null Island rejected.
@@ -111,6 +114,7 @@ import {
   HeartPulse,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
+import { StudioScreeningPanel } from '@/components/planning/StudioScreeningPanel';
 import {
   buildCameraHandoff,
   buildParcelFocusHandoff,
@@ -325,7 +329,6 @@ export const PlanningPage: React.FC = () => {
   const communityPosts = workspace?.studios.community.submissions ?? [];
   const accessProfile = workspace?.studios.accessibility.profile ?? null;
   const climateProfile = workspace?.studios.climate.profile ?? null;
-  const screeningResult = workspace?.studios.screening.assessment ?? null;
   const agentActivities = workspace?.agentActivities ?? [];
 
   // Housing MCDA scores: re-weight resolved active parcel locally without synthetic demo store
@@ -1606,81 +1609,35 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 9: PRE-SCREENING */}
         {activeTab === 'screening' && (
-          <div id="studio-panel-screening" role="tabpanel" aria-labelledby="studio-tab-screening" className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-fg-primary">
-                  Advisory Development Pre-Screening (Not Approval)
-                </h2>
-                <p className="text-xs text-surface-500">
-                  {activeParcel
-                    ? `Rule check for Erf ${activeParcel.erfNumber || activeParcel.id} (${selectedGeography}) against CoCT Municipal Planning By-Law parameters.`
-                    : `Select a live Cape Town Erf in the header search box to run advisory MPBL pre-screening for ${selectedGeography}.`}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (activeParcel) {
-                    const activeCenter = extractValidLngLat(activeParcel);
-                    navigate('/app/map', {
-                      state: buildParcelFocusHandoff({
-                        parcel: activeParcel,
-                        isVerifiedDemoFixture: false,
-                        activateLayers: ['zonation_overlay'],
-                        ...(activeCenter ? { targetCoordinates: activeCenter, targetZoom: 17 } : {}),
-                      }),
-                    });
-                  } else {
-                    navigate('/app/map', {
-                      state: buildCameraHandoff({
-                        activateLayers: ['zonation_overlay'],
-                        center: workspaceCenter,
-                        zoom: 15,
-                      }),
-                    });
-                  }
-                }}
-                className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-primary-500/30 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <MapIcon className="w-3.5 h-3.5" aria-hidden />
-                <span>Inspect Zoning on Map</span>
-              </Button>
-            </div>
-
-            <StudioProvenanceBar provenance={workspace?.studios.screening.provenance} />
-
-            {!screeningResult ? (
-              <p role="status" className="p-4 rounded-xl border border-dashed border-border-default text-xs text-surface-500">
-                No parcel selected for pre-screening. Search and select a Cape Town Erf in the workspace header.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {screeningResult.ruleEvaluations.map((rule) => (
-                  <div key={rule.ruleId} className="p-4 rounded-xl border border-border-default bg-elevated space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-fg-primary">{rule.ruleName}</span>
-                      <span className={cn(
-                        'text-[10px] font-bold px-2 py-0.5 rounded',
-                        rule.status === 'clear' ? 'bg-state-success/10 text-state-success' : 'bg-state-warning/10 text-state-warning',
-                      )}>
-                        {rule.status.replace(/_/g, ' ').toUpperCase()}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-fg-secondary">{rule.message}</p>
-                    <p className="text-[10px] text-fg-secondary font-mono">
-                      Threshold: {String(rule.thresholdValue)} • Proposed: {String(rule.proposedValue)} • Policy: {rule.policyReference}
-                    </p>
-                    <p className="text-[10px] font-semibold text-primary-600">{rule.recommendedFollowUp}</p>
-                  </div>
-                ))}
-                <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-fg-secondary italic">
-                  {screeningResult.advisoryDisclaimer}
-                </p>
-              </div>
-            )}
-          </div>
+          <StudioScreeningPanel
+            activeParcel={activeParcel}
+            selectedGeography={selectedGeography}
+            baselineAssessment={workspace?.studios.screening.assessment ?? null}
+            baselineProvenance={workspace?.studios.screening.provenance}
+            onNotify={toast}
+            renderProvenanceBar={(provenance) => <StudioProvenanceBar provenance={provenance} />}
+            onInspectZoningOnMap={() => {
+              if (activeParcel) {
+                const activeCenter = extractValidLngLat(activeParcel);
+                navigate('/app/map', {
+                  state: buildParcelFocusHandoff({
+                    parcel: activeParcel,
+                    isVerifiedDemoFixture: false,
+                    activateLayers: ['zonation_overlay'],
+                    ...(activeCenter ? { targetCoordinates: activeCenter, targetZoom: 17 } : {}),
+                  }),
+                });
+              } else {
+                navigate('/app/map', {
+                  state: buildCameraHandoff({
+                    activateLayers: ['zonation_overlay'],
+                    center: workspaceCenter,
+                    zoom: 15,
+                  }),
+                });
+              }
+            }}
+          />
         )}
 
         {/* STUDIO 10: AUTOMATED REPORTS */}
