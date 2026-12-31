@@ -1395,14 +1395,14 @@ describe('PropertyWorkspacePanel DB fetch lifecycle', () => {
   it('triggers zero external Google Workspace calls on mount or property note save and uses incremental Meet-only consent', async () => {
     const { dom, container, cleanup } = setupDom();
     const originalFetch = globalThis.fetch;
-    const allUrls: string[] = [];
+    const allRequests: Array<{ method: string; url: string }> = [];
     let meetAuthHeader = '';
     let incrementalConsentCalls = 0;
 
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
-      allUrls.push(`${method} ${url}`);
+      allRequests.push({ method, url });
 
       if (method === 'POST' && url === '/api/db/property-notes/ERF-700') {
         return Promise.resolve(makeJsonResponse({ id: 'note-new' }, 201));
@@ -1471,11 +1471,14 @@ describe('PropertyWorkspacePanel DB fetch lifecycle', () => {
         await flushMicrotasks(10);
       });
 
-      const externalCallsBeforeMeet = allUrls.filter((entry) => entry.includes('googleapis.com'));
+      const externalCallsBeforeMeet = allRequests.filter(({ url }) => {
+        const { hostname } = new URL(url, 'http://localhost');
+        return hostname !== 'localhost';
+      });
       assert.deepEqual(
         externalCallsBeforeMeet,
         [],
-        'Opening PropertyWorkspacePanel and saving a note must trigger zero Google API calls'
+        'Opening PropertyWorkspacePanel and saving a note must trigger zero external API calls'
       );
 
       // Launch Meet room without a pre-existing token -> prompts incremental Meet-only consent
