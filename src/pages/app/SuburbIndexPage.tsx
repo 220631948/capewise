@@ -74,6 +74,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
+import { SuburbStressAndRadarPanel } from '@/components/suburb/SuburbStressAndRadarPanel';
 
 export const SuburbIndexPage: React.FC = () => {
   useRouteMeta({ title: 'Suburb Valuation Table — CapeWise GIS' });
@@ -161,6 +162,7 @@ export const SuburbIndexPage: React.FC = () => {
           {!isBannerDismissed && (
             <SuburbTermsOfUseBanner onDismiss={handleDismissBanner} />
           )}
+          <SuburbStressAndRadarPanel />
           <SuburbTable
             suburbs={suburbs}
             isLoading={isLoading}
