@@ -26,11 +26,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Update copy to AutoCAD R12 / Metric (m), remove SR1 fallback,
+ *     separate 2D preview from download, and clear stale preview on mode/feature change.
  * ============================================================
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { Download, Lock, Compass, AlertTriangle } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, Eye, Lock, Compass, AlertTriangle } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -136,8 +138,18 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
-  const zoningCode = feature.zoning || 'SR1';
+  const zoningCode = useMemo(() => {
+    const raw = typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
+    return raw.length > 0 ? raw : null;
+  }, [feature.zoning]);
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const canExport = Boolean(ring && zoningCode);
+
+  useEffect(() => {
+    setPreview(null);
+    setErrorMsg(null);
+    setStatus('idle');
+  }, [feature]);
 
   const requestBody = useMemo(
     () => ({
@@ -152,8 +164,19 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     [feature, mode, proposedHeightM, ring, zoningCode],
   );
 
+  const handleModeChange = useCallback((nextMode: CoordinateMode) => {
+    setMode((prev) => {
+      if (prev !== nextMode) {
+        setPreview(null);
+        setErrorMsg(null);
+        setStatus((curr) => (curr === 'error' ? 'idle' : curr));
+      }
+      return nextMode;
+    });
+  }, []);
+
   const handlePreview2D = useCallback(async () => {
-    if (!ring) return;
+    if (!ring || !zoningCode) return;
     setStatus('loading');
     setErrorMsg(null);
     try {
@@ -171,15 +194,19 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       }
       setPreview(json.data);
       setStatus('idle');
-      triggerDxfDownload(json.data.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
     } catch {
       setStatus('error');
       setErrorMsg('Network error while generating 2D DXF preview.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [requestBody, ring, zoningCode]);
+
+  const handleDownload2D = useCallback(() => {
+    if (!preview) return;
+    triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
+  }, [erfSlug, preview]);
 
   const handleExport3D = useCallback(async () => {
-    if (!ring) return;
+    if (!ring || !zoningCode) return;
     setErrorMsg(null);
     const currentUser = auth?.currentUser;
     if (!currentUser) {
@@ -215,7 +242,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('error');
       setErrorMsg('Network error while exporting 3D massing DXF.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [erfSlug, requestBody, ring, zoningCode]);
 
   return (
     <section
@@ -235,12 +262,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               CAD / DXF Export
             </h5>
             <p className="text-[11px] text-fg-secondary">
-              4-layer AutoCAD R2000 envelope ({zoningCode})
+              4-layer AutoCAD R12 envelope ({zoningCode ?? 'Zoning unavailable'})
             </p>
           </div>
         </div>
         <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-muted text-fg-secondary border border-border-control shrink-0">
-          $INSUNITS=6
+          Metric (m)
         </span>
       </div>
 
@@ -256,7 +283,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => setMode(item.id)}
+              onClick={() => handleModeChange(item.id)}
               aria-pressed={active}
               className={cn(
                 'min-h-[32px] rounded-md text-[11px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
@@ -320,10 +347,28 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               </span>
             </div>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleDownload2D}
+            className="w-full min-h-[36px] text-[11px] font-semibold cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+            Download 2D DXF
+          </Button>
         </div>
       ) : !ring ? (
         <div className="rounded-lg border border-border-default bg-muted p-3 text-[11px] text-fg-secondary">
           Valid parcel boundary geometry is required before generating a DXF export.
+        </div>
+      ) : !zoningCode ? (
+        <div
+          role="status"
+          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-[11px] text-state-warning flex items-center gap-2"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Parcel zoning classification is required before generating a DXF export.</span>
         </div>
       ) : null}
 
@@ -357,18 +402,18 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           type="button"
           variant="outline"
           size="sm"
-          disabled={!ring || status === 'loading'}
+          disabled={!canExport || status === 'loading'}
           onClick={handlePreview2D}
           className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+          <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
           2D DXF Preview
         </Button>
         <Button
           type="button"
           variant="default"
           size="sm"
-          disabled={!ring || status === 'loading'}
+          disabled={!canExport || status === 'loading'}
           onClick={handleExport3D}
           className="min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
         >
