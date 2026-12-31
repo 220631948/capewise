@@ -36,6 +36,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Extracted from gridCapacityService.ts and developmentPipelineService.ts.
+ *   - 2026-12-31: Report exceededTransferLimit from top-level Esri JSON and GeoJSON properties for paginated callers.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports so
@@ -57,8 +58,24 @@ export interface ArcgisLayerFailoverOptions {
 export interface ArcgisLayerFailoverOutcome<TFeature = unknown> {
   ok: boolean;
   features: TFeature[];
+  exceededTransferLimit: boolean;
   reason?: ArcgisFailoverReason;
   errorMessage?: string;
+}
+
+function hasExceededTransferLimit(payload: {
+  exceededTransferLimit?: unknown;
+  properties?: unknown;
+}): boolean {
+  if (payload.exceededTransferLimit === true) return true;
+  if (
+    payload.properties &&
+    typeof payload.properties === 'object' &&
+    (payload.properties as { exceededTransferLimit?: unknown }).exceededTransferLimit === true
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function safeHostname(host: string): string {
@@ -123,7 +140,12 @@ export async function queryArcgisLayerWithFailover<TFeature = unknown>(
         lastMessage = 'Unexpected response shape from upstream register.';
         continue;
       }
-      const payload = json as { error?: unknown; features?: unknown };
+      const payload = json as {
+        error?: unknown;
+        features?: unknown;
+        exceededTransferLimit?: unknown;
+        properties?: unknown;
+      };
       // Esri ArcGIS frequently signals errors inside HTTP 200 JSON bodies.
       if (payload.error) {
         lastReason = 'upstream_error';
@@ -135,7 +157,11 @@ export async function queryArcgisLayerWithFailover<TFeature = unknown>(
         lastMessage = 'Missing features array in upstream response.';
         continue;
       }
-      return { ok: true, features: payload.features as TFeature[] };
+      return {
+        ok: true,
+        features: payload.features as TFeature[],
+        exceededTransferLimit: hasExceededTransferLimit(payload),
+      };
     } catch (err) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
       lastReason = isAbort ? 'timeout' : 'upstream_error';
@@ -145,5 +171,11 @@ export async function queryArcgisLayerWithFailover<TFeature = unknown>(
     }
   }
 
-  return { ok: false, features: [], reason: lastReason, errorMessage: lastMessage };
+  return {
+    ok: false,
+    features: [],
+    exceededTransferLimit: false,
+    reason: lastReason,
+    errorMessage: lastMessage,
+  };
 }

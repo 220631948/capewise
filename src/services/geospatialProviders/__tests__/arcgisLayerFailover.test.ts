@@ -256,7 +256,62 @@ describe('queryArcgisLayerWithFailover', () => {
     });
 
     assert.equal(outcome.ok, false);
+    assert.equal(outcome.exceededTransferLimit, false);
     assert.equal(outcome.reason, 'upstream_error');
     assert.equal(outcome.errorMessage, 'ECONNRESET');
+  });
+
+  it('reports exceededTransferLimit from top-level Esri JSON and nested GeoJSON properties', async () => {
+    const esriFetch = (async () =>
+      new Response(
+        JSON.stringify({ features: [{ id: 1 }], exceededTransferLimit: true }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+    const esriOutcome = await queryArcgisLayerWithFailover({
+      layerId: 1,
+      params: PARAMS,
+      hosts: [HOSTS[0]],
+      timeoutMs: 1_000,
+      maxResponseBytes: 10_000,
+      fetchImpl: esriFetch,
+    });
+    assert.equal(esriOutcome.ok, true);
+    assert.equal(esriOutcome.exceededTransferLimit, true);
+
+    const geojsonFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [{ id: 2 }],
+          properties: { exceededTransferLimit: true },
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+    const geojsonOutcome = await queryArcgisLayerWithFailover({
+      layerId: 2,
+      params: PARAMS,
+      hosts: [HOSTS[0]],
+      timeoutMs: 1_000,
+      maxResponseBytes: 10_000,
+      fetchImpl: geojsonFetch,
+    });
+    assert.equal(geojsonOutcome.ok, true);
+    assert.equal(geojsonOutcome.exceededTransferLimit, true);
+
+    const normalFetch = (async () =>
+      new Response(JSON.stringify({ features: [{ id: 3 }] }), { status: 200 })) as unknown as typeof fetch;
+
+    const normalOutcome = await queryArcgisLayerWithFailover({
+      layerId: 2,
+      params: PARAMS,
+      hosts: [HOSTS[0]],
+      timeoutMs: 1_000,
+      maxResponseBytes: 10_000,
+      fetchImpl: normalFetch,
+    });
+    assert.equal(normalOutcome.ok, true);
+    assert.equal(normalOutcome.exceededTransferLimit, false);
   });
 });
