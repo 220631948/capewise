@@ -1696,14 +1696,18 @@ body {
 }
 
 /* ============================================================
-   WCAG 2.2 SC 1.4.11 & SC 1.4.3 Native Form Control Contrast (2026-12-27)
+   WCAG 2.2 SC 1.4.11 & SC 1.4.3 Native Form Control & Button Contrast (2026-12-27 / 2026-12-31)
    Upgrades raw <input>, <select>, and <textarea> elements carrying
    low-contrast decorative border classes (border-surface-200,
    border-surface-300, border-border-default) to --border-control
-   (>= 4.04:1) and --fg-placeholder (>= 4.80:1, opacity: 1 for Firefox).
-   Scoped to preserve :focus/:focus-visible rings/borders, semantic
-   validation borders (aria-invalid="true", border-state-*), borderless
-   inputs (data-borderless, border-0/none/transparent), and Windows
+   (>= 4.04:1) and --fg-placeholder (>= 4.80:1, opacity: 1 for Firefox),
+   and upgrades active <button> / [role="button"] controls carrying
+   .border-border-default to --border-control.
+   Scoped to preserve :focus/:focus-visible rings/borders (WCAG G195/F78),
+   disabled buttons, directional button dividers (.border-b/t/l/r),
+   hover/active border overrides, semantic validation/state borders
+   (aria-invalid="true", border-state-*), borderless controls
+   (data-borderless, border-0/none/transparent), and Windows
    High Contrast Mode (forced-colors defaults remain intact).
    ============================================================ */
 :is(
@@ -1711,6 +1715,13 @@ body {
   select:not([data-borderless]),
   textarea:not([data-borderless])
 ):is(.border-surface-200, .border-surface-300, .border-border-default):not(:focus):not(:focus-visible):not([aria-invalid="true"]):not(.border-state-error):not(.border-state-error-border):not(.border-state-success):not(.border-state-success-border):not(.border-state-warning):not(.border-state-warning-border):not(.border-transparent):not(.border-none):not(.border-0) {
+  border-color: var(--border-control);
+}
+
+:is(
+  button,
+  [role="button"]
+).border-border-default:not(:disabled):not([aria-disabled="true"]):not([data-borderless]):not(:focus):not(:focus-visible):not([class*="hover:border-"]:hover):not([class*="active:border-"]:active):not([aria-invalid="true"]):not(.border-b):not(.border-t):not(.border-l):not(.border-r):not(.border-transparent):not(.border-none):not(.border-0):not(.border-state-error):not(.border-state-error-border):not(.border-state-success):not(.border-state-success-border):not(.border-state-warning):not(.border-state-warning-border):not(.border-state-info):not(.border-state-info-border) {
   border-color: var(--border-control);
 }
 

@@ -40,6 +40,9 @@
  *     ring-offset-canvas) to eliminate dark-mode double-inversion.
  *   - 2026-12-26: Added `compact` size (min-h-6 min-w-6 / 24x24px per WCAG 2.2
  *     Technique C42) for dense inline toolbars while keeping sm/md at 44x44px.
+ *   - 2026-12-31: Upgraded `surface` variant border from `border-border-default` to
+ *     `border-border-control` (>= 4.04:1 contrast across :root, .dark, and
+ *     .public-editorial per WCAG 2.2 SC 1.4.11).
  *
  * AI AGENT NOTES:
  *   - surface / primary / state token families only; never white, black, slate or zinc.
@@ -83,7 +86,7 @@ const variants = {
   ghost:
     "text-fg-secondary hover:text-fg-primary hover:bg-muted",
   surface:
-    "bg-muted text-fg-primary hover:bg-muted/80 border border-border-default",
+    "bg-muted text-fg-primary hover:bg-muted/80 border border-border-control",
 } as const;
 
 const IconButton = ({

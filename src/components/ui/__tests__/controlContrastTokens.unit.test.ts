@@ -31,6 +31,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation covering 29 shared primitive pairs and scoped CSS rules.
+ *   - 2026-12-31: Added IconButton surface border contrast assertions and scoped active
+ *     button / [role="button"] CSS contract checks.
  *
  * AI AGENT NOTES:
  *   - Keep contrast calculations anchored directly to src/index.css values; never hardcode ratios.
@@ -217,5 +219,68 @@ describe('Form control contrast tokens and scoped CSS rules', () => {
     assert.match(css, /:is\(\.border-surface-200,\s*\.border-surface-300,\s*\.border-border-default\):not\(:focus\):not\(:focus-visible\):not\(\[aria-invalid="true"\]\)/);
     assert.match(css, /border-color:\s*var\(--border-control\);/);
     assert.match(css, /::placeholder\s*\{\s*color:\s*var\(--fg-placeholder\);\s*opacity:\s*1;\s*\}/);
+  });
+
+  it('wires IconButton surface variant to border-border-control with >= 4.04:1 contrast across all themes', () => {
+    const iconButtonSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/ui/IconButton.tsx'),
+      'utf8'
+    );
+    assert.match(iconButtonSrc, /surface:\s*\n?\s*["'][^"']*border-border-control[^"']*["']/);
+    assert.doesNotMatch(iconButtonSrc, /surface:\s*\n?\s*["'][^"']*border-border-default[^"']*["']/);
+
+    const buttonSurfacePairs: Array<[string, string, string]> = [
+      ['IconButton surface border on bg-muted (light)', rootVars['border-control'], rootVars['bg-muted']],
+      ['IconButton surface border on bg-muted (dark)', darkVars['border-control'], darkVars['bg-muted']],
+      ['IconButton surface border on bg-muted (editorial)', editorialVars['border-control'], editorialVars['bg-muted']],
+    ];
+
+    for (const [label, fg, bg] of buttonSurfacePairs) {
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(
+        ratio >= 3.0 && Number(ratio.toFixed(2)) >= 4.04,
+        `${label} contrast ${ratio.toFixed(2)}:1 (${fg} on ${bg}) is below 4.04:1`
+      );
+    }
+  });
+
+  it('includes scoped active button CSS rule upgrading .border-border-default while preserving focus, disabled, divider, hover/active, borderless, and state borders', () => {
+    const buttonRuleMatch = css.match(
+      /:is\(\s*button,\s*\[role="button"\]\s*\)\.border-border-default[^{]*\{\s*border-color:\s*var\(--border-control\);\s*\}/
+    );
+    assert.ok(buttonRuleMatch, 'Missing scoped active button contrast rule in src/index.css');
+
+    const selector = buttonRuleMatch[0];
+    const requiredExclusions = [
+      ':not(:disabled)',
+      ':not([aria-disabled="true"])',
+      ':not([data-borderless])',
+      ':not(:focus)',
+      ':not(:focus-visible)',
+      ':not([class*="hover:border-"]:hover)',
+      ':not([class*="active:border-"]:active)',
+      ':not(.border-b)',
+      ':not(.border-t)',
+      ':not(.border-l)',
+      ':not(.border-r)',
+      ':not(.border-transparent)',
+      ':not(.border-none)',
+      ':not(.border-0)',
+      ':not(.border-state-error)',
+      ':not(.border-state-error-border)',
+      ':not(.border-state-success)',
+      ':not(.border-state-success-border)',
+      ':not(.border-state-warning)',
+      ':not(.border-state-warning-border)',
+      ':not(.border-state-info)',
+      ':not(.border-state-info-border)',
+    ];
+
+    for (const exclusion of requiredExclusions) {
+      assert.ok(
+        selector.includes(exclusion),
+        `Scoped button contrast rule is missing required exclusion ${exclusion}`
+      );
+    }
   });
 });
