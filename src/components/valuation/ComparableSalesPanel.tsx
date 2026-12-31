@@ -46,6 +46,10 @@
  *     comparable parcel rows, empty states, and map:center-on-feature dispatch.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Decoupled live slider display and local filtering radius from
+ *     the committed remote query radius so dragging the radius slider updates
+ *     local matches immediately and dispatches remote queries only on commit
+ *     (pointer release, keyboard commit, blur, or short settle timer).
  *   - 2026-12-28: Added optional Escape dismissal and shared useFocusRestoration
  *     when onClose is passed, keeping inline ParcelDetailPage mounts unchanged.
  *   - 2026-12-27: Migrated from useSiteReport() to useOptionalParcelDetail() so
@@ -91,6 +95,7 @@ import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/utils/formatters';
 
 const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
+const SLIDER_COMMIT_SETTLE_MS = 250;
 
 export interface ComparableSalesPanelProps {
   className?: string;
@@ -193,8 +198,71 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   }, [propValuation, detailContext?.officialRollValue, parcel]);
 
   const [radiusMeters, setRadiusMeters] = useState<number>(1000);
+  const [committedRadiusMeters, setCommittedRadiusMeters] = useState<number>(1000);
   const [maxRecencyMonths, setMaxRecencyMonths] = useState<number | null>(24);
   const [sameZoningOnly, setSameZoningOnly] = useState<boolean>(false);
+
+  const isDraggingSliderRef = useRef<boolean>(false);
+  const latestRadiusRef = useRef<number>(1000);
+  const commitSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCommitSettleTimer = useCallback(() => {
+    if (commitSettleTimerRef.current !== null) {
+      clearTimeout(commitSettleTimerRef.current);
+      commitSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const commitRadiusNow = useCallback(
+    (nextValue?: number) => {
+      clearCommitSettleTimer();
+      const target = nextValue ?? latestRadiusRef.current;
+      latestRadiusRef.current = target;
+      setCommittedRadiusMeters(target);
+    },
+    [clearCommitSettleTimer]
+  );
+
+  const handleSliderDragStart = useCallback(() => {
+    isDraggingSliderRef.current = true;
+    clearCommitSettleTimer();
+  }, [clearCommitSettleTimer]);
+
+  const handleSliderChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const nextRadius = Number(e.target.value);
+      latestRadiusRef.current = nextRadius;
+      setRadiusMeters(nextRadius);
+      clearCommitSettleTimer();
+      if (!isDraggingSliderRef.current) {
+        commitSettleTimerRef.current = setTimeout(() => {
+          commitSettleTimerRef.current = null;
+          setCommittedRadiusMeters(latestRadiusRef.current);
+        }, SLIDER_COMMIT_SETTLE_MS);
+      }
+    },
+    [clearCommitSettleTimer]
+  );
+
+  const handleSliderRelease = useCallback(() => {
+    isDraggingSliderRef.current = false;
+    commitRadiusNow();
+  }, [commitRadiusNow]);
+
+  const handleSliderKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        commitRadiusNow();
+      }
+    },
+    [commitRadiusNow]
+  );
+
+  useEffect(() => {
+    return () => {
+      clearCommitSettleTimer();
+    };
+  }, [clearCommitSettleTimer]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -279,6 +347,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   } = useCadastreComparables({
     subject: subjectInput,
     radiusKm: radiusMeters / 1000,
+    remoteRadiusKm: committedRadiusMeters / 1000,
     zoningMatchOnly: sameZoningOnly,
     dateWindowMonths: maxRecencyMonths,
     externalCandidates,
@@ -307,9 +376,12 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   );
 
   const handleWidenFilters = useCallback(() => {
-    setRadiusMeters((prev) => (prev < 2000 ? 2000 : 5000));
+    const nextRadius = latestRadiusRef.current < 2000 ? 2000 : 5000;
+    latestRadiusRef.current = nextRadius;
+    setRadiusMeters(nextRadius);
+    commitRadiusNow(nextRadius);
     setSameZoningOnly(false);
-  }, []);
+  }, [commitRadiusNow]);
 
   if (contextError && propCoords === undefined && !Array.isArray(sampleSales)) {
     return (
@@ -416,7 +488,16 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               max="5000"
               step="250"
               value={radiusMeters}
-              onChange={(e) => setRadiusMeters(Number(e.target.value))}
+              onChange={handleSliderChange}
+              onPointerDown={handleSliderDragStart}
+              onMouseDown={handleSliderDragStart}
+              onTouchStart={handleSliderDragStart}
+              onPointerUp={handleSliderRelease}
+              onPointerCancel={handleSliderRelease}
+              onMouseUp={handleSliderRelease}
+              onTouchEnd={handleSliderRelease}
+              onKeyDown={handleSliderKeyDown}
+              onBlur={handleSliderRelease}
               className="w-full min-h-[44px] accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Search radius in meters"
             />

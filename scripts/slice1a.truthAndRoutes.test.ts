@@ -142,9 +142,23 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     }
 
     const publicLayoutSrc = readRepoFile('src/layouts/PublicLayout.tsx');
-    assert.ok(publicLayoutSrc.includes('flex-wrap'), 'PublicLayout mobile nav must include flex-wrap');
+    const publicNavCatalogSrc = readRepoFile('src/config/publicNavCatalog.ts');
+    const hasResponsiveMobileNav =
+      publicLayoutSrc.includes('flex-wrap') ||
+      (publicLayoutSrc.includes('id="public-mobile-nav"') && publicLayoutSrc.includes('flex-col'));
+    assert.ok(
+      hasResponsiveMobileNav,
+      'PublicLayout mobile nav must either include flex-wrap or a collapsible vertical flex-col drawer'
+    );
+    assert.ok(
+      publicLayoutSrc.includes('PUBLIC_TOOL_ROUTES'),
+      'PublicLayout must render PUBLIC_TOOL_ROUTES from src/config/publicNavCatalog.ts'
+    );
     for (const linkPath of ['/rates', '/paia', '/terms']) {
-      assert.ok(publicLayoutSrc.includes(linkPath), `PublicLayout missing link to ${linkPath}`);
+      assert.ok(
+        publicLayoutSrc.includes(linkPath) || publicNavCatalogSrc.includes(linkPath),
+        `PublicLayout (or shared publicNavCatalog) missing link to ${linkPath}`
+      );
     }
 
     const privacySrc = readRepoFile('src/pages/PrivacyPage.tsx');
