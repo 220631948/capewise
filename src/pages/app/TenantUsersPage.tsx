@@ -35,6 +35,8 @@
  *     Team directory UI; impersonation; member removal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added try/catch/finally error handling with InlineAlert and Retry
+ *     button on initial directory load, and displayed customRoleName when assigned.
  *   - 2026-12-28: Aligned /app/roles link with canManageTeamMembers (matching
  *     TenantRolesPage and firestore.rules), gated client member edit/removal
  *     controls behind canManageRoles (super_admin only) to match firestore.rules
@@ -60,7 +62,7 @@
  *   - Super admin path calls getTenantUsers(null) for global view
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
@@ -111,6 +113,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
   const [pendingViewAsTarget, setPendingViewAsTarget] = useState<{ uid: string; label: string } | null>(null);
   const { toast } = useToast();
@@ -181,24 +184,32 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
     }
   };
 
-  useEffect(() => {
-    async function loadData() {
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
       if (canManageRoles(profile?.role)) {
-         const u = await loadUsers(null);
-         setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
-         setUsers(u);
+        const u = await loadUsers(null);
+        setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
+        setUsers(u);
       } else if (profile?.tenantId) {
         const [t, u] = await Promise.all([
           loadTenant(profile.tenantId),
-          loadUsers(profile.tenantId)
+          loadUsers(profile.tenantId),
         ]);
         setTenant(t);
         setUsers(u);
       }
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load workspace team directory.');
+    } finally {
       setLoading(false);
     }
+  }, [profile?.role, profile?.tenantId, loadTenant, loadUsers]);
+
+  useEffect(() => {
     loadData();
-  }, [profile, loadTenant, loadUsers]);
+  }, [loadData]);
 
   // Handle Search and Filter transformations
   const filteredUsers = users.filter(user => {
@@ -301,6 +312,17 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
           )}
         </div>
       </div>
+
+      {loadError && (
+        <InlineAlert variant="error" title="Failed to load team directory" className="p-4 text-sm">
+          <p>{loadError}</p>
+          <div className="mt-2">
+            <Button type="button" size="sm" variant="outline" onClick={loadData}>
+              Retry
+            </Button>
+          </div>
+        </InlineAlert>
+      )}
 
       {/* Grid containing Filters and Search Controls (Jakob's Law & Miller's Law) */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -447,7 +469,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                               roleBadgeTone(u.role) === 'primary' ? "bg-primary-tint text-fg-primary-tint border-primary-tint" :
                               "bg-state-success-bg text-state-success border-state-success-border"
                             )}>
-                              {formatRoleLabel(u.role)}
+                              {u.customRoleName || formatRoleLabel(u.role)}
                             </span>
                           </div>
                         </td>
