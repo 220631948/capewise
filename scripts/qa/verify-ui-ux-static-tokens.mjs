@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Use process.exitCode instead of process.exit() at script exit so
+ *     buffered piped stdout (>16 KiB) flushes completely under parallel CI test runs.
  *   - 2026-12-30: Expanded .dark and .public-editorial --link-prose AA (4.5:1) contrast
  *     checks to cover bg-canvas, bg-elevated, and bg-muted; removed dark/editorial
  *     color-only G183 pairs since dark inline links rely on resting underlines for SC 1.4.1.
@@ -1457,7 +1459,8 @@ console.log(
 
 if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
-  process.exit(0);
+  process.exitCode = 0;
+} else {
+  console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
+  process.exitCode = 1;
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
-process.exit(1);
