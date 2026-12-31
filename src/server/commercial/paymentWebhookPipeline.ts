@@ -35,6 +35,8 @@
  *   NormalizedWebhookPayload -> route fulfillment wrapped in withWebhookFirestoreTimeout
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added credit_pack webhook normalization and subscription billingCycle
+ *     propagation after merging master (#2061).
  *   - 2026-12-30: Extracted shared webhook preflight, Stripe raw-body verification,
  *     Stripe/PayFast normalization, and 503 FIRESTORE_TIMEOUT handling for parity
  *     across /api/billing/webhook and /api/commercial/webhook/payment.
@@ -49,7 +51,7 @@ import {
   type IPaymentProvider,
   type PaymentGatewayService,
 } from '../../services/commercial/PaymentGatewayService.ts';
-import { isPlanTier } from '../../services/billing/types.ts';
+import { isPlanTier, type BillingCycle } from '../../services/billing/types.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
 export const WEBHOOK_RAW_BODY_PATHS = new Set<string>([
@@ -67,11 +69,21 @@ export interface WebhookRequestWithRawBody extends express.Request {
   rawBody?: Buffer;
 }
 
+export interface NormalizedCreditPackWebhookPayload {
+  kind: 'credit_pack';
+  providerName: string;
+  tenantId: string;
+  packId: string;
+  gatewayPaymentId: string;
+  status: NormalizedWebhookStatus;
+}
+
 export interface NormalizedSubscriptionWebhookPayload {
   kind: 'subscription';
   providerName: string;
   tenantId: string;
   planId: string;
+  billingCycle: BillingCycle;
   gatewayPaymentId: string;
   status: NormalizedWebhookStatus;
   amountZar: number;
@@ -96,6 +108,7 @@ export interface NormalizedParcelWebhookPayload {
 }
 
 export type NormalizedWebhookPayload =
+  | NormalizedCreditPackWebhookPayload
   | NormalizedSubscriptionWebhookPayload
   | NormalizedParcelWebhookPayload;
 
@@ -303,6 +316,28 @@ export function normalizePaymentWebhookPayload(
     const metadata = (obj.metadata && typeof obj.metadata === 'object' ? obj.metadata : {}) as Record<string, any>;
     const status = normalizeStripeStatus(eventType, obj);
 
+    const isCreditPack =
+      routeKind === 'billing' &&
+      (String(metadata.type || metadata.kind || '').toLowerCase() === 'credit_pack' ||
+        Boolean(metadata.packId || metadata.pack_id));
+
+    if (isCreditPack) {
+      const tenantId = String(metadata.tenantId || metadata.tenant_id || '').trim();
+      const packId = String(metadata.packId || metadata.pack_id || '').trim();
+      const gatewayPaymentId = String(
+        obj.payment_intent || payload.id || obj.id || metadata.reference || ''
+      ).trim();
+
+      return {
+        kind: 'credit_pack',
+        providerName,
+        tenantId,
+        packId,
+        gatewayPaymentId,
+        status,
+      };
+    }
+
     const isSubscription =
       routeKind === 'billing' &&
       (eventType.startsWith('customer.subscription.') ||
@@ -315,6 +350,10 @@ export function normalizePaymentWebhookPayload(
     if (isSubscription) {
       const tenantId = String(metadata.tenantId || metadata.tenant_id || '').trim();
       const planId = String(metadata.planId || metadata.plan_id || '').trim();
+      const billingCycle: BillingCycle =
+        String(metadata.billingCycle || metadata.billing_cycle || '').toLowerCase() === 'annual'
+          ? 'annual'
+          : 'monthly';
       const gatewayPaymentId = String(
         obj.payment_intent || payload.id || obj.id || metadata.reference || ''
       ).trim();
@@ -330,6 +369,7 @@ export function normalizePaymentWebhookPayload(
         providerName,
         tenantId,
         planId,
+        billingCycle,
         gatewayPaymentId,
         status,
         amountZar: normalizeStripeAmountZar(obj, metadata, 0),
@@ -377,6 +417,29 @@ export function normalizePaymentWebhookPayload(
   }
 
   // PayFast flat form/JSON payload normalization
+  const isCreditPackWebhook =
+    routeKind === 'billing' && payload.custom_str3 === 'credit_pack';
+
+  if (isCreditPackWebhook) {
+    const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
+    const packId = String(payload.custom_str2 || payload.packId || '').trim();
+    const gatewayPaymentId = String(
+      payload.pf_payment_id || payload.m_payment_id || payload.pspReference || ''
+    ).trim();
+    const rawStatus = String(payload.payment_status || payload.status || 'FAILED').trim().toUpperCase();
+    const status: NormalizedWebhookStatus =
+      rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+
+    return {
+      kind: 'credit_pack',
+      providerName,
+      tenantId,
+      packId,
+      gatewayPaymentId,
+      status,
+    };
+  }
+
   const isSubscriptionWebhook =
     routeKind === 'billing' &&
     (payload.custom_str3 === 'subscription' ||
@@ -386,6 +449,12 @@ export function normalizePaymentWebhookPayload(
   if (isSubscriptionWebhook) {
     const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
     const planId = String(payload.custom_str2 || payload.planId || '').trim();
+    const billingCycle: BillingCycle =
+      payload.custom_str4 === 'annual' ||
+      payload.billingCycle === 'annual' ||
+      String(payload.frequency || '') === '6'
+        ? 'annual'
+        : 'monthly';
     const gatewayPaymentId = String(
       payload.pf_payment_id || payload.m_payment_id || payload.pspReference || ''
     ).trim();
@@ -398,6 +467,7 @@ export function normalizePaymentWebhookPayload(
       providerName,
       tenantId,
       planId,
+      billingCycle,
       gatewayPaymentId,
       status,
       amountZar: Number(payload.amount_gross || payload.amountZar || 0),
