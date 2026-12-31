@@ -5,7 +5,7 @@
  *   Unit and component tests verifying municipal services pages
  *   (/app/services/billing, /app/services/valuations, /app/services/arrears),
  *   water kL vs electricity kWh units, loading/error states with retry,
- *   ?suburb= URL synchronization and /app/map?suburb= navigation,
+ *   ?suburb= URL synchronization and /app/map?allotmentArea= navigation,
  *   Chart/Table toggles, client-side CSV exports, arrears layer registry
  *   entries + sidebar readiness gating, and zero leaked internal symbols.
  *
@@ -648,7 +648,7 @@ describe('Municipal services connectors, registry, and pages', () => {
     await act(async () => {
       mapBtn.click();
     });
-    assert.strictEqual(navigatedTo, '/app/map?suburb=Sea%20Point');
+    assert.strictEqual(navigatedTo, '/app/map?allotmentArea=Sea%20Point');
   });
 
   it('shows an error alert with Retry on BillingExplorerPage when billing fetches fail and recovers on retry', async () => {
