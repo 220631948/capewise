@@ -6,166 +6,72 @@
  *          DevelopmentPrecedentCard across all core UI states.
  * RESPONSIBILITIES:
  *   - Extract the parcel identity from the selected ErfRecord.
- *   - Fetch GET /api/planning/parcels/:sg26/development-precedent via the
- *     client service and hold loading / success / empty / error /
- *     unauthorized / forbidden / offline / slow-network / retry states.
- *   - Delegate presentation of the result to DevelopmentPrecedentCard.
+ *   - Delegate 7-state async fetch lifecycle, slow-network timer, stale guard,
+ *     and AbortController cleanup to useParcelIntelligenceQuery.
+ *   - Delegate presentation of ready results to DevelopmentPrecedentCard and
+ *     non-ready fallback states to ParcelSectionStatusCard.
  * ARCHITECTURE ROLE:
  *   Stateful container; the card stays a pure presenter.
  * KEY ELEMENTS:
  *   - DevelopmentPrecedentSection (exported component)
  * DEPENDENCIES:
  *   - ./DevelopmentPrecedentCard
+ *   - @/hooks/useParcelIntelligenceQuery
+ *   - @/components/ui/ParcelSectionStatusCard
  *   - @/services/planning/developmentPrecedentClient
- *   - @/components/ui/Button
  *   - @/types/spatial
  * DATA FLOW:
  *   Input:  ErfRecord of the selected parcel.
  *   Output: rendered card or one of the explicit fallback states.
  * CHANGE NOTES:
+ *   - 2026-12-30: Refactored to reuse useParcelIntelligenceQuery and
+ *     ParcelSectionStatusCard (adds AbortController cleanup and min-h-[44px]
+ *     touch targets on Retry buttons).
  *   - 2026-12-01: Initial release; mounted in ParcelPlanningTab.
  * AI AGENT NOTES:
  *   - Never collapse an error or an upstream outage into the card's
  *     "no approval history on record" state — those are different claims.
  * ============================================================
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, WifiOff, Lock } from 'lucide-react';
+import React, { useMemo } from 'react';
 import type { ErfRecord } from '@/types/spatial';
 import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
+import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
 import { DevelopmentPrecedentCard } from './DevelopmentPrecedentCard';
 import {
   extractParcelIdentity,
   fetchDevelopmentPrecedent,
-  type DevelopmentPrecedentFetchOutcome,
 } from '@/services/planning/developmentPrecedentClient';
-import { Button } from '@/components/ui/Button';
 
-type SectionState =
-  | { kind: 'loading'; slow: boolean }
-  | { kind: 'ready'; result: DevelopmentPrecedentResult }
-  | { kind: 'empty' }
-  | { kind: 'unauthorized' }
-  | { kind: 'forbidden' }
-  | { kind: 'offline' }
-  | { kind: 'error'; message: string };
-
-const SLOW_NETWORK_MS = 6000;
+const PRECEDENT_STATUS_MESSAGES = {
+  empty: "Approval history is unavailable because this parcel's erf number or suburb is not present in the cadastral record.",
+  slow: 'The municipal register is responding slowly — still working…',
+  unauthorized: 'Sign in to view this parcel’s official approval history.',
+  forbidden: 'Your account does not have access to this parcel’s approval history.',
+  offline: 'You appear to be offline. The approval history will load when your connection returns.',
+};
 
 export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
-  const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}`;
+  const hasRequiredIdentity = Boolean(identity.erfNumber && identity.suburb);
 
-  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
-  const runIdRef = useRef(0);
-
-  const run = useCallback(() => {
-    const runId = ++runIdRef.current;
-    setState({ kind: 'loading', slow: false });
-    const slowTimer = setTimeout(() => {
-      if (runIdRef.current === runId) setState({ kind: 'loading', slow: true });
-    }, SLOW_NETWORK_MS);
-
-    fetchDevelopmentPrecedent(identity)
-      .then((outcome: DevelopmentPrecedentFetchOutcome) => {
-        clearTimeout(slowTimer);
-        if (runIdRef.current !== runId) return;
-        switch (outcome.kind) {
-          case 'ok':
-          case 'unavailable':
-            setState({ kind: 'ready', result: outcome.result });
-            break;
-          case 'unauthorized':
-            setState({ kind: 'unauthorized' });
-            break;
-          case 'forbidden':
-            setState({ kind: 'forbidden' });
-            break;
-          case 'offline':
-            setState({ kind: 'offline' });
-            break;
-          case 'error':
-            if (!identity.erfNumber || !identity.suburb) {
-              setState({ kind: 'empty' });
-            } else {
-              setState({ kind: 'error', message: outcome.message });
-            }
-            break;
-        }
-      })
-      .catch(() => {
-        clearTimeout(slowTimer);
-        if (runIdRef.current !== runId) return;
-        setState({ kind: 'error', message: 'Development precedent could not be loaded.' });
-      });
-  }, [identity]);
-
-  useEffect(() => {
-    run();
-  }, [run, identityKey]);
+  const { state, retry } = useParcelIntelligenceQuery<DevelopmentPrecedentResult>({
+    enabled: hasRequiredIdentity,
+    deps: [identity.sg26, identity.erfNumber, identity.suburb],
+    fetcher: (signal) => fetchDevelopmentPrecedent(identity, { signal }),
+    fallbackErrorMessage: 'Development precedent could not be loaded.',
+  });
 
   if (state.kind === 'ready') {
     return <DevelopmentPrecedentCard result={state.result} />;
   }
 
-  if (state.kind === 'empty') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
-        Approval history is unavailable because this parcel's erf number or suburb is not present in the cadastral record.
-      </div>
-    );
-  }
-
-  if (state.kind === 'loading') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4" aria-busy="true" aria-live="polite">
-        <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
-        <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
-        <div className="mt-2 h-3 w-3/5 rounded bg-muted animate-pulse" />
-        {state.slow && (
-          <p className="mt-3 text-xs text-fg-secondary">
-            The municipal register is responding slowly — still working…
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
-        <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-        <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to view this parcel’s official approval history.'
-            : 'Your account does not have access to this parcel’s approval history.'}
-        </p>
-      </div>
-    );
-  }
-
-  if (state.kind === 'offline') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4">
-        <div className="flex items-start gap-3">
-          <WifiOff className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-          <p className="text-sm text-fg-secondary">
-            You appear to be offline. The approval history will load when your connection returns.
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" className="mt-3" onClick={run}>
-          <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
-        </Button>
-      </div>
-    );
-  }
-
   return (
-    <div className="rounded-xl border border-state-error/40 bg-elevated p-4" role="alert">
-      <p className="text-sm text-state-error">{state.message}</p>
-      <Button variant="secondary" size="sm" className="mt-3" onClick={run}>
-        <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
-      </Button>
-    </div>
+    <ParcelSectionStatusCard
+      state={state}
+      onRetry={retry}
+      messages={PRECEDENT_STATUS_MESSAGES}
+    />
   );
 };

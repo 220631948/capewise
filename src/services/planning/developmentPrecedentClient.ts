@@ -58,6 +58,7 @@ export interface DevelopmentPrecedentClientDeps {
   fetchImpl?: typeof fetch;
   getToken?: () => Promise<string | null>;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -121,15 +122,34 @@ export async function fetchDevelopmentPrecedent(
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (deps.signal?.aborted) {
+    controller.abort();
+  } else {
+    deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
   let response: Response;
   try {
     response = await fetchImpl(url, {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: controller.signal,
     });
   } catch {
+    if (controller.signal.aborted && !deps.signal?.aborted) {
+      return {
+        kind: 'error',
+        status: 504,
+        message: 'Development precedent request timed out. Please try again.',
+      };
+    }
     return { kind: 'offline' };
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onExternalAbort);
   }
 
   let body: any;
