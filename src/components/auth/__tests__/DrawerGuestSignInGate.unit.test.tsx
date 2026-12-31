@@ -334,9 +334,9 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         );
 
         const buttons = Array.from(container.querySelectorAll('button')) as HTMLButtonElement[];
-        const preview2dBtn = buttons.find((b) => /2D DXF Preview/i.test(b.textContent || ''));
+        const preview2dBtn = buttons.find((b) => /Preview 2D/i.test(b.textContent || ''));
         const export3dBtn = buttons.find((b) => /3D Massing DXF/i.test(b.textContent || ''));
-        assert.ok(preview2dBtn, '2D DXF Preview button must exist');
+        assert.ok(preview2dBtn, 'Preview 2D button must exist');
         assert.ok(export3dBtn, '3D Massing DXF button must exist');
 
         // 1. Guest 2D DXF Preview works
