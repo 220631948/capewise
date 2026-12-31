@@ -2,14 +2,18 @@
  * ============================================================
  * FILE: src/components/landing/__tests__/HeroCopy.unit.test.tsx
  * PURPOSE:
- *   Unit tests for HeroCopy inline search classification, debounced
- *   GET /api/suburbs?search=... suggestions, and ERF/suburb/street routing.
+ *   Unit tests for HeroCopy inline search classification, debounced and
+ *   submit-time GET /api/suburbs?search=... lookups, updated ERF/suburb copy,
+ *   and unfiltered /app/map OmniSearchPalette router-state handoff.
  *
  * RESPONSIBILITIES:
  *   - Verify classifyHeroSearchQuery routes ERF numbers to /app/map?erf=...
  *   - Verify classifyHeroSearchQuery routes suburbs to /app/areas/:areaId
  *   - Verify classifyHeroSearchQuery routes street and unmatched queries to /app/map?q=...
- *   - Verify HeroCopy debounces suburb autocomplete (>=300ms) and navigates cleanly
+ *     (never /app/map?location=...)
+ *   - Verify HeroCopy placeholder and ARIA labels reflect ERF and suburb search
+ *   - Verify HeroCopy debounces suburb autocomplete (>=300ms), resolves fast-typed
+ *     suburbs on submit, and routes unmatched queries to /app/map?q=...
  *
  * HARNESS: jsdom + React createRoot + MemoryRouter (node:test).
  * ============================================================
@@ -100,32 +104,62 @@ function setNativeInputValue(input: HTMLInputElement, value: string, dom: JSDOM)
 
 describe('classifyHeroSearchQuery', () => {
   it('routes ERF numbers to /app/map?erf=...', () => {
-    assert.strictEqual(classifyHeroSearchQuery('104958'), '/app/map?erf=104958');
-    assert.strictEqual(classifyHeroSearchQuery('ERF 104958'), '/app/map?erf=104958');
-    assert.strictEqual(classifyHeroSearchQuery('erf #4521-1'), '/app/map?erf=4521-1');
+    assert.deepStrictEqual(classifyHeroSearchQuery('104958'), { to: '/app/map?erf=104958' });
+    assert.deepStrictEqual(classifyHeroSearchQuery('ERF 104958'), { to: '/app/map?erf=104958' });
+    assert.deepStrictEqual(classifyHeroSearchQuery('erf #4521-1'), { to: '/app/map?erf=4521-1' });
   });
 
   it('routes matched suburbs to /app/areas/:areaId', () => {
-    assert.strictEqual(classifyHeroSearchQuery('Claremont', 'CLAREMONT'), '/app/areas/claremont');
-    assert.strictEqual(classifyHeroSearchQuery('Sea Point', 'SEA POINT'), '/app/areas/sea-point');
-    assert.strictEqual(classifyHeroSearchQuery('Bo-Kaap', 'BO-KAAP'), '/app/areas/bo-kaap');
+    assert.deepStrictEqual(classifyHeroSearchQuery('Claremont', 'CLAREMONT'), { to: '/app/areas/claremont' });
+    assert.deepStrictEqual(classifyHeroSearchQuery('Sea Point', 'SEA POINT'), { to: '/app/areas/sea-point' });
+    assert.deepStrictEqual(classifyHeroSearchQuery('Bo-Kaap', 'BO-KAAP'), { to: '/app/areas/bo-kaap' });
   });
 
-  it('routes street and unmatched queries to /app/map?q=...', () => {
-    assert.strictEqual(
-      classifyHeroSearchQuery('12 Kloof Street, Gardens'),
-      '/app/map?q=12%20Kloof%20Street%2C%20Gardens',
-    );
-    assert.strictEqual(
-      classifyHeroSearchQuery('Claremont'),
-      '/app/map?q=Claremont',
-    );
-    assert.strictEqual(classifyHeroSearchQuery(''), '/app/map');
+  it('routes unmatched street/text queries to /app/map?q=... (never ?location=...)', () => {
+    assert.deepStrictEqual(classifyHeroSearchQuery('12 Kloof Street, Gardens'), {
+      to: '/app/map?q=12%20Kloof%20Street%2C%20Gardens',
+    });
+    assert.deepStrictEqual(classifyHeroSearchQuery('Claremont'), {
+      to: '/app/map?q=Claremont',
+    });
+    assert.deepStrictEqual(classifyHeroSearchQuery(''), { to: '/app/map' });
   });
 });
 
 describe('HeroCopy inline search form', () => {
-  it('debounces suburb suggestions via GET /api/suburbs and navigates on suggestion click and form submit', async () => {
+  it('renders ERF and suburb search copy and ARIA labels without promising street geocoding', async () => {
+    await withDom(async ({ container, render }) => {
+      await render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/'] },
+          React.createElement(HeroCopy),
+        ),
+      );
+
+      const form = container.querySelector('form[role="search"]');
+      const label = container.querySelector('label');
+      const input = container.querySelector('input[type="search"]') as HTMLInputElement | null;
+
+      assert.ok(form, 'must render search form');
+      assert.ok(label, 'must render accessible label');
+      assert.ok(input, 'must render search input');
+
+      assert.match(form!.getAttribute('aria-label') ?? '', /erf/i);
+      assert.match(form!.getAttribute('aria-label') ?? '', /suburb/i);
+      assert.doesNotMatch(form!.getAttribute('aria-label') ?? '', /street/i);
+
+      assert.match(label!.textContent ?? '', /erf/i);
+      assert.match(label!.textContent ?? '', /suburb/i);
+      assert.doesNotMatch(label!.textContent ?? '', /street/i);
+
+      assert.match(input!.placeholder, /erf/i);
+      assert.match(input!.placeholder, /suburb/i);
+      assert.doesNotMatch(input!.placeholder, /street/i);
+    });
+  });
+
+  it('debounces suburb suggestions via GET /api/suburbs and navigates on suggestion click', async () => {
     const originalFetch = globalThis.fetch;
     const fetchedUrls: string[] = [];
 
@@ -203,13 +237,133 @@ describe('HeroCopy inline search form', () => {
     }
   });
 
-  it('routes fast-submitted suburb and street queries to /app/map?q=... before the 300ms debounce resolves', async () => {
+  it('resolves fast-typed suburb on immediate submit before 300ms debounce fires', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      fetchedUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          suburbs: [{ suburb: 'CLAREMONT', propertyCount: 2100 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        let currentRoute = '/';
+        let currentState: unknown = null;
+        const LocationSpy = () => {
+          const loc = useLocation();
+          currentRoute = `${loc.pathname}${loc.search}`;
+          currentState = loc.state;
+          return null;
+        };
+
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(LocationSpy),
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/', element: React.createElement(HeroCopy) }),
+              React.createElement(Route, { path: '*', element: React.createElement('div', null, 'Navigated') }),
+            ),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeInputValue(input, 'Claremont', dom);
+        });
+
+        // Submit immediately before 300ms debounce resolves
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.strictEqual(fetchedUrls.length, 1);
+        assert.ok(
+          fetchedUrls[0].includes('/api/suburbs?search=Claremont&pageSize=6'),
+          `expected submit-time /api/suburbs lookup, got ${fetchedUrls[0]}`,
+        );
+        assert.strictEqual(currentRoute, '/app/areas/claremont');
+        assert.strictEqual(currentState, null);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('routes unmatched street queries to /app/map?q=... without ?location=...', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ suburbs: [] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        let currentRoute = '/';
+        let currentState: unknown = null;
+        const LocationSpy = () => {
+          const loc = useLocation();
+          currentRoute = `${loc.pathname}${loc.search}`;
+          currentState = loc.state;
+          return null;
+        };
+
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(LocationSpy),
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/', element: React.createElement(HeroCopy) }),
+              React.createElement(Route, { path: '*', element: React.createElement('div', null, 'Navigated') }),
+            ),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeInputValue(input, '12 Kloof Street, Gardens', dom);
+        });
+
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.strictEqual(currentRoute, '/app/map?q=12%20Kloof%20Street%2C%20Gardens');
+        assert.strictEqual(currentState, null);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('routes ERF queries directly to /app/map?erf=... without calling /api/suburbs', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ suburbs: [] }), { status: 200 });
+    }) as typeof fetch;
 
     try {
       await withDom(async ({ dom, container, render }) => {
@@ -234,18 +388,20 @@ describe('HeroCopy inline search form', () => {
           ),
         );
 
-        const input = container.querySelector('input[type="search"]') as HTMLInputElement | null;
-        const form = container.querySelector('form[role="search"]') as HTMLFormElement | null;
-        assert.ok(input && form, 'must render inline search form');
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
 
         await act(async () => {
-          setNativeInputValue(input!, '12 Kloof Street, Gardens', dom);
-        });
-        await act(async () => {
-          form!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          setNativeInputValue(input, 'ERF 104958', dom);
         });
 
-        assert.strictEqual(currentRoute, '/app/map?q=12%20Kloof%20Street%2C%20Gardens');
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.strictEqual(fetchCalls, 0);
+        assert.strictEqual(currentRoute, '/app/map?erf=104958');
       });
     } finally {
       globalThis.fetch = originalFetch;

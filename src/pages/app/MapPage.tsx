@@ -6101,7 +6101,7 @@ export const MapPage = () => {
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
-          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+          <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading rail…</div>}>
             <LeftDiscoveryRail
               activeTool={leftDiscoveryTool}
               onToolChange={setLeftDiscoveryTool}
@@ -6110,14 +6110,14 @@ export const MapPage = () => {
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <MapErrorBoundary fallbackTitle="Filters unavailable">
-                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading filters...</div>}>
                     <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
                   </Suspense>
                 </MapErrorBoundary>
               </div>
             }
             bookmarksContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading bookmarks...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading bookmarks...</div>}>
                 <RailBookmarksPanel
                   bookmarks={activeBookmarks}
                   savedMaps={activeSavedMaps}
@@ -6138,7 +6138,7 @@ export const MapPage = () => {
               </Suspense>
             }
             projectsContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading projects...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading projects...</div>}>
                 <RailProjectsPanel
                   drawings={activeDrawings}
                   annotations={activeAnnotations}
@@ -6761,7 +6761,7 @@ export const MapPage = () => {
               aria-label={`Search location: ${querySearchPin.label}`}
               className="flex flex-col items-center gap-1"
             >
-              <div className="flex items-center gap-1.5 rounded-full border border-primary-500/60 bg-surface-50/95 px-2.5 py-1 text-xs font-semibold text-fg-primary shadow-xl backdrop-blur-sm">
+              <div className="flex items-center gap-1.5 rounded-full border border-primary-500/60 bg-elevated/95 px-2.5 py-1 text-xs font-semibold text-fg-primary shadow-xl backdrop-blur-sm">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-600" aria-hidden="true" />
                 <span className="max-w-[220px] truncate">{querySearchPin.label}</span>
                 <button
@@ -6771,13 +6771,13 @@ export const MapPage = () => {
                     setQuerySearchPin(null);
                   }}
                   aria-label="Clear search pin"
-                  className="ml-0.5 inline-flex min-h-6 min-w-6 h-6 w-6 items-center justify-center rounded-full text-fg-secondary hover:bg-surface-200 hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring cursor-pointer"
+                  className="ml-0.5 inline-flex min-h-6 min-w-6 h-6 w-6 items-center justify-center rounded-full text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring cursor-pointer"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
               <span
-                className="h-3 w-3 rounded-full border-2 border-surface-50 bg-primary-600 shadow-md"
+                className="h-3 w-3 rounded-full border-2 border-canvas bg-primary-600 shadow-md"
                 aria-hidden="true"
               />
             </div>
@@ -8467,7 +8467,7 @@ export const MapPage = () => {
           // drawer's Radix Dialog.Root mounted with controlled isOpen so onCloseAutoFocus runs
           // while at most one right-side drawer renders DOM content at any time.
           drawerMounted ? (
-          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-fg-secondary">Loading property details...</div>}>
             <div className="h-full w-full">
             {(hasOpenedOsintDrawer || isOsintDrawerActive) && (
               <OsintDrawer
@@ -8768,7 +8768,7 @@ export const MapPage = () => {
               icon={X}
               label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="text-surface-400 hover:text-white hover:bg-surface-800"
+              className="text-fg-secondary hover:text-white hover:bg-surface-800"
             />
           </div>
         </div>
