@@ -115,6 +115,7 @@ jobs:
               lines.push("| --- | ---: | ---: | --- |");
               lines.push(`| Curated datasets | ${s.datasetsPassed ?? 0} | ${s.datasetsTotal ?? 0} | ${s.datasetsPassed === s.datasetsTotal ? "PASS" : "FAIL"} |`);
               lines.push(`| WCG health probe | ${s.wcgHealthPassed ? 1 : 0} | 1 | ${s.wcgHealthPassed ? "PASS" : "FAIL"} |`);
+              lines.push(`| CoCT Hub items | ${s.hubItemsPassed ?? 0} | ${s.hubItemsTotal ?? 0} | ${s.hubItemsPassed === s.hubItemsTotal ? "PASS" : "FAIL"} |`);
               lines.push(`| CoCT AGOL catalog discovery | ${s.coctCatalogDatasetsPassed ?? 0} | ${s.coctCatalogDatasetsTotal ?? 0} | ${s.coctCatalogDiscoveryPassed ? "PASS" : "FAIL"} |`);
               lines.push(`| Story chapters | ${s.storyChaptersPassed ?? 0} | ${s.storyChaptersTotal ?? 0} | ${s.storyChaptersPassed === s.storyChaptersTotal ? "PASS" : "FAIL"} |`);
               lines.push(`| Connector field projections | ${s.connectorProjectionsPassed ?? 0} | ${s.connectorProjectionsTotal ?? 0} | ${s.connectorProjectionsPassed === s.connectorProjectionsTotal ? "PASS" : "FAIL"} |`);
@@ -122,6 +123,9 @@ jobs:
               const failures = [];
               if (report.wcgHealth && !report.wcgHealth.passed) {
                 failures.push(`- **wcg-health**: ${(report.wcgHealth.errors || []).join("; ") || "failed"}`);
+              }
+              for (const h of report.hubItems || []) {
+                if (!h.passed) failures.push(`- **hub-item:${h.key}**: ${(h.errors || []).join("; ") || "failed"}`);
               }
               if (report.coctCatalogDiscovery && !report.coctCatalogDiscovery.passed) {
                 for (const errMsg of report.coctCatalogDiscovery.errors || []) {
