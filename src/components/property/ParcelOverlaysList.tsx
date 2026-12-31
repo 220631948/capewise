@@ -204,7 +204,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
             </p>
             <p className="mt-1 text-xs font-semibold leading-tight text-fg-primary">{o.value}</p>
             <p className="text-[11px] text-surface-500">{(o as unknown as { hint?: string }).hint ?? o.registryName}</p>
-            <p className="mt-1 flex items-center gap-1 text-[10px] font-mono text-surface-400">
+            <p className="mt-1 flex items-center gap-1 text-[10px] font-mono text-fg-secondary">
               <Info className="h-3 w-3" aria-hidden />
               Registry: {o.key} · {o.category} · {o.registryName}
             </p>

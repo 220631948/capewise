@@ -367,7 +367,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close filters"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-secondary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -481,7 +481,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               );
             })}
             {!loadingMunicipalities && availableMunicipalities.length === 0 && (
-              <span className="text-xs text-surface-400 italic">
+              <span className="text-xs text-fg-secondary italic">
                 No municipalities available.
               </span>
             )}
