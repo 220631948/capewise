@@ -13,7 +13,7 @@
 
 import crypto from 'node:crypto';
 import { canonicalizeObject, deriveShortCode } from './canonicalSeal.js';
-import type { CanonicalSealPayload, ReportSealRecord, ReportSealType } from './types.js';
+import type { CanonicalSealPayload, ReportSealRecord, ReportType } from './types.js';
 
 export { canonicalizeObject, deriveShortCode };
 
@@ -35,7 +35,7 @@ export function createReportSealRecord(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: ReportSealType;
+    reportType: ReportType;
     generatedByUserId?: string;
     expiresAt?: string | null;
   }
@@ -72,7 +72,7 @@ export function createReportSealRecordWithArtifact(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: ReportSealType;
+    reportType: ReportType;
     generatedByUserId?: string;
     expiresAt?: string | null;
   },

@@ -17,13 +17,16 @@
  * ============================================================
  */
 
-export type ReportSealType =
+export type ReportType =
   | 'due_diligence_dossier'
   | 'valuation_objection_pack'
   | 'site_assembly_memo'
   | 'feasibility_dossier'
   | 'solar_insights_report'
-  | 'epc_energy_compliance_pack';
+  | 'epc_energy_compliance_pack'
+  | 'liquor_siting_dossier';
+
+export type ReportSealType = ReportType;
 
 export interface CanonicalSealPayload {
   erfNumber: string;
@@ -44,6 +47,10 @@ export interface CanonicalSealPayload {
   epcIndicativeBand?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
   epcMandatoryTriggered?: boolean;
   epcEnergyIntensityKwhM2Yr?: number;
+  /** Optional WCLA liquor siting dossier attestation metadata (omitted when not included). */
+  liquorLicenceCategory?: string;
+  liquorSensitiveSiteCount500m?: number;
+  liquorScreeningCompleteness?: string;
 }
 
 export interface ReportSealRecord {
@@ -60,7 +67,7 @@ export interface ReportSealRecord {
   generatedByUserId?: string;
   generatedAt: string;
   expiresAt: string | null;
-  reportType: ReportSealType;
+  reportType: ReportType;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)

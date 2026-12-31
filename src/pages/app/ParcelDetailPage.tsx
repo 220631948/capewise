@@ -163,6 +163,11 @@ const EnergyComplianceWorkbenchTab = lazy(() =>
     default: m.EnergyComplianceWorkbenchTab,
   }))
 );
+const LiquorSitingWorkbench = lazy(() =>
+  import('@/components/property/LiquorSitingWorkbench').then((m) => ({
+    default: m.LiquorSitingWorkbench,
+  }))
+);
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
@@ -539,6 +544,7 @@ const ParcelDetailPageContent = () => {
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'energy_compliance', label: 'Energy Compliance' },
+    { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'inclusionary', label: 'Inclusionary Calculator' },
@@ -1170,6 +1176,22 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 monthlyRatesZar={fy2025Rates?.monthlyPropertyRatesZar ?? null}
                 isAuthenticated={isAuthenticated}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="liquor_siting" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <LiquorSitingWorkbench
+                parcelId={parcelData?.id ?? parcelId ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                coordinates={
+                  parcelData?.center
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                officialRollValue={officialRollValue ?? null}
               />
             </Suspense>
           </TabsContent>
