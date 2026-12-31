@@ -1330,7 +1330,7 @@ export function createPlanningWorkspaceGetHandler(
             },
           },
         },
-        agentActivities: PlanningAgentRuntime.getActivityLog(),
+        agentActivities: PlanningAgentRuntime.getActivityLog(verified.tenantId),
         agentToolCapabilities: {
           implemented: [...PlanningAgentRuntime.getToolCapabilities().implemented],
           deferred: [...PlanningAgentRuntime.getToolCapabilities().deferred],

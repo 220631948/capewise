@@ -84,18 +84,41 @@ test('runOpenAqV3SchemaProbe skips cleanly when OPENAQ_API_KEY is absent', async
 });
 
 test('runOpenAqV3SchemaProbe passes on authentic v3 payloads and fails on v2 schema drift', async () => {
+  const seenUrls: string[] = [];
+  const freshIso = new Date().toISOString();
+  const staleIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+
   let callIndex = 0;
-  const v3Fetch = (async () => {
+  const v3Fetch = (async (input: string | URL | Request) => {
+    seenUrls.push(typeof input === 'string' ? input : input.toString());
     callIndex += 1;
     if (callIndex === 1) {
       return new Response(
         JSON.stringify({
           results: [
             {
+              id: 2100,
+              name: 'Stale Nearest Station',
+              coordinates: { latitude: -33.9249, longitude: 18.4241 },
+              datetimeLast: { utc: staleIso },
+              sensors: [
+                { id: 3900, parameter: { id: 2, name: 'pm25', units: 'µg/m³' } },
+              ],
+            },
+            {
+              id: 2101,
+              name: 'Weather-Only Station',
+              coordinates: { latitude: -33.926, longitude: 18.4241 },
+              datetimeLast: { utc: freshIso },
+              sensors: [
+                { id: 3901, parameter: { id: 99, name: 'temperature', units: 'c' } },
+              ],
+            },
+            {
               id: 2178,
               name: 'Cape Town CBD',
-              coordinates: { latitude: -33.9249, longitude: 18.4241 },
-              datetimeLast: { utc: '2026-12-29T10:00:00Z' },
+              coordinates: { latitude: -33.93, longitude: 18.4241 },
+              datetimeLast: { utc: freshIso },
               sensors: [
                 { id: 3917, parameter: { id: 2, name: 'pm25', units: 'µg/m³' } },
               ],
@@ -109,7 +132,7 @@ test('runOpenAqV3SchemaProbe passes on authentic v3 payloads and fails on v2 sch
       JSON.stringify({
         results: [
           {
-            datetime: { utc: '2026-12-29T10:00:00Z' },
+            datetime: { utc: freshIso },
             value: 8.7,
             sensorsId: 3917,
             locationsId: 2178,
@@ -126,6 +149,12 @@ test('runOpenAqV3SchemaProbe passes on authentic v3 payloads and fails on v2 sch
   });
   assert.equal(passOutcomes.length, 2);
   assert.ok(passOutcomes.every((o) => o.status === 'passed'));
+  assert.equal(
+    seenUrls[0],
+    'https://api.openaq.org/v3/locations?coordinates=-33.9249,18.4241&radius=25000&limit=25',
+  );
+  assert.doesNotMatch(seenUrls[0], /[?&](sort|order)=/);
+  assert.match(seenUrls[1], /\/v3\/locations\/2178\/latest$/);
 
   // Now simulate upstream schema drift (v2 nested measurements)
   let driftIndex = 0;
