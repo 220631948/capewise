@@ -390,16 +390,17 @@ import {
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
   invalidateLayerTileCache,
-  buildLayerTileCacheKey,
-  setTileCacheEntry,
 } from './src/server/http/tileCache.ts';
+import {
+  createLayerTileHandler,
+  type LayerTileFirestoreLike,
+  type TileIndexLike,
+} from './src/server/routes/layerTileRoute.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import geojsonvt from 'geojson-vt';
-import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
@@ -666,6 +667,7 @@ import { propertySpatialContextService } from './src/services/PropertySpatialCon
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
+import { COCT_CONTOURS_SEED_GEOJSON } from './src/data/coctContoursSeed.ts';
 import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
 import {
   preloadProductionIndexHtml,
@@ -1852,6 +1854,9 @@ async function startServer() {
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
+  // Shared in-memory vector tile cache (invalidated by import mutations and provincial cadastre refresh).
+  const tileCache: Record<string, TileIndexLike> = {};
+
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -1859,7 +1864,13 @@ async function startServer() {
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, getAdminApp }));
+  app.use(createImportRouter({
+    getDb,
+    getAdminApp,
+    onLayerMutated: (layerId) => {
+      invalidateLayerTileCache(tileCache, [layerId]);
+    },
+  }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -4759,7 +4770,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -4843,78 +4853,15 @@ async function startServer() {
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
-    // requireAuth() in the chain widens Express's route-param inference to string | string[];
-    // this route has no wildcard segment, so every param is always a plain string.
-    const { layerId, z, x, y } = req.params as Record<string, string>;
-    const { identity } = (req as AuthedRequest).auth;
-    const callerTenant = identity.tenantId || null;
-    const isSuper = identity.isSuperAdmin;
-
-    // Set cache headers
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
-    // non-admin buckets and one tenant never renders another tenant's layer tiles.
-    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
-    
-    try {
-      let tileIndex = tileCache[cacheKey];
-      if (!tileIndex) {
-        let geojson: unknown = null;
-        const db = getDb();
-        if (db) {
-          try {
-            const doc = await db.collection('imported_geojson').doc(layerId).get();
-            if (doc.exists) {
-              const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
-              // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
-                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
-              }
-              geojson = data?.geojson;
-              if (!geojson && data?.features) {
-                geojson = { type: 'FeatureCollection', features: data.features };
-              }
-            }
-          } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
-          }
-        }
-
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
-        }
-
-        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
-        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
-          geojson = COCT_UDZ_GEOJSON;
-        }
-
-        if (!geojson) {
-          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
-          return res.status(204).end();
-        }
-        
-        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
-      }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
-      }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
-      res.send(pbfBuffer);
-    } catch (err) {
-      console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
-    }
+  const layerTileHandler = createLayerTileHandler({
+    getDb: () => getDb() as unknown as LayerTileFirestoreLike | null,
+    tileCache,
+    getProvincialCadastreGeoJson,
+    getUdzGeoJson: () => COCT_UDZ_GEOJSON,
+    getContoursGeoJson: () => COCT_CONTOURS_SEED_GEOJSON,
   });
+
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), layerTileHandler);
 
   // Indicative CoCT UDZ GeoJSON layer endpoint (approximate polygons — verify against gazetted demarcation)
   app.get('/api/layers/udz', (_req, res) => {

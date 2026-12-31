@@ -159,6 +159,7 @@ export interface ImportRouteDependencies {
   gisUploadRateLimitMax?: number;
   stagedUploadTtlMs?: number;
   jobTtlMs?: number;
+  onLayerMutated?: (layerId: string) => void;
 }
 
 interface StagedGisUpload {
@@ -873,6 +874,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
+      deps.onLayerMutated?.(layerId);
       job.resultLayerId = layerId;
     }
 
@@ -1005,13 +1007,17 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     },
   ): Promise<void> {
     const layerDocRef = db.collection('imported_geojson').doc(layerId);
+    const featuresColRef = layerDocRef.collection('features');
+    const writtenIds = new Set<string>();
     for (let start = 0; start < features.length; start += FIRESTORE_BATCH_LIMIT) {
       const slice = features.slice(start, start + FIRESTORE_BATCH_LIMIT);
       const batch = db.batch();
       slice.forEach((f, offset) => {
         const idx = start + offset;
-        batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
-          id: `f-${idx}`,
+        const featureDocId = `f-${idx}`;
+        writtenIds.add(featureDocId);
+        batch.set(featuresColRef.doc(featureDocId), {
+          id: featureDocId,
           type: f.type,
           geometry: f.geometry,
           properties: f.properties ?? {},
@@ -1020,6 +1026,21 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         });
       });
       await batch.commit();
+    }
+
+    // When overwriting an existing layer, remove stale trailing feature docs
+    // (f-M..N-1) before updating the parent doc so readers never merge old and new features.
+    if ((metadata.featuresVersion ?? 1) > 1) {
+      const existingSnap = await featuresColRef.get();
+      const staleDocs = existingSnap.docs.filter((doc) => !writtenIds.has(doc.id));
+      for (let start = 0; start < staleDocs.length; start += FIRESTORE_BATCH_LIMIT) {
+        const slice = staleDocs.slice(start, start + FIRESTORE_BATCH_LIMIT);
+        const batch = db.batch();
+        for (const staleDoc of slice) {
+          batch.delete(featuresColRef.doc(staleDoc.id));
+        }
+        await batch.commit();
+      }
     }
 
     // Parent doc last so live snapshot listeners never read a partial layer.
@@ -1043,6 +1064,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    deps.onLayerMutated?.(layerId);
   }
 
   async function executeGisImportJob(

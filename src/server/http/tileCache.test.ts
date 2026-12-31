@@ -421,9 +421,21 @@ describe('server.ts tile cache wiring contract', () => {
       propertyTileServiceSource.includes('return buildTileCacheScope(isSuper, callerTenant);'),
       'propertyTileService.ts must derive cache scopes via buildTileCacheScope(isSuper, callerTenant)',
     );
+    const layerTileRouteSource = fs.readFileSync(
+      path.join(repoRoot, 'src/server/routes/layerTileRoute.ts'),
+      'utf8',
+    );
     assert.ok(
-      serverSource.includes('const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'),
-      'server.ts must build layer tile cache keys with buildLayerTileCacheKey(layerId, isSuper, callerTenant)',
+      serverSource.includes("app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), layerTileHandler);"),
+      'server.ts must delegate layer vector tiles to layerTileHandler behind requireAuth()',
+    );
+    assert.ok(
+      serverSource.includes('invalidateLayerTileCache(tileCache, [layerId]);'),
+      'server.ts must wire import route onLayerMutated to invalidateLayerTileCache',
+    );
+    assert.ok(
+      layerTileRouteSource.includes('const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'),
+      'layerTileRoute.ts must build layer tile cache keys with buildLayerTileCacheKey(layerId, isSuper, callerTenant)',
     );
     assert.ok(
       !serverSource.includes("`property_data_tiles_${callerTenant || 'public'}`"),
@@ -434,7 +446,7 @@ describe('server.ts tile cache wiring contract', () => {
       'server.ts must not use the legacy unprivileged layer tile cache key',
     );
     assert.equal(
-      serverSource.match(/setTileCacheEntry\(tileCache, cacheKey, tileIndex\);/g)?.length,
+      layerTileRouteSource.match(/setTileCacheEntry\(tileCache, cacheKey, tileIndex, cacheTtlMs\);/g)?.length,
       1,
       'layer tile endpoint must store entries via setTileCacheEntry for consistent TTL eviction',
     );

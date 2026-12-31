@@ -370,6 +370,7 @@ const SAMPLE_POLYGON: GeoJSON.Polygon = {
 function makeFakeFirestore() {
   const writtenLayers: Record<string, unknown> = {};
   const writtenFeatures: Array<{ layerId: string; id: string; data: unknown }> = [];
+  const layerFeatureMaps: Record<string, Record<string, unknown>> = {};
   const writtenJobs: Record<string, Record<string, unknown>> = {};
   const writtenJobChunks: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
   const stagedUploads: Record<string, Record<string, unknown>> = {};
@@ -461,6 +462,16 @@ function makeFakeFirestore() {
             },
           }),
           get: async () => {
+            if (colName === 'imported_geojson' && subName === 'features') {
+              const featMap = layerFeatureMaps[docId] ?? {};
+              return {
+                docs: Object.entries(featMap).map(([id, data]) => ({
+                  id,
+                  exists: true,
+                  data: () => data,
+                })),
+              };
+            }
             if (colName === 'import_jobs' && subName === 'rows') {
               const chunks = writtenJobChunks[docId] ?? [];
               return {
@@ -496,6 +507,8 @@ function makeFakeFirestore() {
           for (const op of setOps) {
             if (op.ref.__colName === 'imported_geojson') {
               writtenFeatures.push({ layerId: op.ref.__layerId, id: op.ref.__subId, data: op.data });
+              layerFeatureMaps[op.ref.__layerId] = layerFeatureMaps[op.ref.__layerId] ?? {};
+              layerFeatureMaps[op.ref.__layerId][op.ref.__subId] = op.data;
             } else if (op.ref.__colName === 'import_jobs' && op.ref.__subName === 'rows') {
               const list = writtenJobChunks[op.ref.__layerId] ?? [];
               const existingIdx = list.findIndex((c) => c.id === op.ref.__subId);
@@ -511,6 +524,9 @@ function makeFakeFirestore() {
             }
           }
           for (const ref of deleteOps) {
+            if (ref.__colName === 'imported_geojson' && ref.__subName === 'features' && layerFeatureMaps[ref.__layerId]) {
+              delete layerFeatureMaps[ref.__layerId][ref.__subId];
+            }
             if (ref.__colName === 'gis_staged_uploads' && ref.__subName === 'chunks' && stagedUploadChunks[ref.__layerId]) {
               delete stagedUploadChunks[ref.__layerId][ref.__subId];
             }
@@ -520,7 +536,7 @@ function makeFakeFirestore() {
     },
   };
 
-  return { db, writtenLayers, writtenFeatures, writtenJobs, writtenJobChunks, stagedUploads, stagedUploadChunks };
+  return { db, writtenLayers, writtenFeatures, layerFeatureMaps, writtenJobs, writtenJobChunks, stagedUploads, stagedUploadChunks };
 }
 
 test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng with live CoCT stub and persists to tenant layer', async () => {
@@ -1662,6 +1678,161 @@ test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp 
     } finally {
       await new Promise<void>((resolve) => srv2.close(() => resolve()));
     }
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/csv invokes onLayerMutated after persisting layer features', async () => {
+  const fakeFs = makeFakeFirestore();
+  const mutatedLayers: string[] = [];
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    (r as unknown as { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+      identity: { uid: 'user-csv-mut', tenantId: 'tenant-csv-mut' },
+    };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeFs.db as unknown as Firestore,
+      getAdminApp: () => ({ name: 'test', options: {} } as unknown as AdminApp),
+      enrichmentDeps: {
+        queryParcelsByPoint: async (lng, lat) => [
+          {
+            type: 'Feature',
+            properties: { PRTY_NMBR: '101', OFC_SBRB_NAME: 'CLAREMONT' },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[[lng, lat], [lng + 0.0005, lat], [lng + 0.0005, lat + 0.0005], [lng, lat + 0.0005], [lng, lat]]],
+            },
+          },
+        ],
+        queryZoningByPoint: async () => null,
+      },
+      onLayerMutated: (layerId) => {
+        mutatedLayers.push(layerId);
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await fetch(`${url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        rows: [{ erfNumber: '101', lat: -33.98, lng: 18.46 }],
+        async: false,
+      }),
+    });
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as { resultLayerId: string | null };
+    assert.ok(body.resultLayerId);
+    assert.deepEqual(mutatedLayers, [body.resultLayerId]);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/gis/normalize overwrite deletes stale trailing features (f-M..N-1) and calls onLayerMutated', async () => {
+  const fakeFs = makeFakeFirestore();
+  const mutatedLayers: string[] = [];
+  let releaseEnrichment!: () => void;
+  const enrichmentGate = new Promise<void>((resolve) => {
+    releaseEnrichment = resolve;
+  });
+
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    (r as unknown as { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+      identity: { uid: 'user-stale', tenantId: 'tenant-stale' },
+    };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeFs.db as unknown as Firestore,
+      getAdminApp: () => ({ name: 'test', options: {} } as unknown as AdminApp),
+      enrichmentDeps: {
+        queryParcelsByPoint: async (lng, lat) => {
+          await enrichmentGate;
+          return [
+            {
+              type: 'Feature',
+              properties: { PRTY_NMBR: '5001', OFC_SBRB_NAME: 'CAPE TOWN' },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[lng, lat], [lng + 0.0005, lat], [lng + 0.0005, lat + 0.0005], [lng, lat + 0.0005], [lng, lat]]],
+              },
+            },
+          ];
+        },
+        queryZoningByPoint: async () => null,
+      },
+      onLayerMutated: (layerId) => {
+        mutatedLayers.push(layerId);
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${port}`;
+
+  try {
+    const geojson = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', properties: { name: 'Keep-0' }, geometry: { type: 'Point', coordinates: [18.42, -33.92] } },
+      ],
+    };
+    const form = new FormData();
+    form.append('file', new Blob([JSON.stringify(geojson)], { type: 'application/geo+json' }), 'shrink.geojson');
+    form.append('layerName', 'Shrinking Overlay');
+    form.append('enrichWithCoct', 'true');
+
+    const res = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
+    assert.strictEqual(res.status, 201);
+    const body = (await res.json()) as { layerId: string; jobId: string };
+    assert.ok(body.layerId);
+
+    // Seed stale trailing feature docs f-1 and f-2 to simulate an existing layer
+    // that previously held 3 features before executeGisImportJob overwrites it with 1.
+    fakeFs.layerFeatureMaps[body.layerId]['f-1'] = { id: 'f-1', stale: true };
+    fakeFs.layerFeatureMaps[body.layerId]['f-2'] = { id: 'f-2', stale: true };
+    assert.deepEqual(Object.keys(fakeFs.layerFeatureMaps[body.layerId]).sort(), ['f-0', 'f-1', 'f-2']);
+
+    releaseEnrichment();
+
+    // Poll until background enrichment overwrite completes
+    let finalStatus: { status?: string } | null = null;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const pollRes = await fetch(`${url}/api/import/${body.jobId}/status`);
+      assert.strictEqual(pollRes.status, 200);
+      finalStatus = (await pollRes.json()) as { status?: string };
+      if (finalStatus.status === 'completed' || finalStatus.status === 'failed') break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.strictEqual(finalStatus?.status, 'completed');
+
+    // Verify stale trailing docs f-1 and f-2 were deleted after overwrite with 1 feature
+    const remainingIds = Object.keys(fakeFs.layerFeatureMaps[body.layerId] ?? {}).sort();
+    assert.deepEqual(remainingIds, ['f-0'], 'Stale trailing feature docs f-1 and f-2 must be deleted on overwrite');
+
+    // Verify onLayerMutated was called for both initial normalize write and enrichment overwrite
+    assert.deepEqual(mutatedLayers, [body.layerId, body.layerId]);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

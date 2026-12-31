@@ -6490,7 +6490,7 @@ export const MapPage = () => {
             <Layer
               id="contours-lines"
               type="line"
-              source-layer="Contours"
+              source-layer="contours"
               paint={{
                 'line-color': '#059669',
                 'line-width': 1.2,
