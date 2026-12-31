@@ -110,6 +110,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { hasAllowedRouteRole } from '@/components/RequireRole';
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 import type {
   AppRouteTableEntry,
   RouteDisposition,
@@ -160,6 +162,8 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   searchable: boolean;
   /** Optional preview feature flag that can opt a hidden route into sidebar & search. */
   previewFlag?: 'solar';
+  /** Optional live-data readiness gate that hides a route from sidebar & search until cleared and configured. */
+  readinessGate?: 'municipal_arrears';
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
   /** Optional short badge label (e.g. 'Preview') shown next to the sidebar item. */
@@ -189,6 +193,22 @@ export function isSolarPreviewEnabled(): boolean {
   return false;
 }
 
+/**
+ * Returns true when at least one municipal arrears or prepaid electricity dataset
+ * is both approved in mapLayerRegistry and configured with a live queryUrl.
+ */
+export function isMunicipalArrearsServiceReady(): boolean {
+  const datasets = [
+    CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+    CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+  ];
+  return datasets.some(
+    (dataset) =>
+      layerDataRights(dataset.rightsLayerId) === 'approved' &&
+      Boolean(dataset.queryUrl?.trim()),
+  );
+}
+
 export interface BottomUtilityNavItem {
   to: string;
   label: string;
@@ -211,6 +231,8 @@ export interface RouteAccessContext {
   isTenantAdmin?: boolean;
   /** Optional override for the Solar Analysis preview flag (defaults to isSolarPreviewEnabled()). */
   solarPreviewEnabled?: boolean;
+  /** Optional override for municipal arrears/prepaid dataset readiness (defaults to isMunicipalArrearsServiceReady()). */
+  municipalArrearsReady?: boolean;
 }
 
 export interface SidebarNavGroup {
@@ -370,7 +392,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/services/billing',
     disposition: 'nav',
     label: 'Municipal Billing',
-    description: 'Suburb-level electricity and water billing time series — consumption kWh and billed amount ZAR, 2021 to September 2026, from City of Cape Town open data',
+    description: 'Suburb-level electricity (kWh) and water (kL) billing time series — consumption and billed amount (ZAR), 2021 to September 2026, from City of Cape Town open data',
     icon: Banknote,
     iconName: 'Banknote',
     navGroup: 'services',
@@ -392,6 +414,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     guard: 'public',
     showInSidebar: true,
     searchable: true,
+    readinessGate: 'municipal_arrears',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
   {
@@ -1145,6 +1168,16 @@ function isPreviewRouteEnabled(
   return false;
 }
 
+function isRouteReady(
+  entry: AppRouteManifestEntry,
+  access: RouteAccessContext,
+): boolean {
+  if (entry.readinessGate === 'municipal_arrears') {
+    return access.municipalArrearsReady ?? isMunicipalArrearsServiceReady();
+  }
+  return true;
+}
+
 /**
  * Builds the sidebar navigation groups directly from APP_ROUTE_MANIFEST.
  * Workspace groups remain visible for admins regardless of browseMode;
@@ -1168,6 +1201,7 @@ export function getSidebarGroups(
     const items = ALL_NAV_MANIFEST_ENTRIES.filter(
       (entry) =>
         (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
+        isRouteReady(entry, access) &&
         entry.disposition === 'nav' &&
         entry.navGroup === def.key &&
         canAccessManifestRoute(entry, access, { allowLockedPreview: !def.isAdminSection }),
@@ -1197,6 +1231,7 @@ export function searchManifestRoutes(
   const permitted = ALL_NAV_MANIFEST_ENTRIES.filter(
     (entry) =>
       (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
+      isRouteReady(entry, access) &&
       entry.disposition !== 'redirect' &&
       canAccessManifestRoute(entry, access),
   );

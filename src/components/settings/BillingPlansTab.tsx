@@ -35,6 +35,8 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added upgradeContextErf and upgradeContextSource props to render a
+ *     compact parcel & feature upgrade context banner with a one-click Return to parcel link.
  *   - 2026-12-28: Replaced broken Resume Auto-Renewal action with Resubscribe checkout flow,
  *     added period-end grace status banner, and clarified cancel confirmation copy.
  *   - 2026-12-24: Tracked invoice fetch errors separately from subscription errors and
@@ -45,6 +47,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import {
   CreditCard,
   Check,
@@ -60,6 +63,8 @@ import {
   ArrowDownRight,
   RotateCcw,
   XCircle,
+  MapPin,
+  ArrowLeft,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
@@ -76,6 +81,7 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
+import { resolveUpgradeSourceMeta } from '@/utils/returnPath';
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
@@ -120,6 +126,8 @@ export interface BillingPlansTabProps {
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
   highlightedPlanId?: PaidPlanTier | null;
+  upgradeContextErf?: string | null;
+  upgradeContextSource?: string | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
   onCheckoutRedirect?: (checkoutUrl: string) => void;
@@ -173,11 +181,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   canManageBilling,
   billingReturnStatus,
   highlightedPlanId = null,
+  upgradeContextErf = null,
+  upgradeContextSource = null,
   onSubscriptionChanged,
   getIdTokenOverride,
   onCheckoutRedirect,
 }) => {
   const { toast } = useToast();
+  const inRouterContext = useInRouterContext();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [invoicesLoading, setInvoicesLoading] = useState(true);
@@ -498,6 +509,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     isCanceled && Number.isFinite(periodEndMs) && periodEndMs > Date.now()
   );
 
+  const trimmedUpgradeErf = upgradeContextErf?.trim() || null;
+  const upgradeSourceMeta = resolveUpgradeSourceMeta(upgradeContextSource);
+  const returnToParcelHref = trimmedUpgradeErf
+    ? `/app/map?erf=${encodeURIComponent(trimmedUpgradeErf)}`
+    : null;
+
   return (
     <div className="space-y-8" data-testid="billing-plans-tab">
       {/* Header */}
@@ -524,6 +541,50 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           Refresh
         </Button>
       </div>
+
+      {/* Parcel & feature upgrade context banner */}
+      {trimmedUpgradeErf && returnToParcelHref && (
+        <div
+          data-testid="billing-upgrade-context-banner"
+          className="p-4 rounded-xl border border-primary-300 bg-primary-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <MapPin className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5 min-w-0">
+              <span className="font-bold text-fg-primary block">
+                {upgradeSourceMeta
+                  ? `Upgrade context: ${upgradeSourceMeta.label}`
+                  : 'Parcel upgrade context'}
+              </span>
+              <p className="text-fg-secondary leading-relaxed">
+                Selected parcel: <strong className="text-fg-primary">Erf {trimmedUpgradeErf}</strong>
+                {highlightedPlanId
+                  ? ` · Recommended plan highlighted below.`
+                  : ' · Choose a plan below to continue.'}
+              </p>
+            </div>
+          </div>
+          {inRouterContext ? (
+            <Link
+              to={returnToParcelHref}
+              data-testid="billing-return-to-parcel-link"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-default bg-elevated px-3.5 py-2 text-xs font-semibold text-primary-600 hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Return to parcel
+            </Link>
+          ) : (
+            <a
+              href={returnToParcelHref}
+              data-testid="billing-return-to-parcel-link"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-default bg-elevated px-3.5 py-2 text-xs font-semibold text-primary-600 hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Return to parcel
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Read-only member notice */}
       {!canManageBilling && (

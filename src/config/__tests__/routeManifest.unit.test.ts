@@ -327,6 +327,15 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(services.label, 'Municipal Services');
       assert.deepStrictEqual(
         services.items.map((i) => i.fullPath),
+        ['/app/services/billing', '/app/services/valuations'],
+      );
+
+      const readyServices = getSidebarGroups(
+        { ...access, municipalArrearsReady: true },
+        'general',
+      ).find((g) => g.key === 'services');
+      assert.deepStrictEqual(
+        readyServices?.items.map((i) => i.fullPath),
         ['/app/services/billing', '/app/services/arrears', '/app/services/valuations'],
       );
 
@@ -386,7 +395,6 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/heritage',
         '/app/map',
         '/app/map3d',
-        '/app/services/arrears',
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
@@ -395,7 +403,22 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/str-screener',
         '/verify',
       ],
-      'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes',
+      'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
+    );
+    const guestServicesGroup = getSidebarGroups({ isAuthenticated: false }, 'general').find(
+      (g) => g.key === 'services',
+    );
+    assert.ok(
+      !guestServicesGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      'Guest Municipal Services sidebar group must hide /app/services/arrears while datasets are unverified/unconfigured',
+    );
+    const readyGuestServicesGroup = getSidebarGroups(
+      { isAuthenticated: false, municipalArrearsReady: true },
+      'general',
+    ).find((g) => g.key === 'services');
+    assert.ok(
+      readyGuestServicesGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      'Guest Municipal Services sidebar group must expose /app/services/arrears when at least one dataset is approved and configured',
     );
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');

@@ -320,7 +320,6 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     for (const expected of [
       '/app/services/billing',
-      '/app/services/arrears',
       '/app/services/valuations',
       '/rates',
       '/second-dwelling',
@@ -332,5 +331,9 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
         `expected CollapsibleSidebar to render link to ${expected}`,
       );
     }
+    assert.ok(
+      !hrefs.includes('/app/services/arrears'),
+      'expected CollapsibleSidebar to hide /app/services/arrears while datasets are unverified/unconfigured',
+    );
   });
 });
