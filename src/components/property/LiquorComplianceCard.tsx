@@ -421,7 +421,7 @@ export const LiquorComplianceCard: React.FC<LiquorComplianceCardProps> = ({
                   type="button"
                   onClick={() => void runProximityLookup()}
                   disabled={isLoadingProximity}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${isLoadingProximity ? 'animate-spin' : ''}`}
