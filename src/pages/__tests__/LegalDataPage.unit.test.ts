@@ -106,5 +106,22 @@ describe('Legal & data transparency surface invariants', () => {
         `PaiaPage must disclose ${category} record category`
       );
     }
+
+    assert.ok(
+      privacySource.includes('Google Meet'),
+      'PrivacyPage must disclose incremental Google Meet OAuth usage'
+    );
+    assert.ok(
+      privacySource.includes('revoked on sign-out'),
+      'PrivacyPage must disclose Google Meet token revocation on sign-out'
+    );
+    assert.ok(
+      paiaSource.includes('Google Meet'),
+      'PaiaPage must disclose incremental Google Meet OAuth usage'
+    );
+    assert.ok(
+      paiaSource.includes('revoked on sign-out'),
+      'PaiaPage must disclose Google Meet token revocation on sign-out'
+    );
   });
 });
