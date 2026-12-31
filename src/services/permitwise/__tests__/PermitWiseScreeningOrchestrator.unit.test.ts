@@ -306,6 +306,76 @@ describe('PermitWiseScreeningOrchestrator', () => {
     const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
     assert.equal(assessment.verdict, 'INSUFFICIENT_EVIDENCE');
   });
+
+  it('ignores caller-supplied subScreeners and false hazard flags under USER_SUPPLIED_UNVERIFIED', async () => {
+    const orchestrator = PermitWiseScreeningOrchestrator.fromParcelStore([]);
+
+    const evidence = await orchestrator.screenParcel(VALID_SG26, {
+      userSpatialContext: {
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+        isHeritageProtected: false,
+        isCoastalHazardZone: false,
+        isFloodLineHazard: false,
+        subScreeners: {
+          heritageScreener: { verdict: 'OUTSIDE_MAPPED_EXTENT' },
+          environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+        },
+      },
+    });
+
+    assert.equal(evidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(evidence.layers.heritage.attested, false);
+    assert.equal(evidence.layers.heritage.status, 'UNVERIFIED');
+    assert.equal(evidence.layers.coastal.attested, false);
+    assert.equal(evidence.layers.coastal.status, 'UNVERIFIED');
+    assert.equal(evidence.layers.flood.attested, false);
+    assert.equal(evidence.layers.flood.status, 'UNVERIFIED');
+    assert.equal(evidence.spatialContext.subScreeners, undefined);
+
+    const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
+    assert.equal(assessment.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(assessment.verdict, 'INSUFFICIENT_EVIDENCE');
+  });
+
+  it('treats live heritage verdict TRIGGERED with Grade 2 as heritage-protected and activates HERITAGE_GRADE_1_OR_2', async () => {
+    const verifiedAdapter: ParcelEvidenceAdapter = {
+      resolveParcel: async (sg26) => ({
+        sg26,
+        zoningCode: 'SR1',
+        areaSqm: 500,
+        coordinates: [18.411, -33.908],
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        spatialFlags: {},
+      }),
+    };
+
+    const orchestrator = new PermitWiseScreeningOrchestrator({
+      adapter: verifiedAdapter,
+      screenHeritage: async () => ({
+        ...makeCleanHeritageResult(),
+        verdict: 'TRIGGERED',
+        status: 'inside',
+        grade: 'Grade 2',
+      }),
+      screenEnvironmental: async () => makeCleanEnvironmentalResult(),
+    });
+
+    const evidence = await orchestrator.screenParcel(VALID_SG26);
+    assert.equal(evidence.evidenceProvenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(evidence.layers.heritage.attested, true);
+    assert.equal(evidence.spatialContext.isHeritageProtected, true);
+    assert.equal(evidence.spatialContext.isHeritageGrade1Or2, true);
+    assert.equal(evidence.spatialContext.heritageGrade, 'Grade 2');
+
+    const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
+    assert.equal(assessment.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
+    assert.equal(assessment.hasFatalBlocker, true);
+    assert.equal(assessment.scoreCap, 25);
+    assert.equal(
+      assessment.findings.find((f) => f.key === 'HERITAGE_GRADE_1_OR_2')?.active,
+      true
+    );
+  });
 });
 
 describe('StatutoryHardBlockerService per-layer attestation guard', () => {
@@ -362,10 +432,16 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
 
     // 1. Coastal Protection Zone (100m CPZ) must NOT trigger a fatal blocker
     const cpzResult = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'SR1', baseProposal, {
+      isHeritage: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
       isCoastalSetbackZone: true,
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
     });
     assert.equal(cpzResult.fatalBlockerDetected, false);
     assert.equal(cpzResult.feasibilityScore, 100);
+    assert.equal(cpzResult.blockerVerdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    assert.equal(cpzResult.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
     assert.equal(
       cpzResult.hardBlockers.find((b) => b.key === 'COASTAL_HAZARD_BUFFER')?.active,
       false
@@ -473,7 +549,11 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
       data: {
         deltas: Array<{ dimension: string; departureRequired: boolean }>;
         departuresRequiredCount: number;
+        rawRiskScore: number;
         feasibilityScore: number;
+        riskCategory: string;
+        blockerVerdict: string;
+        evidenceStatus: string;
       };
     };
     assert.equal(body.success, true);
@@ -482,7 +562,11 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
     assert.equal(streetDelta?.departureRequired, false);
     assert.equal(commonDelta?.departureRequired, false);
     assert.equal(body.data.departuresRequiredCount, 0);
-    assert.equal(body.data.feasibilityScore, 100);
+    assert.equal(body.data.rawRiskScore, 0);
+    assert.equal(body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(body.data.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
+    assert.equal(body.data.riskCategory, 'UNVERIFIED');
+    assert.ok(body.data.feasibilityScore < 100, 'Unverified parcel must not emit feasibilityScore 100');
   });
 
   it('delegates both route handlers to a shared PermitWiseScreeningOrchestrator', async () => {

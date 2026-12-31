@@ -514,10 +514,8 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import {
-  PermitWiseScreeningOrchestrator,
-  createStoreParcelEvidenceAdapter,
-} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { createLiveCoctParcelEvidenceAdapter } from './src/services/permitwise/LiveCoctParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -527,6 +525,7 @@ import {
 import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
 import {
   handleReportVerification,
+  handleArtifactLookup,
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
@@ -6728,6 +6727,41 @@ async function startServer() {
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const ledgerRecordToReportSealRecord = (memMatch: {
+    sha256Digest: string;
+    canonicalPayload: string;
+    metadata?: {
+      shortCode?: string;
+      parcelId?: string;
+      sg26Code?: string;
+      erfNumber?: string;
+      suburb?: string;
+      valuationZar?: number;
+      monthlyRatesZar?: number;
+      zoningCode?: string;
+      coordinates?: [number, number];
+      pdfBinarySha256?: string;
+    };
+    createdAt: string;
+    tenantId: string;
+  }): ReportSealRecord => ({
+    id: memMatch.sha256Digest,
+    shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+    parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+    erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+    allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+    valuationZar: memMatch.metadata?.valuationZar || 0,
+    monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+    zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+    coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+    tenantId: memMatch.tenantId,
+    generatedAt: memMatch.createdAt,
+    expiresAt: null,
+    reportType: 'due_diligence_dossier',
+    canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+    pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+  });
+
   const reportSealVerificationDeps: ReportVerificationDeps = {
     getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
@@ -6745,23 +6779,26 @@ async function startServer() {
       const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
 
       if (memMatch) {
-        return {
-          id: memMatch.sha256Digest,
-          shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
-          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
-          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
-          valuationZar: memMatch.metadata?.valuationZar || 0,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
-          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
-          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
-          tenantId: memMatch.tenantId,
-          generatedAt: memMatch.createdAt,
-          expiresAt: null,
-          reportType: 'due_diligence_dossier',
-          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
-          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
-        } as ReportSealRecord;
+        return ledgerRecordToReportSealRecord(memMatch);
+      }
+
+      return null;
+    },
+    getSealByPdfBinarySha256: async (pdfBinarySha256: string) => {
+      const db = getDb();
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByPdfBinarySha256(pdfBinarySha256);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
+        }
+      }
+
+      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByPdfBinarySha256(pdfBinarySha256);
+      if (memMatch) {
+        return ledgerRecordToReportSealRecord(memMatch);
       }
 
       return null;
@@ -6770,6 +6807,11 @@ async function startServer() {
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
     await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13A. Public Direct PDF Digest Lookup API
+  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+    await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
@@ -6859,10 +6901,10 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves live CoCT SG26 parcel evidence with fail-closed provenance and live sub-screeners
   // ---------------------------------------------------------------------------
   const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+    adapter: createLiveCoctParcelEvidenceAdapter(),
   });
 
   // ---------------------------------------------------------------------------
