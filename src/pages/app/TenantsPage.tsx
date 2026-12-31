@@ -311,13 +311,13 @@ export const TenantsPage: React.FC = () => {
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     Querying multi-tenant entries...
                   </td>
                 </tr>
               ) : filteredTenants.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     No organizations match the search criteria.
                   </td>
                 </tr>
@@ -334,7 +334,7 @@ export const TenantsPage: React.FC = () => {
                       </div>
                       <span id={itemIds.headingId}>{tenant.name}</span>
                     </td>
-                    <td className="py-4 px-4 font-mono text-surface-400 dark:text-surface-500 text-[11px]">
+                    <td className="py-4 px-4 font-mono text-fg-secondary dark:text-surface-500 text-[11px]">
                       {tenant.id}
                     </td>
                     <td className="py-4 px-4">
@@ -352,7 +352,7 @@ export const TenantsPage: React.FC = () => {
                         {tenant.tier?.toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-fg-secondary dark:text-surface-500">
                       {toFirestoreDate(tenant.createdAt, { allowString: true })?.toLocaleDateString() ?? 'N/A'}
                     </td>
                     <td className="py-4 px-4 text-right">
@@ -399,7 +399,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleCreateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-org-name" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -416,7 +416,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-admin-email" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email (Optional)
               </label>
               <input
@@ -432,7 +432,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-tier" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
@@ -482,7 +482,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleUpdateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-org-name" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -499,7 +499,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-admin-email" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email
               </label>
               <input
@@ -516,7 +516,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-tier" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select

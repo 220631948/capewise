@@ -172,7 +172,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             type="button"
             onClick={onClear}
             aria-label="Clear intersection results"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-surface-400 hover:bg-muted hover:text-surface-700"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-surface-700"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
