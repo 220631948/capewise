@@ -174,7 +174,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             className="absolute inset-0 z-status flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
           >
             <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>
+            <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-widest">Scanning Frontage</span>
           </motion.div>
         )}
       </AnimatePresence>
