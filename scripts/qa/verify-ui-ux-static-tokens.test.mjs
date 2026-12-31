@@ -626,7 +626,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           '  <div className="bg-overlay-scrim/85 text-overlay-fg">Photo HUD</div>',
           ');',
           'export const SemanticCardTitle = ({ active }: { active: boolean }) => (',
-          '  <div className={active ? "bg-primary-50" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
+          '  <div className={active ? "bg-primary-tint" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
           ');',
         ].join('\n')
       );
@@ -800,6 +800,76 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         passRes.stdout,
         /✔ Conflicting unprefixed bg-\* color utilities in a single class string or cn\(\) object key: 0/
       );
+    });
+  });
+
+  test('verifies semantic primary tint contrast across :root/.dark/.public-editorial and rejects un-dark-overridden bg-primary-50/100 in authenticated app files', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const compDir = path.join(srcDir, 'components', 'agent');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(compDir, { recursive: true });
+
+      // 1. Failing fixture: un-dark-overridden bg-primary-50/100 across JSX, modifiers, and non-JSX string maps
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryTintViolations.tsx'),
+        [
+          'const ROLE_BADGE = "bg-primary-100 text-primary-700 border-primary-200";',
+          'export const Violations = ({ active }: { active: boolean }) => (',
+          '  <div>',
+          '    <div className="bg-primary-50 text-surface-900">Card</div>',
+          '    <div className={active ? "bg-primary-50/70 border-primary-200" : "bg-elevated"}>Tab</div>',
+          '    <button type="button" className="bg-elevated hover:bg-primary-50 hover:text-primary-700">Action</button>',
+          '    <input type="file" aria-label="Upload" className="file:bg-primary-50 hover:file:bg-primary-100" />',
+          '    <span className={ROLE_BADGE}>Role</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for un-dark-overridden bg-primary-50/100 utilities');
+      assert.match(failRes.stdout, /PASS Light Mode Primary Tint: fg-primary-tint on bg-primary-tint/);
+      assert.match(failRes.stdout, /PASS Dark Mode Primary Tint: fg-primary on bg-primary-tint over bg-canvas/);
+      assert.match(failRes.stdout, /PASS Dark Mode Primary Tint: fg-primary-tint on bg-primary-tint-strong over bg-elevated/);
+      assert.match(failRes.stdout, /PASS Public Editorial Primary Tint: fg-primary-tint on bg-primary-tint over bg-elevated/);
+      assert.match(failRes.stdout, /✖ FAIL Un-dark-overridden bg-primary-50\/100 utility .*:\s*6/);
+
+      // 2. Passing fixture: semantic primary tint tokens + explicit dark:bg-* override
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryTintViolations.tsx'),
+        [
+          'const ROLE_BADGE = "bg-primary-tint-strong text-fg-primary-tint border-primary-tint";',
+          'export const SemanticTints = ({ active }: { active: boolean }) => (',
+          '  <div>',
+          '    <div className="bg-primary-tint border border-primary-tint text-fg-primary">Card</div>',
+          '    <div className={active ? "bg-primary-tint border-primary-tint" : "bg-elevated"}>Tab</div>',
+          '    <button type="button" className="bg-elevated text-fg-primary-tint border border-primary-tint hover:bg-primary-tint-strong">Action</button>',
+          '    <input type="file" aria-label="Upload" className="file:bg-primary-tint file:text-fg-primary-tint hover:file:bg-primary-tint-strong" />',
+          '    <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary">Explicit dark override</div>',
+          '    <span className={ROLE_BADGE}>Role</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic primary tint tokens and dark:bg-* override to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Un-dark-overridden bg-primary-50\/100 utility .*:\s*0/);
+
+      // 3. Regressing .dark --bg-primary-tint to un-adapted light #f0f7ff must fail WCAG contrast
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+      const regressedCssPath = path.join(tmpDir, 'regressed-primary-tint.css');
+      const regressedCss = realCss.replace(
+        '--bg-primary-tint: rgba(56, 189, 248, 0.12);',
+        '--bg-primary-tint: #f0f7ff;'
+      );
+      fs.writeFileSync(regressedCssPath, regressedCss);
+
+      const contrastFailRes = runGate(srcDir, ['--css-path', regressedCssPath]);
+      assert.notStrictEqual(contrastFailRes.status, 0, 'Expected regressed .dark --bg-primary-tint (#f0f7ff) to fail contrast gate');
+      assert.match(contrastFailRes.stdout, /✖ FAIL Dark Mode Primary Tint: fg-primary on bg-primary-tint/);
     });
   });
 

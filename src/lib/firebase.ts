@@ -64,6 +64,10 @@ import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
 import { getDoc } from '@/lib/safeFirestore';
 import { isAdminEmail } from './adminEmails';
+import {
+  BASELINE_GOOGLE_SCOPES,
+  revokeGoogleAccessToken,
+} from './googleWorkspaceScopes';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 const getEnv = (key: string): string | undefined => {
@@ -164,32 +168,31 @@ try {
 }
 
 const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope('profile');
-googleProvider.addScope('email');
-googleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
-googleProvider.addScope('https://www.googleapis.com/auth/documents');
-googleProvider.addScope('https://www.googleapis.com/auth/presentations');
-googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
-googleProvider.addScope('https://www.googleapis.com/auth/calendar.events');
-googleProvider.addScope('https://www.googleapis.com/auth/tasks');
-googleProvider.addScope('https://www.googleapis.com/auth/gmail.send');
-googleProvider.addScope('https://www.googleapis.com/auth/contacts.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/forms.body');
-googleProvider.addScope('https://www.googleapis.com/auth/forms.responses.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/chat.spaces.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/chat.messages');
-googleProvider.addScope('https://www.googleapis.com/auth/meetings.space.created');
-googleProvider.addScope('https://www.googleapis.com/auth/meetings.space.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/meetings.space.settings');
+for (const scope of BASELINE_GOOGLE_SCOPES) {
+  googleProvider.addScope(scope);
+}
 googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
 let cachedGoogleAccessToken: string | null = null;
 let cachedFirebaseIdToken: string | null = null;
+let grantedGoogleScopes = new Set<string>();
+
+export function getBaselineGoogleScopes(): readonly string[] {
+  return BASELINE_GOOGLE_SCOPES;
+}
 
 export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
+}
+
+export function getGrantedGoogleScopes(): string[] {
+  return Array.from(grantedGoogleScopes);
+}
+
+export function hasGrantedGoogleScopes(scopes: readonly string[]): boolean {
+  return Boolean(cachedGoogleAccessToken) && scopes.every((scope) => grantedGoogleScopes.has(scope));
 }
 
 export function getCurrentIdToken(): string | null {
@@ -298,14 +301,74 @@ export function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider, resolver).then(async (result) => {
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedGoogleAccessToken = credential?.accessToken ?? null;
+    grantedGoogleScopes = new Set<string>(BASELINE_GOOGLE_SCOPES);
     await ensureUserDocuments(result.user).catch(e => console.warn("Failed to sync user docs:", e));
     return result.user;
   });
 }
 
-export async function signOutUser() {
+export async function requestGoogleWorkspaceScopes(
+  scopes: readonly string[],
+  options?: { loginHint?: string | null }
+): Promise<{ accessToken: string | null; grantedScopes: string[] }> {
+  const uniqueScopes = Array.from(new Set(scopes.map((s) => s.trim()).filter(Boolean)));
+  if (uniqueScopes.length > 0 && hasGrantedGoogleScopes(uniqueScopes)) {
+    return {
+      accessToken: cachedGoogleAccessToken,
+      grantedScopes: getGrantedGoogleScopes(),
+    };
+  }
+
+  const incrementalProvider = new GoogleAuthProvider();
+  for (const scope of BASELINE_GOOGLE_SCOPES) {
+    incrementalProvider.addScope(scope);
+  }
+  for (const scope of uniqueScopes) {
+    incrementalProvider.addScope(scope);
+  }
+
+  const customParams: Record<string, string> = {
+    include_granted_scopes: 'true',
+    prompt: 'consent',
+  };
+  const loginHint = options?.loginHint ?? auth.currentUser?.email ?? null;
+  if (loginHint) {
+    customParams.login_hint = loginHint;
+  }
+  incrementalProvider.setCustomParameters(customParams);
+
+  const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
+  const result = await signInWithPopup(auth, incrementalProvider, resolver);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken ?? null;
+  cachedGoogleAccessToken = accessToken;
+
+  if (accessToken) {
+    for (const scope of BASELINE_GOOGLE_SCOPES) {
+      grantedGoogleScopes.add(scope);
+    }
+    for (const scope of uniqueScopes) {
+      grantedGoogleScopes.add(scope);
+    }
+  }
+
+  return {
+    accessToken,
+    grantedScopes: getGrantedGoogleScopes(),
+  };
+}
+
+export async function signOutUser(options?: { tokenToRevoke?: string | null; fetchImpl?: typeof fetch }) {
+  const tokenToRevoke = options?.tokenToRevoke ?? cachedGoogleAccessToken;
+  try {
+    if (tokenToRevoke) {
+      await revokeGoogleAccessToken(tokenToRevoke, { fetchImpl: options?.fetchImpl });
+    }
+  } finally {
+    cachedGoogleAccessToken = null;
+    grantedGoogleScopes.clear();
+  }
   await signOut(auth);
-  cachedGoogleAccessToken = null;
 }
 
 export async function ensureUserDocuments(user: User) {
