@@ -21,6 +21,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response as ExpressResponse } from 'express';
+import type { App } from 'firebase-admin/app';
 import {
   createListStatutoryDossiersHandler,
   createGetStatutoryDossierHandler,
@@ -102,11 +103,18 @@ function makeMockRes() {
 function makeAuthedReq(options: {
   uid: string;
   tenantId?: string | null;
+  role?: string | null;
   isSuperAdmin?: boolean;
   params?: Record<string, string>;
   query?: Record<string, string>;
   body?: Record<string, unknown>;
 }): Request {
+  const resolvedRole =
+    options.role !== undefined
+      ? options.role
+      : options.isSuperAdmin
+        ? 'super_admin'
+        : 'standard_user';
   return {
     params: options.params ?? {},
     query: options.query ?? {},
@@ -116,7 +124,7 @@ function makeAuthedReq(options: {
       identity: {
         uid: options.uid,
         email: `${options.uid}@capewise.test`,
-        role: options.isSuperAdmin ? 'super_admin' : 'standard_user',
+        role: resolvedRole,
         isSuperAdmin: Boolean(options.isSuperAdmin),
         tenantId: options.tenantId ?? null,
       },
@@ -214,6 +222,8 @@ describe('statutoryDossiersRoutes auth isolation & persistence', () => {
 
     assert.strictEqual(updateRes.getStatus(), 200);
     assert.strictEqual(updateRes.getBody().dossier.version, 2);
+    assert.strictEqual(updateRes.getBody().dossier.ownerUid, 'user-a');
+    assert.strictEqual(updateRes.getBody().dossier.tenantId, 'tenant-a');
 
     // Hydrate by ID
     const getRes = makeMockRes();
@@ -338,6 +348,407 @@ describe('statutoryDossiersRoutes auth isolation & persistence', () => {
     );
     assert.strictEqual(superGet.getStatus(), 200);
     assert.strictEqual(superGet.getBody().dossier.id, 'sd-secret-1');
+  });
+
+  it('denies offboarded or reassigned former owners on list, get, and save (including default workspace)', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-alpha', { ownerUid: 'user-a', tenantId: 'tenant-a' });
+    db.seed('statutory_dossiers', 'sd-org-1', {
+      id: 'sd-org-1',
+      projectId: 'proj-alpha',
+      ownerUid: 'user-a',
+      tenantId: 'tenant-a',
+      dossierType: 'rezoning',
+      erfNumber: '1423',
+      parcelId: 'cct-1423',
+      suburb: 'Bo-Kaap',
+      title: 'Org Dossier',
+      version: 1,
+      provenance: {
+        parcelSource: 'live-cadastre',
+        heritageSource: null,
+        datasetId: null,
+        retrievedAt: '2026-12-25T10:00:00.000Z',
+      },
+      payload: { currentZoning: 'SR1' },
+      createdAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    });
+    // Dossier under an unsaved Default Workspace project (no saved_projects doc)
+    db.seed('statutory_dossiers', 'sd-default-org', {
+      id: 'sd-default-org',
+      projectId: 'default-workspace',
+      ownerUid: 'user-a',
+      tenantId: 'tenant-a',
+      dossierType: 'heritage',
+      erfNumber: '9001',
+      parcelId: 'cct-9001',
+      suburb: 'Gardens',
+      title: 'Default Workspace Org Dossier',
+      version: 1,
+      provenance: {
+        parcelSource: 'live-cadastre',
+        heritageSource: 'cct-odp-split3-live',
+        datasetId: null,
+        retrievedAt: '2026-12-25T10:00:00.000Z',
+      },
+      payload: { verdict: 'OUTSIDE_HPOZ' },
+      createdAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    });
+
+    const deps = { getDb: () => db, getAdminApp: () => ({} as unknown as App) };
+    const listHandler = createListStatutoryDossiersHandler(deps);
+    const getHandler = createGetStatutoryDossierHandler(deps);
+    const saveHandler = createSaveStatutoryDossierHandler(deps);
+
+    for (const reassignedTenant of [null, 'tenant-b']) {
+      // Saved project: list, get, and save all 403
+      const listRes = makeMockRes();
+      await listHandler(
+        makeAuthedReq({
+          uid: 'user-a',
+          tenantId: reassignedTenant,
+          params: { projectId: 'proj-alpha' },
+        }),
+        listRes.res,
+        () => {}
+      );
+      assert.strictEqual(listRes.getStatus(), 403);
+
+      const getRes = makeMockRes();
+      await getHandler(
+        makeAuthedReq({
+          uid: 'user-a',
+          tenantId: reassignedTenant,
+          params: { projectId: 'proj-alpha', dossierId: 'sd-org-1' },
+        }),
+        getRes.res,
+        () => {}
+      );
+      assert.strictEqual(getRes.getStatus(), 403);
+
+      const saveRes = makeMockRes();
+      await saveHandler(
+        makeAuthedReq({
+          uid: 'user-a',
+          tenantId: reassignedTenant,
+          params: { projectId: 'proj-alpha' },
+          body: {
+            dossierId: 'sd-org-1',
+            dossierType: 'rezoning',
+            erfNumber: '1423',
+            parcelId: 'cct-1423',
+            provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+            payload: { tampered: true },
+          },
+        }),
+        saveRes.res,
+        () => {}
+      );
+      assert.strictEqual(saveRes.getStatus(), 403);
+
+      // Missing saved_projects doc (Default Workspace): get & save 403, list excludes org dossier
+      const defaultListRes = makeMockRes();
+      await listHandler(
+        makeAuthedReq({
+          uid: 'user-a',
+          tenantId: reassignedTenant,
+          params: { projectId: 'default-workspace' },
+        }),
+        defaultListRes.res,
+        () => {}
+      );
+      assert.strictEqual(defaultListRes.getStatus(), 200);
+      assert.strictEqual(defaultListRes.getBody().dossiers.length, 0);
+
+      const defaultGetRes = makeMockRes();
+      await getHandler(
+        makeAuthedReq({
+          uid: 'user-a',
+          tenantId: reassignedTenant,
+          params: { projectId: 'default-workspace', dossierId: 'sd-default-org' },
+        }),
+        defaultGetRes.res,
+        () => {}
+      );
+      assert.strictEqual(defaultGetRes.getStatus(), 403);
+
+      const defaultSaveRes = makeMockRes();
+      await saveHandler(
+        makeAuthedReq({
+          uid: 'user-a',
+          tenantId: reassignedTenant,
+          params: { projectId: 'default-workspace' },
+          body: {
+            dossierId: 'sd-default-org',
+            dossierType: 'heritage',
+            erfNumber: '9001',
+            parcelId: 'cct-9001',
+            provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+            payload: { tampered: true },
+          },
+        }),
+        defaultSaveRes.res,
+        () => {}
+      );
+      assert.strictEqual(defaultSaveRes.getStatus(), 403);
+    }
+  });
+
+  it('permits solo-record owner access when tenantId is empty or equals uid, and blocks other solo users', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-solo-null', { ownerUid: 'solo-1', tenantId: null });
+    db.seed('saved_projects', 'proj-solo-uid', { ownerUid: 'solo-1', tenantId: 'solo-1' });
+    db.seed('statutory_dossiers', 'sd-solo-null', {
+      id: 'sd-solo-null',
+      projectId: 'proj-solo-null',
+      ownerUid: 'solo-1',
+      tenantId: null,
+      dossierType: 'rezoning',
+      erfNumber: '500',
+      parcelId: 'cct-500',
+      suburb: 'Claremont',
+      title: 'Solo Null Tenant Dossier',
+      version: 1,
+      provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+      payload: { zone: 'SR1' },
+      createdAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    });
+    db.seed('statutory_dossiers', 'sd-solo-uid', {
+      id: 'sd-solo-uid',
+      projectId: 'proj-solo-uid',
+      ownerUid: 'solo-1',
+      tenantId: 'solo-1',
+      dossierType: 'valuation_appeal',
+      erfNumber: '501',
+      parcelId: 'cct-501',
+      suburb: 'Claremont',
+      title: 'Solo UID Tenant Dossier',
+      version: 1,
+      provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+      payload: { marketValue: 2500000 },
+      createdAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    });
+
+    const deps = { getDb: () => db, getAdminApp: () => ({} as unknown as App) };
+    const listHandler = createListStatutoryDossiersHandler(deps);
+    const getHandler = createGetStatutoryDossierHandler(deps);
+    const saveHandler = createSaveStatutoryDossierHandler(deps);
+
+    // Owner succeeds on both solo projects
+    for (const [projectId, dossierId] of [
+      ['proj-solo-null', 'sd-solo-null'],
+      ['proj-solo-uid', 'sd-solo-uid'],
+    ]) {
+      const listRes = makeMockRes();
+      await listHandler(
+        makeAuthedReq({ uid: 'solo-1', tenantId: null, params: { projectId } }),
+        listRes.res,
+        () => {}
+      );
+      assert.strictEqual(listRes.getStatus(), 200);
+      assert.strictEqual(listRes.getBody().dossiers.length, 1);
+
+      const getRes = makeMockRes();
+      await getHandler(
+        makeAuthedReq({ uid: 'solo-1', tenantId: null, params: { projectId, dossierId } }),
+        getRes.res,
+        () => {}
+      );
+      assert.strictEqual(getRes.getStatus(), 200);
+
+      const saveRes = makeMockRes();
+      await saveHandler(
+        makeAuthedReq({
+          uid: 'solo-1',
+          tenantId: null,
+          params: { projectId },
+          body: {
+            dossierId,
+            dossierType: 'rezoning',
+            erfNumber: '500',
+            parcelId: 'cct-500',
+            provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+            payload: { updated: true },
+          },
+        }),
+        saveRes.res,
+        () => {}
+      );
+      assert.strictEqual(saveRes.getStatus(), 200);
+      assert.strictEqual(saveRes.getBody().dossier.ownerUid, 'solo-1');
+    }
+
+    // Another solo user is denied
+    const otherGetRes = makeMockRes();
+    await getHandler(
+      makeAuthedReq({
+        uid: 'solo-2',
+        tenantId: null,
+        params: { projectId: 'proj-solo-null', dossierId: 'sd-solo-null' },
+      }),
+      otherGetRes.res,
+      () => {}
+    );
+    assert.strictEqual(otherGetRes.getStatus(), 403);
+  });
+
+  it('denies viewer and null roles from saving dossiers while preserving viewer read access', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-alpha', { ownerUid: 'user-a', tenantId: 'tenant-a' });
+    db.seed('statutory_dossiers', 'sd-view-1', {
+      id: 'sd-view-1',
+      projectId: 'proj-alpha',
+      ownerUid: 'user-a',
+      tenantId: 'tenant-a',
+      dossierType: 'rezoning',
+      erfNumber: '1423',
+      parcelId: 'cct-1423',
+      suburb: 'Bo-Kaap',
+      title: 'Shared Dossier',
+      version: 1,
+      provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+      payload: { currentZoning: 'SR1' },
+      createdAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    });
+
+    const deps = { getDb: () => db, getAdminApp: () => ({} as unknown as App) };
+    const listHandler = createListStatutoryDossiersHandler(deps);
+    const getHandler = createGetStatutoryDossierHandler(deps);
+    const saveHandler = createSaveStatutoryDossierHandler(deps);
+
+    // Viewer can list and get
+    const listRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'viewer-1',
+        tenantId: 'tenant-a',
+        role: 'viewer',
+        params: { projectId: 'proj-alpha' },
+      }),
+      listRes.res,
+      () => {}
+    );
+    assert.strictEqual(listRes.getStatus(), 200);
+    assert.strictEqual(listRes.getBody().dossiers.length, 1);
+
+    const getRes = makeMockRes();
+    await getHandler(
+      makeAuthedReq({
+        uid: 'viewer-1',
+        tenantId: 'tenant-a',
+        role: 'viewer',
+        params: { projectId: 'proj-alpha', dossierId: 'sd-view-1' },
+      }),
+      getRes.res,
+      () => {}
+    );
+    assert.strictEqual(getRes.getStatus(), 200);
+
+    // Viewer and null role are rejected with 403 on save (create and update)
+    for (const disallowedRole of ['viewer', null]) {
+      for (const targetDossierId of [null, 'sd-view-1']) {
+        const saveRes = makeMockRes();
+        await saveHandler(
+          makeAuthedReq({
+            uid: 'viewer-1',
+            tenantId: 'tenant-a',
+            role: disallowedRole,
+            params: { projectId: 'proj-alpha' },
+            body: {
+              dossierId: targetDossierId,
+              dossierType: 'rezoning',
+              erfNumber: '1423',
+              parcelId: 'cct-1423',
+              provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+              payload: { currentZoning: 'GR4' },
+            },
+          }),
+          saveRes.res,
+          () => {}
+        );
+        assert.strictEqual(saveRes.getStatus(), 403);
+        assert.strictEqual(saveRes.getBody().code, 'FORBIDDEN');
+      }
+    }
+  });
+
+  it('preserves ownerUid and tenantId on colleague and super_admin updates, and backfills blank legacy ownerUid', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-alpha', { ownerUid: 'user-a', tenantId: 'tenant-a' });
+    db.seed('statutory_dossiers', 'sd-legacy-1', {
+      id: 'sd-legacy-1',
+      projectId: 'proj-alpha',
+      ownerUid: '',
+      tenantId: 'tenant-a',
+      dossierType: 'heritage',
+      erfNumber: '777',
+      parcelId: 'cct-777',
+      suburb: 'Sea Point',
+      title: 'Legacy Dossier',
+      version: 1,
+      provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+      payload: { legacy: true },
+      createdAt: '2026-12-25T10:00:00.000Z',
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    });
+
+    const deps = { getDb: () => db, getAdminApp: () => ({} as unknown as App) };
+    const saveHandler = createSaveStatutoryDossierHandler(deps);
+
+    // First update by analyst backfills blank ownerUid and preserves tenantId
+    const legacyUpdateRes = makeMockRes();
+    await saveHandler(
+      makeAuthedReq({
+        uid: 'analyst-1',
+        tenantId: 'tenant-a',
+        role: 'analyst',
+        params: { projectId: 'proj-alpha' },
+        body: {
+          dossierId: 'sd-legacy-1',
+          dossierType: 'heritage',
+          erfNumber: '777',
+          parcelId: 'cct-777',
+          provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+          payload: { legacy: false },
+        },
+      }),
+      legacyUpdateRes.res,
+      () => {}
+    );
+    assert.strictEqual(legacyUpdateRes.getStatus(), 200);
+    assert.strictEqual(legacyUpdateRes.getBody().dossier.ownerUid, 'analyst-1');
+    assert.strictEqual(legacyUpdateRes.getBody().dossier.tenantId, 'tenant-a');
+    assert.strictEqual(legacyUpdateRes.getBody().dossier.version, 2);
+
+    // Subsequent super_admin update preserves analyst-1 as ownerUid and tenant-a as tenantId
+    const superUpdateRes = makeMockRes();
+    await saveHandler(
+      makeAuthedReq({
+        uid: 'admin-1',
+        tenantId: null,
+        isSuperAdmin: true,
+        params: { projectId: 'proj-alpha' },
+        body: {
+          dossierId: 'sd-legacy-1',
+          dossierType: 'heritage',
+          erfNumber: '777',
+          parcelId: 'cct-777',
+          provenance: { parcelSource: 'live-cadastre', heritageSource: null, datasetId: null, retrievedAt: '2026-12-25T10:00:00.000Z' },
+          payload: { reviewedByAdmin: true },
+        },
+      }),
+      superUpdateRes.res,
+      () => {}
+    );
+    assert.strictEqual(superUpdateRes.getStatus(), 200);
+    assert.strictEqual(superUpdateRes.getBody().dossier.ownerUid, 'analyst-1');
+    assert.strictEqual(superUpdateRes.getBody().dossier.tenantId, 'tenant-a');
+    assert.strictEqual(superUpdateRes.getBody().dossier.version, 3);
   });
 
   it('rejects invalid dossierType and invalid provenance with 400', async () => {

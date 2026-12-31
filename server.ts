@@ -6120,7 +6120,7 @@ async function startServer() {
   app.post(
     '/api/projects/:projectId/statutory-dossiers',
     planningLimiter,
-    requireAuth(),
+    adminRequireRole(['standard_user', 'analyst', 'tenant_admin', 'owner', 'super_admin']),
     createSaveStatutoryDossierHandler(statutoryDossiersDeps)
   );
 
