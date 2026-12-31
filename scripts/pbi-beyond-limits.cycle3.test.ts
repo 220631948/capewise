@@ -20,6 +20,8 @@
  *   - 2026-12-26: Phase 1 RED scaffold (expanded across Phases 2-5).
  *   - 2026-12-31: Added regression tests for degraded cache bypass, bounded
  *                 pagination/truncation disclosure, and exact-parcel merge handling.
+ *   - 2026-12-31: Aliased Express Response type import to ExpressResponse to avoid
+ *                 shadowing global Fetch Response in CodeQL static analysis.
  * ============================================================
  */
 
@@ -102,7 +104,7 @@ import {
 } from '@/services/infrastructure/gridCapacityService';
 import { handleDevelopmentPipelineRequest } from '@/server/routes/developmentPipelineRoutes';
 import { handleGridCapacityRequest } from '@/server/routes/gridCapacityRoutes';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 
 function makeMockRes() {
   const out = { statusCode: 0, body: undefined as unknown, headers: {} as Record<string, string> };
@@ -120,7 +122,7 @@ function makeMockRes() {
       return this;
     },
   };
-  return { out, res: res as unknown as Response };
+  return { out, res: res as unknown as ExpressResponse };
 }
 
 describe('Beyond Limits Cycle 3 — Phase 2: Development Pipeline (DATA-031)', () => {
