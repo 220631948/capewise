@@ -33,6 +33,7 @@ import {
   forceInMemoryFallback,
   hydrateCadastreRecords,
 } from '@/services/offlineCadastreService';
+import { resetSpatialNeighborCoordinator } from '@/services/spatialNeighborCoordinator';
 
 const GREEN_POINT_PARCELS = [
   {
@@ -139,6 +140,7 @@ async function withDom(run: (dom: JSDOM, container: HTMLElement) => Promise<void
 
 describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
   beforeEach(async () => {
+    resetSpatialNeighborCoordinator();
     forceInMemoryFallback(true);
     await clearOfflineCadastre();
     await hydrateCadastreRecords(GREEN_POINT_PARCELS);
@@ -382,6 +384,132 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
         assert.deepStrictEqual((dispatched[0] as Record<string, any>).center, [18.4112, -33.9082]);
       } finally {
         dom.window.removeEventListener('map:center-on-feature', onCenter);
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  });
+
+  it('ComparableSalesPanel updates display & local matches during slider drag but commits at most one remote query and reuses wider cached radius on narrowing', async () => {
+    await withDom(async (dom, container) => {
+      const remoteRequests: string[] = [];
+      (globalThis as Record<string, unknown>).fetch = (async (input: RequestInfo | URL) => {
+        remoteRequests.push(String(input));
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          json: async () => ({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.414, -33.907] },
+                properties: {
+                  SL_LAND_PRCL_KEY: '55101',
+                  PRTY_NMBR: '55101',
+                  ZONING: 'GR4',
+                  OFC_SBRB_NAME: 'Green Point',
+                  Shape__Area: 690,
+                },
+              },
+            ],
+          }),
+        } as Response;
+      }) as typeof fetch;
+
+      const [{ createRoot }, { ComparableSalesPanel }] = await Promise.all([
+        import('react-dom/client'),
+        import('../ComparableSalesPanel'),
+      ]);
+      const root = createRoot(container);
+
+      const setSliderValue = (slider: HTMLInputElement, nextVal: string) => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          'value'
+        )?.set;
+        nativeSetter?.call(slider, nextVal);
+        slider.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        slider.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      };
+
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(ComparableSalesPanel, {
+              parcelId: 'wcgp-2045',
+              erfNumber: '2045',
+              parcelCoordinates: [18.411, -33.908],
+              parcelAreaSqm: 720,
+              zoning: 'GR4',
+              suburb: 'Green Point',
+              municipalValuationZar: 4_850_000,
+            })
+          );
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 30));
+        });
+
+        // Initial mount fires 1 remote query (1000m clamped to 2000m)
+        assert.strictEqual(remoteRequests.length, 1, 'initial mount should issue 1 remote query');
+
+        const slider = container.querySelector('#comp-panel-radius') as HTMLInputElement;
+        assert.ok(slider, 'radius slider must render');
+
+        // Start dragging slider across multiple steps from 500m up to 5000m
+        await act(async () => {
+          slider.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+          setSliderValue(slider, '500');
+        });
+        // Local filtering updates immediately: 9103 (~700m) drops out at 500m
+        assert.ok(container.textContent?.includes('500 m'), 'label must immediately show 500 m');
+        assert.strictEqual(
+          container.querySelectorAll('[role="listitem"]').length,
+          3, // 9101 (~28m), 9102 (~162m), 55101 (~300m) — 9103 (~700m) excluded
+          'local filtering must update immediately during drag'
+        );
+
+        await act(async () => {
+          setSliderValue(slider, '2500');
+          setSliderValue(slider, '3500');
+          setSliderValue(slider, '5000');
+        });
+        assert.ok(container.textContent?.includes('5.0 km'), 'label must immediately show 5.0 km');
+        assert.strictEqual(
+          remoteRequests.length,
+          1,
+          'dragging across steps must fire zero remote requests before commit'
+        );
+
+        // Release pointer -> commits 5000m -> dispatches exactly 1 remote request
+        await act(async () => {
+          slider.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 30));
+        });
+        assert.strictEqual(
+          remoteRequests.length,
+          2,
+          'releasing slider at 5000m must dispatch at most one remote query'
+        );
+
+        // Drag back down to 1500m and release -> served from cached 5000m entry with zero network requests
+        await act(async () => {
+          slider.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+          setSliderValue(slider, '3000');
+          setSliderValue(slider, '1500');
+          slider.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 30));
+        });
+        assert.ok(container.textContent?.includes('1.5 km'), 'label must show 1.5 km');
+        assert.strictEqual(
+          remoteRequests.length,
+          2,
+          'narrowing radius from 5000m to 1500m must reuse cached 5000m response with zero network requests'
+        );
+      } finally {
         await act(async () => {
           root.unmount();
         });
