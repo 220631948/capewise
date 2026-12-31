@@ -134,9 +134,9 @@ export const TenantRolesPage: React.FC = () => {
     const isAdmin = perm.includes('user') || perm.includes('billing') || perm.includes('setting');
 
     let categoryColor = "bg-surface-50 text-surface-700 border-surface-200";
-    if (isMap) categoryColor = "bg-primary-50 text-primary-700 border-primary-100";
+    if (isMap) categoryColor = "bg-primary-tint text-fg-primary-tint border-primary-tint";
     if (isAnalysis) categoryColor = "bg-state-success-bg text-state-success border-state-success-border";
-    if (isAdmin) categoryColor = "bg-primary-50 text-primary-700 border-primary-100";
+    if (isAdmin) categoryColor = "bg-primary-tint text-fg-primary-tint border-primary-tint";
 
     return (
       <div 
@@ -226,7 +226,7 @@ export const TenantRolesPage: React.FC = () => {
                          {getUserCount(role.id)} assigned
                       </span>
                       {role.isSystem && (
-                        <span className="text-[10px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 border border-primary-100 font-mono">
+                        <span className="text-[10px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full bg-primary-tint text-fg-primary-tint border border-primary-tint font-mono">
                           System Default
                         </span>
                       )}
@@ -241,7 +241,7 @@ export const TenantRolesPage: React.FC = () => {
                         type="button"
                         onClick={() => navigate(`/app/roles/${role.id}/edit`)}
                         aria-labelledby={editAction.labelledBy}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold text-xs cursor-pointer border border-primary-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-tint hover:bg-primary-tint-strong text-fg-primary-tint font-bold text-xs cursor-pointer border border-primary-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span id={editAction.labelId}>Edit</span>
@@ -298,13 +298,13 @@ export const TenantRolesPage: React.FC = () => {
             </h2>
             <div className="space-y-4">
               <div className="flex gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">1</div>
+                <div className="w-6 h-6 rounded-full bg-primary-tint-strong text-fg-primary-tint flex items-center justify-center text-[10px] font-bold shrink-0">1</div>
                 <p className="text-[11px] text-surface-600 leading-normal">
                   <strong>Standard Analysts</strong> should be assigned the general analysis and spatial draw permissions.
                 </p>
               </div>
               <div className="flex gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">2</div>
+                <div className="w-6 h-6 rounded-full bg-primary-tint-strong text-fg-primary-tint flex items-center justify-center text-[10px] font-bold shrink-0">2</div>
                 <p className="text-[11px] text-surface-600 leading-normal">
                   Avoid giving <strong>Viewer</strong> accounts import and write privileges to safeguard original CoCT statutory valuation registries.
                 </p>
