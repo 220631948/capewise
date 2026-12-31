@@ -52,6 +52,9 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Removed synthetic statutory fallbacks and error-swallowing catch from
+ *     gemini_area_summary, deferred budget deduction until valid dossier assembly, and
+ *     surfaced run_spatial_agent unauthorized step failures as McpError(InvalidRequest).
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -1170,20 +1173,21 @@ export function createCapewiseMcpServerWithDeps(
               (erfNumber ? findLocalParcelByErf(erfNumber) : undefined) ??
               findLocalParcelByCoords(lon, lat);
 
-            let dossierSummary: unknown = null;
-            try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
-                coordinates: [lon, lat],
-                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
-                suburb: localParcel?.suburb || 'Cape Town',
-                zoningCode: localParcel?.zoningCode || 'SR1',
-                marketValuationZar: localParcel?.valuationZar || 1450000,
-              });
-              dossierSummary = scrubPayloadDeep(dossier);
-            } catch {
-              dossierSummary = null;
+            const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
+              erfNumber: erfNumber || localParcel?.erfNumber || null,
+              coordinates: [lon, lat],
+              address: localParcel?.address ?? null,
+              suburb: localParcel?.suburb ?? null,
+              zoningCode: localParcel?.zoningCode ?? null,
+              marketValuationZar: localParcel?.valuationZar ?? null,
+            });
+            if (!dossier || typeof dossier !== 'object') {
+              throw new McpError(
+                ErrorCode.InternalError,
+                `Tool '${tool.name}' failed: dossier assembly returned an empty result.`
+              );
             }
+            const dossierSummary = scrubPayloadDeep(dossier);
 
             sessionBudgetRemainingCent = Math.max(0, sessionBudgetRemainingCent - costCent);
 
@@ -1337,13 +1341,16 @@ export function createCapewiseMcpServerWithDeps(
         sessionBudgetRemainingCent
       );
 
+      let unauthorizedMessage: string | null = null;
       const governedRegistry: CapeWiseTool[] = createDefaultRegistry(engineDeps).map((tool) => ({
         ...tool,
         handler: async (stepInput, stepCtx) => {
           if (tool.requiresAuth && !isVerifiedActor(actorContext)) {
-            throw new Error(
-              `Unauthorized: Step tool '${tool.name}' requires a verified authenticated session.`
-            );
+            const msg = `Unauthorized: Step tool '${tool.name}' requires a verified authenticated session. Unbound stdio or API-key sessions may only invoke public Tier-0 and Tier-1 tools.`;
+            if (!unauthorizedMessage) {
+              unauthorizedMessage = msg;
+            }
+            throw new Error(msg);
           }
           if (stepInput && typeof stepInput === 'object' && !Array.isArray(stepInput)) {
             assertSpatialInputsValid(stepInput as Record<string, unknown>, assertValidCoordinates);
@@ -1371,6 +1378,21 @@ export function createCapewiseMcpServerWithDeps(
         if (suburb) runRequest.suburb = suburb;
 
         const runResult = await engine.run(runRequest, ctx);
+        const authFailedStep = runResult.stepResults.find(
+          (step) =>
+            !step.ok &&
+            typeof step.error === 'string' &&
+            (step.error.includes('AUTH_REQUIRED') || step.error.includes('Unauthorized:'))
+        );
+        if (unauthorizedMessage || authFailedStep) {
+          throw new McpError(
+            ErrorCode.InvalidRequest,
+            unauthorizedMessage ??
+              authFailedStep?.error ??
+              'Unauthorized: One or more planned tools require a verified authenticated session.'
+          );
+        }
+
         sessionBudgetRemainingCent = Math.max(
           0,
           sessionBudgetRemainingCent - sanitizeCent(runResult.totalCostCent)

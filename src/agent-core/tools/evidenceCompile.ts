@@ -34,6 +34,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-06: Initial collect-once guardian for POC 6.
+ *   - 2026-12-30: Set requiresAuth: false because evidence_compile performs
+ *     pure in-memory deduplication with zero cost and zero egress, allowing
+ *     unbound public agent plans to converge.
  *
  * AI AGENT NOTES:
  *   - Do not re-assign tiers here; sealing (Tier 2) happens later in the
@@ -73,7 +76,7 @@ export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
   },
   tier: 'evidence',
   costEstimateCent: 0,
-  requiresAuth: true,
+  requiresAuth: false,
   egress: [],
   handler: (input, _ctx: AgentToolContext): ToolResult => {
     const seen = new Set<string>();

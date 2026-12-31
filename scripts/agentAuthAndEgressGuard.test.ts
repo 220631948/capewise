@@ -6,11 +6,11 @@
  *   the hostname-only HTTPS egress fetch guard in createDefaultRegistry.
  *
  * RESPONSIBILITIES:
- *   - Reject all 19 requiresAuth: true tools when ctx.userId is empty,
+ *   - Reject all 20 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
- *   - Allow all 5 requiresAuth: false tools (coct_municipal_rates,
- *     tax_udz_simulator, flood_risk, env_airquality, env_solar) to run without
- *     an authenticated userId.
+ *   - Allow all 6 requiresAuth: false tools (coct_municipal_rates,
+ *     evidence_compile, tax_udz_simulator, flood_risk, env_airquality,
+ *     env_solar) to run without an authenticated userId.
  *   - Enforce HTTPS-only, exact hostname membership in tool.egress, and block
  *     all fetches when tool.egress is empty.
  *   - Verify relative URLs (e.g. /api/places/nearbySearch in
@@ -27,6 +27,8 @@
  *   - 2026-12-28: Created to cover requiresAuth and tool.egress enforcement.
  *   - 2026-12-29: Updated requiresAuth tool count from 15 to 18 after adding
  *     valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare.
+ *   - 2026-12-30: Updated requiresAuth tool count to 20 and public tool count
+ *     to 6 after marking evidence_compile requiresAuth: false.
  * ============================================================
  */
 
@@ -70,7 +72,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 21 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
+  it('registry keeps 20 requiresAuth: true tools and 6 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -78,11 +80,12 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 21);
+    assert.strictEqual(authRequired.length, 20);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
       'env_solar',
+      'evidence_compile',
       'flood_risk',
       'tax_udz_simulator',
     ]);
@@ -131,10 +134,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 21 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 20 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 21);
+    assert.strictEqual(authRequiredTools.length, 20);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.
@@ -210,8 +213,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       (s) => s.toolName === 'evidence_compile'
     );
     if (udzEvidenceStep) {
-      assert.strictEqual(udzEvidenceStep.ok, false);
-      assert.match(udzEvidenceStep.error ?? '', /Authentication required/i);
+      assert.strictEqual(udzEvidenceStep.ok, true);
     }
 
     const floodRun = await engine.run(
