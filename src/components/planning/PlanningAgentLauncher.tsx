@@ -286,7 +286,7 @@ export const PlanningAgentLauncher: React.FC<PlanningAgentLauncherProps> = ({
                   'min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors text-left',
                   isSelected
                     ? 'bg-primary-fill text-white border-primary-600'
-                    : 'bg-canvas text-fg-primary border-border-default hover:bg-muted',
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted',
                 )}
               >
                 {formatToolName(toolName)}
