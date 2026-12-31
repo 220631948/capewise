@@ -81,6 +81,8 @@
  *     reported 112 violations and still passed. neutral-*, raw hex and the
  *     surface-950 ledger added; `token-exempt-file:` marker added for the
  *     printable A4 dossier (decision 6).
+ *   - 2026-12-31: Use `process.exitCode` instead of `process.exit()` so piped
+ *     stdout (>16 KiB) flushes completely before termination under parallel CI load.
  *   - 2026-10-28: Initial authoring.
  * AI AGENT NOTES:
  *   - Never widen an exemption to get a green run; exemptions carry a reason.
@@ -1601,7 +1603,8 @@ console.log(
 
 if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
-  process.exit(0);
+  process.exitCode = 0;
+} else {
+  console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
+  process.exitCode = 1;
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
-process.exit(1);
