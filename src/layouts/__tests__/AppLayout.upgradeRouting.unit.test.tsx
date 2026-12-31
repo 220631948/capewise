@@ -19,9 +19,11 @@ import { JSDOM } from 'jsdom';
 import {
   COMMERCIAL_CHECKOUT_EVENT,
   buildCommercialCheckoutBillingUrl,
+  buildCommercialCheckoutSignUpUrl,
   useCommercialCheckoutRouting,
   type CommercialCheckoutToastPayload,
 } from '@/layouts/useCommercialCheckoutRouting';
+import { resolvePostAuthDestination } from '@/utils/returnPath';
 
 function LocationProbe() {
   const loc = useLocation();
@@ -223,7 +225,7 @@ describe('AppLayout commercial checkout routing', () => {
     );
   });
 
-  it('routes guests to /sign-up when capewise:open-commercial-checkout fires', async () => {
+  it('routes guests to /sign-up with preserved returnTo, plan, erf, and source when capewise:open-commercial-checkout fires', async () => {
     const toasts: CommercialCheckoutToastPayload[] = [];
     await withShellDom(
       { isAuthenticated: false, canManageBilling: false, onToast: (p) => toasts.push(p) },
@@ -237,7 +239,22 @@ describe('AppLayout commercial checkout routing', () => {
         });
 
         const probe = container.querySelector('[data-testid="location-probe"]');
-        assert.strictEqual(probe?.textContent, '/sign-up');
+        const expected = buildCommercialCheckoutSignUpUrl({ feature: 'sectional-units', erf: '1029' });
+        assert.strictEqual(probe?.textContent, expected);
+
+        const parsed = new URL(`http://localhost${probe?.textContent ?? ''}`);
+        assert.strictEqual(parsed.pathname, '/sign-up');
+        assert.strictEqual(parsed.searchParams.get('plan'), 'pro');
+        assert.strictEqual(parsed.searchParams.get('erf'), '1029');
+        assert.strictEqual(parsed.searchParams.get('source'), 'sectional-units');
+        assert.strictEqual(
+          parsed.searchParams.get('returnTo'),
+          '/app/settings?tab=billing&erf=1029&source=sectional-units'
+        );
+        assert.strictEqual(
+          resolvePostAuthDestination(undefined, parsed.search),
+          '/app/settings?tab=billing&erf=1029&source=sectional-units'
+        );
         assert.strictEqual(toasts.length, 0);
       }
     );
