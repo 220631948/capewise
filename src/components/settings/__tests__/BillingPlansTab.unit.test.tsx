@@ -13,11 +13,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import {
-  BillingPlansTab,
-  buildCancelConfirmationDescription,
-  type BillingPlansTabProps,
-} from '@/components/settings/BillingPlansTab';
+import type { BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -32,6 +28,16 @@ async function withBillingTabDom(
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevElement = globalThis.Element;
+  const prevNode = globalThis.Node;
+  const prevEvent = globalThis.Event;
+  const prevEventTarget = globalThis.EventTarget;
+  const prevCustomEvent = globalThis.CustomEvent;
+  const prevMouseEvent = globalThis.MouseEvent;
+  const prevKeyboardEvent = globalThis.KeyboardEvent;
+  const prevMutationObserver = globalThis.MutationObserver;
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
   const prevFetch = globalThis.fetch;
   const prevUser = auth.currentUser;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -41,6 +47,20 @@ async function withBillingTabDom(
 
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
+  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as Record<string, unknown>).EventTarget = dom.window.EventTarget;
+  (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as Record<string, unknown>).MouseEvent = dom.window.MouseEvent;
+  (globalThis as Record<string, unknown>).KeyboardEvent = dom.window.KeyboardEvent;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
+  (globalThis as Record<string, unknown>).ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
   (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   (globalThis as Record<string, unknown>).requestAnimationFrame =
     dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
@@ -55,6 +75,7 @@ async function withBillingTabDom(
   };
 
   const { createRoot } = await import('react-dom/client');
+  const { BillingPlansTab } = await import('@/components/settings/BillingPlansTab');
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
@@ -76,6 +97,16 @@ async function withBillingTabDom(
     (auth as any).currentUser = prevUser;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).Node = prevNode;
+    (globalThis as Record<string, unknown>).Event = prevEvent;
+    (globalThis as Record<string, unknown>).EventTarget = prevEventTarget;
+    (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+    (globalThis as Record<string, unknown>).MouseEvent = prevMouseEvent;
+    (globalThis as Record<string, unknown>).KeyboardEvent = prevKeyboardEvent;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
@@ -233,7 +264,8 @@ describe('BillingPlansTab UI states', () => {
     );
   });
 
-  it('explains continued access until currentPeriodEnd and new checkout reactivation in the cancel confirmation dialog', () => {
+  it('explains continued access until currentPeriodEnd and new checkout reactivation in the cancel confirmation dialog', async () => {
+    const { buildCancelConfirmationDescription } = await import('@/components/settings/BillingPlansTab');
     const description = buildCancelConfirmationDescription('Pro', '2027-01-15T00:00:00.000Z');
     assert.match(description, /stop immediately/i);
     assert.match(description, /Pro paid access continues until/i);
@@ -528,6 +560,226 @@ describe('BillingPlansTab UI states', () => {
         } finally {
           (globalThis as any).URL = prevGlobalUrl;
         }
+      }
+    );
+  });
+
+  it('supports Annual billing toggle, live credit balance meter, credit pack checkout, and Update Payment Method via customer portal', async () => {
+    const checkoutPayloads: Array<Record<string, unknown>> = [];
+    let portalCalled = false;
+    const redirectedUrls: string[] = [];
+
+    const mockFetch: typeof fetch = async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/create-customer-portal') && init?.method === 'POST') {
+        portalCalled = true;
+        return new Response(
+          JSON.stringify({
+            capabilities: {
+              canUpgrade: true,
+              canDowngrade: true,
+              canDowngradeToFree: true,
+              canCancelAutoRenewal: true,
+              canResubscribe: false,
+              canUpdatePaymentMethod: true,
+              canPurchaseCreditPacks: true,
+              canSwitchBillingCycle: true,
+              canViewInvoices: true,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/create-checkout-session') && init?.method === 'POST') {
+        checkoutPayloads.push(JSON.parse(String(init.body || '{}')));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'pf_test_session',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?m_payment_id=pf_test_session',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              billingCycle: 'monthly',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 12,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 5 },
+            creditBalance: {
+              tenantId: 'tenant-1',
+              balance: 12,
+              reserved: 0,
+              lifetimeGranted: 15,
+              lifetimeConsumed: 3,
+              updatedAt: '2026-12-10T00:00:00.000Z',
+            },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        onCheckoutRedirect: (url) => redirectedUrls.push(url),
+      },
+      mockFetch,
+      async ({ container }) => {
+        assert.equal(portalCalled, true, 'BillingPlansTab must query POST /api/billing/create-customer-portal');
+
+        // Live credit balance meter renders available credits
+        const creditMeter = container.querySelector('[data-testid="billing-credit-balance"]');
+        assert.ok(creditMeter, 'Live credit balance meter must render');
+        assert.match(creditMeter.textContent || '', /12/);
+
+        // Switch to annual billing cycle
+        const annualBtn = container.querySelector('[data-testid="billing-toggle-annual"]') as HTMLButtonElement | null;
+        assert.ok(annualBtn, 'Annual billing toggle must render');
+        await act(async () => {
+          annualBtn.click();
+        });
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        assert.match(teamCard?.textContent || '', /R\s?5[,\s\u00a0]940/, 'Annual Team price R5,940 must render');
+
+        // Buy 15-credit pack
+        const buyPack15 = container.querySelector('[data-testid="buy-credit-pack-pack_15"]') as HTMLButtonElement | null;
+        assert.ok(buyPack15, '15-credit pack buy button must render');
+        await act(async () => {
+          buyPack15.click();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        assert.equal(checkoutPayloads.length, 1);
+        assert.equal(checkoutPayloads[0].packId, 'pack_15');
+
+        // Update Payment Method opens confirm dialog and triggers replacement PayFast checkout
+        const updatePmBtn = container.querySelector('[data-testid="update-payment-method-btn"]') as HTMLButtonElement | null;
+        assert.ok(updatePmBtn, 'Update Payment Method button must render for active paid subscriptions');
+        await act(async () => {
+          updatePmBtn.click();
+          await new Promise((r) => setTimeout(r, 35));
+        });
+
+        const continuePayFastBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+          /Continue to PayFast/i.test(b.textContent || '')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(continuePayFastBtn, 'Payment method confirmation dialog must render Continue to PayFast');
+        await act(async () => {
+          continuePayFastBtn.click();
+          await new Promise((r) => setTimeout(r, 35));
+        });
+
+        assert.equal(checkoutPayloads.length, 2);
+        assert.equal(checkoutPayloads[1].paymentMethodUpdate, true);
+        assert.equal(checkoutPayloads[1].planId, 'pro');
+        assert.equal(redirectedUrls.length, 2);
+      }
+    );
+  });
+
+  it('enables Downgrade to Free when seats <= 1 and opens period-end cancellation wired to POST /api/billing/subscription/cancel', async () => {
+    let cancelPayload: Record<string, unknown> | null = null;
+
+    const mockFetch: typeof fetch = async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription/cancel') && init?.method === 'POST') {
+        cancelPayload = JSON.parse(String(init.body || '{}'));
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'canceled',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 5,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: true,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 5,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 5 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ dom, container }) => {
+        const freeBtn = container.querySelector('[data-testid="plan-action-free"]') as HTMLButtonElement | null;
+        assert.ok(freeBtn, 'Downgrade to Free button must render on paid plans');
+        assert.equal(freeBtn.disabled, false, 'Downgrade to Free must be enabled when seats <= 1');
+        assert.match(freeBtn.textContent || '', /Downgrade to Free/);
+
+        await act(async () => {
+          freeBtn.click();
+          await new Promise((r) => setTimeout(r, 35));
+        });
+
+        const confirmBtn = Array.from(
+          dom.window.document.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
+        ).find((b) =>
+          /Confirm Downgrade to Free/i.test(b.textContent || '')
+        );
+        assert.ok(confirmBtn, 'Period-end cancellation confirmation button must appear');
+
+        await act(async () => {
+          confirmBtn.click();
+          await new Promise((r) => setTimeout(r, 35));
+        });
+
+        assert.ok(cancelPayload, 'Confirming Downgrade to Free must POST to /api/billing/subscription/cancel');
+        assert.equal(cancelPayload?.downgradeToFree, true);
       }
     );
   });
