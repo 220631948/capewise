@@ -458,7 +458,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
                   ? 'bg-primary-500 text-white border-primary-500'
-                  : 'bg-muted text-fg-secondary border-border-default hover:border-border-default'
+                  : 'bg-muted text-fg-secondary border-border-control'
               }`}
             >
               {cat === 'ALL'
@@ -677,7 +677,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       size="sm"
                       variant="outline"
                       onClick={() => redirectToSignIn()}
-                      className="text-xs font-semibold min-h-[44px] px-4 border-border-default text-fg-primary cursor-pointer"
+                      className="text-xs font-semibold min-h-[44px] px-4 text-fg-primary cursor-pointer"
                     >
                       Sign in
                     </Button>

@@ -144,6 +144,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -302,10 +303,38 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const parcelsGroupLabelId = `${searchInputId}-group-parcels`;
   const speechRecognitionCtor = getSpeechRecognitionCtor();
   const { toast } = useToast();
+  const { deferDelete } = useDestructiveAction();
   const { user, claims } = useAuth();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
-  const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
+  const {
+    recentSearches,
+    saveRecentSearch,
+    removeRecentSearch,
+    clearAllRecentSearches,
+    restoreRecentSearches,
+  } = useRecentSearches(8);
+
+  const handleClearAllRecentSearches = () => {
+    if (recentSearches.length === 0) return;
+    const snapshot = [...recentSearches];
+    deferDelete({
+      key: 'omni-search:recent-searches',
+      title: 'Recent searches cleared',
+      description: `Removed ${snapshot.length} recent ${snapshot.length === 1 ? 'search' : 'searches'}.`,
+      undoAltText: 'Undo clearing recent searches',
+      onOptimisticHide: () => {
+        clearAllRecentSearches();
+      },
+      onFocusAfterHide: () => {
+        inputRef.current?.focus({ preventScroll: true });
+      },
+      onUndo: () => {
+        restoreRecentSearches(snapshot);
+      },
+      onCommit: () => {},
+    });
+  };
   // Google Places session token + map center bias
   const [sessionToken, setSessionToken] = useState<string>('');
   const suburbTimerRef = useRef<number | null>(null);
@@ -1130,6 +1159,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               aria-label="Omni-search command palette"
               data-overlay-id="omni-search"
               data-overlay-modal-lock="true"
+              onInteractOutside={(event) => {
+                const target = event.target as HTMLElement | null;
+                if (
+                  target?.closest(
+                    '[role="region"][aria-label*="Notifications"], [role="status"], [toast-close]',
+                  )
+                ) {
+                  event.preventDefault();
+                }
+              }}
               className="bg-surface-50 border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] p-0 gap-0"
             >
               <DialogTitle className="sr-only">Omni-search command palette</DialogTitle>
@@ -1590,7 +1629,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           type="button"
                           onClick={() => handleFocusSuburbOnMap(suburbItem.suburb)}
                           aria-label={`View on map: ${suburbItem.suburb}`}
-                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>View on map</span>
@@ -1737,7 +1776,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             type="button"
                             onClick={() => handleOpenAreaProfile(profileSuburb)}
                             aria-label={`Area profile: ${profileSuburb}`}
-                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           >
                             <MapPinned className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>Area profile</span>
@@ -1764,7 +1803,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={clearAllRecentSearches}
+                      onClick={handleClearAllRecentSearches}
                       className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       Clear All
