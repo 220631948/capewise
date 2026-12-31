@@ -289,7 +289,7 @@ export function evaluateCoctTradingHours(
 
   // On-consumption Schedule (CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013)
   let standardClosingHour24: number;
-  let standardClosingTime = '23:00';
+  let standardClosingTime: string;
   let extendedHoursEligible = false;
   let maxExtendedClosingHour24: number | null = null;
   let maxExtendedClosingTime: string | null = null;
