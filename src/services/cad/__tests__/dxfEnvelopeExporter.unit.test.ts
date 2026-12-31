@@ -75,61 +75,6 @@ function getHeaderVar(pairs: DxfPair[], varName: string): DxfPair[] {
   return result;
 }
 
-interface ParsedR12Polyline {
-  layer: string;
-  hasVerticesFollowFlag: boolean;
-  closedFlag: number;
-  elevation: number;
-  vertices: Array<{ x: number; y: number; z: number }>;
-  closedWithSeqend: boolean;
-}
-
-function parseR12Polylines(pairs: DxfPair[]): ParsedR12Polyline[] {
-  const result: ParsedR12Polyline[] = [];
-  let i = 0;
-  while (i < pairs.length) {
-    if (pairs[i].code === 0 && pairs[i].value === 'POLYLINE') {
-      const poly: ParsedR12Polyline = {
-        layer: '',
-        hasVerticesFollowFlag: false,
-        closedFlag: 0,
-        elevation: 0,
-        vertices: [],
-        closedWithSeqend: false,
-      };
-      i += 1;
-      while (i < pairs.length && pairs[i].code !== 0) {
-        if (pairs[i].code === 8) poly.layer = pairs[i].value;
-        if (pairs[i].code === 66 && pairs[i].value === '1') poly.hasVerticesFollowFlag = true;
-        if (pairs[i].code === 70) poly.closedFlag = Number(pairs[i].value);
-        if (pairs[i].code === 30) poly.elevation = Number(pairs[i].value);
-        i += 1;
-      }
-      while (i < pairs.length && pairs[i].code === 0 && pairs[i].value === 'VERTEX') {
-        let vx = 0;
-        let vy = 0;
-        let vz = 0;
-        i += 1;
-        while (i < pairs.length && pairs[i].code !== 0) {
-          if (pairs[i].code === 10) vx = Number(pairs[i].value);
-          if (pairs[i].code === 20) vy = Number(pairs[i].value);
-          if (pairs[i].code === 30) vz = Number(pairs[i].value);
-          i += 1;
-        }
-        poly.vertices.push({ x: vx, y: vy, z: vz });
-      }
-      if (i < pairs.length && pairs[i].code === 0 && pairs[i].value === 'SEQEND') {
-        poly.closedWithSeqend = true;
-        i += 1;
-      }
-      result.push(poly);
-    } else {
-      i += 1;
-    }
-  }
-  return result;
-}
-
 function assertValidR2000Structure(dxf: string): void {
   const pairs = parseDxfPairs(dxf);
 
@@ -767,7 +712,7 @@ describe('cadDxfRoutes handlers', () => {
     assert.equal(preview5001.getStatus(), 400);
   });
 
-  it('exportCorridorDxfAlignment emits AutoCAD R12 open POLYLINE trench, closed corridor reserve, conflict callouts, and wayleave disclaimer across CRS modes', () => {
+  it('exportCorridorDxfAlignment emits AutoCAD R2000 open LWPOLYLINE trench, closed corridor reserve, conflict callouts, and wayleave disclaimer across CRS modes', () => {
     const line: ReadonlyArray<readonly [number, number]> = [
       [18.4700, -33.9600],
       [18.4700, -33.9650],
@@ -791,24 +736,33 @@ describe('cadDxfRoutes handlers', () => {
       retrievedAt: '2026-12-30T12:00:00Z',
     });
 
+    assertValidR2000Structure(local.dxf);
+
     const pairs = parseDxfPairs(local.dxf);
-    assert.deepEqual(getHeaderVar(pairs, '$ACADVER'), [{ code: 1, value: 'AC1009' }]);
-    assert.deepEqual(getHeaderVar(pairs, '$MEASUREMENT'), [{ code: 70, value: '1' }]);
-    assert.deepEqual(getHeaderVar(pairs, '$INSUNITS'), [], 'R12 corridor DXF must not emit $INSUNITS');
-    assert.ok(!local.dxf.includes('LWPOLYLINE'), 'R12 corridor DXF must not emit LWPOLYLINE');
-    assert.equal(pairs.filter((p) => p.code === 100).length, 0, 'R12 corridor DXF must not emit 100 subclass markers');
+    const lwPolylines: Array<{ layer: string; closedFlag: number; vertexCount: number }> = [];
+    for (let i = 0; i < pairs.length; i += 1) {
+      if (pairs[i].code === 0 && pairs[i].value === 'LWPOLYLINE') {
+        let layer = '';
+        let closedFlag = -1;
+        let vertexCount = 0;
+        for (let j = i + 1; j < pairs.length; j += 1) {
+          if (pairs[j].code === 0) break;
+          if (pairs[j].code === 8) layer = pairs[j].value;
+          if (pairs[j].code === 70) closedFlag = Number(pairs[j].value);
+          if (pairs[j].code === 10) vertexCount += 1;
+        }
+        lwPolylines.push({ layer, closedFlag, vertexCount });
+      }
+    }
 
-    const polylines = parseR12Polylines(pairs);
-    const trenchPoly = polylines.find((p) => p.layer === DXF_LAYER_TRENCH_CENTERLINE);
-    assert.ok(trenchPoly, 'Expected trench centerline POLYLINE');
-    assert.equal(trenchPoly.closedFlag, 0, 'Trench centerline must be emitted as open POLYLINE (70=0)');
-    assert.equal(trenchPoly.vertices.length, 3);
-    assert.equal(trenchPoly.closedWithSeqend, true);
+    const trenchPoly = lwPolylines.find((p) => p.layer === DXF_LAYER_TRENCH_CENTERLINE);
+    assert.ok(trenchPoly, 'Expected trench centerline LWPOLYLINE');
+    assert.equal(trenchPoly.closedFlag, 0, 'Trench centerline must be emitted as open LWPOLYLINE (70=0)');
+    assert.equal(trenchPoly.vertexCount, 3);
 
-    const reservePoly = polylines.find((p) => p.layer === DXF_LAYER_CORRIDOR_RESERVE);
-    assert.ok(reservePoly, 'Expected corridor reserve POLYLINE');
-    assert.equal(reservePoly.closedFlag, 1, 'Corridor reserve must be emitted as closed POLYLINE (70=1)');
-    assert.equal(reservePoly.closedWithSeqend, true);
+    const reservePoly = lwPolylines.find((p) => p.layer === DXF_LAYER_CORRIDOR_RESERVE);
+    assert.ok(reservePoly, 'Expected corridor reserve LWPOLYLINE');
+    assert.equal(reservePoly.closedFlag, 1, 'Corridor reserve must be emitted as closed LWPOLYLINE (70=1)');
 
     assert.ok(local.dxf.includes(DXF_LAYER_CONFLICT_MARKERS));
     assert.ok(local.dxf.includes(DXF_LAYER_DISCLAIMER));
@@ -816,7 +770,7 @@ describe('cadDxfRoutes handlers', () => {
     assert.ok(local.dxf.includes('Southern Line Crossing'));
     assert.ok(local.dxf.includes('Wayleave Management System'));
     assert.ok(!local.dxf.includes('zoning_dms'));
-    assert.equal(local.summary.dxfVersion, 'AC1009');
+    assert.equal(local.summary.dxfVersion, 'AC1015');
     assert.equal(local.summary.measurement, 1);
     assert.equal(local.summary.epsg, null);
     assert.equal(local.summary.conflictMarkerCount, 1);
@@ -826,6 +780,7 @@ describe('cadDxfRoutes handlers', () => {
       halfWidthMeters: 15,
       coordinateMode: 'georeferenced_lo19',
     });
+    assertValidR2000Structure(lo19.dxf);
     assert.equal(lo19.summary.epsg, 2048);
     assert.ok(lo19.dxf.includes('EPSG:2048'));
 
@@ -834,6 +789,7 @@ describe('cadDxfRoutes handlers', () => {
       halfWidthMeters: 15,
       coordinateMode: 'utm_34s',
     });
+    assertValidR2000Structure(utm.dxf);
     assert.equal(utm.summary.epsg, 32734);
     assert.ok(utm.dxf.includes('EPSG:32734'));
   });
