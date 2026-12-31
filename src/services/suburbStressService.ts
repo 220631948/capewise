@@ -40,6 +40,8 @@
  *   - 2026-12-30: Replaced unverified baseline figures and wrong field names
  *     with live paginated OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL /
  *     GV2025_VAL schema matching suburbRegistryService.ts; fail closed on outage.
+ *   - 2026-12-31: Classify both AbortError and TimeoutError from
+ *     AbortSignal.timeout() as unavailableReason 'timeout'.
  *
  * AI AGENT NOTES:
  *   - Never reintroduce hardcoded suburb valuation numbers as fallback data.
@@ -328,9 +330,11 @@ async function fetchLiveValuationRollSuburbs(
     }
     return { rows: all, reason: null };
   } catch (err) {
+    const isTimeout =
+      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
     return {
       rows: null,
-      reason: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
+      reason: isTimeout ? 'timeout' : 'upstream_error',
     };
   }
 }
