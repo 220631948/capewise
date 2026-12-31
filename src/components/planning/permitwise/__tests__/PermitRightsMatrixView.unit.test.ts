@@ -33,7 +33,7 @@ import React, { act } from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import {
@@ -583,6 +583,93 @@ describe('PBI-038: PermitRightsMatrixView Unit & Contract Tests', () => {
         bodyText.includes('R450') && bodyText.includes('1029'),
         'Clicking Get R450 Feasibility Dossier must open CommercialSnapshotCheckoutModal prefilled with parcel erf'
       );
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      for (const [key, val] of saved.entries()) {
+        g[key] = val;
+      }
+      dom.window.close();
+    }
+  });
+
+  test('13. Guest Sign in CTA navigates to canonical /sign-in with returnTo and state.from', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/app/map?erf=1029',
+    });
+    const g = globalThis as Record<string, unknown>;
+    const saved = new Map<string, unknown>();
+    for (const key of ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT']) {
+      saved.set(key, g[key]);
+    }
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    function SignInProbe() {
+      const loc = useLocation();
+      return React.createElement(
+        'div',
+        { 'data-testid': 'signin-probe' },
+        JSON.stringify({ pathname: loc.pathname, search: loc.search, state: loc.state })
+      );
+    }
+
+    try {
+      const { createRoot } = await import('react-dom/client');
+      const container = dom.window.document.getElementById('root')!;
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { user: null } as never },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/map?erf=1029'] },
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, {
+                  path: '/app/map',
+                  element: React.createElement(PermitRightsMatrixView, { feature: mockFeature }),
+                }),
+                React.createElement(Route, {
+                  path: '/sign-in',
+                  element: React.createElement(SignInProbe),
+                })
+              )
+            )
+          )
+        );
+      });
+
+      const signInBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Sign in to unlock full matrix')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(signInBtn, 'Sign in to unlock full matrix button must render for guests');
+
+      await act(async () => {
+        signInBtn.click();
+      });
+
+      const probe = container.querySelector('[data-testid="signin-probe"]');
+      assert.ok(probe?.textContent, 'Must navigate to canonical /sign-in route');
+      const nav = JSON.parse(probe.textContent) as {
+        pathname: string;
+        search: string;
+        state: { from?: { pathname?: string; search?: string } };
+      };
+      assert.strictEqual(nav.pathname, '/sign-in');
+      assert.strictEqual(
+        new URLSearchParams(nav.search).get('returnTo'),
+        '/app/map?erf=1029'
+      );
+      assert.strictEqual(nav.state?.from?.pathname, '/app/map');
+      assert.strictEqual(nav.state?.from?.search, '?erf=1029');
 
       await act(async () => {
         root.unmount();
