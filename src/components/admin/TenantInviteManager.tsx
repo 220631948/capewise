@@ -468,7 +468,7 @@ export const TenantInviteManager: React.FC = () => {
                           "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
                           inv.role === 'super_admin' ? "bg-state-error-bg text-state-error" :
                           inv.role === 'tenant_admin' ? "bg-state-warning-bg text-state-warning" :
-                          "bg-primary-100 text-primary-800"
+                          "bg-primary-tint-strong text-fg-primary-tint"
                         )}>
                           {inv.role.replace('_', ' ')}
                         </span>

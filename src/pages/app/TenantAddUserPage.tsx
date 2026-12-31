@@ -208,7 +208,7 @@ export const TenantAddUserPage: React.FC = () => {
                     key={role.id}
                     className={`
                       relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
-                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
+                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-tint' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
                     `}
                   >
                     <input
@@ -249,9 +249,9 @@ export const TenantAddUserPage: React.FC = () => {
         </form>
       </div>
 
-      <div className="p-4 bg-primary-50 border border-primary-200 rounded-lg flex items-start gap-3">
-        <Info className="w-5 h-5 text-primary-600 mt-0.5 shrink-0" />
-        <div className="text-sm text-primary-800">
+      <div className="p-4 bg-primary-tint border border-primary-tint rounded-lg flex items-start gap-3">
+        <Info className="w-5 h-5 text-fg-primary-tint mt-0.5 shrink-0" />
+        <div className="text-sm text-fg-primary-tint">
           <p className="font-medium">About User Invitations</p>
           <p className="mt-1">When you invite a user, they will have access immediately upon signing in with the matching email address. You can change their role at any time from the Team page.</p>
         </div>
