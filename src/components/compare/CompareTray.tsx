@@ -47,6 +47,9 @@
  *   - 2026-12-30: Added sidebarOffset ('expanded' | 'collapsed' | 'none') prop
  *     for responsive horizontal positioning when the desktop sidebar is hidden
  *     or collapsed, plus region landmark and data-testid attributes.
+ *   - 2026-12-30: Marked CompareTray with data-fixed-bottom-bar="true" and wired
+ *     trayRef to useScrollPaddingOffset targeting useAppScrollContainer() so
+ *     AppLayout reserves bottom scroll-padding clearance (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-28: Replaced static numbered open-slot placeholder with an
  *     interactive 44x44px quick-add button and compact CompareTargetSearch
  *     popover anchored above the tray.
@@ -93,6 +96,11 @@ import {
   type CompareTargetSearchTestOverrides,
 } from '@/components/compare/CompareTargetSearch';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
+import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
+import {
+  DEFAULT_SCROLL_PADDING_BUFFER_PX,
+  useScrollPaddingOffset,
+} from '@/hooks/useScrollPaddingOffset';
 
 const PropertyComparisonModal = lazy(() =>
   import('./PropertyComparisonModal').then((m) => ({ default: m.PropertyComparisonModal }))
@@ -127,6 +135,20 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverId = useId();
   const isCompareRoute = location.pathname.startsWith('/app/compare');
+  const isTrayVisible = compareItems.length > 0 && !isCompareRoute;
+  const appScrollContainerRef = useAppScrollContainer();
+
+  // Reserve bottom scroll-padding clearance on AppLayout's scroll container
+  // equal to the tray's rendered height + 24px (bottom-6 floating inset) + 16px focus-ring buffer.
+  useScrollPaddingOffset({
+    targetRef: appScrollContainerRef,
+    bottom: {
+      refs: trayRef,
+      bufferPx: DEFAULT_SCROLL_PADDING_BUFFER_PX + 24,
+    },
+    enabled: isTrayVisible,
+    deps: [isTrayVisible, compareItems.length],
+  });
 
   const compareItemIds = useMemo(() => compareItems.map((item) => item.id), [compareItems]);
   const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
@@ -227,6 +249,7 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
   return (
     <>
       <div
+        data-fixed-bottom-bar="true"
         className={`fixed bottom-6 ${SIDEBAR_OFFSET_CLASSES[sidebarOffset]} z-50 pointer-events-none flex justify-center px-2 sm:px-0`}
       >
         <div
