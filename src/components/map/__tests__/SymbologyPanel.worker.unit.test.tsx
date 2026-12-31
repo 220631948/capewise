@@ -27,7 +27,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { SymbologyPanel, type LayerSymbologyConfig } from '../SymbologyPanel';
+import type { LayerSymbologyConfig } from '../SymbologyPanel';
 import { ClassificationMethod } from '@/services/classificationService';
 import {
   handleClassificationWorkerMessage,
@@ -86,12 +86,14 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
     HTMLFormElement: g.HTMLFormElement,
     Node: g.Node,
     Element: g.Element,
+    DocumentFragment: g.DocumentFragment,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     getComputedStyle: g.getComputedStyle,
     requestAnimationFrame: g.requestAnimationFrame,
     cancelAnimationFrame: g.cancelAnimationFrame,
     ResizeObserver: g.ResizeObserver,
+    MutationObserver: g.MutationObserver,
     Worker: g.Worker,
     actEnv: g.IS_REACT_ACT_ENVIRONMENT,
   };
@@ -102,6 +104,7 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
   g.HTMLFormElement = dom.window.HTMLFormElement;
   g.Node = dom.window.Node;
   g.Element = dom.window.Element;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
@@ -112,6 +115,7 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
     unobserve() {}
     disconnect() {}
   };
+  g.MutationObserver = dom.window.MutationObserver;
   g.Worker = TrackingWorker;
   g.IS_REACT_ACT_ENVIRONMENT = true;
   TrackingWorker.instances = [];
@@ -141,12 +145,14 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
     g.HTMLFormElement = prev.HTMLFormElement;
     g.Node = prev.Node;
     g.Element = prev.Element;
+    g.DocumentFragment = prev.DocumentFragment;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
     g.getComputedStyle = prev.getComputedStyle;
     g.requestAnimationFrame = prev.requestAnimationFrame;
     g.cancelAnimationFrame = prev.cancelAnimationFrame;
     g.ResizeObserver = prev.ResizeObserver;
+    g.MutationObserver = prev.MutationObserver;
     g.Worker = prev.Worker;
     g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
     dom.window.close();
@@ -177,6 +183,7 @@ describe('SymbologyPanel Web Worker integration', () => {
     const emittedConfigs: LayerSymbologyConfig[] = [];
 
     await withDom(async (dom, mount, unmount) => {
+      const { SymbologyPanel } = await import('../SymbologyPanel');
       await mount(
         React.createElement(SymbologyPanel, {
           layerId: 'erf_boundaries',
