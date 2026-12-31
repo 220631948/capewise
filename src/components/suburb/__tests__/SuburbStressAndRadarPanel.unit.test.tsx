@@ -9,7 +9,8 @@
  *     plus reload restoration
  *   - Independent inline Retry buttons inside stressError and radarError alerts
  *   - Client-side UTF-8 CSV export containing only filtered/sorted rows and provenance
- *   - Auth-aware fetching (/api/planning/acquisition-radar vs /preview)
+ *   - Auth-aware dual-mode fetching (/api/planning/acquisition-radar with optional Bearer)
+ *   - Blurred locked teaser rows and tab-preserving Sign-Up/Sign-In CTAs for public previews
  *   - Neutral UNSCORED stress badges, fail-closed upstream-unavailable radar banner,
  *     and zero occurrences of misspelled 13quad in SuburbStressAndRadarPanel.tsx
  *   - 44px touch targets and visible focus rings on interactive controls
@@ -127,6 +128,8 @@ const MOCK_RADAR_RESULT: AcquisitionRadarResult = {
   items: MOCK_RADAR_ITEMS,
   totalMatched: 2,
   truncatedForPublic: false,
+  lockedCount: 0,
+  lockedTeasers: [],
   maxPerSuburb: 3,
   dataStatus: 'live',
   sources: {
@@ -354,10 +357,13 @@ describe('SuburbStressAndRadarPanel', () => {
       const radarMapLink = doc.querySelector('a[href="/app/map?allotmentArea=CAMPS%20BAY"]');
       assert.ok(radarMapLink, 'Radar row must render View on map link');
 
-      // Guest sign-in prompt must be visible
-      const signInLink = doc.querySelector('a[href="/sign-in"]');
+      // Guest sign-in prompt must be visible with tab-preserving returnTo
+      const signInLink = doc.querySelector('a[href^="/sign-in"]');
       assert.ok(signInLink, 'Guest users should see a sign-in link for full radar');
       assert.ok(signInLink.className.includes('min-h-[44px]'));
+      assert.ok(
+        (signInLink.getAttribute('href') ?? '').includes('returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar'),
+      );
     });
   });
 
@@ -489,7 +495,7 @@ describe('SuburbStressAndRadarPanel', () => {
         );
         assert.equal(radarCall.headers?.Authorization, 'Bearer firebase-id-token-abc');
         assert.ok(doc.body.textContent?.includes('Full live radar'));
-        assert.equal(doc.querySelector('a[href="/sign-in"]'), null);
+        assert.equal(doc.querySelector('a[href^="/sign-in"]'), null);
       },
       {
         authUser: {
@@ -628,6 +634,8 @@ describe('SuburbStressAndRadarPanel', () => {
                   items: [],
                   totalMatched: 0,
                   truncatedForPublic: false,
+                  lockedCount: 0,
+                  lockedTeasers: [],
                   maxPerSuburb: 3,
                   dataStatus: 'upstream-unavailable',
                   sources: MOCK_RADAR_RESULT.sources,
@@ -637,6 +645,102 @@ describe('SuburbStressAndRadarPanel', () => {
               }),
               { status: 200 },
             );
+          }
+          return new Response('{}', { status: 404 });
+        },
+      },
+    );
+  });
+
+  it('activates Acquisition Radar tab from ?tab=radar, fetches unified endpoint, renders blurred locked teasers, and links CTA with tab-preserving returnTo', async () => {
+    const truncatedRadar: AcquisitionRadarResult = {
+      ...MOCK_RADAR_RESULT,
+      items: [MOCK_RADAR_ITEMS[0]],
+      totalMatched: 2,
+      truncatedForPublic: true,
+      lockedCount: 1,
+      lockedTeasers: [{ suburb: 'WOODSTOCK', zoningBand: 'GR4' }],
+      maxPerSuburb: 3,
+    };
+
+    await withPanelDom(
+      async ({ doc, fetches, mount }) => {
+        await mount('/app/suburbs?tab=radar');
+
+        const radarTab = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Acquisition Radar'),
+        );
+        assert.equal(radarTab?.getAttribute('aria-selected'), 'true');
+
+        const radarCall = fetches.find((c) => c.url.includes('/api/planning/acquisition-radar'));
+        assert.ok(radarCall, 'Expected fetch to /api/planning/acquisition-radar');
+        assert.ok(!radarCall.url.includes('/preview'), 'Should call unified endpoint, not /preview');
+        assert.equal(radarCall.headers?.Authorization, undefined);
+
+        const teaserRow = doc.querySelector('tr[data-locked-teaser="true"]');
+        assert.ok(teaserRow, 'Expected blurred locked teaser row');
+        assert.ok(teaserRow.textContent?.includes('WOODSTOCK'));
+        assert.ok(teaserRow.textContent?.includes('GR4'));
+        assert.ok(teaserRow.textContent?.includes('Locked'));
+        const hiddenCells = teaserRow.querySelectorAll('td[aria-hidden="true"]');
+        assert.ok(hiddenCells.length >= 4, 'Expected redacted teaser cells to be aria-hidden');
+
+        const ctaRow = doc.querySelector('tr[data-radar-unlock-cta="true"]');
+        assert.ok(ctaRow, 'Expected accessible unlock CTA row');
+        const signUpLinks = Array.from(doc.querySelectorAll('a[href^="/sign-up"]'));
+        assert.ok(signUpLinks.length >= 1, 'Expected Sign-Up CTA link');
+        for (const link of signUpLinks) {
+          const href = link.getAttribute('href') ?? '';
+          assert.ok(
+            href.includes('returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar'),
+            `Expected returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar in ${href}`,
+          );
+          assert.ok(
+            href.includes('source=acquisition_radar'),
+            `Expected source=acquisition_radar in ${href}`,
+          );
+        }
+      },
+      {
+        fetchHandler: async (url) => {
+          if (url.includes('/api/suburbs/stress')) {
+            return new Response(JSON.stringify({ data: MOCK_STRESS_SNAPSHOT }), { status: 200 });
+          }
+          if (url.includes('/api/planning/acquisition-radar')) {
+            return new Response(JSON.stringify({ data: truncatedRadar }), { status: 200 });
+          }
+          return new Response('{}', { status: 404 });
+        },
+      },
+    );
+  });
+
+  it('hides all lock UI and blurred teaser rows when truncatedForPublic is false and maxPerSuburb is null', async () => {
+    const unlockedRadar: AcquisitionRadarResult = {
+      ...MOCK_RADAR_RESULT,
+      truncatedForPublic: false,
+      lockedCount: 0,
+      lockedTeasers: [],
+      maxPerSuburb: null,
+    };
+
+    await withPanelDom(
+      async ({ doc, mount }) => {
+        await mount('/app/suburbs?tab=radar');
+
+        assert.equal(doc.querySelector('tr[data-locked-teaser="true"]'), null);
+        assert.equal(doc.querySelector('tr[data-radar-unlock-cta="true"]'), null);
+        assert.equal(doc.querySelector('a[href^="/sign-up"]'), null);
+        assert.ok(doc.body.textContent?.includes('WOODSTOCK — Erf 1001 (Auction)'));
+        assert.ok(!doc.body.textContent?.includes('Public preview:'));
+      },
+      {
+        fetchHandler: async (url) => {
+          if (url.includes('/api/suburbs/stress')) {
+            return new Response(JSON.stringify({ data: MOCK_STRESS_SNAPSHOT }), { status: 200 });
+          }
+          if (url.includes('/api/planning/acquisition-radar')) {
+            return new Response(JSON.stringify({ data: unlockedRadar }), { status: 200 });
           }
           return new Response('{}', { status: 404 });
         },

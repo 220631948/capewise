@@ -2,23 +2,34 @@
  * ============================================================
  * FILE: src/server/routes/acquisitionRadarRoutes.test.ts
  * PURPOSE:
- *   Unit tests for Acquisition Radar Express routes verifying that both
- *   GET /api/planning/acquisition-radar/preview and GET /api/planning/acquisition-radar
- *   return HTTP 200 with fail-closed upstream-unavailable JSON envelopes and
- *   preserve authentication middleware on the full route.
+ *   HTTP and handler unit tests for dual-mode GET /api/planning/acquisition-radar
+ *   and backwards-compatible GET /api/planning/acquisition-radar/preview.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify handleAcquisitionRadarPreview and handleAcquisitionRadarFull return
+ *     HTTP 200 fail-closed upstream-unavailable JSON envelopes with strict
+ *     Cache-Control and Vary: Authorization headers on upstream outages.
+ *   - Verify anonymous GET /api/planning/acquisition-radar falls back to public
+ *     preview mode (HTTP 200, maxPerSuburb: 3, Cache-Control: public, max-age=300,
+ *     Vary: Authorization).
+ *   - Verify authenticated GET /api/planning/acquisition-radar returns HTTP 200
+ *     with maxPerSuburb: null, lockedCount: 0, lockedTeasers: [], and
+ *     Cache-Control: private, no-store, Vary: Authorization.
+ *   - Verify invalid or expired Bearer tokens return HTTP 401 without falling
+ *     back to anonymous preview.
+ *   - Verify default express-rate-limit enforcement returns HTTP 429 before auth.
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Initial authoring for fail-closed Acquisition Radar routes.
- *   - 2026-12-31: Awaited async live-join handlers and stubbed upstream ArcGIS
- *     fetches cleanly so outage fail-closed assertions stay deterministic offline.
+ *   - 2026-12-31: Merged #2080 dual-mode, cache-header, 401, and rate-limit tests
+ *     with async live-join handler awaits and offline upstream outage stubbing.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import express from 'express';
 import http from 'node:http';
-import type { Request, Response } from 'express';
+import express, { type Request, type RequestHandler, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   createAcquisitionRadarRouter,
   handleAcquisitionRadarFull,
@@ -48,6 +59,17 @@ async function withUpstreamOutage<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+const VALID_BEARER = 'valid-radar-session-credential';
+
+const mockRequireAuth: RequestHandler = (req, res, next) => {
+  const authHeader = req.headers.authorization ?? '';
+  if (authHeader === `Bearer ${VALID_BEARER}`) {
+    next();
+    return;
+  }
+  res.status(401).json({ error: 'invalid or expired bearer token' });
+};
+
 function createMockResponse() {
   const headers: Record<string, string> = {};
   let statusCode = 200;
@@ -76,6 +98,26 @@ function createMockResponse() {
   };
 }
 
+async function withServer(
+  run: (baseUrl: string) => Promise<void>,
+  limiter?: RequestHandler,
+): Promise<void> {
+  const app = express();
+  app.use(createAcquisitionRadarRouter(mockRequireAuth, limiter));
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    await run(baseUrl);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+}
+
 describe('acquisitionRadarRoutes', () => {
   it('returns HTTP 200 fail-closed JSON envelope from handleAcquisitionRadarPreview on upstream outage', async () => {
     await withUpstreamOutage(async () => {
@@ -86,11 +128,14 @@ describe('acquisitionRadarRoutes', () => {
 
       assert.equal(mock.getStatus(), 200);
       assert.equal(mock.getHeader('cache-control'), 'public, max-age=300');
+      assert.match(mock.getHeader('vary') ?? '', /Authorization/i);
       const payload = mock.getBody() as {
         data: {
           items: unknown[];
           totalMatched: number;
           truncatedForPublic: boolean;
+          lockedCount: number;
+          lockedTeasers: unknown[];
           maxPerSuburb: number | null;
           dataStatus: string;
           disclaimer: string;
@@ -99,6 +144,8 @@ describe('acquisitionRadarRoutes', () => {
       assert.deepEqual(payload.data.items, []);
       assert.equal(payload.data.totalMatched, 0);
       assert.equal(payload.data.truncatedForPublic, false);
+      assert.equal(payload.data.lockedCount, 0);
+      assert.deepEqual(payload.data.lockedTeasers, []);
       assert.equal(payload.data.maxPerSuburb, 3);
       assert.equal(payload.data.dataStatus, 'upstream-unavailable');
       assert.ok(payload.data.disclaimer.length > 0);
@@ -113,11 +160,15 @@ describe('acquisitionRadarRoutes', () => {
       await handleAcquisitionRadarFull(req, mock.res);
 
       assert.equal(mock.getStatus(), 200);
+      assert.equal(mock.getHeader('cache-control'), 'private, no-store');
+      assert.match(mock.getHeader('vary') ?? '', /Authorization/i);
       const payload = mock.getBody() as {
         data: {
           items: unknown[];
           totalMatched: number;
           truncatedForPublic: boolean;
+          lockedCount: number;
+          lockedTeasers: unknown[];
           maxPerSuburb: number | null;
           dataStatus: string;
           disclaimer: string;
@@ -126,62 +177,149 @@ describe('acquisitionRadarRoutes', () => {
       assert.deepEqual(payload.data.items, []);
       assert.equal(payload.data.totalMatched, 0);
       assert.equal(payload.data.truncatedForPublic, false);
+      assert.equal(payload.data.lockedCount, 0);
+      assert.deepEqual(payload.data.lockedTeasers, []);
       assert.equal(payload.data.maxPerSuburb, null);
       assert.equal(payload.data.dataStatus, 'upstream-unavailable');
       assert.ok(payload.data.disclaimer.length > 0);
     });
   });
 
-  it('mounts public preview and auth-guarded full routes via createAcquisitionRadarRouter', async () => {
+  it('serves anonymous preview with public cache headers and fail-closed envelope on GET /api/planning/acquisition-radar', async () => {
     await withUpstreamOutage(async () => {
-      const app = express();
-      let authCalled = false;
-      app.use(
-        createAcquisitionRadarRouter((req, res, next) => {
-          authCalled = true;
-          if (req.headers.authorization !== 'Bearer test-token') {
-            res.status(401).json({ error: 'Unauthorized' });
-            return;
-          }
-          next();
-        }),
-      );
+      await withServer(async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/planning/acquisition-radar?suburb=WOODSTOCK`);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+        assert.match(res.headers.get('vary') ?? '', /Authorization/i);
 
-      const server = await new Promise<http.Server>((resolve) => {
-        const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        const body = (await res.json()) as {
+          data: {
+            items: unknown[];
+            totalMatched: number;
+            truncatedForPublic: boolean;
+            lockedCount: number;
+            lockedTeasers: unknown[];
+            maxPerSuburb: number | null;
+            dataStatus: string;
+          };
+        };
+
+        assert.deepEqual(body.data.items, []);
+        assert.equal(body.data.totalMatched, 0);
+        assert.equal(body.data.truncatedForPublic, false);
+        assert.equal(body.data.lockedCount, 0);
+        assert.deepEqual(body.data.lockedTeasers, []);
+        assert.equal(body.data.maxPerSuburb, 3);
+        assert.equal(body.data.dataStatus, 'upstream-unavailable');
+      });
+    });
+  });
+
+  it('serves authenticated radar with private no-store cache headers when valid Bearer token is provided', async () => {
+    await withUpstreamOutage(async () => {
+      await withServer(async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/planning/acquisition-radar?suburb=WOODSTOCK`, {
+          headers: { Authorization: `Bearer ${VALID_BEARER}` },
+        });
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('cache-control'), 'private, no-store');
+        assert.match(res.headers.get('vary') ?? '', /Authorization/i);
+
+        const body = (await res.json()) as {
+          data: {
+            items: unknown[];
+            totalMatched: number;
+            truncatedForPublic: boolean;
+            lockedCount: number;
+            lockedTeasers: unknown[];
+            maxPerSuburb: number | null;
+            dataStatus: string;
+          };
+        };
+
+        assert.deepEqual(body.data.items, []);
+        assert.equal(body.data.totalMatched, 0);
+        assert.equal(body.data.truncatedForPublic, false);
+        assert.equal(body.data.lockedCount, 0);
+        assert.deepEqual(body.data.lockedTeasers, []);
+        assert.equal(body.data.maxPerSuburb, null);
+        assert.equal(body.data.dataStatus, 'upstream-unavailable');
+      });
+    });
+  });
+
+  it('rejects invalid or expired Bearer tokens with HTTP 401 rather than falling back to public preview', async () => {
+    await withUpstreamOutage(async () => {
+      await withServer(async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+          headers: { Authorization: 'Bearer expired-invalid-credential' },
+        });
+        assert.equal(res.status, 401);
+        const body = (await res.json()) as { error?: string };
+        assert.ok(body.error);
+      });
+    });
+  });
+
+  it('keeps GET /api/planning/acquisition-radar/preview as a backwards-compatible public alias', async () => {
+    await withUpstreamOutage(async () => {
+      await withServer(async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/planning/acquisition-radar/preview?suburb=BELLVILLE`);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+        assert.match(res.headers.get('vary') ?? '', /Authorization/i);
+
+        const body = (await res.json()) as {
+          data: {
+            items: unknown[];
+            totalMatched: number;
+            truncatedForPublic: boolean;
+            lockedCount: number;
+            lockedTeasers: unknown[];
+            maxPerSuburb: number | null;
+            dataStatus: string;
+          };
+        };
+
+        assert.deepEqual(body.data.items, []);
+        assert.equal(body.data.totalMatched, 0);
+        assert.equal(body.data.truncatedForPublic, false);
+        assert.equal(body.data.lockedCount, 0);
+        assert.deepEqual(body.data.lockedTeasers, []);
+        assert.equal(body.data.maxPerSuburb, 3);
+        assert.equal(body.data.dataStatus, 'upstream-unavailable');
+      });
+    });
+  });
+
+  it('enforces rate limiting by default and returns HTTP 429 before auth when limit is exceeded', async () => {
+    await withUpstreamOutage(async () => {
+      await withServer(async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/planning/acquisition-radar`);
+        assert.equal(res.status, 200);
+        assert.ok(res.headers.get('ratelimit-limit'), 'default limiter should expose RateLimit-Limit header');
       });
 
-      try {
-        const address = server.address();
-        assert.ok(address && typeof address === 'object');
-        const baseUrl = `http://127.0.0.1:${address.port}`;
+      const tightLimiter = rateLimit({
+        windowMs: 60 * 1000,
+        max: 1,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { code: 'RATE_LIMITED', error: 'Too many requests' },
+      });
 
-        const previewRes = await fetch(`${baseUrl}/api/planning/acquisition-radar/preview?suburb=WOODSTOCK`);
-        assert.equal(previewRes.status, 200);
-        const previewJson = (await previewRes.json()) as {
-          data: { items: unknown[]; totalMatched: number; dataStatus: string };
-        };
-        assert.deepEqual(previewJson.data.items, []);
-        assert.equal(previewJson.data.totalMatched, 0);
-        assert.equal(previewJson.data.dataStatus, 'upstream-unavailable');
-
-        const unauthRes = await fetch(`${baseUrl}/api/planning/acquisition-radar`);
-        assert.equal(unauthRes.status, 401);
-        assert.equal(authCalled, true);
-
-        const authRes = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
-          headers: { Authorization: 'Bearer test-token' },
+      await withServer(async (baseUrl) => {
+        const first = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+          headers: { Authorization: `Bearer ${VALID_BEARER}` },
         });
-        assert.equal(authRes.status, 200);
-        const authJson = (await authRes.json()) as {
-          data: { items: unknown[]; totalMatched: number; dataStatus: string };
-        };
-        assert.deepEqual(authJson.data.items, []);
-        assert.equal(authJson.data.totalMatched, 0);
-        assert.equal(authJson.data.dataStatus, 'upstream-unavailable');
-      } finally {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }
+        assert.equal(first.status, 200);
+
+        const second = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+          headers: { Authorization: 'Bearer expired-invalid-credential' },
+        });
+        assert.equal(second.status, 429);
+      }, tightLimiter);
     });
   });
 });

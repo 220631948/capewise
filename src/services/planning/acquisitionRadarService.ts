@@ -37,6 +37,8 @@
  *   Output: AcquisitionRadarResult with live/partial/upstream-unavailable status and provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added sanitized lockedCount and lockedTeasers ({ suburb, zoningBand })
+ *     for unauthenticated preview responses without leaking gated signal metrics.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 4.
  *   - 2026-12-30: Replaced hardcoded seed rows with live server-side cross-layer
  *     join across cached CoCT valuation roll, municipal disposals, development pipeline
@@ -93,10 +95,17 @@ export interface AcquisitionRadarSources {
   substationCapacity: RadarSourceProvenance;
 }
 
+export interface AcquisitionRadarLockedTeaser {
+  suburb: string;
+  zoningBand: string;
+}
+
 export interface AcquisitionRadarResult {
   items: AcquisitionRadarItem[];
   totalMatched: number;
   truncatedForPublic: boolean;
+  lockedCount: number;
+  lockedTeasers: AcquisitionRadarLockedTeaser[];
   maxPerSuburb: number | null;
   dataStatus: AcquisitionRadarDataStatus;
   sources: AcquisitionRadarSources;
@@ -137,6 +146,40 @@ const INDICATIVE_UDZ_SUBURBS: ReadonlySet<string> = new Set([
 
 export function isIndicativeUdzSuburb(suburb: string): boolean {
   return INDICATIVE_UDZ_SUBURBS.has(suburb.trim().toUpperCase());
+}
+
+export function applyPublicPreviewCap(
+  scored: readonly AcquisitionRadarItem[],
+  maxPerSuburb = 3,
+): {
+  items: AcquisitionRadarItem[];
+  lockedCount: number;
+  lockedTeasers: AcquisitionRadarLockedTeaser[];
+  truncatedForPublic: boolean;
+} {
+  const countsBySuburb = new Map<string, number>();
+  const capped: AcquisitionRadarItem[] = [];
+  const lockedTeasers: AcquisitionRadarLockedTeaser[] = [];
+
+  for (const item of scored) {
+    const seen = countsBySuburb.get(item.suburb) ?? 0;
+    if (seen >= maxPerSuburb) {
+      lockedTeasers.push({
+        suburb: item.suburb,
+        zoningBand: item.zoningBand,
+      });
+      continue;
+    }
+    countsBySuburb.set(item.suburb, seen + 1);
+    capped.push(item);
+  }
+
+  return {
+    items: capped,
+    lockedCount: lockedTeasers.length,
+    lockedTeasers,
+    truncatedForPublic: lockedTeasers.length > 0,
+  };
 }
 
 export function scoreRadarItem(
@@ -502,19 +545,14 @@ function shapeRadarResponse(
   const retrievedAt = new Date().toISOString();
 
   if (!options.authenticated) {
-    // Public zero-auth preview: strictly cap at top 3 hits per suburb
-    const countsBySuburb = new Map<string, number>();
-    const capped: AcquisitionRadarItem[] = [];
-    for (const item of matched) {
-      const seen = countsBySuburb.get(item.suburb) ?? 0;
-      if (seen >= 3) continue;
-      countsBySuburb.set(item.suburb, seen + 1);
-      capped.push(item);
-    }
+    // Public zero-auth preview: strictly cap at top 3 hits per suburb and emit sanitized teasers
+    const preview = applyPublicPreviewCap(matched, 3);
     return {
-      items: capped,
+      items: preview.items,
       totalMatched: matched.length,
-      truncatedForPublic: matched.length > capped.length,
+      truncatedForPublic: preview.truncatedForPublic,
+      lockedCount: preview.lockedCount,
+      lockedTeasers: preview.lockedTeasers,
       maxPerSuburb: 3,
       dataStatus: bundle.dataStatus,
       sources: bundle.sources,
@@ -533,6 +571,8 @@ function shapeRadarResponse(
     items: matched.slice(0, maxLimit),
     totalMatched: matched.length,
     truncatedForPublic: false,
+    lockedCount: 0,
+    lockedTeasers: [],
     maxPerSuburb: null,
     dataStatus: bundle.dataStatus,
     sources: bundle.sources,
