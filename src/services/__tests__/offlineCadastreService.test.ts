@@ -1591,4 +1591,322 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       else g.indexedDB = origIndexedDB;
     }
   });
+
+  it('purges laundered cct-1029 through cct-6721 Tier-2 fixture rows on warm-load while retaining a legitimate live cct-1029 parcel', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(false);
+
+    const now = Date.now();
+    // Simulate all 6 previously laundered Tier-2 rows stored under cct-<OBJECTID> with LIVE_SYNCED_CACHE provenance.
+    // Note: cct-1029 uses the 5-vertex closed-ring averaged center (18.47195, -34.05797) produced by geoJsonFeaturesToCadastreSeeds.
+    const launderedRows: OfflineParcelMetadata[] = [
+      {
+        id: 'cct-1029',
+        objectId: 1029,
+        erfNumber: '1029',
+        suburb: 'Cafda Village, Retreat',
+        allotmentArea: 'Cafda Village, Retreat',
+        municipality: 'City of Cape Town',
+        address: '5 Retreat Road, Cafda Village, Cape Town',
+        zoningCode: 'SR1',
+        center: { lng: 18.47195, lat: -34.05797 },
+        hasGeometry: true,
+        shardKey: 'suburb:cafda-village--retreat',
+        normalizedTokens: tokenizeAddress('1029 5 Retreat Road Cafda Village Cape Town'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      },
+      {
+        id: 'cct-2045',
+        objectId: 2045,
+        erfNumber: '2045',
+        suburb: 'Green Point',
+        allotmentArea: 'Green Point',
+        municipality: 'City of Cape Town',
+        address: '42 Somerset Road, Green Point',
+        zoningCode: 'GR4',
+        center: { lng: 18.4110, lat: -33.9080 },
+        hasGeometry: true,
+        shardKey: 'suburb:green-point',
+        normalizedTokens: tokenizeAddress('2045 42 Somerset Road Green Point'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      },
+      {
+        id: 'cct-3112',
+        objectId: 3112,
+        erfNumber: '3112',
+        suburb: 'Woodstock',
+        allotmentArea: 'Woodstock',
+        municipality: 'City of Cape Town',
+        address: '180 Albert Road, Woodstock',
+        zoningCode: 'MU2',
+        center: { lng: 18.4480, lat: -33.9270 },
+        hasGeometry: true,
+        shardKey: 'suburb:woodstock',
+        normalizedTokens: tokenizeAddress('3112 180 Albert Road Woodstock'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      },
+      {
+        id: 'cct-4501',
+        objectId: 4501,
+        erfNumber: '4501',
+        suburb: 'Rondebosch',
+        allotmentArea: 'Rondebosch',
+        municipality: 'City of Cape Town',
+        address: '12 Camp Ground Road, Rondebosch',
+        zoningCode: 'SR1',
+        center: { lng: 18.4610, lat: -33.9620 },
+        hasGeometry: true,
+        shardKey: 'suburb:rondebosch',
+        normalizedTokens: tokenizeAddress('4501 12 Camp Ground Road Rondebosch'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      },
+      {
+        id: 'cct-5890',
+        objectId: 5890,
+        erfNumber: '5890',
+        suburb: 'Claremont',
+        allotmentArea: 'Claremont',
+        municipality: 'City of Cape Town',
+        address: '240 Main Road, Claremont',
+        zoningCode: 'GB5',
+        center: { lng: 18.4650, lat: -33.9840 },
+        hasGeometry: true,
+        shardKey: 'suburb:claremont',
+        normalizedTokens: tokenizeAddress('5890 240 Main Road Claremont'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      },
+      {
+        id: 'cct-6721',
+        objectId: 6721,
+        erfNumber: '6721',
+        suburb: 'Cape Town CBD',
+        allotmentArea: 'Cape Town Allotment Area',
+        municipality: 'City of Cape Town',
+        address: '80 Buitengracht Street, Cape Town CBD',
+        zoningCode: 'MU3',
+        center: { lng: 18.4200, lat: -33.9250 },
+        hasGeometry: true,
+        shardKey: 'suburb:cape-town-cbd',
+        normalizedTokens: tokenizeAddress('6721 80 Buitengracht Street Cape Town CBD'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      },
+    ];
+
+    const genuineLiveRow: OfflineParcelMetadata = {
+      id: 'cct-999102',
+      objectId: 999102,
+      erfNumber: '48211',
+      suburb: 'Gardens',
+      allotmentArea: 'Gardens',
+      municipality: 'City of Cape Town',
+      address: '14 Kloof Street, Gardens',
+      zoningCode: 'MU1',
+      center: { lng: 18.4125, lat: -33.9295 },
+      hasGeometry: true,
+      shardKey: 'suburb:gardens',
+      normalizedTokens: tokenizeAddress('48211 14 Kloof Street Gardens'),
+      provenance: 'offline_cadastre',
+      recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+      syncedAt: now,
+      isOffline: true,
+    };
+
+    const g = globalThis as unknown as { window?: unknown; indexedDB?: unknown };
+    const origWindow = g.window;
+    const origIndexedDB = g.indexedDB;
+
+    const runWarmLoadWithRows = async (rows: OfflineParcelMetadata[]) => {
+      await clearOfflineCadastre();
+      forceInMemoryFallback(false);
+
+      const recordsMap = new Map<string, OfflineParcelMetadata>();
+      const geometriesMap = new Map<string, { id: string }>();
+      for (const row of rows) {
+        recordsMap.set(row.id, row);
+        geometriesMap.set(row.id, { id: row.id });
+      }
+      const deletedRecordIds: string[] = [];
+      const deletedGeometryIds: string[] = [];
+
+      const mockDB = {
+        transaction: () => {
+          const tx: {
+            objectStore: (name: string) => unknown;
+            oncomplete?: () => void;
+          } = {
+            objectStore: (storeName: string) => ({
+              getAll: () => {
+                const req: { result?: unknown; onsuccess?: () => void } = {};
+                queueMicrotask(() => {
+                  req.result = storeName === 'records' ? Array.from(recordsMap.values()) : [];
+                  req.onsuccess?.();
+                });
+                return req;
+              },
+              get: (key: string) => {
+                const req: { result?: unknown; onsuccess?: () => void } = {};
+                queueMicrotask(() => {
+                  req.result = storeName === 'records' ? recordsMap.get(key) : geometriesMap.get(key);
+                  req.onsuccess?.();
+                });
+                return req;
+              },
+              index: () => ({
+                get: (erf: string) => {
+                  const req: { result?: unknown; onsuccess?: () => void } = {};
+                  queueMicrotask(() => {
+                    req.result = Array.from(recordsMap.values()).find((r) => r.erfNumber === erf);
+                    req.onsuccess?.();
+                  });
+                  return req;
+                },
+              }),
+              delete: (id: string) => {
+                if (storeName === 'records') {
+                  deletedRecordIds.push(id);
+                  recordsMap.delete(id);
+                } else if (storeName === 'geometries') {
+                  deletedGeometryIds.push(id);
+                  geometriesMap.delete(id);
+                }
+              },
+              clear: () => {
+                if (storeName === 'records') recordsMap.clear();
+                if (storeName === 'geometries') geometriesMap.clear();
+              },
+            }),
+          };
+          queueMicrotask(() => tx.oncomplete?.());
+          return tx;
+        },
+      };
+
+      g.window = {};
+      g.indexedDB = {
+        open: (name: string, version: number) => {
+          assert.equal(name, 'capewise-cadastre-offline-v2');
+          assert.equal(version, 1);
+          const req: { result?: unknown; onsuccess?: () => void } = {};
+          queueMicrotask(() => {
+            req.result = mockDB;
+            req.onsuccess?.();
+          });
+          return req;
+        },
+        deleteDatabase: () => ({}),
+      };
+
+      await initializeOfflineCadastre();
+      return { recordsMap, geometriesMap, deletedRecordIds, deletedGeometryIds };
+    };
+
+    try {
+      // Phase 1: All 6 laundered cct-* fixture rows are purged while genuineLiveRow survives
+      const res1 = await runWarmLoadWithRows([...launderedRows, genuineLiveRow]);
+      const expectedPurged = ['cct-1029', 'cct-2045', 'cct-3112', 'cct-4501', 'cct-5890', 'cct-6721'].sort();
+      assert.deepEqual([...res1.deletedRecordIds].sort(), expectedPurged);
+      assert.deepEqual([...res1.deletedGeometryIds].sort(), expectedPurged);
+      assert.equal(res1.recordsMap.has('cct-999102'), true);
+      assert.equal((await getOfflineCadastreStats()).recordCount, 1);
+      assert.equal((await getOfflineRecordById('cct-999102'))?.id, 'cct-999102');
+
+      // Phase 2: A legitimate live parcel sharing id 'cct-1029' with a DIFFERENT address and centroid is retained
+      const legitimateLiveWithSameObjectId: OfflineParcelMetadata = {
+        id: 'cct-1029',
+        objectId: 1029,
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        allotmentArea: 'Sea Point',
+        municipality: 'City of Cape Town',
+        address: '88 Ocean View Drive, Sea Point',
+        zoningCode: 'GR4',
+        center: { lng: 18.3855, lat: -33.9165 },
+        hasGeometry: true,
+        shardKey: 'suburb:sea-point',
+        normalizedTokens: tokenizeAddress('1029 88 Ocean View Drive Sea Point'),
+        provenance: 'offline_cadastre',
+        recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+        syncedAt: now,
+        isOffline: true,
+      };
+      const res2 = await runWarmLoadWithRows([legitimateLiveWithSameObjectId]);
+      assert.deepEqual(res2.deletedRecordIds, [], 'Legitimate live parcel sharing cct-1029 must NOT be purged');
+      assert.equal(res2.recordsMap.has('cct-1029'), true);
+      assert.equal((await getOfflineRecordById('cct-1029'))?.address, '88 Ocean View Drive, Sea Point');
+    } finally {
+      if (origWindow === undefined) delete g.window;
+      else g.window = origWindow;
+      if (origIndexedDB === undefined) delete g.indexedDB;
+      else g.indexedDB = origIndexedDB;
+    }
+  });
+
+  it('enforces fail-closed provenance guards in geoJsonFeaturesToCadastreSeeds and hydrateLiveCadastreRecords', async () => {
+    await clearOfflineCadastre();
+
+    const syntheticFeatures = [
+      {
+        type: 'Feature',
+        id: 2045,
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4107, -33.9078], [18.4113, -33.9078], [18.4113, -33.9082], [18.4107, -33.9082], [18.4107, -33.9078]]],
+        },
+        properties: {
+          OBJECTID: 2045,
+          TAG_VALUE: '2045',
+          ADRS_STRT_NAME: '42 Somerset Road, Green Point',
+          dataProvenance: 'DEMO_FIXTURE_CADASTRE',
+          recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+          isDemoFixture: true,
+        },
+      },
+    ];
+    assert.equal(geoJsonFeaturesToCadastreSeeds(syntheticFeatures).length, 0);
+
+    const hydrated = await hydrateLiveCadastreRecords(
+      [
+        {
+          id: 'cct-demo-tagged',
+          erfNumber: '99111',
+          suburb: 'Claremont',
+          address: '1 Demo Street, Claremont',
+          zoningCode: 'SR1',
+          center: { lng: 18.465, lat: -33.984 },
+          recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        },
+        {
+          id: 'cct-demo-flag',
+          erfNumber: '99112',
+          suburb: 'Claremont',
+          address: '2 Demo Street, Claremont',
+          zoningCode: 'SR1',
+          center: { lng: 18.466, lat: -33.984 },
+          dataProvenance: 'DEMO_FIXTURE_CADASTRE',
+          isDemoFixture: true,
+        },
+      ],
+      { useWorker: false }
+    );
+    assert.equal(hydrated, 0);
+    assert.equal((await getOfflineCadastreStats()).recordCount, 0);
+  });
 });

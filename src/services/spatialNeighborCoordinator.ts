@@ -14,10 +14,10 @@
  *   - Maintain a bounded LRU in-memory cache with a short TTL so long
  *     map sessions neither leak memory nor serve stale data indefinitely.
  *   - Satisfy narrower-radius requests on the same parcel from a valid
- *     cached wider-radius response without issuing a new remote query.
+ *     cached wider-radius response only when that entry is verified complete.
  *   - Deduplicate concurrent in-flight requests for the same parcel and
- *     exact or wider radius with reference-counted AbortController
- *     cancellation so one unmounting subscriber does not abort another.
+ *     exact radius with reference-counted AbortController cancellation so
+ *     one unmounting subscriber does not abort another.
  *   - Provide a deterministic reset helper for unit tests.
  *
  * ARCHITECTURE ROLE:
@@ -42,6 +42,9 @@
  *     request, or a newly initiated upstream fetch.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Stored `complete` flag on CacheEntry, gated wider-radius
+ *     cache reuse on `entry.complete === true`, and restricted `findInFlight`
+ *     deduplication to exact coordKey + radiusMeters matches.
  *   - 2026-12-30: Initial creation implementing bounded LRU/TTL cache,
  *     wider-radius reuse, in-flight deduplication, and ref-counted aborts.
  *
@@ -62,6 +65,11 @@ export interface SpatialNeighborCoordinatorOptions {
   now?: () => number;
 }
 
+export interface SpatialNeighborFetchResponse<T> {
+  neighbors: T[];
+  complete: boolean;
+}
+
 export interface SpatialNeighborQueryRequest<T> {
   center: readonly [number, number];
   radiusMeters: number;
@@ -70,12 +78,13 @@ export interface SpatialNeighborQueryRequest<T> {
     center: [number, number],
     radiusMeters: number,
     signal: AbortSignal
-  ) => Promise<T[]>;
+  ) => Promise<SpatialNeighborFetchResponse<T>>;
 }
 
 export interface SpatialNeighborQueryResult<T> {
   neighbors: T[];
   fromCache: boolean;
+  complete: boolean;
 }
 
 interface CacheEntry<T> {
@@ -83,6 +92,7 @@ interface CacheEntry<T> {
   coordKey: string;
   radiusMeters: number;
   neighbors: T[];
+  complete: boolean;
   expiresAt: number;
 }
 
@@ -92,7 +102,7 @@ interface InFlightEntry<T> {
   radiusMeters: number;
   controller: AbortController;
   subscribers: number;
-  promise: Promise<T[]>;
+  promise: Promise<SpatialNeighborFetchResponse<T>>;
 }
 
 export interface SpatialNeighborCoordinator {
@@ -147,18 +157,21 @@ export function createSpatialNeighborCoordinator(
     coordKey: string,
     radiusMeters: number,
     exactKey: string
-  ): T[] | null => {
+  ): SpatialNeighborFetchResponse<T> | null => {
     const currentTime = now();
     const exact = cache.get(exactKey);
     if (exact) {
       if (exact.expiresAt > currentTime) {
         touchLru(exactKey, exact);
-        return exact.neighbors as T[];
+        return {
+          neighbors: exact.neighbors as T[],
+          complete: exact.complete,
+        };
       }
       cache.delete(exactKey);
     }
 
-    // Check for any valid cached wider-radius entry for the same parcel coordinates.
+    // Check for any valid, verified-complete cached wider-radius entry for the same parcel coordinates.
     let bestKey: string | null = null;
     let bestEntry: CacheEntry<unknown> | null = null;
 
@@ -167,7 +180,11 @@ export function createSpatialNeighborCoordinator(
         cache.delete(key);
         continue;
       }
-      if (entry.coordKey === coordKey && entry.radiusMeters >= radiusMeters) {
+      if (
+        entry.coordKey === coordKey &&
+        entry.radiusMeters > radiusMeters &&
+        entry.complete === true
+      ) {
         if (!bestEntry || entry.radiusMeters < bestEntry.radiusMeters) {
           bestKey = key;
           bestEntry = entry;
@@ -177,7 +194,10 @@ export function createSpatialNeighborCoordinator(
 
     if (bestKey && bestEntry) {
       touchLru(bestKey, bestEntry);
-      return bestEntry.neighbors as T[];
+      return {
+        neighbors: bestEntry.neighbors as T[],
+        complete: bestEntry.complete,
+      };
     }
 
     return null;
@@ -187,7 +207,8 @@ export function createSpatialNeighborCoordinator(
     key: string,
     coordKey: string,
     radiusMeters: number,
-    neighbors: T[]
+    neighbors: T[],
+    complete: boolean
   ): void => {
     if (ttlMs <= 0) return;
     const currentTime = now();
@@ -207,31 +228,17 @@ export function createSpatialNeighborCoordinator(
       coordKey,
       radiusMeters,
       neighbors,
+      complete,
       expiresAt: currentTime + ttlMs,
     });
   };
 
-  const findInFlight = <T>(
-    coordKey: string,
-    radiusMeters: number,
-    exactKey: string
-  ): InFlightEntry<T> | null => {
+  const findInFlight = <T>(exactKey: string): InFlightEntry<T> | null => {
     const exact = inFlight.get(exactKey);
     if (exact && !exact.controller.signal.aborted) {
       return exact as InFlightEntry<T>;
     }
-
-    let best: InFlightEntry<unknown> | null = null;
-    for (const entry of inFlight.values()) {
-      if (entry.controller.signal.aborted) continue;
-      if (entry.coordKey === coordKey && entry.radiusMeters >= radiusMeters) {
-        if (!best || entry.radiusMeters < best.radiusMeters) {
-          best = entry;
-        }
-      }
-    }
-
-    return best as InFlightEntry<T> | null;
+    return null;
   };
 
   const query = <T>(
@@ -249,23 +256,33 @@ export function createSpatialNeighborCoordinator(
 
     const cached = findCached<T>(coordKey, roundedRadiusM, exactKey);
     if (cached !== null) {
-      return Promise.resolve({ neighbors: cached, fromCache: true });
+      return Promise.resolve({
+        neighbors: cached.neighbors,
+        fromCache: true,
+        complete: cached.complete,
+      });
     }
 
-    let entry = findInFlight<T>(coordKey, roundedRadiusM, exactKey);
+    let entry = findInFlight<T>(exactKey);
     if (!entry) {
       const controller = new AbortController();
       const centerTuple: [number, number] = [center[0], center[1]];
 
       const sharedPromise = queryFn(centerTuple, roundedRadiusM, controller.signal).then(
-        (neighbors) => {
+        (response) => {
           if (inFlight.get(exactKey)?.controller === controller) {
             inFlight.delete(exactKey);
           }
           if (!controller.signal.aborted) {
-            writeCache(exactKey, coordKey, roundedRadiusM, neighbors);
+            writeCache(
+              exactKey,
+              coordKey,
+              roundedRadiusM,
+              response.neighbors,
+              Boolean(response.complete)
+            );
           }
-          return neighbors;
+          return response;
         },
         (err) => {
           if (inFlight.get(exactKey)?.controller === controller) {
@@ -324,14 +341,18 @@ export function createSpatialNeighborCoordinator(
       }
 
       activeEntry.promise.then(
-        (neighbors) => {
+        (response) => {
           if (settled) return;
           settled = true;
           if (signal) {
             signal.removeEventListener('abort', onAbort);
           }
           activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
-          resolve({ neighbors, fromCache: false });
+          resolve({
+            neighbors: response.neighbors,
+            fromCache: false,
+            complete: response.complete,
+          });
         },
         (err) => {
           if (settled) return;

@@ -2,20 +2,25 @@
  * ============================================================
  * FILE: src/services/cad/dxfEnvelopeExporter.ts
  * PURPOSE:
- *   Pure-TypeScript 4-layer AutoCAD R2000 ASCII DXF exporter for single-erf
- *   boundary, DMS 2015 setback envelope, optional 3D massing extrusion, and
- *   statutory PPA §41 non-PLS advisory disclaimer.
+ *   Pure-TypeScript 4-layer AutoCAD R12 (AC1009) ASCII DXF exporter for
+ *   single-erf boundary, DMS 2015 setback envelope, optional 3D massing
+ *   extrusion with floor/roof caps, and statutory Planning Profession Act
+ *   Section 41 non-PLS advisory disclaimer.
  *
  * RESPONSIBILITIES:
  *   - Validate EPSG:4326 [longitude, latitude] polygon rings and reject Null
  *     Island [0, 0] or non-finite/out-of-bounds vertices.
- *   - Project vertices to local metric metres ($INSUNITS=6), Hartebeesthoek94
- *     Lo19 (EPSG:2048), or WGS84 UTM 34S (EPSG:32734).
+ *   - Validate codified DMS 2015 zoning codes strictly without silent SR1
+ *     coercion.
+ *   - Project vertices to local right-handed metric metres, true South-Oriented
+ *     Hartebeesthoek94 Lo19 (EPSG:2048: +Y Westing, +X Southing), or WGS84
+ *     UTM 34S (EPSG:32734), with $MEASUREMENT=1 and explicit 999 CRS comments.
  *   - Derive inward DMS 2015 setback footprint via modular @turf/buffer using
  *     CapeWise's DMS 2015 schedule parameters (never redistributing restricted
  *     CoCT zoning_dms geometry).
  *   - Emit 2D preview DXF (3 layers: boundary, setbacks, disclaimer) or full
- *     4-layer 3D massing DXF (adds 03_MASSING_ENVELOPE 3DFACE extrusion).
+ *     4-layer 3D massing DXF (adds 03_MASSING_ENVELOPE 3DFACE walls and
+ *     triangulated floor/roof caps).
  *
  * ARCHITECTURE ROLE:
  *   Pure leaf spatial/CAD serializer shared by src/server/routes/cadDxfRoutes.ts
@@ -24,26 +29,28 @@
  * KEY ELEMENTS:
  *   - exportParcelDxfEnvelope(input): DxfExportResult
  *   - DxfCoordinateMode: 'local_metric' | 'georeferenced_lo19' | 'utm_34s'
- *   - buildPreviewSvgPaths(): normalized 2D SVG schematic paths
  *
  * DEPENDENCIES:
  *   - @turf/area, @turf/buffer, @turf/helpers (modular, never barrel)
- *   - ../ZoningEnvelopeMassingService (getDmsZoningParams, calculateStatutoryBulk)
+ *   - ../ZoningEnvelopeMassingService (resolveExactDmsZoningParams, calculateStatutoryBulk)
+ *   - ../coordinateTransformService (wgs84ToLo19)
  *   - ../earthObservation/utmProjection (wgs84ToUtm)
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *
  * DATA FLOW:
- *   Input: validated EPSG:4326 polygon ring + zoningCode + options
- *   Output: ASCII DXF string + summary metrics + 2D SVG schematic paths
+ *   Input: validated EPSG:4326 polygon ring + codified zoningCode + options
+ *   Output: AutoCAD R12 ASCII DXF string + summary metrics + 2D SVG schematic paths
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Target AutoCAD R12 (AC1009), strict South-Oriented EPSG:2048
+ *     via wgs84ToLo19, triangulated 3D caps + $EXTMAX Z, and strict zoning check.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
  *   - Never redistribute CoCT ODP_SPLIT_5/0 zoning_dms polygons inside DXF.
- *   - Keep PPA §41 / non-Professional Land Surveyor disclaimer on layer
- *     04_CONSTRAINTS_DISCLAIMER in every exported file.
+ *   - Keep Planning Profession Act Section 41 non-Professional Land Surveyor
+ *     disclaimer on layer 04_CONSTRAINTS_DISCLAIMER in every exported file.
  * ============================================================
  */
 
@@ -52,8 +59,9 @@ import turfBuffer from '@turf/buffer';
 import { polygon as turfPolygon } from '@turf/helpers';
 import {
   calculateStatutoryBulk,
-  getDmsZoningParams,
+  resolveExactDmsZoningParams,
 } from '../ZoningEnvelopeMassingService.ts';
+import { wgs84ToLo19 } from '../coordinateTransformService.ts';
 import { wgs84ToUtm } from '../earthObservation/utmProjection.ts';
 import {
   isValidLngLat,
@@ -87,7 +95,8 @@ export interface DxfEnvelopeSummary {
   coordinateMode: DxfCoordinateMode;
   epsg: number | null;
   units: 'meters';
-  insunits: 6;
+  dxfVersion: 'AC1009';
+  measurement: 1;
   parcelAreaM2: number;
   buildableAreaM2: number;
   maxHeightM: number;
@@ -131,11 +140,6 @@ export class DxfGeometryValidationError extends Error {
   }
 }
 
-// WGS84 ellipsoid constants for Lo19 (EPSG:2048, central meridian 19°E, south-facing SA convention -> standard easting/northing in metres)
-const WGS84_A = 6_378_137.0;
-const WGS84_F = 1 / 298.257_223_563;
-const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
-const WGS84_EP2 = WGS84_E2 / (1 - WGS84_E2);
 
 function sanitizeDxfText(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, ' ').trim();
@@ -144,52 +148,6 @@ function sanitizeDxfText(value: string): string {
 function fmtCoord(value: number): string {
   const cleaned = Object.is(value, -0) ? 0 : value;
   return cleaned.toFixed(4);
-}
-
-/**
- * Forward Transverse Mercator projection to Lo19 metric coordinates centered on 19°E.
- * Emits standard right-handed Cartesian metres (easting positive east, northing positive north).
- */
-export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
-  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-    throw new DxfGeometryValidationError(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
-  }
-  if (Math.abs(lat) >= 89.5) {
-    throw new DxfGeometryValidationError(`Latitude ${lat} outside Lo19 Transverse Mercator projection bounds.`);
-  }
-  const lon0Deg = 19.0;
-  const phi = (lat * Math.PI) / 180;
-  const lam = ((lng - lon0Deg) * Math.PI) / 180;
-  const sinPhi = Math.sin(phi);
-  const cosPhi = Math.cos(phi);
-  const tanPhi = Math.tan(phi);
-  const N = WGS84_A / Math.sqrt(1 - WGS84_E2 * sinPhi * sinPhi);
-  const T = tanPhi * tanPhi;
-  const C = WGS84_EP2 * cosPhi * cosPhi;
-  const A = cosPhi * lam;
-  const e4 = WGS84_E2 * WGS84_E2;
-  const e6 = e4 * WGS84_E2;
-  const M =
-    WGS84_A *
-    ((1 - WGS84_E2 / 4 - (3 * e4) / 64 - (5 * e6) / 256) * phi -
-      ((3 * WGS84_E2) / 8 + (3 * e4) / 32 + (45 * e6) / 1024) * Math.sin(2 * phi) +
-      ((15 * e4) / 256 + (45 * e6) / 1024) * Math.sin(4 * phi) -
-      ((35 * e6) / 3072) * Math.sin(6 * phi));
-
-  const easting =
-    N *
-    (A +
-      ((1 - T + C) * Math.pow(A, 3)) / 6 +
-      ((5 - 18 * T + T * T + 72 * C - 58 * WGS84_EP2) * Math.pow(A, 5)) / 120);
-  const northing =
-    M +
-    N *
-      tanPhi *
-      (Math.pow(A, 2) / 2 +
-        ((5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4)) / 24 +
-        ((61 - 58 * T + T * T + 600 * C - 330 * WGS84_EP2) * Math.pow(A, 6)) / 720);
-
-  return [easting, northing];
 }
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
@@ -232,23 +190,75 @@ function projectRing(
     });
   }
   if (mode === 'georeferenced_lo19') {
-    return ring.map(([lng, lat]) => wgs84ToLo19Metric(lng, lat));
+    return ring.map(([lng, lat]) => {
+      if (Math.abs(lat) >= 89.5) {
+        throw new DxfGeometryValidationError(`Latitude ${lat} outside Lo19 Transverse Mercator projection bounds.`);
+      }
+      const lo = wgs84ToLo19(lng, lat);
+      return [lo.y, lo.x];
+    });
   }
-  const [originX, originY] = wgs84ToLo19Metric(originWgs84[0], originWgs84[1]);
+  if (Math.abs(originWgs84[1]) >= 89.5) {
+    throw new DxfGeometryValidationError(`Latitude ${originWgs84[1]} outside Lo19 Transverse Mercator projection bounds.`);
+  }
+  const originLo = wgs84ToLo19(originWgs84[0], originWgs84[1]);
+  const originEasting = -originLo.y;
+  const originNorthing = -originLo.x;
   return ring.map(([lng, lat]) => {
-    const [x, y] = wgs84ToLo19Metric(lng, lat);
-    return [x - originX, y - originY];
+    if (Math.abs(lat) >= 89.5) {
+      throw new DxfGeometryValidationError(`Latitude ${lat} outside Lo19 Transverse Mercator projection bounds.`);
+    }
+    const lo = wgs84ToLo19(lng, lat);
+    return [-lo.y - originEasting, -lo.x - originNorthing];
   });
 }
 
-function buildDxfHeader(insunits: number, minX: number, minY: number, maxX: number, maxY: number): string[] {
+function buildDxfComments(
+  mode: DxfCoordinateMode,
+  originWgs84: [number, number],
+  retrievedAt: string,
+): string[] {
+  const comments: string[] = [
+    '999', 'CapeWise Architect 4-Layer Parcel Envelope DXF (AutoCAD R12 / AC1009)',
+    '999', 'UNITS: Metric (metres); $MEASUREMENT=1 (AutoCAD R12 has no $INSUNITS - confirm metres on import)',
+  ];
+  if (mode === 'georeferenced_lo19') {
+    comments.push(
+      '999',
+      'CRS: EPSG:2048 Hartebeesthoek94 Lo19 South-Oriented (Metres) - X=+Y (Westing), Y=+X (Southing)',
+    );
+  } else if (mode === 'utm_34s') {
+    comments.push(
+      '999',
+      'CRS: EPSG:32734 WGS84 / UTM zone 34S (Metres, right-handed Easting, Northing)',
+    );
+  } else {
+    const originLo = wgs84ToLo19(originWgs84[0], originWgs84[1]);
+    const originEasting = -originLo.y;
+    const originNorthing = -originLo.x;
+    comments.push(
+      '999',
+      `CRS: Local Metric Origin [0, 0] (Metres, right-handed Easting=-Y, Northing=-X) shifted from EPSG:2048 Lo19 centroid (${originEasting.toFixed(2)}E, ${originNorthing.toFixed(2)}N)`,
+    );
+  }
+  comments.push('999', `GeneratedAt: ${sanitizeDxfText(retrievedAt)}`);
+  return comments;
+}
+
+function buildDxfHeader(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+): string[] {
   return [
     '0', 'SECTION',
     '2', 'HEADER',
-    '9', '$ACADVER', '1', 'AC1015',
-    '9', '$INSUNITS', '70', String(insunits),
+    '9', '$ACADVER', '1', 'AC1009',
+    '9', '$MEASUREMENT', '70', '1',
     '9', '$EXTMIN', '10', fmtCoord(minX), '20', fmtCoord(minY), '30', '0.0000',
-    '9', '$EXTMAX', '10', fmtCoord(maxX), '20', fmtCoord(maxY), '30', '0.0000',
+    '9', '$EXTMAX', '10', fmtCoord(maxX), '20', fmtCoord(maxY), '30', fmtCoord(maxZ),
     '0', 'ENDSEC',
   ];
 }
@@ -295,22 +305,30 @@ function buildDxfTables(layers: ReadonlyArray<{ name: string; color: number; lin
   return lines;
 }
 
-function emitClosedLwPolyline(layer: string, pts: readonly [number, number][], elevation = 0): string[] {
+function emitClosedPolyline(layer: string, pts: readonly [number, number][], elevation = 0): string[] {
   const open = pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]
     ? pts.slice(0, -1)
     : pts;
+  const zStr = fmtCoord(elevation);
   const lines = [
-    '0', 'LWPOLYLINE',
-    '100', 'AcDbEntity',
+    '0', 'POLYLINE',
     '8', layer,
-    '100', 'AcDbPolyline',
-    '90', String(open.length),
+    '66', '1',
+    '10', '0.0000',
+    '20', '0.0000',
+    '30', zStr,
     '70', '1',
-    '38', fmtCoord(elevation),
   ];
   for (const [x, y] of open) {
-    lines.push('10', fmtCoord(x), '20', fmtCoord(y));
+    lines.push(
+      '0', 'VERTEX',
+      '8', layer,
+      '10', fmtCoord(x),
+      '20', fmtCoord(y),
+      '30', zStr,
+    );
   }
+  lines.push('0', 'SEQEND', '8', layer);
   return lines;
 }
 
@@ -323,9 +341,7 @@ function emit3DFaceQuad(
 ): string[] {
   return [
     '0', '3DFACE',
-    '100', 'AcDbEntity',
     '8', layer,
-    '100', 'AcDbFace',
     '10', fmtCoord(p1[0]), '20', fmtCoord(p1[1]), '30', fmtCoord(p1[2]),
     '11', fmtCoord(p2[0]), '21', fmtCoord(p2[1]), '31', fmtCoord(p2[2]),
     '12', fmtCoord(p3[0]), '22', fmtCoord(p3[1]), '32', fmtCoord(p3[2]),
@@ -333,12 +349,138 @@ function emit3DFaceQuad(
   ];
 }
 
+function emit3DFaceTriangle(
+  layer: string,
+  p1: [number, number, number],
+  p2: [number, number, number],
+  p3: [number, number, number],
+): string[] {
+  return emit3DFaceQuad(layer, p1, p2, p3, p3);
+}
+
+function cross2D(
+  o: readonly [number, number],
+  a: readonly [number, number],
+  b: readonly [number, number],
+): number {
+  return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+}
+
+function pointInTriangle2D(
+  p: readonly [number, number],
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+): boolean {
+  const eps = 1e-10;
+  const c1 = cross2D(a, b, p);
+  const c2 = cross2D(b, c, p);
+  const c3 = cross2D(c, a, p);
+  return c1 >= -eps && c2 >= -eps && c3 >= -eps;
+}
+
+/**
+ * Pure-TS ear-clipping triangulator for simple 2D polygons (convex or concave).
+ * Returns triangle index triples into the input vertex array (CCW winding).
+ */
+function triangulateSimplePolygon(pts: readonly [number, number][]): Array<[number, number, number]> {
+  const cleanIndices: number[] = [];
+  for (let i = 0; i < pts.length; i += 1) {
+    const prevIdx = cleanIndices.length > 0 ? cleanIndices[cleanIndices.length - 1] : -1;
+    if (
+      prevIdx === -1 ||
+      Math.hypot(pts[i][0] - pts[prevIdx][0], pts[i][1] - pts[prevIdx][1]) > 1e-9
+    ) {
+      cleanIndices.push(i);
+    }
+  }
+  if (
+    cleanIndices.length > 1 &&
+    Math.hypot(
+      pts[cleanIndices[0]][0] - pts[cleanIndices[cleanIndices.length - 1]][0],
+      pts[cleanIndices[0]][1] - pts[cleanIndices[cleanIndices.length - 1]][1],
+    ) <= 1e-9
+  ) {
+    cleanIndices.pop();
+  }
+  if (cleanIndices.length < 3) return [];
+
+  // Compute signed area to normalize winding to CCW
+  let signedArea2 = 0;
+  for (let i = 0; i < cleanIndices.length; i += 1) {
+    const a = pts[cleanIndices[i]];
+    const b = pts[cleanIndices[(i + 1) % cleanIndices.length]];
+    signedArea2 += a[0] * b[1] - b[0] * a[1];
+  }
+  const ring = signedArea2 < 0 ? [...cleanIndices].reverse() : [...cleanIndices];
+
+  const triangles: Array<[number, number, number]> = [];
+  let guard = ring.length * ring.length + 10;
+
+  while (ring.length > 3 && guard > 0) {
+    guard -= 1;
+    let earClipped = false;
+
+    for (let i = 0; i < ring.length; i += 1) {
+      const prevIdx = ring[(i - 1 + ring.length) % ring.length];
+      const currIdx = ring[i];
+      const nextIdx = ring[(i + 1) % ring.length];
+      const a = pts[prevIdx];
+      const b = pts[currIdx];
+      const c = pts[nextIdx];
+
+      if (cross2D(a, b, c) <= 1e-10) continue;
+
+      let containsOther = false;
+      for (let j = 0; j < ring.length; j += 1) {
+        const candidateIdx = ring[j];
+        if (candidateIdx === prevIdx || candidateIdx === currIdx || candidateIdx === nextIdx) {
+          continue;
+        }
+        if (pointInTriangle2D(pts[candidateIdx], a, b, c)) {
+          containsOther = true;
+          break;
+        }
+      }
+
+      if (!containsOther) {
+        triangles.push([prevIdx, currIdx, nextIdx]);
+        ring.splice(i, 1);
+        earClipped = true;
+        break;
+      }
+    }
+
+    if (!earClipped) {
+      // Degenerate/collinear fallback: clip first non-zero-area triple
+      let clippedFallback = false;
+      for (let i = 0; i < ring.length; i += 1) {
+        const prevIdx = ring[(i - 1 + ring.length) % ring.length];
+        const currIdx = ring[i];
+        const nextIdx = ring[(i + 1) % ring.length];
+        if (Math.abs(cross2D(pts[prevIdx], pts[currIdx], pts[nextIdx])) > 1e-10) {
+          triangles.push([prevIdx, currIdx, nextIdx]);
+          ring.splice(i, 1);
+          clippedFallback = true;
+          break;
+        }
+      }
+      if (!clippedFallback) {
+        ring.pop();
+      }
+    }
+  }
+
+  if (ring.length === 3) {
+    triangles.push([ring[0], ring[1], ring[2]]);
+  }
+  return triangles;
+}
+
 function emitText(layer: string, x: number, y: number, height: number, text: string): string[] {
   return [
     '0', 'TEXT',
-    '100', 'AcDbEntity',
     '8', layer,
-    '100', 'AcDbText',
     '10', fmtCoord(x),
     '20', fmtCoord(y),
     '30', '0.0000',
@@ -378,8 +520,17 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     throw new DxfGeometryValidationError('Parcel polygon must have a positive geodesic area.');
   }
 
-  const zoningCode = input.zoningCode.trim().toUpperCase() || 'SR1';
-  const dmsParams = getDmsZoningParams(zoningCode);
+  const rawZoning = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
+  if (!rawZoning) {
+    throw new Error('Zoning code is required and cannot be empty.');
+  }
+  const dmsParams = resolveExactDmsZoningParams(rawZoning);
+  if (!dmsParams) {
+    throw new Error(
+      `Unrecognized DMS 2015 zoning code "${rawZoning}". Provide a codified CoCT zoning code (e.g. SR1, GR2, GB1, MU1, GI1).`,
+    );
+  }
+  const zoningCode = dmsParams.code;
   const bulk = calculateStatutoryBulk({ parcelAreaM2, zoningCode });
 
   const streetSetbackM = Math.max(0, dmsParams.setbacks.streetMeters);
@@ -451,10 +602,10 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   layerDefs.push({ name: DXF_LAYER_DISCLAIMER, color: 7 }); // White/black text
 
   const entities: string[] = [];
-  entities.push(...emitClosedLwPolyline(DXF_LAYER_BOUNDARY, projectedBoundary, 0));
+  entities.push(...emitClosedPolyline(DXF_LAYER_BOUNDARY, projectedBoundary, 0));
 
   for (const setbackRing of projectedSetbacks) {
-    entities.push(...emitClosedLwPolyline(DXF_LAYER_SETBACKS, setbackRing, 0));
+    entities.push(...emitClosedPolyline(DXF_LAYER_SETBACKS, setbackRing, 0));
     if (includeMassing && setbackRing.length >= 4) {
       const ringPts = setbackRing.slice(0, -1);
       for (let i = 0; i < ringPts.length; i += 1) {
@@ -470,7 +621,31 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
           ),
         );
       }
-      entities.push(...emitClosedLwPolyline(DXF_LAYER_MASSING, setbackRing, maxHeightM));
+      const capTriangles = triangulateSimplePolygon(ringPts);
+      for (const [ia, ib, ic] of capTriangles) {
+        const pa = ringPts[ia];
+        const pb = ringPts[ib];
+        const pc = ringPts[ic];
+        // Floor cap (z = 0, downward normal)
+        entities.push(
+          ...emit3DFaceTriangle(
+            DXF_LAYER_MASSING,
+            [pa[0], pa[1], 0],
+            [pc[0], pc[1], 0],
+            [pb[0], pb[1], 0],
+          ),
+        );
+        // Roof cap (z = maxHeightM, upward normal)
+        entities.push(
+          ...emit3DFaceTriangle(
+            DXF_LAYER_MASSING,
+            [pa[0], pa[1], maxHeightM],
+            [pb[0], pb[1], maxHeightM],
+            [pc[0], pc[1], maxHeightM],
+          ),
+        );
+      }
+      entities.push(...emitClosedPolyline(DXF_LAYER_MASSING, setbackRing, maxHeightM));
     }
   }
 
@@ -483,8 +658,8 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     mode === 'utm_34s'
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
-        ? 'EPSG:2048 (Lo19 Cape Town, m)'
-        : 'Local Metric (m, centroid origin)';
+        ? 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
+        : 'Local Metric (m, right-handed centroid origin)';
 
   entities.push(
     ...emitText(
@@ -499,7 +674,7 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       minX,
       labelY - textHeight * 1.6,
       textHeight * 0.85,
-      `CRS: ${crsLabel} | Generated: ${retrievedAt.slice(0, 10)}`,
+      `Units: Metric (m) | CRS: ${crsLabel} | Generated: ${retrievedAt.slice(0, 10)}`,
     ),
     ...emitText(
       DXF_LAYER_DISCLAIMER,
@@ -517,8 +692,10 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     ),
   );
 
+  const extMaxZ = includeMassing ? maxHeightM : 0;
   const dxfLines = [
-    ...buildDxfHeader(6, minX, labelY - textHeight * 6.0, maxX, maxY),
+    ...buildDxfComments(mode, originWgs84, retrievedAt),
+    ...buildDxfHeader(minX, labelY - textHeight * 6.0, maxX, maxY, extMaxZ),
     ...buildDxfTables(layerDefs),
     '0', 'SECTION',
     '2', 'ENTITIES',
@@ -564,7 +741,8 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       coordinateMode: mode,
       epsg: mode === 'utm_34s' ? 32734 : mode === 'georeferenced_lo19' ? 2048 : null,
       units: 'meters',
-      insunits: 6,
+      dxfVersion: 'AC1009',
+      measurement: 1,
       parcelAreaM2,
       buildableAreaM2,
       maxHeightM,
