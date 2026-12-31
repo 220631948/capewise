@@ -23,6 +23,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -458,6 +459,7 @@ import {
   calibrateReflectance,
   clearSentinelCogCache,
   sampleSentinelCogParcel,
+  searchAndSampleSentinelCog,
   type BandWindowReader,
 } from '@/services/earthObservation/sentinelCogSampler';
 import { validateSpectralSampleQuery } from '@/services/earthObservation/ndviService';
@@ -911,5 +913,327 @@ describe('Beyond Limits Cycle 3 — Review Hardening Regressions', () => {
     );
     assert.equal(blocked.indexComputed, false);
     assert.equal(blocked.status, 'upstream_unavailable');
+  });
+});
+
+describe('Beyond Limits Cycle 3 — Optional Band Isolation, Abort Propagation & Lookback Deduplication', () => {
+  const ALLOWED_BASE = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/34/H/BH/2026/12/S2B_ISO';
+  const BBOX: [number, number, number, number] = [18.4237, -33.9252, 18.4242, -33.9248];
+  const SCENE = {
+    id: 'S2B_34HBH_20261231_ISO_L2A',
+    acquisitionDate: '2026-12-31T08:49:55Z',
+    cloudCoverPercent: 0.05,
+    projEpsg: 32734,
+    processingBaseline: '05.11',
+    assets: {
+      red: `${ALLOWED_BASE}/B04.tif`,
+      nir: `${ALLOWED_BASE}/B08.tif`,
+      green: `${ALLOWED_BASE}/B03.tif`,
+      swir22: `${ALLOWED_BASE}/B12.tif`,
+      scl: `${ALLOWED_BASE}/SCL.tif`,
+    },
+    rasterBands: {
+      red: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      nir: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      green: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      swir22: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      scl: { nodata: 0 },
+    },
+  };
+
+  const healthyReader: BandWindowReader = async (url) => {
+    if (url.endsWith('B04.tif')) {
+      return { data: new Uint16Array(16).fill(1500), width: 4, height: 4, origin: [261800, 6243260], resolution: [10, -10], epsg: 32734, imageWidth: 10980, imageHeight: 10980 };
+    }
+    if (url.endsWith('B08.tif')) {
+      return { data: new Uint16Array(16).fill(5500), width: 4, height: 4, origin: [261800, 6243260], resolution: [10, -10], epsg: 32734, imageWidth: 10980, imageHeight: 10980 };
+    }
+    if (url.endsWith('B03.tif')) {
+      return { data: new Uint16Array(16).fill(1800), width: 4, height: 4, origin: [261800, 6243260], resolution: [10, -10], epsg: 32734, imageWidth: 10980, imageHeight: 10980 };
+    }
+    if (url.endsWith('B12.tif')) {
+      return { data: new Uint16Array(4).fill(2000), width: 2, height: 2, origin: [261800, 6243260], resolution: [20, -20], epsg: 32734, imageWidth: 5490, imageHeight: 5490 };
+    }
+    return { data: new Uint8Array(4).fill(4), width: 2, height: 2, origin: [261800, 6243260], resolution: [20, -20], epsg: 32734, imageWidth: 5490, imageHeight: 5490 };
+  };
+
+  it('returns measured NDVI and skips caching when optional green (B03) or swir22 (B12) band rejects', async () => {
+    clearSentinelCogCache();
+    const failGreenReader: BandWindowReader = async (url, bbox, opts) => {
+      if (url.endsWith('B03.tif')) throw new Error('S3 503 SlowDown on B03');
+      return healthyReader(url, bbox, opts);
+    };
+
+    const resGreenFail = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: failGreenReader },
+    );
+    assert.equal(resGreenFail.status, 'measured');
+    assert.equal(resGreenFail.indexComputed, true);
+    assert.ok(resGreenFail.ndvi !== null && resGreenFail.ndvi.mean > 0.7);
+    assert.equal(resGreenFail.ndwi, null);
+    assert.ok(resGreenFail.nbr !== null);
+
+    // Must not have cached the degraded result with ndwi: null.
+    const resRecovered = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: healthyReader },
+    );
+    assert.equal(resRecovered.status, 'measured');
+    assert.ok(resRecovered.ndwi !== null, 'subsequent healthy read must not receive cached ndwi: null');
+
+    clearSentinelCogCache();
+    const failSwirReader: BandWindowReader = async (url, bbox, opts) => {
+      if (url.endsWith('B12.tif')) throw new Error('S3 503 SlowDown on B12');
+      return healthyReader(url, bbox, opts);
+    };
+
+    const resSwirFail = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: failSwirReader },
+    );
+    assert.equal(resSwirFail.status, 'measured');
+    assert.equal(resSwirFail.indexComputed, true);
+    assert.ok(resSwirFail.ndvi !== null && resSwirFail.ndvi.mean > 0.7);
+    assert.ok(resSwirFail.ndwi !== null);
+    assert.equal(resSwirFail.nbr, null);
+
+    const resSwirRecovered = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: healthyReader },
+    );
+    assert.ok(resSwirRecovered.nbr !== null, 'subsequent healthy read must not receive cached nbr: null');
+  });
+
+  it('still fails closed when required red (B04), nir (B08), or requested scl rejects', async () => {
+    for (const failingSuffix of ['B04.tif', 'B08.tif', 'SCL.tif'] as const) {
+      clearSentinelCogCache();
+      const failRequired: BandWindowReader = async (url, bbox, opts) => {
+        if (url.endsWith(failingSuffix)) throw new Error(`S3 500 on ${failingSuffix}`);
+        return healthyReader(url, bbox, opts);
+      };
+      const res = await sampleSentinelCogParcel(
+        { bbox: BBOX, scene: SCENE },
+        { readBandWindow: failRequired },
+      );
+      assert.equal(res.status, 'upstream_unavailable', `${failingSuffix} rejection must fail closed`);
+      assert.equal(res.indexComputed, false);
+      assert.equal(res.ndvi, null);
+    }
+  });
+
+  it('aborts pre-aborted and mid-flight COG reads and stops searchAndSampleSentinelCog scene iteration', async () => {
+    clearSentinelCogCache();
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let readerCalls = 0;
+    await assert.rejects(
+      () =>
+        sampleSentinelCogParcel(
+          { bbox: BBOX, scene: SCENE },
+          {
+            signal: preAborted.signal,
+            readBandWindow: async (...args) => {
+              readerCalls++;
+              return healthyReader(...args);
+            },
+          },
+        ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+    assert.equal(readerCalls, 0, 'pre-aborted signal must not start COG band reads');
+
+    // Mid-flight abort inside searchAndSampleSentinelCog with 3 candidate scenes.
+    clearSentinelCogCache();
+    const midFlight = new AbortController();
+    const scenesAttempted: string[] = [];
+    let observedInternalSignalAborted = false;
+
+    const makeFeature = (id: string) => ({
+      id,
+      properties: {
+        datetime: '2026-12-30T08:49:55Z',
+        'eo:cloud_cover': 1.0,
+        'proj:epsg': 32734,
+        's2:processing_baseline': '05.11',
+      },
+      assets: {
+        red: { href: `${ALLOWED_BASE}/${id}_B04.tif` },
+        nir: { href: `${ALLOWED_BASE}/${id}_B08.tif` },
+        scl: { href: `${ALLOWED_BASE}/${id}_SCL.tif` },
+      },
+    });
+
+    const mockStacFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          features: [makeFeature('SCENE_1'), makeFeature('SCENE_2'), makeFeature('SCENE_3')],
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+    const abortAwareReader: BandWindowReader = async (url, _bbox, opts) => {
+      const match = url.match(/(SCENE_\d)/);
+      if (match && !scenesAttempted.includes(match[1])) {
+        scenesAttempted.push(match[1]);
+      }
+      return await new Promise((_resolve, reject) => {
+        const onAbort = () => {
+          observedInternalSignalAborted = opts.signal?.aborted === true;
+          const abortErr = new Error('aborted');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        };
+        if (opts.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        opts.signal?.addEventListener('abort', onAbort, { once: true });
+        if (url.endsWith('SCENE_1_B04.tif')) {
+          queueMicrotask(() => midFlight.abort());
+        }
+      });
+    };
+
+    await assert.rejects(
+      () =>
+        searchAndSampleSentinelCog(
+          { bbox: BBOX, maxCloudCover: 25, daysLookback: 60 },
+          { fetchImpl: mockStacFetch, readBandWindow: abortAwareReader, signal: midFlight.signal },
+        ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+    assert.equal(observedInternalSignalAborted, true, 'internal COG reader AbortSignal must be aborted');
+    assert.deepEqual(scenesAttempted, ['SCENE_1'], 'must stop iterating remaining scenes after abort');
+  });
+
+  it('does not cancel an unrelated concurrent caller when a signal-bearing caller aborts', async () => {
+    clearSentinelCogCache();
+    let releaseShared!: () => void;
+    const sharedGate = new Promise<void>((resolve) => {
+      releaseShared = resolve;
+    });
+
+    const gatedReader: BandWindowReader = async (url, bbox, opts) => {
+      await new Promise<void>((resolve, reject) => {
+        if (opts.signal?.aborted) {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+          return;
+        }
+        const onAbort = () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        opts.signal?.addEventListener('abort', onAbort, { once: true });
+        void sharedGate.then(() => {
+          opts.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      });
+      return healthyReader(url, bbox, opts);
+    };
+
+    const unrelatedPromise = sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: gatedReader },
+    );
+
+    const callerAbort = new AbortController();
+    const cancellablePromise = sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: gatedReader, signal: callerAbort.signal },
+    );
+
+    callerAbort.abort();
+    await assert.rejects(
+      () => cancellablePromise,
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+
+    releaseShared();
+    const unrelatedResult = await unrelatedPromise;
+    assert.equal(unrelatedResult.status, 'measured');
+    assert.equal(unrelatedResult.indexComputed, true);
+  });
+
+  it('wires request-scoped AbortSignal in createSpectralSampleHandler and aborts on premature req close', async () => {
+    const reqEmitter = new EventEmitter();
+    const req = Object.assign(reqEmitter, {
+      query: { lng: '18.4241', lat: '-33.9249' },
+    }) as unknown as Request;
+
+    const mockResState = makeMockRes();
+    const res = Object.assign(mockResState.res, { writableEnded: false });
+
+    let receivedSignal: AbortSignal | undefined;
+    const handler = createSpectralSampleHandler(async (_query, deps) => {
+      receivedSignal = deps?.signal;
+      return await new Promise((_resolve, reject) => {
+        deps?.signal?.addEventListener(
+          'abort',
+          () => {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          },
+          { once: true },
+        );
+        queueMicrotask(() => reqEmitter.emit('close'));
+      });
+    });
+
+    await handler(req, res as unknown as Response);
+    assert.ok(receivedSignal, 'sampleSpectra must receive a request-scoped AbortSignal');
+    assert.equal(receivedSignal.aborted, true, 'AbortSignal must be aborted on premature req close');
+    assert.equal(mockResState.out.statusCode, 0, 'must skip writing 502 error response after request closed');
+    assert.equal(reqEmitter.listenerCount('close'), 0, 'close listener must be removed in finally');
+  });
+
+  it('reports real daysLookback on singleWindowOnly empty results and deduplicates >= 120d STAC searches', async () => {
+    clearSentinelCogCache();
+    let stacCalls = 0;
+    const emptyStacFetch = (async () => {
+      stacCalls++;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const singleWindow = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 45 },
+      { fetchImpl: emptyStacFetch, singleWindowOnly: true },
+    );
+    assert.equal(stacCalls, 1);
+    assert.equal(singleWindow.status, 'no_clear_scene');
+    assert.ok(
+      singleWindow.indexUnavailableReason?.includes('within 45 days.'),
+      `unexpected reason: ${singleWindow.indexUnavailableReason}`,
+    );
+    assert.ok(!singleWindow.indexUnavailableReason?.includes('undefined'));
+
+    stacCalls = 0;
+    const lookback120 = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 120 },
+      { fetchImpl: emptyStacFetch },
+    );
+    assert.equal(stacCalls, 1, 'daysLookback: 120 must issue exactly one STAC search');
+    assert.ok(lookback120.indexUnavailableReason?.includes('within 120 days.'));
+
+    stacCalls = 0;
+    const lookback180 = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 180 },
+      { fetchImpl: emptyStacFetch },
+    );
+    assert.equal(stacCalls, 1, 'daysLookback: 180 must issue exactly one STAC search');
+    assert.ok(lookback180.indexUnavailableReason?.includes('within 180 days.'));
+
+    stacCalls = 0;
+    const lookback60 = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 60 },
+      { fetchImpl: emptyStacFetch },
+    );
+    assert.equal(stacCalls, 2, 'daysLookback: 60 must still fall back to 120d window');
+    assert.ok(lookback60.indexUnavailableReason?.includes('within 120 days.'));
   });
 });
