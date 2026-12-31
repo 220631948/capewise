@@ -113,6 +113,7 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
+import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -1036,6 +1037,9 @@ const ParcelDetailPageContent = () => {
                 </div>
               </div>
             </div>
+            {isAuthenticated && parcelData && (
+              <GridCapacitySection feature={parcelData} />
+            )}
           </TabsContent>
           <TabsContent value="zoning" className="mt-0 space-y-6">
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">

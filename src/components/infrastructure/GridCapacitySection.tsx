@@ -120,9 +120,12 @@ export const GridCapacitySection: React.FC<{ feature: ErfRecord }> = ({ feature 
   }, [sg26, lng, lat, reloadTick]);
 
  if (state.kind === 'ready') {
+ const featureZoning =
+   feature.zoning ??
+   (typeof feature.properties?.zoning === 'string' ? feature.properties.zoning : null);
  return (
       <div className="space-y-2">
-        <GridCapacityCard result={state.result} />
+        <GridCapacityCard result={state.result} zoning={featureZoning} />
         {state.result.evidenceTier === 'UPSTREAM_UNAVAILABLE' && (
           <Button variant="secondary" size="sm" className="min-h-[44px]" onClick={retry}>
             <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry

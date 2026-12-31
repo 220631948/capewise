@@ -109,6 +109,10 @@ import {
   queryCctSuburbWaterBilling,
   type CctSuburbBillingSeries,
 } from '@/source_connectors/cctOpenDataClient';
+import {
+  querySuburbSupplyAuthority,
+  type SuburbSupplyAuthoritySummary,
+} from '@/services/infrastructure/suburbSupplyAuthorityService';
 import { getLayer, layerDataRights } from '@/registry/mapLayerRegistry';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
 import { downloadCsv } from '@/utils/csvExport';
@@ -358,6 +362,9 @@ export const BillingExplorerPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
 
   const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
+  const [supplyAuthoritySummary, setSupplyAuthoritySummary] =
+    useState<SuburbSupplyAuthoritySummary | null>(null);
+  const [supplyAuthorityLoading, setSupplyAuthorityLoading] = useState(false);
 
   const suburbRef = useRef<string | null>(urlSuburb);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -460,6 +467,34 @@ export const BillingExplorerPage: React.FC = () => {
     }
     void loadBillingSeries(suburb);
   }, [suburb, loadBillingSeries]);
+
+  // Resolve suburb electricity supply authority (CCT / Eskom / Mixed) when
+  // geographic scope rights are cleared and a suburb is selected.
+  useEffect(() => {
+    if (!suburb || !scopeCleared) {
+      setSupplyAuthoritySummary(null);
+      setSupplyAuthorityLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSupplyAuthorityLoading(true);
+    void querySuburbSupplyAuthority(suburb, { signal: controller.signal })
+      .then((summary) => {
+        if (!controller.signal.aborted) {
+          setSupplyAuthoritySummary(summary);
+          setSupplyAuthorityLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSupplyAuthoritySummary(null);
+          setSupplyAuthorityLoading(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [suburb, scopeCleared]);
 
   const selectSuburb = (name: string) => {
     const trimmed = name.trim();
@@ -775,7 +810,7 @@ export const BillingExplorerPage: React.FC = () => {
               </p>
             </div>
             <div className="p-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                 <div className="flex flex-col gap-1">
                   <span className="text-fg-secondary">Data status</span>
                   <span
@@ -786,6 +821,44 @@ export const BillingExplorerPage: React.FC = () => {
                     }`}
                   >
                     {rightsDisplayLabel}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-fg-secondary">Supply authority</span>
+                  <span
+                    data-testid="suburb-supply-authority-chip"
+                    data-supply-authority={
+                      !suburb || !scopeCleared
+                        ? 'NONE'
+                        : supplyAuthorityLoading
+                          ? 'LOADING'
+                          : (supplyAuthoritySummary?.authority ?? 'UNKNOWN')
+                    }
+                    className={`rounded border px-2 py-0.5 font-medium w-fit ${
+                      !suburb || !scopeCleared || supplyAuthorityLoading
+                        ? 'border-border-default bg-muted text-fg-secondary'
+                        : supplyAuthoritySummary?.authority === 'CCT'
+                          ? 'border-state-success/30 bg-state-success/10 text-state-success'
+                          : supplyAuthoritySummary?.authority === 'ESKOM'
+                            ? 'border-state-warning/30 bg-state-warning/10 text-state-warning'
+                            : supplyAuthoritySummary?.authority === 'MIXED'
+                              ? 'border-primary-200 bg-primary-50 text-primary-800 dark:border-primary-800 dark:bg-primary-950/40 dark:text-primary-300'
+                              : 'border-border-default bg-muted text-fg-secondary'
+                    }`}
+                  >
+                    {!scopeCleared
+                      ? 'Scope gated'
+                      : !suburb
+                        ? 'Select a suburb'
+                        : supplyAuthorityLoading
+                          ? 'Checking…'
+                          : supplyAuthoritySummary?.authority === 'CCT'
+                            ? 'CCT (CoCT)'
+                            : supplyAuthoritySummary?.authority === 'ESKOM'
+                              ? 'Eskom'
+                              : supplyAuthoritySummary?.authority === 'MIXED'
+                                ? 'Mixed (CCT & Eskom)'
+                                : 'Unverified'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -807,6 +880,28 @@ export const BillingExplorerPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+              {scopeCleared && suburb && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-muted px-3 py-2 text-xs">
+                  <div className="min-w-0 text-fg-secondary">
+                    <span className="font-medium text-fg-primary">Mapped substations:</span>{' '}
+                    {supplyAuthoritySummary && supplyAuthoritySummary.substations.length > 0
+                      ? supplyAuthoritySummary.substations
+                          .map((s) => (s.voltageLabel ? `${s.name} (${s.voltageLabel})` : s.name))
+                          .join(', ')
+                      : 'Inspect nearest mapped substations on the spatial map.'}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] text-xs shrink-0"
+                    onClick={() => navigate(`/app/map?suburb=${encodeURIComponent(suburb)}`)}
+                  >
+                    <Map className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    View Substations on Map
+                  </Button>
+                </div>
+              )}
               {!scopeCleared && (
                 <div className="bg-state-error/10 border border-state-error/30 rounded-lg p-3">
                   <p className="text-state-error font-medium text-sm">

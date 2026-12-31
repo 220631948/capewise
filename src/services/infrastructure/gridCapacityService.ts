@@ -47,19 +47,34 @@ import {
 import type {
   DistributionCapacityZone,
   GridCapacityResult,
+  SupplyAuthority,
   TransmissionCapacityZone,
 } from '../../types/gridCapacity';
+import {
+  findNearestSubstation,
+  normalizeSupplyAuthority,
+  type RawSubstationFeature,
+} from './wheelingEligibilityService';
 
 export const ODP_SPLIT_12_HOSTS = [
   'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer',
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer',
 ] as const;
 
+export const ODP_SPLIT_1_HOSTS = [
+  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer',
+  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer',
+] as const;
+
 const TX_LAYER_ID = 36;
 const DX_LAYER_ID = 37;
+const SUPPLY_AUTHORITY_LAYER_ID = 3;
+const SUBSTATIONS_LAYER_ID = 0;
+const SUBSTATIONS_SEARCH_RADIUS_METERS = 5_000;
 const TX_OUT_FIELDS = 'OBJECTID,Status,Voltage_kV,Instld_MVA,NumSpreBkr,Year,Substation';
 const DX_OUT_FIELDS =
   'OBJECTID,MAINSUBSTATION,VOLTAGE,Instld_MVA,Firm_MVA,Firm,Spare,Trfr,NumSpreBkr,TX_DX,I3ph_kA1,I3ph_kA2,Year';
+const SUPPLY_AUTHORITY_OUT_FIELDS = 'OBJECTID,SUPPLY_AUTHORITY';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 1_500_000;
@@ -70,6 +85,9 @@ export const GRID_CAPACITY_STATUTORY_NOTICE =
   'Published electricity capacity data is an indicative municipal planning snapshot only. ' +
   'It does not constitute reserved load, tariff approval, or formal connection consent. ' +
   'Submit an official engineering enquiry to confirm network capacity before development commitment.';
+
+export const GRID_ESKOM_SUPPLY_NOTE =
+  'This coordinate lies inside an Eskom direct-supply area according to City of Cape Town Electricity Supply Authority boundaries. City of Cape Town municipal tariffs and wheeling do not apply; submit connection or wheeling enquiries directly to Eskom.';
 
 export const GRID_UNMAPPED_SUPPLY_NOTE =
   'No City of Cape Town capacity zone intersects this coordinate. Areas within the Cape Town metro may fall inside an Eskom direct-supply area or outside published City switching-station footprints.';
@@ -91,6 +109,7 @@ export interface GridCapacityDependencies {
   now?: () => Date;
   timeoutMs?: number;
   hosts?: readonly string[];
+  supplyAuthorityHosts?: readonly string[];
 }
 
 export interface GridCapacityQuery {
@@ -153,6 +172,11 @@ export function parseVoltageField(value: unknown): {
 
 interface RawEsriFeature {
   attributes?: Record<string, unknown>;
+  geometry?: {
+    x?: number;
+    y?: number;
+    coordinates?: unknown;
+  } | null;
 }
 
 interface LayerOutcome {
@@ -166,6 +190,7 @@ async function queryLayerWithFailover(
   outFields: string,
   coords: [number, number],
   deps: Required<Pick<GridCapacityDependencies, 'fetchImpl' | 'timeoutMs' | 'hosts'>>,
+  options?: { returnGeometry?: boolean; distanceMeters?: number; resultRecordCount?: number },
 ): Promise<LayerOutcome> {
   const params = new URLSearchParams({
     where: '1=1',
@@ -173,10 +198,20 @@ async function queryLayerWithFailover(
     geometryType: 'esriGeometryPoint',
     inSR: '4326',
     spatialRel: 'esriSpatialRelIntersects',
-    returnGeometry: 'false',
+    returnGeometry: options?.returnGeometry ? 'true' : 'false',
     outFields,
     f: 'json',
   });
+  if (options?.returnGeometry) {
+    params.set('outSR', '4326');
+  }
+  if (options?.distanceMeters && options.distanceMeters > 0) {
+    params.set('distance', String(options.distanceMeters));
+    params.set('units', 'esriSRUnit_Meter');
+  }
+  if (options?.resultRecordCount && options.resultRecordCount > 0) {
+    params.set('resultRecordCount', String(options.resultRecordCount));
+  }
 
   let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
   for (const host of deps.hosts) {
@@ -226,6 +261,26 @@ async function queryLayerWithFailover(
     }
   }
   return { ok: false, features: [], reason: lastReason };
+}
+
+function resolveSupplyAuthorityFromFeatures(features: readonly RawEsriFeature[]): {
+  supplyAuthority: SupplyAuthority;
+  supplyAuthorityRaw: string | null;
+} {
+  for (const feature of features) {
+    const attrs = feature.attributes ?? {};
+    const raw =
+      toCleanString(attrs.SUPPLY_AUTHORITY) ??
+      toCleanString(attrs.Supply_Authority) ??
+      toCleanString(attrs.AUTHORITY);
+    if (raw) {
+      return {
+        supplyAuthority: normalizeSupplyAuthority(raw),
+        supplyAuthorityRaw: raw,
+      };
+    }
+  }
+  return { supplyAuthority: 'UNKNOWN', supplyAuthorityRaw: null };
 }
 
 function mapTransmission(features: RawEsriFeature[]): TransmissionCapacityZone[] {
@@ -307,10 +362,33 @@ export async function queryGridCapacity(
     hosts: deps.hosts ?? ODP_SPLIT_12_HOSTS,
   };
 
+  const split1Deps = {
+    fetchImpl: deps.fetchImpl ?? fetch,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    hosts: deps.supplyAuthorityHosts ?? ODP_SPLIT_1_HOSTS,
+  };
+
   const task = (async (): Promise<GridCapacityResult> => {
-    const [txRes, dxRes] = await Promise.all([
+    const [txRes, dxRes, saRes, subRes] = await Promise.all([
       queryLayerWithFailover(TX_LAYER_ID, TX_OUT_FIELDS, coords, resolvedDeps),
       queryLayerWithFailover(DX_LAYER_ID, DX_OUT_FIELDS, coords, resolvedDeps),
+      queryLayerWithFailover(
+        SUPPLY_AUTHORITY_LAYER_ID,
+        SUPPLY_AUTHORITY_OUT_FIELDS,
+        coords,
+        split1Deps,
+      ),
+      queryLayerWithFailover(
+        SUBSTATIONS_LAYER_ID,
+        '*',
+        coords,
+        split1Deps,
+        {
+          returnGeometry: true,
+          distanceMeters: SUBSTATIONS_SEARCH_RADIUS_METERS,
+          resultRecordCount: 15,
+        },
+      ),
     ]);
 
     const retrievedAt = nowDate.toISOString();
@@ -320,17 +398,34 @@ export async function queryGridCapacity(
       attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
       licence: 'City of Cape Town Open Data Terms of Use',
       retrievedAt,
-      sourcesQueried: ['ODP_SPLIT_12/FeatureServer/36', 'ODP_SPLIT_12/FeatureServer/37'],
+      sourcesQueried: [
+        'ODP_SPLIT_12/FeatureServer/36',
+        'ODP_SPLIT_12/FeatureServer/37',
+        'ODP_SPLIT_1/FeatureServer/3',
+        'ODP_SPLIT_1/FeatureServer/0',
+      ],
     };
+
+    const { supplyAuthority, supplyAuthorityRaw } = saRes.ok
+      ? resolveSupplyAuthorityFromFeatures(saRes.features)
+      : { supplyAuthority: 'UNKNOWN' as const, supplyAuthorityRaw: null };
+
+    const nearestSubstation = subRes.ok
+      ? findNearestSubstation(coords, subRes.features as readonly RawSubstationFeature[])
+      : null;
 
     if (!txRes.ok && !dxRes.ok) {
       return {
         evidenceTier: 'UPSTREAM_UNAVAILABLE',
         coordinates: coords,
         parcelSg26,
+        supplyAuthority,
+        supplyAuthorityRaw,
+        nearestSubstation,
         transmissionZones: [],
         distributionZones: [],
-        supplyAreaNote: GRID_UNMAPPED_SUPPLY_NOTE,
+        supplyAreaNote:
+          supplyAuthority === 'ESKOM' ? GRID_ESKOM_SUPPLY_NOTE : GRID_UNMAPPED_SUPPLY_NOTE,
         statutoryNotice: GRID_CAPACITY_STATUTORY_NOTICE,
         provenance: baseProvenance,
         unavailableReason: txRes.reason ?? dxRes.reason ?? 'upstream_error',
@@ -341,17 +436,41 @@ export async function queryGridCapacity(
     const distributionZones = dxRes.ok ? mapDistribution(dxRes.features) : [];
     const hasHit = transmissionZones.length > 0 || distributionZones.length > 0;
 
-    let partialWarning: string | undefined;
-    if (!txRes.ok) partialWarning = 'Transmission capacity layer (132kV/66kV) was unreachable; showing distribution only.';
-    if (!dxRes.ok) partialWarning = 'Distribution substation layer was unreachable; showing transmission only.';
+    const partialWarnings: string[] = [];
+    if (!txRes.ok) {
+      partialWarnings.push(
+        'Transmission capacity layer (132kV/66kV) was unreachable; showing distribution only.',
+      );
+    }
+    if (!dxRes.ok) {
+      partialWarnings.push(
+        'Distribution substation layer was unreachable; showing transmission only.',
+      );
+    }
+    if (!saRes.ok) {
+      partialWarnings.push(
+        'Electricity supply authority boundary layer was unreachable; supply jurisdiction could not be confirmed.',
+      );
+    }
+    const partialWarning = partialWarnings.length > 0 ? partialWarnings.join(' ') : undefined;
+
+    const supplyAreaNote =
+      supplyAuthority === 'ESKOM'
+        ? GRID_ESKOM_SUPPLY_NOTE
+        : hasHit
+          ? GRID_MAPPED_SUPPLY_NOTE
+          : GRID_UNMAPPED_SUPPLY_NOTE;
 
     const result: GridCapacityResult = {
       evidenceTier: hasHit ? 'TIER_1_OFFICIAL_GRID_CAPACITY' : 'NO_MAPPED_CAPACITY_ZONE',
       coordinates: coords,
       parcelSg26,
+      supplyAuthority,
+      supplyAuthorityRaw,
+      nearestSubstation,
       transmissionZones,
       distributionZones,
-      supplyAreaNote: hasHit ? GRID_MAPPED_SUPPLY_NOTE : GRID_UNMAPPED_SUPPLY_NOTE,
+      supplyAreaNote,
       statutoryNotice: GRID_CAPACITY_STATUTORY_NOTICE,
       provenance: partialWarning ? { ...baseProvenance, partialWarning } : baseProvenance,
     };
