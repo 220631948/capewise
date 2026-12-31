@@ -29,14 +29,17 @@
  *     "no approval history on record" state — those are different claims.
  * ============================================================
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, WifiOff, Lock } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import { AuthContext } from '@/contexts/AuthContext';
+import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
 import { DevelopmentPrecedentCard } from './DevelopmentPrecedentCard';
 import {
   extractParcelIdentity,
   fetchDevelopmentPrecedent,
+  type DevelopmentPrecedentClientDeps,
   type DevelopmentPrecedentFetchOutcome,
 } from '@/services/planning/developmentPrecedentClient';
 import { Button } from '@/components/ui/Button';
@@ -52,7 +55,23 @@ type SectionState =
 
 const SLOW_NETWORK_MS = 6000;
 
-export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
+export interface DevelopmentPrecedentSectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  clientDeps?: DevelopmentPrecedentClientDeps;
+}
+
+export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  clientDeps,
+}) => {
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
+
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
   const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}`;
 
@@ -61,12 +80,26 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
 
   const run = useCallback(() => {
     const runId = ++runIdRef.current;
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
+
     setState({ kind: 'loading', slow: false });
     const slowTimer = setTimeout(() => {
       if (runIdRef.current === runId) setState({ kind: 'loading', slow: true });
     }, SLOW_NETWORK_MS);
 
-    fetchDevelopmentPrecedent(identity)
+    const resolvedGetToken =
+      clientDeps?.getToken ??
+      (authContext
+        ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+        : undefined);
+
+    fetchDevelopmentPrecedent(identity, {
+      ...clientDeps,
+      getToken: resolvedGetToken,
+    })
       .then((outcome: DevelopmentPrecedentFetchOutcome) => {
         clearTimeout(slowTimer);
         if (runIdRef.current !== runId) return;
@@ -98,7 +131,7 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
         if (runIdRef.current !== runId) return;
         setState({ kind: 'error', message: 'Development precedent could not be loaded.' });
       });
-  }, [identity]);
+  }, [identity, authContext, authUser, authLoading, clientDeps]);
 
   useEffect(() => {
     run();
@@ -131,14 +164,29 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
     );
   }
 
-  if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
+  if (state.kind === 'unauthorized') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <DrawerGuestSignInGate
+        heading="Development Precedent"
+        description="Sign in to view this parcel’s official approval history."
+        signInLabel="Sign in to view approvals"
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onRetry={run}
+        testId="development-precedent-unauthorized"
+      />
+    );
+  }
+
+  if (state.kind === 'forbidden') {
+    return (
+      <div
+        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
+        data-testid="development-precedent-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to view this parcel’s official approval history.'
-            : 'Your account does not have access to this parcel’s approval history.'}
+          Your account does not have access to this parcel’s approval history.
         </p>
       </div>
     );

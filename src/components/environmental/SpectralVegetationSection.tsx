@@ -39,11 +39,13 @@ import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { SpectralSampleResult } from '@/types/earthObservation';
 import { Button } from '@/components/ui/Button';
+import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
 import { cn } from '@/lib/utils';
 import { NdviVegetationCard } from './NdviVegetationCard';
 import {
- extractSpectralCenter,
- fetchSpectralSample,
+  extractSpectralCenter,
+  fetchSpectralSample,
+  type SpectralSampleClientDeps,
 } from '@/services/earthObservation/spectralSampleClient';
 
 type SectionState =
@@ -76,27 +78,33 @@ export interface SpectralVegetationSectionProps {
  fallbackUnavailableReason?: string | null;
  onRetryMetadata?: () => void;
  isMetadataLoading?: boolean;
- isLayerActive?: boolean;
- onToggleLayer?: () => void;
- className?: string;
+  isLayerActive?: boolean;
+  onToggleLayer?: () => void;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  clientDeps?: SpectralSampleClientDeps;
+  className?: string;
 }
 
 export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps> = ({
- feature,
- isProvincialFarm = false,
- fallbackSceneDate = null,
- fallbackCloudCoverPct = null,
- fallbackSceneId = null,
- fallbackSceneCount = null,
- fallbackPreviousSceneDate = null,
- fallbackPreviousCloudCoverPct = null,
- fallbackRetrievedAt = null,
- fallbackUnavailableReason = null,
- onRetryMetadata,
- isMetadataLoading = false,
- isLayerActive,
- onToggleLayer,
- className,
+  feature,
+  isProvincialFarm = false,
+  fallbackSceneDate = null,
+  fallbackCloudCoverPct = null,
+  fallbackSceneId = null,
+  fallbackSceneCount = null,
+  fallbackPreviousSceneDate = null,
+  fallbackPreviousCloudCoverPct = null,
+  fallbackRetrievedAt = null,
+  fallbackUnavailableReason = null,
+  onRetryMetadata,
+  isMetadataLoading = false,
+  isLayerActive,
+  onToggleLayer,
+  onSignIn,
+  onSignUp,
+  clientDeps,
+  className,
 }) => {
  const center = useMemo(() => extractSpectralCenter(feature), [feature]);
  const lng = center?.[0] ?? null;
@@ -125,7 +133,7 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
       }
     }, SLOW_NETWORK_MS);
 
- fetchSpectralSample(requestCenter, { signal: controller.signal })
+    fetchSpectralSample(requestCenter, { ...clientDeps, signal: controller.signal })
       .then((outcome) => {
  clearTimeout(slowTimer);
  if (controller.signal.aborted || runIdRef.current !== runId) return;
@@ -155,11 +163,11 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
  setState({ kind: 'error', message: 'Sentinel-2 spectral sampling could not be loaded.' });
       });
 
- return () => {
- clearTimeout(slowTimer);
- controller.abort();
+    return () => {
+      clearTimeout(slowTimer);
+      controller.abort();
     };
-  }, [lng, lat, reloadTick]);
+  }, [lng, lat, reloadTick, clientDeps]);
 
  if (state.kind === 'ready') {
  const r = state.result;
@@ -229,14 +237,33 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
     );
   }
 
- if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
- return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+  if (state.kind === 'unauthorized') {
+    return (
+      <DrawerGuestSignInGate
+        heading="Sentinel-2 Spectral Indices"
+        description="Sign in to inspect Sentinel-2 spectral indices for this parcel."
+        signInLabel="Sign in to inspect spectral data"
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onRetry={retry}
+        testId="spectral-vegetation-unauthorized"
+        className={className}
+      />
+    );
+  }
+
+  if (state.kind === 'forbidden') {
+    return (
+      <div
+        className={cn(
+          'rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3',
+          className,
+        )}
+        data-testid="spectral-vegetation-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to inspect Sentinel-2 spectral indices for this parcel.'
- : 'Your account does not have access to satellite spectral sampling for this parcel.'}
+          Your account does not have access to satellite spectral sampling for this parcel.
         </p>
       </div>
     );

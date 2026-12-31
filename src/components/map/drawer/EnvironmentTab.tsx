@@ -44,16 +44,21 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
-import { SpectralVegetationSection } from '@/components/environmental/SpectralVegetationSection';
+import {
+  SpectralVegetationSection,
+  type SpectralVegetationSectionProps,
+} from '@/components/environmental/SpectralVegetationSection';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import type { NormalizedStacScene } from '@/types/earthObservation';
 import {
@@ -68,6 +73,31 @@ import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfi
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
+const RouterBoundSpectralVegetationSection: React.FC<SpectralVegetationSectionProps> = (props) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleSignIn = useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location, source: 'spectral_vegetation' }), {
+      state: { from: location },
+    });
+  }, [location, navigate]);
+
+  const handleSignUp = useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location, source: 'spectral_vegetation' }), {
+      state: { from: location },
+    });
+  }, [location, navigate]);
+
+  return (
+    <SpectralVegetationSection
+      {...props}
+      onSignIn={handleSignIn}
+      onSignUp={handleSignUp}
+    />
+  );
+};
+
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   feature,
   elevation,
@@ -79,6 +109,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isSavingBuffer,
   className,
 }) => {
+  const inRouterContext = useInRouterContext();
   // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
   const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
     if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
@@ -221,24 +252,45 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <SpectralVegetationSection
-        feature={feature}
-        isProvincialFarm={isProvincialFarm}
-        fallbackSceneDate={latestNdviScene?.acquisitionDate ?? null}
-        fallbackCloudCoverPct={latestNdviScene?.cloudCoverPercent ?? null}
-        fallbackSceneId={latestNdviScene?.id ?? null}
-        fallbackSceneCount={ndviState?.scenes?.length ?? null}
-        fallbackPreviousSceneDate={previousNdviScene?.acquisitionDate ?? null}
-        fallbackPreviousCloudCoverPct={previousNdviScene?.cloudCoverPercent ?? null}
-        fallbackRetrievedAt={latestNdviScene?.provenance?.retrievedAt ?? ndviState?.retrievedAt ?? null}
-        fallbackUnavailableReason={
-          !ndviBboxParam
-            ? 'Valid EPSG:4326 parcel coordinates are required to query Sentinel-2 STAC scenes.'
-            : (ndviState?.unavailableReason ?? null)
-        }
-        onRetryMetadata={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
-        isMetadataLoading={isNdviLoading}
-      />
+      {inRouterContext ? (
+        <RouterBoundSpectralVegetationSection
+          feature={feature}
+          isProvincialFarm={isProvincialFarm}
+          fallbackSceneDate={latestNdviScene?.acquisitionDate ?? null}
+          fallbackCloudCoverPct={latestNdviScene?.cloudCoverPercent ?? null}
+          fallbackSceneId={latestNdviScene?.id ?? null}
+          fallbackSceneCount={ndviState?.scenes?.length ?? null}
+          fallbackPreviousSceneDate={previousNdviScene?.acquisitionDate ?? null}
+          fallbackPreviousCloudCoverPct={previousNdviScene?.cloudCoverPercent ?? null}
+          fallbackRetrievedAt={latestNdviScene?.provenance?.retrievedAt ?? ndviState?.retrievedAt ?? null}
+          fallbackUnavailableReason={
+            !ndviBboxParam
+              ? 'Valid EPSG:4326 parcel coordinates are required to query Sentinel-2 STAC scenes.'
+              : (ndviState?.unavailableReason ?? null)
+          }
+          onRetryMetadata={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
+          isMetadataLoading={isNdviLoading}
+        />
+      ) : (
+        <SpectralVegetationSection
+          feature={feature}
+          isProvincialFarm={isProvincialFarm}
+          fallbackSceneDate={latestNdviScene?.acquisitionDate ?? null}
+          fallbackCloudCoverPct={latestNdviScene?.cloudCoverPercent ?? null}
+          fallbackSceneId={latestNdviScene?.id ?? null}
+          fallbackSceneCount={ndviState?.scenes?.length ?? null}
+          fallbackPreviousSceneDate={previousNdviScene?.acquisitionDate ?? null}
+          fallbackPreviousCloudCoverPct={previousNdviScene?.cloudCoverPercent ?? null}
+          fallbackRetrievedAt={latestNdviScene?.provenance?.retrievedAt ?? ndviState?.retrievedAt ?? null}
+          fallbackUnavailableReason={
+            !ndviBboxParam
+              ? 'Valid EPSG:4326 parcel coordinates are required to query Sentinel-2 STAC scenes.'
+              : (ndviState?.unavailableReason ?? null)
+          }
+          onRetryMetadata={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
+          isMetadataLoading={isNdviLoading}
+        />
+      )}
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

@@ -34,18 +34,21 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   DevelopmentPipelineResult,
   PipelineRadiusOption,
 } from '@/types/developmentPipeline';
+import { AuthContext } from '@/contexts/AuthContext';
+import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
 import { Button } from '@/components/ui/Button';
 import { DevelopmentPipelineCard } from './DevelopmentPipelineCard';
 import {
- extractPipelineIdentity,
- fetchDevelopmentPipeline,
+  extractPipelineIdentity,
+  fetchDevelopmentPipeline,
+  type DevelopmentPipelineClientDeps,
 } from '@/services/planning/developmentPipelineClient';
 
 type SectionState =
@@ -59,71 +62,102 @@ type SectionState =
 
 const SLOW_NETWORK_MS = 6_000;
 
-export const DevelopmentPipelineSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
- const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
- const sg26 = identity.sg26;
- const lng = identity.center?.[0] ?? null;
- const lat = identity.center?.[1] ?? null;
- const parcelKey = identity.parcelKey;
- const [radiusMeters, setRadiusMeters] = useState<PipelineRadiusOption>(250);
- const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
- const [reloadTick, setReloadTick] = useState(0);
- const runIdRef = useRef(0);
+export interface DevelopmentPipelineSectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  clientDeps?: DevelopmentPipelineClientDeps;
+}
 
- const retry = useCallback(() => {
- setReloadTick((t) => t + 1);
+export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  clientDeps,
+}) => {
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
+
+  const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
+  const sg26 = identity.sg26;
+  const lng = identity.center?.[0] ?? null;
+  const lat = identity.center?.[1] ?? null;
+  const parcelKey = identity.parcelKey;
+  const [radiusMeters, setRadiusMeters] = useState<PipelineRadiusOption>(250);
+  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
+  const [reloadTick, setReloadTick] = useState(0);
+  const runIdRef = useRef(0);
+
+  const retry = useCallback(() => {
+    setReloadTick((t) => t + 1);
   }, []);
 
- useEffect(() => {
- if (lng === null || lat === null) {
- setState({ kind: 'empty' });
- return;
+  useEffect(() => {
+    if (lng === null || lat === null) {
+      setState({ kind: 'empty' });
+      return;
     }
 
- const requestIdentity = { sg26, center: [lng, lat] as [number, number], parcelKey };
- const runId = ++runIdRef.current;
- const controller = new AbortController();
- setState({ kind: 'loading', slow: false });
- const slowTimer = setTimeout(() => {
- if (runIdRef.current === runId) {
- setState({ kind: 'loading', slow: true });
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
+
+    const requestIdentity = { sg26, center: [lng, lat] as [number, number], parcelKey };
+    const runId = ++runIdRef.current;
+    const controller = new AbortController();
+    setState({ kind: 'loading', slow: false });
+    const slowTimer = setTimeout(() => {
+      if (runIdRef.current === runId) {
+        setState({ kind: 'loading', slow: true });
       }
     }, SLOW_NETWORK_MS);
 
- fetchDevelopmentPipeline(requestIdentity, radiusMeters, { signal: controller.signal })
+    const resolvedGetToken =
+      clientDeps?.getToken ??
+      (authContext
+        ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+        : undefined);
+
+    fetchDevelopmentPipeline(requestIdentity, radiusMeters, {
+      ...clientDeps,
+      signal: controller.signal,
+      getToken: resolvedGetToken,
+    })
       .then((outcome) => {
- clearTimeout(slowTimer);
- if (controller.signal.aborted || runIdRef.current !== runId) return;
- switch (outcome.kind) {
- case 'ok':
- case 'unavailable':
- setState({ kind: 'ready', result: outcome.result });
- break;
- case 'unauthorized':
- setState({ kind: 'unauthorized' });
- break;
- case 'forbidden':
- setState({ kind: 'forbidden' });
- break;
- case 'offline':
- setState({ kind: 'offline' });
- break;
- case 'error':
- setState({ kind: 'error', message: outcome.message });
- break;
+        clearTimeout(slowTimer);
+        if (controller.signal.aborted || runIdRef.current !== runId) return;
+        switch (outcome.kind) {
+          case 'ok':
+          case 'unavailable':
+            setState({ kind: 'ready', result: outcome.result });
+            break;
+          case 'unauthorized':
+            setState({ kind: 'unauthorized' });
+            break;
+          case 'forbidden':
+            setState({ kind: 'forbidden' });
+            break;
+          case 'offline':
+            setState({ kind: 'offline' });
+            break;
+          case 'error':
+            setState({ kind: 'error', message: outcome.message });
+            break;
         }
       })
       .catch(() => {
- clearTimeout(slowTimer);
- if (controller.signal.aborted || runIdRef.current !== runId) return;
- setState({ kind: 'error', message: 'Development pipeline could not be loaded.' });
+        clearTimeout(slowTimer);
+        if (controller.signal.aborted || runIdRef.current !== runId) return;
+        setState({ kind: 'error', message: 'Development pipeline could not be loaded.' });
       });
 
- return () => {
- clearTimeout(slowTimer);
- controller.abort();
+    return () => {
+      clearTimeout(slowTimer);
+      controller.abort();
     };
-  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick]);
+  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick, authContext, authUser, authLoading, clientDeps]);
 
  if (state.kind === 'ready') {
  return (
@@ -169,14 +203,29 @@ export const DevelopmentPipelineSection: React.FC<{ feature: ErfRecord }> = ({ f
     );
   }
 
- if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
- return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+  if (state.kind === 'unauthorized') {
+    return (
+      <DrawerGuestSignInGate
+        heading="Development Pipeline"
+        description="Sign in to inspect active BDM and Land Use applications for this parcel."
+        signInLabel="Sign in to view pipeline"
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onRetry={retry}
+        testId="development-pipeline-unauthorized"
+      />
+    );
+  }
+
+  if (state.kind === 'forbidden') {
+    return (
+      <div
+        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
+        data-testid="development-pipeline-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to inspect active BDM and Land Use applications for this parcel.'
- : 'Your account does not have access to this parcel’s development pipeline.'}
+          Your account does not have access to this parcel’s development pipeline.
         </p>
       </div>
     );

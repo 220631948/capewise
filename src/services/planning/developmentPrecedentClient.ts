@@ -113,13 +113,18 @@ export async function fetchDevelopmentPrecedent(
     return { kind: 'error', status: null, message: 'Parcel identity incomplete: erf number and suburb are required.' };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (!token || !token.trim()) {
+    return { kind: 'unauthorized' };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token.trim()}`,
+  };
 
   let response: Response;
   try {

@@ -74,7 +74,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useCallback, useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
@@ -156,6 +156,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+
+  const navigateToAuth = useCallback(
+    (route: '/sign-in' | '/sign-up', source: string) => {
+      navigate(buildAuthRouteUrl(route, { returnTo: location, source }), {
+        state: { from: location },
+      });
+    },
+    [location, navigate],
+  );
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -271,13 +280,25 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Statutory Development Precedent — official building-plan approval history */}
-      <DevelopmentPrecedentSection feature={feature} />
+      <DevelopmentPrecedentSection
+        feature={feature}
+        onSignIn={() => navigateToAuth('/sign-in', 'development_precedent')}
+        onSignUp={() => navigateToAuth('/sign-up', 'development_precedent')}
+      />
 
       {/* Live Submitted BDM & Land Use Pipeline (100m / 250m / 500m context) */}
-      <DevelopmentPipelineSection feature={feature} />
+      <DevelopmentPipelineSection
+        feature={feature}
+        onSignIn={() => navigateToAuth('/sign-in', 'development_pipeline')}
+        onSignUp={() => navigateToAuth('/sign-up', 'development_pipeline')}
+      />
 
       {/* Live Electrical Grid Transmission & Distribution Capacity */}
-      <GridCapacitySection feature={feature} />
+      <GridCapacitySection
+        feature={feature}
+        onSignIn={() => navigateToAuth('/sign-in', 'grid_capacity')}
+        onSignUp={() => navigateToAuth('/sign-up', 'grid_capacity')}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
@@ -370,6 +391,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               feature={feature}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
+              onSignIn={() => navigateToAuth('/sign-in', 'cad_dxf_massing')}
+              onSignUp={() => navigateToAuth('/sign-up', 'cad_dxf_massing')}
             />
           </Suspense>
         </TabsContent>

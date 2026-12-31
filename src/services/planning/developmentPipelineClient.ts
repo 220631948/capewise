@@ -134,11 +134,17 @@ export async function fetchDevelopmentPipeline(
     return { kind: 'error', status: null, message: 'Parcel coordinates are unavailable.' };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!token || !token.trim()) {
+    return { kind: 'unauthorized' };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token.trim()}`,
+  };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);

@@ -33,6 +33,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Download, Lock, Compass, AlertTriangle } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import { Button } from '@/components/ui/Button';
+import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
@@ -62,6 +63,10 @@ export interface CadDxfExportCardProps {
   feature: ErfRecord;
   proposedHeightM?: number;
   className?: string;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  getCurrentUser?: () => { getIdToken: () => Promise<string> } | null;
+  fetchImpl?: typeof fetch;
 }
 
 function extractParcelRing(feature: ErfRecord): {
@@ -129,10 +134,14 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   feature,
   proposedHeightM,
   className,
+  onSignIn,
+  onSignUp,
+  getCurrentUser,
+  fetchImpl,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required'>('idle');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required' | 'forbidden'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
@@ -158,7 +167,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     setErrorMsg(null);
     try {
       const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/preview`, {
+      const doFetch = fetchImpl ?? fetch;
+      const res = await doFetch(`${base}/api/cad/dxf/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
@@ -176,12 +186,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('error');
       setErrorMsg('Network error while generating 2D DXF preview.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [erfSlug, fetchImpl, requestBody, ring]);
 
   const handleExport3D = useCallback(async () => {
     if (!ring) return;
     setErrorMsg(null);
-    const currentUser = auth?.currentUser;
+    const currentUser = getCurrentUser ? getCurrentUser() : auth?.currentUser;
     if (!currentUser) {
       setStatus('auth_required');
       return;
@@ -190,7 +200,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     try {
       const token = await currentUser.getIdToken();
       const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/massing`, {
+      const doFetch = fetchImpl ?? fetch;
+      const res = await doFetch(`${base}/api/cad/dxf/massing`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -198,8 +209,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         },
         body: JSON.stringify(requestBody),
       });
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
         setStatus('auth_required');
+        return;
+      }
+      if (res.status === 403) {
+        setStatus('forbidden');
         return;
       }
       if (!res.ok) {
@@ -215,7 +230,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('error');
       setErrorMsg('Network error while exporting 3D massing DXF.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [erfSlug, fetchImpl, getCurrentUser, requestBody, ring]);
 
   return (
     <section
@@ -335,9 +350,25 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       )}
 
       {status === 'auth_required' && (
-        <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-state-warning flex items-center gap-2">
-          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Sign in to download the full 4-layer 3D Massing DXF.</span>
+        <DrawerGuestSignInGate
+          heading="3D Massing DXF Export"
+          description="Sign in to download the full 4-layer 3D Massing DXF."
+          signInLabel="Sign in to export 3D DXF"
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          onRetry={handleExport3D}
+          headingLevel="h6"
+          testId="cad-dxf-export-unauthorized"
+        />
+      )}
+
+      {status === 'forbidden' && (
+        <div
+          data-testid="cad-dxf-export-forbidden"
+          className="rounded-xl border border-border-default bg-muted p-3 text-xs text-fg-secondary flex items-start gap-2.5"
+        >
+          <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
+          <span>Your account does not have access to 3D Massing DXF export for this parcel.</span>
         </div>
       )}
 
