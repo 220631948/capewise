@@ -94,3 +94,23 @@ export interface DevelopmentPipelineResult {
   provenance: DevelopmentPipelineProvenance;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
 }
+
+export type DevelopmentPipelineParcelBand = 'none' | '1-2' | '3-5' | '6+';
+
+export type DevelopmentPipelineNearbyBand = 'none' | '1-3' | '4-10' | '11+';
+
+/**
+ * Coarse, anonymized, non-PII public teaser summary returned to unauthenticated
+ * guests. Never includes case keys, exact case types/statuses, coordinates,
+ * applicant details, or gated commercial ODP fields.
+ */
+export interface DevelopmentPipelineTeaserSummary {
+  evidenceTier: DevelopmentPipelineEvidenceTier;
+  hasParcelCases: boolean;
+  parcelActivityBand: DevelopmentPipelineParcelBand;
+  nearbyActivityBand: DevelopmentPipelineNearbyBand;
+  hasInCirculationCases: boolean;
+  radiusMeters: number;
+  commercialClearanceApproved: boolean;
+  statutoryNotice: string;
+}

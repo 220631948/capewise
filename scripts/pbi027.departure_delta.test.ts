@@ -154,7 +154,7 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   assert.equal(verifierCalls, 3, 'Only bearer requests invoke verification, once each');
 });
 
-test('DepartureDeltaService - computes compliant envelope with 0 departures', () => {
+test('DepartureDeltaService - computes compliant envelope with 0 departures (verified vs unverified fail-closed)', () => {
   const service = new DepartureDeltaService();
   const proposal: ProposedBuildingEnvelope = {
     proposedHeightM: 8.5, // limit is 10.0m in SR1
@@ -166,7 +166,14 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
     expectedUnits: 1,
   };
 
-  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  // Verified clean parcel receives LOW risk, score 100, and administrative clearance
+  const verifiedCleanContext: ParcelSpatialContext = {
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+  };
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal, verifiedCleanContext);
 
   assert.strictEqual(result.sg26, VALID_SG26);
   assert.strictEqual(result.zoneCode, 'SR1');
@@ -175,7 +182,19 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
   assert.strictEqual(result.hardBlockers.filter((b) => b.active).length, 0);
   assert.strictEqual(result.feasibilityScore, 100);
   assert.strictEqual(result.riskCategory, 'LOW');
+  assert.strictEqual(result.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
+  assert.strictEqual(result.blockerVerdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
   assert.ok(result.approvalPathway.includes('Conforms'));
+
+  // Unverified parcel fails closed: never LOW, never feasibilityScore 100, no administrative clearance
+  const unverifiedResult = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  assert.strictEqual(unverifiedResult.departuresRequiredCount, 0);
+  assert.strictEqual(unverifiedResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.strictEqual(unverifiedResult.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
+  assert.strictEqual(unverifiedResult.riskCategory, 'UNVERIFIED');
+  assert.notStrictEqual(unverifiedResult.feasibilityScore, 100);
+  assert.ok(unverifiedResult.feasibilityScore <= 50);
+  assert.ok(unverifiedResult.approvalPathway.includes('No Administrative Clearance'));
 
   // Verify all deltas are flagged departureRequired = false
   for (const delta of result.deltas) {
@@ -301,7 +320,11 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
 
   // 100m Coastal Protection Zone (isCoastalSetbackZone) stays a conditional gate, not fatal
   const cpzResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, {
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
     isCoastalSetbackZone: true,
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
   });
   assert.strictEqual(cpzResult.fatalBlockerDetected, false);
   assert.strictEqual(cpzResult.feasibilityScore, 100);
@@ -580,6 +603,7 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
       id: VALID_SG26,
       zoning: 'SR1',
       areaSqm: 500,
+      isAuthoritative: true,
       isHeritage: false,
       isCoastalSetback: false,
       isFloodline100Yr: false,

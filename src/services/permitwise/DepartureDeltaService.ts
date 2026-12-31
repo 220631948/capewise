@@ -69,6 +69,7 @@ import {
 } from './permitwiseRouteHelpers';
 import {
   StatutoryHardBlockerService,
+  type AssessmentVerdict,
   type BlockerEvidenceStatus,
   type ProposalContext,
   type SubScreenerAdapters,
@@ -154,7 +155,14 @@ export type DepartureRiskCategory =
   | 'LOW'
   | 'MODERATE'
   | 'HIGH'
-  | 'SEVERE_BLOCKER';
+  | 'SEVERE_BLOCKER'
+  | 'UNVERIFIED';
+
+export interface HardBlockerEvaluationSummary {
+  hardBlockers: HardBlockerFinding[];
+  verdict: AssessmentVerdict;
+  evidenceStatus: BlockerEvidenceStatus;
+}
 
 export interface DepartureEvaluationResult {
   sg26: string;
@@ -165,6 +173,8 @@ export interface DepartureEvaluationResult {
   departuresRequiredCount: number;
   hardBlockers: HardBlockerFinding[];
   fatalBlockerDetected: boolean;
+  blockerVerdict: AssessmentVerdict;
+  evidenceStatus: BlockerEvidenceStatus;
   rawRiskScore: number;
   effectiveRiskScore: number;
   feasibilityScore: number;
@@ -395,14 +405,26 @@ export class DepartureDeltaService {
       (d) => d.departureRequired
     ).length;
 
-    // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate
+    // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate (retaining verdict & provenance)
     const densityProposal: ProposalContext = {
       additionalUnits:
         proposal.expectedUnits !== undefined ? Number(proposal.expectedUnits) : 1,
       additionalFar: farDeltaAbs,
     };
-    const hardBlockers = this.evaluateHardBlockers(spatialContext, densityProposal);
+    const blockerSummary = this.evaluateHardBlockerAssessment(
+      spatialContext,
+      densityProposal,
+      sg26
+    );
+    const {
+      hardBlockers,
+      verdict: blockerVerdict,
+      evidenceStatus,
+    } = blockerSummary;
     const fatalBlockerDetected = hardBlockers.some((b) => b.active);
+    const isUnverified =
+      evidenceStatus !== 'SERVER_VERIFIED_SPATIAL' ||
+      blockerVerdict === 'INSUFFICIENT_EVIDENCE';
 
     // 3. Multi-Criteria Risk Scoring (MCDA)
     // Sub-risks (0–100):
@@ -438,15 +460,32 @@ export class DepartureDeltaService {
       feasibilityScore = Math.min(feasibilityScore, 25);
       riskCategory = 'SEVERE_BLOCKER';
       approvalPathway =
-        'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
+        evidenceStatus === 'SERVER_VERIFIED_SPATIAL'
+          ? 'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development'
+          : 'Provisional Blocker Cap (Unverified Scenario) — Statutory Verification Required';
     } else if (rawRiskScore > 55 || departuresRequiredCount >= 3) {
+      if (isUnverified) {
+        feasibilityScore = Math.min(feasibilityScore, 50);
+      }
       riskCategory = 'HIGH';
-      approvalPathway =
-        'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising';
+      approvalPathway = isUnverified
+        ? 'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising (Provisional — Statutory Layers Unverified)'
+        : 'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising';
     } else if (rawRiskScore > 25 || departuresRequiredCount >= 1) {
+      if (isUnverified) {
+        feasibilityScore = Math.min(feasibilityScore, 50);
+      }
       riskCategory = 'MODERATE';
+      approvalPathway = isUnverified
+        ? 'Standard Section 42(b) Departure with Affected Neighbor Notification (Provisional — Statutory Layers Unverified)'
+        : 'Standard Section 42(b) Departure with Affected Neighbor Notification';
+    } else if (isUnverified) {
+      // Fail-closed: unverified parcels never receive LOW risk, feasibilityScore 100,
+      // or administrative clearance.
+      feasibilityScore = Math.min(feasibilityScore, 50);
+      riskCategory = 'UNVERIFIED';
       approvalPathway =
-        'Standard Section 42(b) Departure with Affected Neighbor Notification';
+        'Provisional Envelope Conformance Only — Statutory Layers Unverified (No Administrative Clearance)';
     } else {
       riskCategory = 'LOW';
       approvalPathway =
@@ -464,8 +503,10 @@ export class DepartureDeltaService {
       proposedEnvelope: proposal,
       deltas,
       departuresRequiredCount,
-      hardBlockers,
+      hardBlockers: [...hardBlockers],
       fatalBlockerDetected,
+      blockerVerdict,
+      evidenceStatus,
       rawRiskScore,
       effectiveRiskScore,
       feasibilityScore,
@@ -476,17 +517,14 @@ export class DepartureDeltaService {
   }
 
   /**
-   * Deterministic evaluation of statutory fatal blocker gates.
-   *
-   * Single source of truth (QDR-086): delegates to StatutoryHardBlockerService so the
-   * departure simulator and the statutory gate can never disagree about what blocks a site.
-   * Only FATAL_BLOCKER findings are returned; conditional gates are reported through
-   * StatutoryHardBlockerService.evaluate() directly.
+   * Evaluates statutory fatal blocker gates while retaining the underlying
+   * StatutoryHardBlockerService verdict and evidenceStatus provenance.
    */
-  public static evaluateHardBlockers(
+  public static evaluateHardBlockerAssessment(
     context?: ParcelSpatialContext | AttestedSpatialEvidence,
-    proposal?: ProposalContext
-  ): HardBlockerFinding[] {
+    proposal?: ProposalContext,
+    sg26 = ''
+  ): HardBlockerEvaluationSummary {
     const effectiveProposal: ProposalContext = proposal ?? { additionalUnits: 1 };
 
     const assessment = isAttestedSpatialEvidence(context)
@@ -496,7 +534,7 @@ export class DepartureDeltaService {
           effectiveProposal
         )
       : StatutoryHardBlockerService.evaluate(
-          '',
+          sg26,
           {
             isHeritageProtected: context?.isHeritage,
             isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
@@ -517,7 +555,7 @@ export class DepartureDeltaService {
           effectiveProposal
         );
 
-    return assessment.findings
+    const hardBlockers = assessment.findings
       .filter((finding) => finding.severity === 'FATAL_BLOCKER')
       .map((finding) => ({
         // The canonical evaluator emits a fixed key set; HardBlockerKey narrows it.
@@ -528,6 +566,27 @@ export class DepartureDeltaService {
         reason: finding.reason,
         active: finding.active,
       }));
+
+    return {
+      hardBlockers,
+      verdict: assessment.verdict,
+      evidenceStatus: assessment.evidenceStatus,
+    };
+  }
+
+  /**
+   * Deterministic evaluation of statutory fatal blocker gates.
+   *
+   * Single source of truth (QDR-086): delegates to StatutoryHardBlockerService so the
+   * departure simulator and the statutory gate can never disagree about what blocks a site.
+   * Only FATAL_BLOCKER findings are returned; conditional gates are reported through
+   * StatutoryHardBlockerService.evaluate() directly.
+   */
+  public static evaluateHardBlockers(
+    context?: ParcelSpatialContext | AttestedSpatialEvidence,
+    proposal?: ProposalContext
+  ): HardBlockerFinding[] {
+    return this.evaluateHardBlockerAssessment(context, proposal).hardBlockers;
   }
 }
 
