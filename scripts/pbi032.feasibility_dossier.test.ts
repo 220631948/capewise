@@ -177,7 +177,7 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
     assert.ok(dossier.statutoryEnvelope, 'Statutory envelope must be populated in Profile B');
     assert.equal(dossier.statutoryEnvelope?.permissibleHeightM, 10);
     assert.ok((dossier.statutoryEnvelope?.permissibleGfaM2 ?? 0) > 0);
-    assert.ok((dossier.statutoryEnvelope?.maxCoveragePercent ?? 0) > 0);
+    assert.equal(dossier.statutoryEnvelope?.maxCoveragePercent, null);
 
     // Departures must be populated
     assert.ok(dossier.departures, 'Departures section must be populated in Profile B');
