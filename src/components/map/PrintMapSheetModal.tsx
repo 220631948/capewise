@@ -310,7 +310,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                         'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         active
                           ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                          : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70'
+                          : 'border-border-control bg-muted text-fg-secondary hover:bg-muted/70'
                       )}
                     >
                       {size}
@@ -340,7 +340,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                         'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         active
                           ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                          : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70'
+                          : 'border-border-control bg-muted text-fg-secondary hover:bg-muted/70'
                       )}
                     >
                       {orient}

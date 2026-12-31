@@ -27,6 +27,7 @@
  *   and unit tests. Zero native CAD binaries or server-only imports.
  *
  * KEY ELEMENTS:
+ *   - CadDxfInputError: typed 4xx input/geometry/zoning validation error
  *   - exportParcelDxfEnvelope(input): DxfExportResult
  *   - DxfCoordinateMode: 'local_metric' | 'georeferenced_lo19' | 'utm_34s'
  *
@@ -45,6 +46,8 @@
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
  *   - 2026-12-31: Target AutoCAD R12 (AC1009), strict South-Oriented EPSG:2048
  *     via wgs84ToLo19, triangulated 3D caps + $EXTMAX Z, and strict zoning check.
+ *   - 2026-12-31: Enforce fail-closed DMS zoning lookup via resolveExactDmsZoningParams
+ *     and throw typed CadDxfInputError for input/geometry/zoning validation errors.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -67,6 +70,17 @@ import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards.ts';
+
+export class CadDxfInputError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = 'CAD_GEOMETRY_ERROR') {
+    super(message);
+    this.name = 'CadDxfInputError';
+    this.code = code;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
 
 export type DxfCoordinateMode =
   | 'local_metric'
@@ -142,15 +156,24 @@ function fmtCoord(value: number): string {
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
   if (!Array.isArray(rawRing) || rawRing.length < 3) {
-    throw new Error('Parcel polygon ring must contain at least 3 vertices.');
+    throw new CadDxfInputError(
+      'Parcel polygon ring must contain at least 3 vertices.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   const ring: [number, number][] = rawRing.map((pt) => {
     if (!Array.isArray(pt) || pt.length < 2) {
-      throw new Error('Each polygon vertex must be a [longitude, latitude] tuple.');
+      throw new CadDxfInputError(
+        'Each polygon vertex must be a [longitude, latitude] tuple.',
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new Error(`Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`);
+      throw new CadDxfInputError(
+        `Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     return [lng, lat];
   });
@@ -161,7 +184,10 @@ function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] 
     ring.push([first[0], first[1]]);
   }
   if (ring.length < 4) {
-    throw new Error('Closed parcel polygon ring must contain at least 4 coordinates.');
+    throw new CadDxfInputError(
+      'Closed parcel polygon ring must contain at least 4 coordinates.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   return ring;
 }
@@ -493,17 +519,24 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const polyFeature = turfPolygon([closedRing]);
   const parcelAreaM2 = Number(turfArea(polyFeature).toFixed(2));
   if (!Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-    throw new Error('Parcel polygon must have a positive geodesic area.');
+    throw new CadDxfInputError(
+      'Parcel polygon must have a positive geodesic area.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
 
   const rawZoning = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
   if (!rawZoning) {
-    throw new Error('Zoning code is required and cannot be empty.');
+    throw new CadDxfInputError(
+      'Zoning code is required and cannot be empty.',
+      'UNSUPPORTED_ZONING_CODE',
+    );
   }
   const dmsParams = resolveExactDmsZoningParams(rawZoning);
   if (!dmsParams) {
-    throw new Error(
+    throw new CadDxfInputError(
       `Unrecognized DMS 2015 zoning code "${rawZoning}". Provide a codified CoCT zoning code (e.g. SR1, GR2, GB1, MU1, GI1).`,
+      'UNSUPPORTED_ZONING_CODE',
     );
   }
   const zoningCode = dmsParams.code;
