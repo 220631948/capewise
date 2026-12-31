@@ -22,13 +22,16 @@ import {
   getActiveMcpTier,
   makeZeroInventionEnvelope,
   MCP_SERVER_VERSION,
+  queryC3ServiceVelocity,
 } from '../capewiseMcpServer.ts';
 import {
+  COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_AGSEXT_FAILOVER_BASE,
   COCT_AGSEXT_THEME_BASE,
   fetchWithCoctFailover,
   getActiveCoctThemeBase,
   resetCoctFailoverState,
+  resetResolvedHubUrlCache,
 } from '../../registry/gisEndpoints.ts';
 import { findNearestFireStation } from '../../services/infrastructure/nearestFireStationService.ts';
 
@@ -153,5 +156,112 @@ describe('Static agent discovery manifests (/llms.txt + /.well-known/*)', () => 
     assert.ok(Array.isArray(parsedCatalog.linkset) && parsedCatalog.linkset.length >= 3);
     const parsedMcp = JSON.parse(mcpJson.toString('utf8')) as { version: string };
     assert.equal(parsedMcp.version, '2.0.0');
+  });
+});
+
+describe('queryC3ServiceVelocity', () => {
+  it('uses un-wrapped Suburb equality filter with uppercase SQL-escaped suburb name', async () => {
+    resetResolvedHubUrlCache();
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
+        return new Response(
+          JSON.stringify({
+            services: [
+              {
+                name: 'Service_Requests_2023_until_20_May_2026',
+                type: 'FeatureServer',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ count: 36340 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const result = await queryC3ServiceVelocity("O'Reilly's Bay", {
+      fetchImpl: mockFetch,
+      retrievedAt: '2026-12-31T00:00:00.000Z',
+    });
+
+    assert.equal(result.value, 36340);
+    assert.equal(result.reason, null);
+    assert.equal(result.source, 'coct-c3-service-requests');
+    const queryUrl = requestedUrls.find((u) => u.includes('/0/query?'));
+    assert.ok(queryUrl, 'Expected feature layer count query URL');
+    assert.ok(!queryUrl.includes('UPPER(Suburb)'), 'Query must not wrap Suburb in UPPER()');
+    assert.ok(
+      queryUrl.includes(`where=Suburb%3D%27${encodeURIComponent("O''REILLY''S BAY")}%27`),
+      `Expected indexed Suburb equality filter, got: ${queryUrl}`,
+    );
+    resetResolvedHubUrlCache();
+  });
+
+  it('reports arcgis_error_<code> when ArcGIS returns HTTP 200 with json.error', async () => {
+    resetResolvedHubUrlCache();
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
+        return new Response(JSON.stringify({ services: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ error: { code: 400, message: 'Unable to complete operation.' } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const result = await queryC3ServiceVelocity('Woodstock', {
+      fetchImpl: mockFetch,
+      retrievedAt: '2026-12-31T00:00:00.000Z',
+    });
+
+    assert.equal(result.value, null);
+    assert.equal(result.reason, 'arcgis_error_400');
+    resetResolvedHubUrlCache();
+  });
+
+  it('classifies both TimeoutError and AbortError as timeout', async () => {
+    resetResolvedHubUrlCache();
+    const makeThrowFetch = (err: Error): typeof fetch => async (input) => {
+      const url = String(input);
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
+        return new Response(JSON.stringify({ services: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw err;
+    };
+
+    const timeoutRes = await queryC3ServiceVelocity('Woodstock', {
+      fetchImpl: makeThrowFetch(new DOMException('The operation timed out', 'TimeoutError')),
+      retrievedAt: '2026-12-31T00:00:00.000Z',
+    });
+    assert.equal(timeoutRes.value, null);
+    assert.equal(timeoutRes.reason, 'timeout');
+
+    const abortRes = await queryC3ServiceVelocity('Woodstock', {
+      fetchImpl: makeThrowFetch(new DOMException('The operation was aborted', 'AbortError')),
+      retrievedAt: '2026-12-31T00:00:00.000Z',
+    });
+    assert.equal(abortRes.value, null);
+    assert.equal(abortRes.reason, 'timeout');
+
+    const otherRes = await queryC3ServiceVelocity('Woodstock', {
+      fetchImpl: makeThrowFetch(new TypeError('fetch failed')),
+      retrievedAt: '2026-12-31T00:00:00.000Z',
+    });
+    assert.equal(otherRes.value, null);
+    assert.equal(otherRes.reason, 'upstream_error');
+    resetResolvedHubUrlCache();
   });
 });
