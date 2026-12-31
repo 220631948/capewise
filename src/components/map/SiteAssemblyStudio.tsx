@@ -1018,7 +1018,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       }
                       className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
-                    <p className="text-[10px] text-surface-500">
+                    <p className="text-[10px] text-fg-secondary">
                       {devChargesEdited
                         ? 'Manual override (MPBL Item 139)'
                         : `${COCT_DC_TARIFF_META.financialYear} MPBL Item 139 estimate (excl. VAT)`}
@@ -1367,15 +1367,15 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       <h5 className="text-[11px] font-bold text-state-warning uppercase tracking-wider">
                         Engineering Capacity — Manual Verification Required
                       </h5>
-                      <p className="text-surface-700">
+                      <p className="text-fg-primary">
                         <span className="font-semibold">Water &amp; Sewer: </span>
                         {aiReport.infrastructureImpact.waterSewerCapacity}
                       </p>
-                      <p className="text-surface-700">
+                      <p className="text-fg-primary">
                         <span className="font-semibold">Electrical Grid: </span>
                         {aiReport.infrastructureImpact.electricalGridSupply}
                       </p>
-                      <p className="text-surface-700">
+                      <p className="text-fg-primary">
                         <span className="font-semibold">Traffic &amp; Access Score: </span>
                         {aiReport.infrastructureImpact.trafficAndAccessScore !== null
                           ? `${aiReport.infrastructureImpact.trafficAndAccessScore} / 100`
