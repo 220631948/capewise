@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - Expose POST /api/infrastructure/siting-screen.
- *   - Enforce inline authentication before querying upstream ODP layers.
+ *   - Enforce rate limiting before authentication and upstream ODP queries.
  *   - Reject invalid or [0, 0] coordinates and unsupported profiles with HTTP 400.
  *   - Return structured InfrastructureSitingResult JSON with fail-closed caveats.
  *
@@ -19,7 +19,7 @@
  *   - createInfrastructureSitingRouter()
  *
  * DEPENDENCIES:
- *   - express, ../authGuard, ../../services/infrastructure/infrastructureSitingService
+ *   - express, express-rate-limit, ../authGuard, ../../services/infrastructure/infrastructureSitingService
  *
  * DATA FLOW:
  *   Input: authenticated POST with { coordinates: [lng, lat], profile, zoningCode?, parcelSg26?, erfAreaSqm? }
@@ -27,10 +27,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
+ *   - 2026-12-31: Mount rateLimitMiddleware (with express-rate-limit fallback) directly
+ *     before requireAuthMiddleware on POST /api/infrastructure/siting-screen (CodeQL CWE-770).
  * ============================================================
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
   InfrastructureSitingInputError,
@@ -113,12 +116,26 @@ export async function handleInfrastructureSitingRequest(
 }
 
 export function createInfrastructureSitingRouter(
-  requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
+  requireAuthMiddleware: RequestHandler,
+  rateLimitMiddleware?: RequestHandler,
   deps: InfrastructureSitingDependencies = {},
 ): Router {
   const router = Router();
+  const limiter =
+    rateLimitMiddleware ??
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: {
+        code: 'RATE_LIMITED',
+        error: 'Too many infrastructure siting requests. Please wait a minute and try again.',
+      },
+    });
   router.post(
     '/api/infrastructure/siting-screen',
+    limiter,
     requireAuthMiddleware,
     (req, res) => {
       void handleInfrastructureSitingRequest(req, res, deps);

@@ -10,8 +10,11 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Request, Response as ExpressResponse } from 'express';
-import { handleInfrastructureSitingRequest } from './infrastructureSitingRoutes.ts';
+import express, { type Request, type Response as ExpressResponse, type RequestHandler } from 'express';
+import {
+  createInfrastructureSitingRouter,
+  handleInfrastructureSitingRequest,
+} from './infrastructureSitingRoutes.ts';
 import { clearGridCapacityCache } from '../../services/infrastructure/gridCapacityService.ts';
 import type { InfrastructureAssetProfile } from '../../types/infrastructureSiting.ts';
 
@@ -146,6 +149,56 @@ describe('POST /api/infrastructure/siting-screen', () => {
       assert.ok(data.statutory);
       assert.ok(Array.isArray(data.buffers));
       assert.ok(data.notices);
+    }
+  });
+
+  it('mounts rateLimitMiddleware before requireAuthMiddleware on POST /api/infrastructure/siting-screen', async () => {
+    clearGridCapacityCache();
+    const callOrder: string[] = [];
+
+    const rateLimiter: RequestHandler = (_req, _res, next) => {
+      callOrder.push('rateLimit');
+      next();
+    };
+    const requireAuthMiddleware: RequestHandler = (req, _res, next) => {
+      callOrder.push('requireAuth');
+      (req as Request & { auth?: { uid: string; tenantId: string } }).auth = {
+        uid: 'user-1',
+        tenantId: 'tenant-1',
+      };
+      next();
+    };
+
+    const app = express();
+    app.use(express.json());
+    app.use(
+      createInfrastructureSitingRouter(requireAuthMiddleware, rateLimiter, {
+        fetchImpl: okMockFetch,
+        now: () => new Date('2026-12-30T10:00:00.000Z'),
+      }),
+    );
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address();
+      assert.ok(addr && typeof addr === 'object');
+      const response = await fetch(`http://127.0.0.1:${addr.port}/api/infrastructure/siting-screen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coordinates: [18.491, -33.911],
+          profile: '5g_mast',
+          zoningCode: 'GI1',
+        }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(callOrder, ['rateLimit', 'requireAuth']);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
     }
   });
 });
