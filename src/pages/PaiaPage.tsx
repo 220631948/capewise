@@ -90,7 +90,7 @@ export const PaiaPage: React.FC = () => {
             <p className="font-semibold text-state-warning">
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
-            <p className="text-xs leading-relaxed text-state-warning/90">
+            <p className="text-xs leading-relaxed text-state-warning">
               This manual is a pre-launch transparency draft published prior to formal corporate registration
               finalisation and Information Regulator officer filing. Confirmed statutory contact details
               and formal prescribed forms will be updated here upon commercial release.
