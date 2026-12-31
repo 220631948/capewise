@@ -15,6 +15,8 @@
  *   - Preserve explicit provenance & non-deeds advisory notices.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added sanitized lockedCount and lockedTeasers ({ suburb, zoningBand })
+ *     for unauthenticated preview responses without leaking gated signal metrics.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 4.
  *   - 2026-12-31: Removed hardcoded seed rows and synthetic dataset provenance;
  *     fail closed with dataStatus: 'upstream-unavailable'; fixed SARS Section 13quat spelling.
@@ -37,18 +39,59 @@ export interface AcquisitionRadarItem {
   provenance: string;
 }
 
+export interface AcquisitionRadarLockedTeaser {
+  suburb: string;
+  zoningBand: string;
+}
+
 export interface AcquisitionRadarResult {
   items: AcquisitionRadarItem[];
   totalMatched: number;
   truncatedForPublic: boolean;
+  lockedCount: number;
+  lockedTeasers: AcquisitionRadarLockedTeaser[];
   maxPerSuburb: number | null;
-  dataStatus: 'upstream-unavailable';
+  dataStatus: 'live' | 'upstream-unavailable';
   disclaimer: string;
   retrievedAt: string;
 }
 
 export const ACQUISITION_RADAR_DISCLAIMER =
   'Acquisition Radar is currently unavailable — live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are not yet active. No fallback rankings or Deeds Office title or ownership data is implied.';
+
+export function applyPublicPreviewCap(
+  scored: readonly AcquisitionRadarItem[],
+  maxPerSuburb = 3,
+): {
+  items: AcquisitionRadarItem[];
+  lockedCount: number;
+  lockedTeasers: AcquisitionRadarLockedTeaser[];
+  truncatedForPublic: boolean;
+} {
+  const countsBySuburb = new Map<string, number>();
+  const capped: AcquisitionRadarItem[] = [];
+  const lockedTeasers: AcquisitionRadarLockedTeaser[] = [];
+
+  for (const item of scored) {
+    const seen = countsBySuburb.get(item.suburb) ?? 0;
+    if (seen >= maxPerSuburb) {
+      lockedTeasers.push({
+        suburb: item.suburb,
+        zoningBand: item.zoningBand,
+      });
+      continue;
+    }
+    countsBySuburb.set(item.suburb, seen + 1);
+    capped.push(item);
+  }
+
+  return {
+    items: capped,
+    lockedCount: lockedTeasers.length,
+    lockedTeasers,
+    truncatedForPublic: lockedTeasers.length > 0,
+  };
+}
 
 export function scoreRadarItem(
   item: Omit<AcquisitionRadarItem, 'radarScore' | 'energizableStatus'>,
@@ -85,6 +128,8 @@ export function getAcquisitionRadar(options: {
     items: [],
     totalMatched: 0,
     truncatedForPublic: false,
+    lockedCount: 0,
+    lockedTeasers: [],
     maxPerSuburb: options.authenticated ? null : 3,
     dataStatus: 'upstream-unavailable',
     disclaimer: ACQUISITION_RADAR_DISCLAIMER,
