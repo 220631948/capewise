@@ -338,7 +338,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
               <span className="text-2xl font-bold text-fg-primary tracking-tight tabular-nums">
                 {item.value}
               </span>
-              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
+              <span className="text-[10px] text-fg-secondary dark:text-surface-500 block truncate">
                 {item.desc}
               </span>
             </div>
@@ -389,13 +389,13 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     Sourcing team list...
                   </td>
                 </tr>
               ) : filteredTeam.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     No matching members.
                   </td>
                 </tr>
@@ -421,7 +421,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right">
                         {isSelf ? (
-                          <span className="text-[10px] text-surface-400 dark:text-surface-500">You (Owner)</span>
+                          <span className="text-[10px] text-fg-secondary dark:text-surface-500">You (Owner)</span>
                         ) : (
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
