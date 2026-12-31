@@ -88,6 +88,34 @@ export const DEFAULT_MAX_IMPORTED_PBF_CACHE_ENTRIES = 1024;
 export const DEFAULT_MAX_PARENT_META_CACHE_ENTRIES = 512;
 export const DEFAULT_IMPORTED_LEGACY_FALLBACK_LIMIT = 5000;
 
+const FORBIDDEN_LAYER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeLogValue(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .slice(0, 128);
+}
+
+function encodeSingleLayerPbf(
+  sourceLayer: string,
+  tile: Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
+): Buffer {
+  if (!sourceLayer || FORBIDDEN_LAYER_KEYS.has(sourceLayer)) {
+    throw new Error('Invalid MVT source layer name');
+  }
+  const layersMap = Object.create(null) as Record<
+    string,
+    Parameters<typeof vtpbf.fromGeojsonVt>[0][string]
+  >;
+  Object.defineProperty(layersMap, sourceLayer, {
+    value: tile,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+  return Buffer.from(vtpbf.fromGeojsonVt(layersMap));
+}
+
 export type TileCoordValidationResult =
   | { valid: true; z: number; x: number; y: number }
   | { valid: false; error: string };
@@ -612,10 +640,10 @@ export function createImportedLayerTileService(
             return fallback.featuresByBucket.get(bucketKey) ?? [];
           }
         } catch (probeErr: unknown) {
-          logger.warn(
-            `[IMPORTED_TILES] Unbackfilled probe failed for ${layerId}:`,
-            probeErr instanceof Error ? probeErr.message : probeErr,
-          );
+          logger.warn('[IMPORTED_TILES] Unbackfilled probe failed', {
+            layerId: sanitizeLogValue(layerId),
+            error: sanitizeLogValue(probeErr instanceof Error ? probeErr.message : probeErr),
+          });
         }
         return [];
       }
@@ -628,10 +656,10 @@ export function createImportedLayerTileService(
       return results;
     } catch (err: unknown) {
       if (isIndexNotReadyError(err)) {
-        logger.warn(
-          `[IMPORTED_TILES] Composite index not ready for ${layerId}, using bounded fallback:`,
-          err instanceof Error ? err.message : err,
-        );
+        logger.warn('[IMPORTED_TILES] Composite index not ready, using bounded fallback', {
+          layerId: sanitizeLogValue(layerId),
+          error: sanitizeLogValue(err instanceof Error ? err.message : err),
+        });
         try {
           const fallback = await loadLegacyFallbackForLayer(
             db,
@@ -642,18 +670,21 @@ export function createImportedLayerTileService(
           );
           return fallback.featuresByBucket.get(bucketKey) ?? [];
         } catch (fallbackErr: unknown) {
-          logger.warn(
-            `[IMPORTED_TILES] Fallback query failed for ${layerId}:`,
-            fallbackErr instanceof Error ? fallbackErr.message : fallbackErr,
-          );
+          logger.warn('[IMPORTED_TILES] Fallback query failed', {
+            layerId: sanitizeLogValue(layerId),
+            error: sanitizeLogValue(
+              fallbackErr instanceof Error ? fallbackErr.message : fallbackErr,
+            ),
+          });
           return [];
         }
       }
 
-      logger.warn(
-        `[IMPORTED_TILES] Failed to query features bucket ${bucketKey} for ${layerId}:`,
-        err instanceof Error ? err.message : err,
-      );
+      logger.warn('[IMPORTED_TILES] Failed to query features bucket', {
+        bucketKey: sanitizeLogValue(bucketKey),
+        layerId: sanitizeLogValue(layerId),
+        error: sanitizeLogValue(err instanceof Error ? err.message : err),
+      });
       return [];
     }
   }
@@ -817,6 +848,9 @@ export function createImportedLayerTileService(
 
     const { z, x, y } = coords;
     const { db, layerId, callerTenant, isSuper } = req;
+    if (!layerId || FORBIDDEN_LAYER_KEYS.has(layerId)) {
+      return { status: 'empty' };
+    }
     const tenantScope = buildTileCacheScope(isSuper, callerTenant);
 
     // 2. Check canonical vector-layer registry for built-in reference layers.
@@ -851,10 +885,9 @@ export function createImportedLayerTileService(
         return { status: 'empty' };
       }
 
-      const pbf = Buffer.from(
-        vtpbf.fromGeojsonVt({
-          [canonical.sourceLayer]: tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
-        }),
+      const pbf = encodeSingleLayerPbf(
+        canonical.sourceLayer,
+        tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
       );
       pbfCache.set(pbfKey, pbf);
       return { status: 'ok', pbf, sourceLayer: canonical.sourceLayer };
@@ -927,10 +960,9 @@ export function createImportedLayerTileService(
       return { status: 'empty' };
     }
 
-    const pbf = Buffer.from(
-      vtpbf.fromGeojsonVt({
-        [sourceLayer]: tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
-      }),
+    const pbf = encodeSingleLayerPbf(
+      sourceLayer,
+      tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
     );
     pbfCache.set(pbfKey, pbf);
     return { status: 'ok', pbf, sourceLayer };

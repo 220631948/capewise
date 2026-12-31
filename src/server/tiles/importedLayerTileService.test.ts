@@ -630,6 +630,27 @@ describe('ImportedLayerTileService', () => {
     assert.ok(contoursRes.pbf.toString('latin1').includes('contours'));
   });
 
+  it('rejects prototype-polluting layerIds with zero Firestore reads', async () => {
+    const mock = createMockImportedFirestore({});
+    const service = createImportedLayerTileService();
+
+    for (const forbiddenId of ['__proto__', 'constructor', 'prototype']) {
+      const res = await service.getTilePbf({
+        db: mock.db,
+        layerId: forbiddenId,
+        z: 13,
+        x: 4515,
+        y: 4923,
+        callerTenant: 'tenant-1',
+        isSuper: false,
+      });
+      assert.equal(res.status, 'empty');
+    }
+
+    assert.equal(mock.parentReads.length, 0);
+    assert.equal(mock.queryLog.length, 0);
+  });
+
   it('HTTP integration: returns 400 invalid coords, 403 tenant mismatch, 200 PBF, and 204 empty', async () => {
     const cbdTile = lonLatToTileXY(18.4241, -33.9249, 13);
     const mock = createMockImportedFirestore({

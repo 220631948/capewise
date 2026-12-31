@@ -1355,7 +1355,6 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     minZoom: CANONICAL_CONTOURS_VECTOR?.minzoom ?? 10,
     maxZoom: CANONICAL_CONTOURS_VECTOR?.maxzoom ?? 20,
-    tileUrl: resolveApiUrl(CANONICAL_CONTOURS_VECTOR?.tileUrlTemplate ?? '/api/tiles/contours/{z}/{x}/{y}.pbf'),
     style: { color: '#57534e', lineWidth: 1 },
     attribution: 'Chief Directorate: Surveys and Mapping',
     legend: { type: 'color', items: [{ label: 'Contour', color: '#57534e' }] },
