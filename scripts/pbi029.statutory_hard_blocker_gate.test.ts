@@ -186,7 +186,7 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(unknownAssessment.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active, false);
     assert.ok(unknownAssessment.statutoryNotices.some((n) => n.includes('NHRA §34')));
 
-    // When age is verified >= 60: active is true, deduction 10
+    // When age is verified >= 60 under SERVER_VERIFIED_SPATIAL: active is true, deduction 10
     const knownOldContext: SpatialBlockerContext = {
       ...unknownAgeContext,
       structureAgeYears: 75,
@@ -196,6 +196,15 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(finding?.active, true);
     assert.strictEqual(finding?.scoreDeduction, 10);
     assert.strictEqual(knownAssessment.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+
+    // Under USER_SUPPLIED_UNVERIFIED, clean hazard booleans must fail closed to INSUFFICIENT_EVIDENCE
+    const unverifiedClean = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      isHeritageProtected: false,
+      isFloodLineHazard: false,
+      isCoastalHazardZone: false,
+      evidenceProvenance: 'USER_SUPPLIED_UNVERIFIED',
+    });
+    assert.strictEqual(unverifiedClean.verdict, 'INSUFFICIENT_EVIDENCE');
   });
 
   await t.test('10. Defensive Clamping of Numeric Inputs', () => {

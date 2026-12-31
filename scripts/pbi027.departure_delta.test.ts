@@ -154,7 +154,7 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   assert.equal(verifierCalls, 3, 'Only bearer requests invoke verification, once each');
 });
 
-test('DepartureDeltaService - computes compliant envelope with 0 departures', () => {
+test('DepartureDeltaService - computes compliant envelope with 0 departures (verified vs unverified fail-closed)', () => {
   const service = new DepartureDeltaService();
   const proposal: ProposedBuildingEnvelope = {
     proposedHeightM: 8.5, // limit is 10.0m in SR1
@@ -166,13 +166,13 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
     expectedUnits: 1,
   };
 
+  // Verified clean parcel receives LOW risk, score 100, and administrative clearance
   const verifiedCleanContext: ParcelSpatialContext = {
     isHeritage: false,
     isCoastalHazardZone: false,
     isFloodLineHazard: false,
     evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
   };
-
   const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal, verifiedCleanContext);
 
   assert.strictEqual(result.sg26, VALID_SG26);
@@ -182,17 +182,19 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
   assert.strictEqual(result.hardBlockers.filter((b) => b.active).length, 0);
   assert.strictEqual(result.feasibilityScore, 100);
   assert.strictEqual(result.riskCategory, 'LOW');
-  assert.strictEqual(result.blockerVerdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
   assert.strictEqual(result.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
+  assert.strictEqual(result.blockerVerdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
   assert.ok(result.approvalPathway.includes('Conforms'));
 
-  // Unscreened / unverified parcel must fail closed and never emit LOW risk or score 100
+  // Unverified parcel fails closed: never LOW, never feasibilityScore 100, no administrative clearance
   const unverifiedResult = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
-  assert.strictEqual(unverifiedResult.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
+  assert.strictEqual(unverifiedResult.departuresRequiredCount, 0);
   assert.strictEqual(unverifiedResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
-  assert.strictEqual(unverifiedResult.riskCategory, 'INSUFFICIENT_EVIDENCE');
-  assert.ok(unverifiedResult.feasibilityScore < 100);
-  assert.ok(!unverifiedResult.approvalPathway.includes('Administrative Clearance'));
+  assert.strictEqual(unverifiedResult.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
+  assert.strictEqual(unverifiedResult.riskCategory, 'UNVERIFIED');
+  assert.notStrictEqual(unverifiedResult.feasibilityScore, 100);
+  assert.ok(unverifiedResult.feasibilityScore <= 50);
+  assert.ok(unverifiedResult.approvalPathway.includes('No Administrative Clearance'));
 
   // Verify all deltas are flagged departureRequired = false
   for (const delta of result.deltas) {

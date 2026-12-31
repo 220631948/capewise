@@ -196,12 +196,12 @@ export interface ScreenParcelOptions {
   forceRefresh?: boolean;
 }
 
+export type HeritageSubScreenerVerdict = NonNullable<
+  NonNullable<SubScreenerAdapters['heritageScreener']>['verdict']
+>;
+
 export type HeritageSubScreenerResult = Omit<HeritageStatusResult, 'verdict'> & {
-  verdict:
-    | HeritageStatusResult['verdict']
-    | 'TRIGGERED'
-    | 'BUFFER_PROXIMITY'
-    | 'OUTSIDE_MAPPED_HPOZ';
+  verdict: HeritageSubScreenerVerdict;
 };
 
 export type HeritageSubScreenerFn = (
@@ -754,16 +754,30 @@ export class PermitWiseScreeningOrchestrator {
 
     const parcelFlags = parcel?.spatialFlags ?? {};
 
-    // Start with parcel flags (preferred when defined), falling back to user-supplied
-    // inputs without changing provenance.
-    let isHeritageGrade1Or2 = parcelFlags.isHeritageGrade1Or2 ?? userCtx.isHeritageGrade1Or2;
-    let isHeritageProtected = parcelFlags.isHeritageProtected ?? userCtx.isHeritageProtected;
-    let heritageGrade = parcelFlags.heritageGrade ?? userCtx.heritageGrade;
+    // Under SERVER_VERIFIED_SPATIAL, only server-verified parcel flags (or live
+    // sub-screener results below) may attest core hazard booleans so untrusted
+    // callers cannot self-attest clean layers. Under non-verified provenance,
+    // caller-supplied flags are retained strictly for provisional scenario caps.
+    let isHeritageGrade1Or2 = isServerVerified
+      ? parcelFlags.isHeritageGrade1Or2
+      : (parcelFlags.isHeritageGrade1Or2 ?? userCtx.isHeritageGrade1Or2);
+    let isHeritageProtected = isServerVerified
+      ? parcelFlags.isHeritageProtected
+      : (parcelFlags.isHeritageProtected ?? userCtx.isHeritageProtected);
+    let heritageGrade = isServerVerified
+      ? parcelFlags.heritageGrade
+      : (parcelFlags.heritageGrade ?? userCtx.heritageGrade);
     let isStructureAge60Plus = parcelFlags.isStructureAge60Plus ?? userCtx.isStructureAge60Plus;
     let structureAgeYears = parcelFlags.structureAgeYears ?? userCtx.structureAgeYears;
-    let isCoastalHazardZone = parcelFlags.isCoastalHazardZone ?? userCtx.isCoastalHazardZone;
-    let isCoastalSetbackZone = parcelFlags.isCoastalSetbackZone ?? userCtx.isCoastalSetbackZone;
-    let isFloodLineHazard = parcelFlags.isFloodLineHazard ?? userCtx.isFloodLineHazard;
+    let isCoastalHazardZone = isServerVerified
+      ? parcelFlags.isCoastalHazardZone
+      : (parcelFlags.isCoastalHazardZone ?? userCtx.isCoastalHazardZone);
+    let isCoastalSetbackZone = isServerVerified
+      ? parcelFlags.isCoastalSetbackZone
+      : (parcelFlags.isCoastalSetbackZone ?? userCtx.isCoastalSetbackZone);
+    let isFloodLineHazard = isServerVerified
+      ? parcelFlags.isFloodLineHazard
+      : (parcelFlags.isFloodLineHazard ?? userCtx.isFloodLineHazard);
     const hasRoadReservation = parcelFlags.hasRoadReservation ?? userCtx.hasRoadReservation;
     const hasCriticalInfrastructureMoratorium =
       parcelFlags.hasCriticalInfrastructureMoratorium ??

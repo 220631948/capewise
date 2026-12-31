@@ -375,10 +375,10 @@ describe('SpatialEvidenceLedger & PersistedParcelEvidenceAdapter', () => {
     assert.equal(departureRes.statusCode, 200);
     const depData = (departureRes.body as { data: Record<string, unknown> }).data;
     assert.equal(depData.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
-    assert.equal(depData.riskCategory, 'INSUFFICIENT_EVIDENCE');
+    assert.equal(depData.riskCategory, 'UNVERIFIED');
     assert.notEqual(depData.riskCategory, 'LOW');
     assert.ok(Number(depData.feasibilityScore) < 100);
-    assert.ok(!String(depData.approvalPathway).includes('Administrative Clearance'));
+    assert.ok(String(depData.approvalPathway).includes('No Administrative Clearance'));
     assert.ok(queuedRefreshes.includes(REAL_COCT_SG26), 'Expired refresh failure must queue background hydration');
   });
 

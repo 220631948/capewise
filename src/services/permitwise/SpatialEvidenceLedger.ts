@@ -704,3 +704,9 @@ export function createPersistedParcelEvidenceAdapter(
 ): PersistedParcelEvidenceAdapter {
   return new PersistedParcelEvidenceAdapter(options);
 }
+
+export {
+  LiveCoctParcelEvidenceAdapter,
+  createLiveCoctParcelEvidenceAdapter,
+  type LiveCoctParcelEvidenceAdapterOptions,
+} from './LiveCoctParcelEvidenceAdapter';
