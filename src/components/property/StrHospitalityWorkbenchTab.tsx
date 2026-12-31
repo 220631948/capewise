@@ -498,11 +498,11 @@ export const StrHospitalityWorkbenchTab: React.FC<StrHospitalityWorkbenchTabProp
                 </p>
               </div>
 
-              <div className="rounded-lg border border-primary-200 bg-primary-50 p-4">
-                <p className="text-xs font-semibold text-primary-700 uppercase tracking-wider">
+              <div className="rounded-lg border border-primary-tint bg-primary-tint p-4">
+                <p className="text-xs font-semibold text-fg-primary-tint uppercase tracking-wider">
                   Annual Reclassification Delta
                 </p>
-                <p className="mt-1 text-xl font-extrabold font-mono text-primary-700">
+                <p className="mt-1 text-xl font-extrabold font-mono text-fg-primary-tint">
                   +{formatZar(ratesDelta.fy2026_27.annualDeltaZar, WHOLE_ZAR_OPTIONS)}/yr
                 </p>
                 <p className="text-xs font-mono text-surface-700">
