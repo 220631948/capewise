@@ -186,13 +186,13 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
         {/* Metric 1: Stormwater Basin */}
         <div className="sm:col-span-2 bg-muted/70 p-2.5 rounded-lg border border-border-default/60">
-          <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
+          <span className="text-[11px] uppercase font-bold text-fg-secondary block mb-0.5 tracking-wider">
             Stormwater Basin
           </span>
           <span className="text-xs font-bold text-fg-primary block truncate" title={risk.catchmentName}>
             {risk.catchmentName}
           </span>
-          <span className="text-[10px] text-surface-400 block mt-0.5">
+          <span className="text-[10px] text-fg-secondary block mt-0.5">
             {risk.isProvincialScreening
               ? 'Outside Cape Flats aquifer model — CMA screening required'
               : risk.isLowLyingCatchment
@@ -204,7 +204,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         {/* Metric 2: Seasonal Water Table */}
         <div className="bg-muted/70 p-2.5 rounded-lg border border-border-default/60">
           <div className="flex items-center justify-between mb-0.5">
-            <span className="text-[11px] uppercase font-bold text-surface-400 tracking-wider">
+            <span className="text-[11px] uppercase font-bold text-fg-secondary tracking-wider">
               Water Table
             </span>
             {risk.waterTableDepthEstimate === '< 1.5m (Shallow)' && (
@@ -219,7 +219,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           )}>
             {risk.waterTableDepthEstimate}
           </span>
-          <span className="text-[10px] text-surface-400 block mt-0.5">
+          <span className="text-[10px] text-fg-secondary block mt-0.5">
             {risk.waterTableDepthM != null
               ? `~${risk.waterTableDepthM}m below ground level`
               : 'Site hydrogeological verification required'}
@@ -228,7 +228,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
         {/* Metric 3: Floodline Exposure */}
         <div className="bg-muted/70 p-2.5 rounded-lg border border-border-default/60">
-          <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
+          <span className="text-[11px] uppercase font-bold text-fg-secondary block mb-0.5 tracking-wider">
             Floodline Status
           </span>
           <span className={cn(
@@ -245,7 +245,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
                 ? 'Screening Required'
                 : 'Outside Floodline'}
           </span>
-          <span className="text-[10px] text-surface-400 block mt-0.5">
+          <span className="text-[10px] text-fg-secondary block mt-0.5">
             {risk.isFloodHazardArea
               ? 'Statutory attenuation active'
               : risk.isProvincialScreening
@@ -301,7 +301,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       </div>
 
       {/* Statutory By-Law Citation Footer */}
-      <div className="pt-2 border-t border-border-default/60 flex items-center gap-1.5 text-[10px] text-surface-400 dark:text-surface-500">
+      <div className="pt-2 border-t border-border-default/60 flex items-center gap-1.5 text-[10px] text-fg-secondary dark:text-surface-500">
         <FileText className="w-3.5 h-3.5 shrink-0" />
         <span>
           Statutory Authority: City of Cape Town Stormwater Management By-Law (2005) & Management of Urban Stormwater Impacts Policy.

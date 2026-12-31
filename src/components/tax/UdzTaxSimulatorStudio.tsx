@@ -564,7 +564,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             2. {acquisitionMode === 'direct_cost' ? 'Qualifying Capex (ZAR)' : 'Purchase Price (ZAR)'}
           </label>
           <div className="relative">
-            <span className="absolute left-3 top-2.5 text-sm font-bold text-surface-400">R</span>
+            <span className="absolute left-3 top-2.5 text-sm font-bold text-fg-secondary">R</span>
             <input
               id="udz-capex-input"
               type="text"
@@ -936,7 +936,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                       type="button"
                       onClick={() => handleRemovePinnedScenario(pin.id)}
                       aria-label={`Remove ${pin.label}`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-surface-400 hover:bg-muted hover:text-state-error transition-colors cursor-pointer"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-state-error transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
