@@ -180,7 +180,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close Site Dimension Calculator"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-primary rounded-xl hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary rounded-xl hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           title="Close Measurement Tool"
         >
           <X className="w-4 h-4" />

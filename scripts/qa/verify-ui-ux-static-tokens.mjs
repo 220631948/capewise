@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added fail-closed AST check rejecting text-surface-400 and
+ *     dark:text-surface-400 on text-bearing elements and interactive controls in
+ *     authenticated non-editorial files (use text-fg-secondary), and ratcheted
+ *     DEFAULT_MAX_LEGACY_SURFACE_REFS down after migrating workspace call sites.
  *   - 2026-12-28: Added CSS shadow contract assertion verifying @theme --shadow-2xs..2xl
  *     and --shadow-elevation-1/2/3 resolve through :root and .dark custom properties
  *     and flagging raw hardcoded box-shadow: declarations in src/index.css.
@@ -91,7 +95,7 @@ function getArgValue(flag) {
 const STRICT = process.argv.includes('--strict');
 const SRC_DIR = path.resolve(getArgValue('--src-dir') || 'src');
 const CSS_PATH = path.resolve(getArgValue('--css-path') || 'src/index.css');
-const DEFAULT_MAX_LEGACY_SURFACE_REFS = 7587;
+const DEFAULT_MAX_LEGACY_SURFACE_REFS = 7044;
 const maxLegacyArg = getArgValue('--max-legacy-surface-refs');
 const MAX_LEGACY_SURFACE_REFS =
   maxLegacyArg !== null && Number.isFinite(Number(maxLegacyArg))
@@ -524,6 +528,7 @@ const findings = {
   samePolaritySurfacePairing: [],
   invertedDarkSurfaceLightText: [],
   textWhiteOnLightSurface: [],
+  lowContrastSurface400Text: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -618,6 +623,10 @@ const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const LOW_CONTRAST_SURFACE_400_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:dark:)?text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
+const DARK_TEXT_SURFACE_400_RE =
+  /(?<![a-zA-Z0-9_:-])dark:text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
 
@@ -737,6 +746,18 @@ function getUnconditionalBgSurfacePolarity(initializer) {
   if (darkBg) return { polarity: 'dark', token: darkBg };
   if (ANY_BG_CLASS_RE.test(staticText)) return { polarity: 'other', token: null };
   return null;
+}
+
+function isAriaHiddenTrue(openingNode, sourceFile) {
+  return openingNode.attributes.properties.some((attr) => {
+    if (!ts.isJsxAttribute(attr) || attr.name.getText(sourceFile) !== 'aria-hidden') return false;
+    if (!attr.initializer) return true;
+    if (ts.isStringLiteral(attr.initializer)) return attr.initializer.text === 'true';
+    if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+      return attr.initializer.expression.kind === ts.SyntaxKind.TrueKeyword;
+    }
+    return false;
+  });
 }
 
 function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
@@ -881,6 +902,23 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const ownBg = getUnconditionalBgSurfacePolarity(classAttr.initializer);
     const hasAnyOwnBg = segments.some((seg) => ANY_BG_CLASS_RE.test(seg));
     const tagName = openingNode.tagName.getText(sourceFile);
+    const isAriaHidden = isAriaHiddenTrue(openingNode, sourceFile);
+    if (isAuthenticatedAppFile && !isAriaHidden) {
+      const isTextOrInteractiveControl = ts.isJsxSelfClosingElement(openingNode)
+        ? ['input', 'textarea', 'select', 'Input', 'Textarea', 'Select', 'IconButton'].includes(tagName)
+        : hasTextChildren || ['button', 'Button'].includes(tagName);
+      if (isTextOrInteractiveControl) {
+        for (const seg of segments) {
+          const match = seg.match(LOW_CONTRAST_SURFACE_400_TEXT_RE)?.[0];
+          if (match) {
+            findings.lowContrastSurface400Text.push(
+              `${rel}:${line} (<${tagName}> uses ${match}; use text-fg-secondary)`
+            );
+            break;
+          }
+        }
+      }
+    }
     const isDecorativeSelfClosing =
       ts.isJsxSelfClosingElement(openingNode) && !['input', 'textarea', 'Input', 'Textarea'].includes(tagName);
     if (!flaggedOnElement && !hasAnyOwnBg && !isDecorativeSelfClosing && inheritedBg && inheritedBg.polarity !== 'other') {
@@ -915,7 +953,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     };
   };
 
-  const visit = (node, inheritedBg = null) => {
+  const visit = (node, inheritedBg = null, inClassNameAttr = false) => {
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       checkRawFormControlContrast(node.openingElement);
@@ -929,18 +967,40 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
           findings.iconA11y.push(`${rel}:${line}`);
         }
       }
+      for (const attr of node.openingElement.attributes.properties) {
+        const isClassAttr = ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className';
+        visit(attr, inheritedBg, isClassAttr);
+      }
       for (const child of node.children) {
-        visit(child, nextBg);
+        visit(child, nextBg, false);
       }
       return;
     } else if (ts.isJsxSelfClosingElement(node)) {
       checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
+      for (const attr of node.attributes.properties) {
+        const isClassAttr = ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className';
+        visit(attr, inheritedBg, isClassAttr);
+      }
       return;
+    } else if (
+      isAuthenticatedAppFile &&
+      !inClassNameAttr &&
+      (ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node))
+    ) {
+      const darkMatch = node.text.match(DARK_TEXT_SURFACE_400_RE)?.[0];
+      if (darkMatch) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        findings.lowContrastSurface400Text.push(`${rel}:${line} (uses ${darkMatch}; use text-fg-secondary)`);
+      }
     }
-    ts.forEachChild(node, (child) => visit(child, inheritedBg));
+    ts.forEachChild(node, (child) => visit(child, inheritedBg, inClassNameAttr));
   };
-  visit(sourceFile, null);
+  visit(sourceFile, null, false);
 }
 
 let legacySurfaceRefCount = 0;
@@ -1067,6 +1127,7 @@ gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-prima
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
+gatesFailed += report('Low-contrast text-surface-400 on authenticated workspace text or control (use text-fg-secondary)', findings.lowContrastSurface400Text, { fail: true, show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
