@@ -44,6 +44,9 @@
  *     diagnostics pushed to mapFilterStore.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added defensive validation on filters.locations in
+ *     compileMapFilterExpression via filterKnownWesternCapeLocations so
+ *     malformed deep links or legacy location strings never wipe out parcels.
  *   - 2026-12-24: Generalized from municipality-only filtering to full
  *     multi-criterion MapLibre filter engine supporting municipalities,
  *     zoning categories, parcel types, site area bounds, and optional
@@ -61,6 +64,7 @@
 import React, { useEffect } from 'react';
 import { useMap, type MapRef } from 'react-map-gl/maplibre';
 import {
+  filterKnownWesternCapeLocations,
   mapFilterStore,
   useMapFilterStore,
   WESTERN_CAPE_MUNICIPALITY_BOUNDS,
@@ -215,26 +219,32 @@ export function compileMapFilterExpression(
   const skip = options?.skipCriteria ?? new Set<FilterCriterionKey>();
   const clauses: unknown[] = [];
 
-  // 1. Municipalities / locations
+  // 1. Municipalities / locations (guarded against unrecognized free text)
   if (filters.locations.length > 0 && !skip.has('municipality')) {
-    const muniExpr = buildCoalesceStringExpr(MUNICIPALITY_PROPERTY_KEYS);
-    const locationClauses = filters.locations.map((loc) => {
-      const lower = loc.trim().toLowerCase();
-      if (lower === 'city of cape town' || lower === 'cape town') {
+    const validLocations = filterKnownWesternCapeLocations(
+      filters.locations,
+      'useMunicipalityFilter',
+    );
+    if (validLocations.length > 0) {
+      const muniExpr = buildCoalesceStringExpr(MUNICIPALITY_PROPERTY_KEYS);
+      const locationClauses = validLocations.map((loc) => {
+        const lower = loc.trim().toLowerCase();
+        if (lower === 'city of cape town' || lower === 'cape town') {
+          return [
+            'any',
+            ['==', muniExpr, 'city of cape town'],
+            ['==', muniExpr, 'cape town'],
+            ['>=', ['index-of', 'cape town', muniExpr], 0],
+          ];
+        }
         return [
           'any',
-          ['==', muniExpr, 'city of cape town'],
-          ['==', muniExpr, 'cape town'],
-          ['>=', ['index-of', 'cape town', muniExpr], 0],
+          ['==', muniExpr, lower],
+          ['>=', ['index-of', lower, muniExpr], 0],
         ];
-      }
-      return [
-        'any',
-        ['==', muniExpr, lower],
-        ['>=', ['index-of', lower, muniExpr], 0],
-      ];
-    });
-    clauses.push(locationClauses.length === 1 ? locationClauses[0] : ['any', ...locationClauses]);
+      });
+      clauses.push(locationClauses.length === 1 ? locationClauses[0] : ['any', ...locationClauses]);
+    }
   }
 
   // 2. Zoning categories (and raw DMS zoning codes)
