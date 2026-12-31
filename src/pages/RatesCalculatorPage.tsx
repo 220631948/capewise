@@ -247,6 +247,43 @@ export const RatesCalculatorPage: React.FC = () => {
         </section>
 
         <aside
+          aria-label="Seller Section 118 clearance and compliance screener"
+          className="rounded-xl border border-primary-500/30 bg-elevated p-5 flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="text-sm font-bold text-fg-primary">
+              Preparing to sell a Cape Town property?
+            </h2>
+            <p className="text-xs text-fg-secondary">
+              Estimate your indicative Section 118 advance rates clearance buffer (2 to 5 months)
+              and check which of the five transfer Compliance Certificates apply before listing.
+            </p>
+          </div>
+          <Link
+            to={(() => {
+              const params = new URLSearchParams();
+              if (initialValuationZar !== undefined) {
+                params.set('val', String(Math.round(initialValuationZar)));
+              }
+              if (initialCategory) {
+                params.set('cat', initialCategory);
+              }
+              if (activeErf) {
+                params.set('erf', activeErf);
+              }
+              if (activeSuburb) {
+                params.set('suburb', activeSuburb);
+              }
+              const query = params.toString();
+              return query ? `/sell-ready?${query}` : '/sell-ready';
+            })()}
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-4 py-2.5 text-xs font-bold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Open Sell-Ready Screener
+          </Link>
+        </aside>
+
+        <aside
           aria-label="Short-term rental compliance screener"
           className="rounded-xl border border-primary-500/30 bg-surface-900 p-5 flex flex-wrap items-center justify-between gap-4"
         >

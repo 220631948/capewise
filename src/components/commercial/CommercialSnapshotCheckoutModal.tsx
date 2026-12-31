@@ -105,6 +105,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
   portalContainer?: HTMLElement | null;
+  /** Optional workflow metadata forwarded to the checkout session endpoint. */
+  metadata?: Record<string, unknown>;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -167,6 +169,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
   portalContainer,
+  metadata,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -265,6 +268,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(metadata ? { metadata } : {}),
           }),
         });
 
@@ -307,7 +311,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail, metadata]
   );
 
   // Step 1: Lookup erf to disambiguate before checkout
