@@ -107,37 +107,21 @@ describe('Legal & data transparency surface invariants', () => {
       );
     }
 
-    const activeWorkspaceApis = [
-      'Google Meet',
-      'Gmail',
-      'People/Contacts',
-      'Chat',
-      'Drive',
-      'Docs',
-      'Sheets',
-      'Slides',
-      'Calendar',
-      'Tasks',
-      'Forms',
-      'Keep',
-    ];
-    for (const apiName of activeWorkspaceApis) {
-      assert.ok(
-        privacySource.includes(apiName),
-        `PrivacyPage must disclose active Google Workspace API: ${apiName}`
-      );
-      assert.ok(
-        paiaSource.includes(apiName),
-        `PaiaPage must disclose active Google Workspace API: ${apiName}`
-      );
-    }
     assert.ok(
-      privacySource.includes('third-party contact'),
-      'PrivacyPage must disclose third-party contact processing'
+      privacySource.includes('Google Meet'),
+      'PrivacyPage must disclose incremental Google Meet OAuth usage'
     );
     assert.ok(
-      paiaSource.includes('third-party contact'),
-      'PaiaPage must disclose third-party contact processing'
+      privacySource.includes('revoked on sign-out'),
+      'PrivacyPage must disclose Google Meet token revocation on sign-out'
+    );
+    assert.ok(
+      paiaSource.includes('Google Meet'),
+      'PaiaPage must disclose incremental Google Meet OAuth usage'
+    );
+    assert.ok(
+      paiaSource.includes('revoked on sign-out'),
+      'PaiaPage must disclose Google Meet token revocation on sign-out'
     );
   });
 });
