@@ -92,7 +92,7 @@ test('LayerPanel toggles all use the shared Switch primitive (44x24px)', () => {
   }
 });
 
-test('PropertyWorkspacePanel color swatches enforce 24x24px hit areas and meet_attach uses shared Checkbox', () => {
+test('PropertyWorkspacePanel color swatches enforce 24x24px hit areas and pin-note-chk uses shared Checkbox', () => {
   const src = readSource('src/components/workspace/PropertyWorkspacePanel.tsx');
 
   const colorIdx = src.indexOf('Card Color:');
@@ -100,10 +100,10 @@ test('PropertyWorkspacePanel color swatches enforce 24x24px hit areas and meet_a
   const colorSnippet = src.slice(colorIdx, colorIdx + 1400);
   assert.match(colorSnippet, /h-6 w-6 min-h-6 min-w-6/, 'Expected 24x24px hit area on swatch buttons');
 
-  const meetIdx = src.indexOf('id="meet_attach"');
-  assert.ok(meetIdx !== -1, 'Expected meet_attach checkbox');
-  const meetSnippet = src.slice(Math.max(0, meetIdx - 120), meetIdx + 260);
-  assert.match(meetSnippet, /<Checkbox\b[\s\S]*?id="meet_attach"/, 'Expected shared <Checkbox> for meet_attach');
+  const pinIdx = src.indexOf('id="pin-note-chk"');
+  assert.ok(pinIdx !== -1, 'Expected pin-note-chk checkbox');
+  const pinSnippet = src.slice(Math.max(0, pinIdx - 120), pinIdx + 260);
+  assert.match(pinSnippet, /<Checkbox\b[\s\S]*?id="pin-note-chk"/, 'Expected shared <Checkbox> for pin-note-chk');
 });
 
 test('Repo-wide static check: all production src/**/*.tsx files pass no-undersized-custom-controls', () => {

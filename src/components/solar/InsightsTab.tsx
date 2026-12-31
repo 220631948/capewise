@@ -660,7 +660,7 @@ export const InsightsTab: React.FC = () => {
                         {coctPlan?.tariffName || 'CoCT Residential Tariff'} · {coctPlan?.effectiveFiscalYear || 'Current'}
                       </CardDescription>
                     </div>
-                    <Badge variant="outline" className="text-xs border-primary-500 text-primary-600 bg-primary-50/50">
+                    <Badge variant="outline" className="text-xs border-primary-tint text-fg-primary-tint bg-primary-tint">
                       Causal Primary
                     </Badge>
                   </CardHeader>

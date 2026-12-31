@@ -220,7 +220,7 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
             <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Pending Integrations</span>
-               <div className="text-3xl font-bold text-surface-400 flex items-center gap-2">
+               <div className="text-3xl font-bold text-fg-secondary flex items-center gap-2">
                  {pendingSources} <Clock className="h-6 w-6" />
                </div>
             </div>
@@ -280,7 +280,7 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <span className="text-[10px] bg-primary-tint-strong text-fg-primary-tint px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
@@ -326,7 +326,7 @@ export const DataStatusDashboard: React.FC = () => {
                       </div>
                       <span className="text-[10px] font-bold text-state-success">IDLE</span>
                    </div>
-                   <p className="text-[10px] text-surface-400 italic">No pending files in organization bucket.</p>
+                   <p className="text-[10px] text-fg-secondary italic">No pending files in organization bucket.</p>
                 </div>
              </div>
           </div>

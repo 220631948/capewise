@@ -52,6 +52,8 @@
  *     session_status event variant to AgentStreamEvent for replay/cancel parity.
  *   - 2026-12-29: Added municipal_rates_estimate to AgentIntent for CoCT
  *     municipal property rates calculations.
+ *   - 2026-12-30: Added valuation_estimate, site_assembly, and parcel_comparison
+ *     underwriting intents and exported AGENT_INTENTS as the canonical list.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -79,22 +81,28 @@ export type AgentRole =
   | 'analyst'
   | 'evidence-guardian';
 
-export type AgentIntent =
-  | 'parcels_in_buffer'
-  | 'zoning_at_point'
-  | 'valuation_lookup'
-  | 'municipal_rates_estimate'
-  | 'tax_udz_inquiry'
-  | 'development_precedent'
-  | 'heritage_status'
-  | 'flood_risk_check'
-  | 'comparable_sales'
-  | 'development_pipeline'
-  | 'grid_capacity'
-  | 'spectral_vegetation'
-  | 'parcel_due_diligence'
-  | 'bylaw_rag_inquiry'
-  | 'unknown';
+export const AGENT_INTENTS = [
+  'parcels_in_buffer',
+  'zoning_at_point',
+  'valuation_lookup',
+  'municipal_rates_estimate',
+  'tax_udz_inquiry',
+  'development_precedent',
+  'heritage_status',
+  'flood_risk_check',
+  'comparable_sales',
+  'development_pipeline',
+  'grid_capacity',
+  'spectral_vegetation',
+  'parcel_due_diligence',
+  'bylaw_rag_inquiry',
+  'valuation_estimate',
+  'site_assembly',
+  'parcel_comparison',
+  'unknown',
+] as const;
+
+export type AgentIntent = (typeof AGENT_INTENTS)[number];
 
 export type AgentBadge =
   | 'budget-limited'
