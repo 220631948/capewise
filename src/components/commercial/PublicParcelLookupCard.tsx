@@ -70,6 +70,10 @@ import {
   type CoctAddressSuggestion,
 } from '@/components/commercial/CoctAddressAutocompleteInput';
 import { useOptionalPublicParcel } from '@/contexts/PublicParcelContext';
+import {
+  useCommercialErfLookup,
+  type CommercialErfLookupMessages,
+} from '@/hooks/useCommercialErfLookup';
 import { isValidSg26 } from '@/services/permitwise/sg26';
 import type { DmsUseEntry } from '@/services/permitwise/dms2015RulesMatrix';
 
@@ -129,6 +133,22 @@ type LastLookupAction =
   | { kind: 'sg26'; sg26: string }
   | null;
 
+const PUBLIC_PARCEL_ERF_MESSAGES: CommercialErfLookupMessages = {
+  missingErf: 'Enter an Erf number to look up City of Cape Town parcel details.',
+  fetchUnavailable:
+    'Live parcel lookup is unavailable in this environment. You can still enter parcel details manually below.',
+  ambiguousFallback:
+    'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter parcel details manually below.',
+  notFound: (erfQuery, suburbQuery) =>
+    suburbQuery
+      ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. Check the details or enter your parcel values manually below.`
+      : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter your parcel values manually below.`,
+  serviceUnavailable:
+    'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter your parcel values manually below.',
+  networkError:
+    'Unable to reach City of Cape Town cadastre lookup. You can still enter your parcel values manually below.',
+};
+
 export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
   idPrefix,
   heading,
@@ -154,16 +174,16 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
   const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
   const [sg26Input, setSg26Input] = useState<string>(initialSg26);
 
-  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
   const [isLookingUpSg26, setIsLookingUpSg26] = useState<boolean>(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupMissingZoning, setLookupMissingZoning] = useState<boolean>(false);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [resolvedParcel, setResolvedParcel] = useState<ResolvedPublicParcel | null>(null);
   const [lastLookupAction, setLastLookupAction] = useState<LastLookupAction>(null);
   const [autocompleteKey, setAutocompleteKey] = useState<number>(0);
 
   const requestCounterRef = useRef<number>(0);
+  const pendingFallbackSuggestionRef = useRef<CoctAddressSuggestion | null>(null);
+  const resetErfLookupRef = useRef<() => void>(() => {});
 
   // Sync controlled initial hints if they change externally (e.g., route query change)
   useEffect(() => {
@@ -183,7 +203,6 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
       setResolvedParcel(parcel);
       setLookupError(null);
       setLookupMissingZoning(false);
-      setAmbiguousSuburbs([]);
       if (parcel.erfNumber) setErfInput(parcel.erfNumber);
       if (parcel.suburb) setSuburbInput(parcel.suburb);
       if (parcel.sg26Code) setSg26Input(parcel.sg26Code);
@@ -204,9 +223,9 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
   const handleSg26Lookup = useCallback(
     async (rawSg26?: string, fallbackSuggestion?: CoctAddressSuggestion) => {
       const candidate = (rawSg26 ?? sg26Input).trim().toUpperCase();
+      resetErfLookupRef.current();
       setLookupError(null);
       setLookupMissingZoning(false);
-      setAmbiguousSuburbs([]);
 
       if (!candidate) {
         setLookupError(
@@ -418,6 +437,116 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
     [sg26Input, publicParcel, onMissingZoning, commitResolvedParcel]
   );
 
+  const {
+    isLookingUpErf,
+    erfLookupError,
+    ambiguousSuburbs,
+    handleErfLookup: runCommercialErfLookup,
+    resetLookupState: resetErfLookupState,
+  } = useCommercialErfLookup({
+    erfInput,
+    suburbInput,
+    messages: PUBLIC_PARCEL_ERF_MESSAGES,
+    onLookupStart: () => {
+      requestCounterRef.current += 1;
+      setLookupError(null);
+      setLookupMissingZoning(false);
+    },
+    onLookupFailure: () => {
+      const fallbackSuggestion = pendingFallbackSuggestionRef.current;
+      pendingFallbackSuggestionRef.current = null;
+      if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+        commitResolvedParcel({
+          sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
+          erfNumber: fallbackSuggestion.erfNumber.trim() || erfInput.trim(),
+          suburb: fallbackSuggestion.suburb.trim() || suburbInput.trim(),
+          zoning: fallbackSuggestion.zoning.trim(),
+          extentM2:
+            typeof fallbackSuggestion.extentM2 === 'number' &&
+            Number.isFinite(fallbackSuggestion.extentM2)
+              ? fallbackSuggestion.extentM2
+              : null,
+          address: fallbackSuggestion.address.trim(),
+          guestPreview: null,
+        });
+        return true;
+      }
+      setResolvedParcel(null);
+      return false;
+    },
+    onResolved: (parcel, _requestId, payload) => {
+      const fallbackSuggestion = pendingFallbackSuggestionRef.current;
+      pendingFallbackSuggestionRef.current = null;
+
+      const nextErf = parcel.erfNumber;
+      const nextSuburb = parcel.suburb;
+      const nextSg26 =
+        typeof payload?.sg26Code === 'string' && payload.sg26Code.trim()
+          ? payload.sg26Code.trim().toUpperCase()
+          : fallbackSuggestion?.sg26Code?.trim().toUpperCase() || null;
+      const nextZoning = parcel.zoning || (fallbackSuggestion?.zoning ?? '').trim();
+      const nextExtent =
+        parcel.extentM2 !== null
+          ? parcel.extentM2
+          : typeof fallbackSuggestion?.extentM2 === 'number' &&
+              Number.isFinite(fallbackSuggestion.extentM2)
+            ? fallbackSuggestion.extentM2
+            : null;
+      const nextAddress = parcel.address || (fallbackSuggestion?.address?.trim() ?? '');
+
+      if (!nextZoning) {
+        const message =
+          'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.';
+        setErfInput(nextErf);
+        setSuburbInput(nextSuburb);
+        if (nextSg26) setSg26Input(nextSg26);
+        setResolvedParcel(null);
+        setLookupMissingZoning(true);
+        setLookupError(message);
+        publicParcel?.setParcel({
+          erf: nextErf || null,
+          suburb: nextSuburb || null,
+          sg26: nextSg26,
+          zoning: null,
+          extentM2: nextExtent,
+        });
+        onMissingZoning?.({
+          sg26: nextSg26,
+          erfNumber: nextErf || null,
+          suburb: nextSuburb || null,
+          message,
+        });
+        return;
+      }
+
+      if (enableSg26Lookup && nextSg26 && isValidSg26(nextSg26)) {
+        setErfInput(nextErf);
+        setSuburbInput(nextSuburb);
+        setSg26Input(nextSg26);
+        void handleSg26Lookup(nextSg26, {
+          sg26Code: nextSg26,
+          erfNumber: nextErf,
+          suburb: nextSuburb,
+          zoning: nextZoning,
+          extentM2: nextExtent ?? undefined,
+          address: nextAddress,
+        });
+        return;
+      }
+
+      commitResolvedParcel({
+        sg26Code: nextSg26,
+        erfNumber: nextErf,
+        suburb: nextSuburb,
+        zoning: nextZoning,
+        extentM2: nextExtent,
+        address: nextAddress,
+        guestPreview: null,
+      });
+    },
+  });
+  resetErfLookupRef.current = resetErfLookupState;
+
   const handleErfLookup = useCallback(
     async (
       overrideErf?: string,
@@ -426,219 +555,15 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
     ) => {
       const erfQuery = (overrideErf ?? erfInput).trim();
       const suburbQuery = (overrideSuburb ?? suburbInput).trim();
-
       setLookupError(null);
       setLookupMissingZoning(false);
-      setAmbiguousSuburbs([]);
-
-      if (!erfQuery) {
-        setLookupError('Enter an Erf number to look up City of Cape Town parcel details.');
-        return;
+      pendingFallbackSuggestionRef.current = fallbackSuggestion ?? null;
+      if (erfQuery) {
+        setLastLookupAction({ kind: 'erf', erf: erfQuery, suburb: suburbQuery });
       }
-
-      if (typeof fetch !== 'function') {
-        setLookupError(
-          'Live parcel lookup is unavailable in this environment. You can still enter parcel details manually below.'
-        );
-        return;
-      }
-
-      const requestId = ++requestCounterRef.current;
-      setLastLookupAction({ kind: 'erf', erf: erfQuery, suburb: suburbQuery });
-      setIsLookingUpErf(true);
-
-      try {
-        const params = new URLSearchParams({ erfNumber: erfQuery });
-        if (suburbQuery) {
-          params.set('suburb', suburbQuery);
-        }
-        const url = `/api/commercial/lookup/erf?${params.toString()}`;
-        const response = await fetch(url);
-        if (requestCounterRef.current !== requestId) return;
-
-        const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-
-        if (response.status === 409) {
-          const suburbs = Array.isArray(payload.suburbs)
-            ? payload.suburbs.filter(
-                (item): item is string => typeof item === 'string' && item.trim().length > 0
-              )
-            : [];
-          if (suburbs.length > 0) {
-            setAmbiguousSuburbs(suburbs);
-          } else {
-            setLookupError(
-              'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter parcel details manually below.'
-            );
-          }
-          return;
-        }
-
-        if (response.status === 404) {
-          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
-            commitResolvedParcel({
-              sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
-              erfNumber: fallbackSuggestion.erfNumber.trim() || erfQuery,
-              suburb: fallbackSuggestion.suburb.trim() || suburbQuery,
-              zoning: fallbackSuggestion.zoning.trim(),
-              extentM2:
-                typeof fallbackSuggestion.extentM2 === 'number' &&
-                Number.isFinite(fallbackSuggestion.extentM2)
-                  ? fallbackSuggestion.extentM2
-                  : null,
-              address: fallbackSuggestion.address.trim(),
-              guestPreview: null,
-            });
-            return;
-          }
-          setResolvedParcel(null);
-          setLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. Check the details or enter your parcel values manually below.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter your parcel values manually below.`
-          );
-          return;
-        }
-
-        if (response.status === 503 || !response.ok) {
-          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
-            commitResolvedParcel({
-              sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
-              erfNumber: fallbackSuggestion.erfNumber.trim() || erfQuery,
-              suburb: fallbackSuggestion.suburb.trim() || suburbQuery,
-              zoning: fallbackSuggestion.zoning.trim(),
-              extentM2:
-                typeof fallbackSuggestion.extentM2 === 'number' &&
-                Number.isFinite(fallbackSuggestion.extentM2)
-                  ? fallbackSuggestion.extentM2
-                  : null,
-              address: fallbackSuggestion.address.trim(),
-              guestPreview: null,
-            });
-            return;
-          }
-          setResolvedParcel(null);
-          setLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter your parcel values manually below.'
-          );
-          return;
-        }
-
-        const nextErf =
-          typeof payload.erfNumber === 'string' && payload.erfNumber.trim()
-            ? payload.erfNumber.trim()
-            : erfQuery;
-        const nextSuburb =
-          typeof payload.suburb === 'string' && payload.suburb.trim()
-            ? payload.suburb.trim()
-            : suburbQuery;
-        const nextSg26 =
-          typeof payload.sg26Code === 'string' && payload.sg26Code.trim()
-            ? payload.sg26Code.trim().toUpperCase()
-            : fallbackSuggestion?.sg26Code?.trim().toUpperCase() || null;
-        const nextZoning =
-          typeof payload.zoning === 'string' && payload.zoning.trim()
-            ? payload.zoning.trim()
-            : (fallbackSuggestion?.zoning ?? '').trim();
-        const nextExtent =
-          typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2)
-            ? payload.extentM2
-            : typeof fallbackSuggestion?.extentM2 === 'number' &&
-                Number.isFinite(fallbackSuggestion.extentM2)
-              ? fallbackSuggestion.extentM2
-              : null;
-        const nextAddress =
-          typeof payload.address === 'string' && payload.address.trim()
-            ? payload.address.trim()
-            : fallbackSuggestion?.address?.trim() ?? '';
-
-        if (!nextZoning) {
-          const message =
-            'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.';
-          setErfInput(nextErf);
-          setSuburbInput(nextSuburb);
-          if (nextSg26) setSg26Input(nextSg26);
-          setResolvedParcel(null);
-          setLookupMissingZoning(true);
-          setLookupError(message);
-          publicParcel?.setParcel({
-            erf: nextErf || null,
-            suburb: nextSuburb || null,
-            sg26: nextSg26,
-            zoning: null,
-            extentM2: nextExtent,
-          });
-          onMissingZoning?.({
-            sg26: nextSg26,
-            erfNumber: nextErf || null,
-            suburb: nextSuburb || null,
-            message,
-          });
-          return;
-        }
-
-        if (enableSg26Lookup && nextSg26 && isValidSg26(nextSg26)) {
-          setIsLookingUpErf(false);
-          setErfInput(nextErf);
-          setSuburbInput(nextSuburb);
-          setSg26Input(nextSg26);
-          await handleSg26Lookup(nextSg26, {
-            sg26Code: nextSg26,
-            erfNumber: nextErf,
-            suburb: nextSuburb,
-            zoning: nextZoning,
-            extentM2: nextExtent ?? undefined,
-            address: nextAddress,
-          });
-          return;
-        }
-
-        commitResolvedParcel({
-          sg26Code: nextSg26,
-          erfNumber: nextErf,
-          suburb: nextSuburb,
-          zoning: nextZoning,
-          extentM2: nextExtent,
-          address: nextAddress,
-          guestPreview: null,
-        });
-      } catch {
-        if (requestCounterRef.current !== requestId) return;
-        if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
-          commitResolvedParcel({
-            sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
-            erfNumber: fallbackSuggestion.erfNumber.trim() || erfQuery,
-            suburb: fallbackSuggestion.suburb.trim() || suburbQuery,
-            zoning: fallbackSuggestion.zoning.trim(),
-            extentM2:
-              typeof fallbackSuggestion.extentM2 === 'number' &&
-              Number.isFinite(fallbackSuggestion.extentM2)
-                ? fallbackSuggestion.extentM2
-                : null,
-            address: fallbackSuggestion.address.trim(),
-            guestPreview: null,
-          });
-          return;
-        }
-        setResolvedParcel(null);
-        setLookupError(
-          'Unable to reach City of Cape Town cadastre lookup. You can still enter your parcel values manually below.'
-        );
-      } finally {
-        if (requestCounterRef.current === requestId) {
-          setIsLookingUpErf(false);
-        }
-      }
+      await runCommercialErfLookup(overrideErf, overrideSuburb);
     },
-    [
-      erfInput,
-      suburbInput,
-      enableSg26Lookup,
-      handleSg26Lookup,
-      publicParcel,
-      onMissingZoning,
-      commitResolvedParcel,
-    ]
+    [erfInput, suburbInput, runCommercialErfLookup]
   );
 
   const handleSelectAddressMatch = useCallback(
@@ -729,20 +654,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
 
   const handleClearParcel = () => {
     requestCounterRef.current += 1;
+    pendingFallbackSuggestionRef.current = null;
+    resetErfLookupState();
     setErfInput('');
     setSuburbInput('');
     setSg26Input('');
     setResolvedParcel(null);
     setLookupError(null);
     setLookupMissingZoning(false);
-    setAmbiguousSuburbs([]);
-    setIsLookingUpErf(false);
     setIsLookingUpSg26(false);
     setLastLookupAction(null);
     setAutocompleteKey((prev) => prev + 1);
     publicParcel?.clearParcel();
     onParcelCleared?.();
   };
+
+  const displayedLookupError = lookupError ?? erfLookupError;
 
   const showClearButton = Boolean(
     resolvedParcel ||
@@ -925,7 +852,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         </div>
       )}
 
-      {lookupError && (
+      {displayedLookupError && (
         <div
           role="alert"
           className={`rounded-lg border p-3.5 text-xs flex items-start justify-between gap-3 ${
@@ -948,7 +875,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
                 {lookupMissingZoning ? 'Parcel zoning code not available' : 'Parcel lookup notice'}
               </p>
               <p className={lookupMissingZoning ? 'text-fg-secondary leading-relaxed' : 'leading-relaxed'}>
-                {lookupError}
+                {displayedLookupError}
               </p>
             </div>
           </div>

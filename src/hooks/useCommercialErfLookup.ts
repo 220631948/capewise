@@ -60,7 +60,15 @@ export interface UseCommercialErfLookupOptions {
   suburbInput: string;
   messages: CommercialErfLookupMessages;
   onLookupStart?: (requestId: number) => void;
-  onResolved?: (parcel: NormalizedCommercialErfParcel, requestId: number) => void;
+  onResolved?: (
+    parcel: NormalizedCommercialErfParcel,
+    requestId: number,
+    payload?: Record<string, unknown>
+  ) => void;
+  onLookupFailure?: (
+    kind: 'not_found' | 'unavailable' | 'network_error',
+    requestId: number
+  ) => boolean;
   useResolvedApiUrl?: boolean;
 }
 
@@ -71,6 +79,7 @@ export interface UseCommercialErfLookupResult {
   resolvedParcel: NormalizedCommercialErfParcel | null;
   handleErfLookup: (overrideErf?: string, overrideSuburb?: string) => Promise<void>;
   isCurrentRequest: (requestId: number) => boolean;
+  resetLookupState: () => void;
 }
 
 export function useCommercialErfLookup({
@@ -79,6 +88,7 @@ export function useCommercialErfLookup({
   messages,
   onLookupStart,
   onResolved,
+  onLookupFailure,
   useResolvedApiUrl = false,
 }: UseCommercialErfLookupOptions): UseCommercialErfLookupResult {
   const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
@@ -93,11 +103,21 @@ export function useCommercialErfLookup({
   onLookupStartRef.current = onLookupStart;
   const onResolvedRef = useRef(onResolved);
   onResolvedRef.current = onResolved;
+  const onLookupFailureRef = useRef(onLookupFailure);
+  onLookupFailureRef.current = onLookupFailure;
 
   const isCurrentRequest = useCallback(
     (requestId: number) => lookupRequestIdRef.current === requestId,
     []
   );
+
+  const resetLookupState = useCallback(() => {
+    lookupRequestIdRef.current += 1;
+    setIsLookingUpErf(false);
+    setErfLookupError(null);
+    setAmbiguousSuburbs([]);
+    setResolvedParcel(null);
+  }, []);
 
   const handleErfLookup = useCallback(
     async (overrideErf?: string, overrideSuburb?: string) => {
@@ -147,27 +167,39 @@ export function useCommercialErfLookup({
         }
 
         if (result.kind === 'not_found') {
+          if (onLookupFailureRef.current?.('not_found', requestId)) {
+            return;
+          }
           setResolvedParcel(null);
           setErfLookupError(messagesRef.current.notFound(erfQuery, suburbQuery));
           return;
         }
 
         if (result.kind === 'unavailable') {
+          if (onLookupFailureRef.current?.('unavailable', requestId)) {
+            return;
+          }
           setResolvedParcel(null);
           setErfLookupError(messagesRef.current.serviceUnavailable);
           return;
         }
 
         if (result.kind === 'network_error') {
+          if (onLookupFailureRef.current?.('network_error', requestId)) {
+            return;
+          }
           setResolvedParcel(null);
           setErfLookupError(messagesRef.current.networkError);
           return;
         }
 
         setResolvedParcel(result.parcel);
-        onResolvedRef.current?.(result.parcel, requestId);
+        onResolvedRef.current?.(result.parcel, requestId, result.payload);
       } catch {
         if (lookupRequestIdRef.current !== requestId) return;
+        if (onLookupFailureRef.current?.('network_error', requestId)) {
+          return;
+        }
         setResolvedParcel(null);
         setErfLookupError(messagesRef.current.networkError);
       } finally {
@@ -186,5 +218,6 @@ export function useCommercialErfLookup({
     resolvedParcel,
     handleErfLookup,
     isCurrentRequest,
+    resetLookupState,
   };
 }
