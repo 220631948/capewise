@@ -18,6 +18,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Phase 1 RED scaffold (expanded across Phases 2-5).
+ *   - 2026-12-31: Added regression tests for degraded cache bypass, bounded
+ *                 pagination/truncation disclosure, and exact-parcel merge handling.
+ *   - 2026-12-31: Aliased Express Response type import to ExpressResponse to avoid
+ *                 shadowing global Fetch Response in CodeQL static analysis.
  * ============================================================
  */
 
@@ -1235,5 +1239,448 @@ describe('Beyond Limits Cycle 3 — Optional Band Isolation, Abort Propagation &
     );
     assert.equal(stacCalls, 2, 'daysLookback: 60 must still fall back to 120d window');
     assert.ok(lookback60.indexUnavailableReason?.includes('within 120 days.'));
+  });
+});
+
+describe('Beyond Limits Cycle 3 — Degraded Caching, Pagination & Exact-Parcel Merge Regressions', () => {
+  const toolCtx = {
+    userId: 'u1',
+    tenantId: 't1',
+    sessionId: 's1',
+    traceId: 'trace-c3-hardening',
+    budgetRemainingCent: 500,
+  };
+
+  it('bypasses shared TTL cache on single-layer grid capacity outage and downgrades agent confidence', async () => {
+    clearGridCapacityCache();
+    let txHealthy = false;
+    let fetchCalls = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      fetchCalls++;
+      const url = String(input);
+      if (url.includes('FeatureServer/36')) {
+        if (!txHealthy) {
+          return new Response('tx down', { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: {
+                  OBJECTID: 1,
+                  Substation: 'Roggebaai',
+                  Status: 'CO',
+                  Voltage_kV: 132,
+                  Instld_MVA: 160,
+                  NumSpreBkr: 2,
+                  Year: 2025,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: {
+                OBJECTID: 2,
+                MAINSUBSTATION: 'Roggebaai Main',
+                VOLTAGE: '132/11',
+                Instld_MVA: 80,
+                Firm_MVA: 40,
+                Year: 2025,
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const coords: [number, number] = [18.4255, -33.9185];
+    const degraded = await queryGridCapacity({ coordinates: coords }, { fetchImpl: mockFetch });
+    assert.equal(degraded.evidenceTier, 'TIER_1_OFFICIAL_GRID_CAPACITY');
+    assert.equal(degraded.transmissionZones.length, 0);
+    assert.equal(degraded.distributionZones.length, 1);
+    assert.ok(degraded.provenance.partialWarning, 'partialWarning must be set when TX layer fails');
+
+    // Also verify grid_capacity agent tool emits medium confidence and notes incomplete coverage.
+    const registry = createDefaultRegistry({
+      fetch: mockFetch,
+      now: () => new Date('2026-12-31T08:00:00Z'),
+      newId: () => 'grid-degraded',
+    });
+    const gridTool = registry.find((t) => t.name === 'grid_capacity');
+    assert.ok(gridTool);
+    const toolOut = await gridTool.handler({ center: coords }, toolCtx);
+    assert.equal(toolOut.evidence.length, 1);
+    assert.equal(toolOut.evidence[0].confidence, 'medium');
+    assert.match(toolOut.evidence[0].assertions[0], /Incomplete coverage/i);
+
+    // Without clearing cache, once TX recovers, the next call must fetch fresh full data immediately.
+    txHealthy = true;
+    const callsBeforeRecovery = fetchCalls;
+    const recovered = await queryGridCapacity({ coordinates: coords }, { fetchImpl: mockFetch });
+    assert.ok(fetchCalls > callsBeforeRecovery, 'partial outage must not be pinned in TTL cache');
+    assert.equal(recovered.provenance.partialWarning, undefined);
+    assert.equal(recovered.transmissionZones.length, 1);
+    assert.equal(recovered.distributionZones.length, 1);
+
+    // Now that both layers succeeded cleanly, subsequent call should hit TTL cache.
+    const callsAfterRecovery = fetchCalls;
+    await queryGridCapacity({ coordinates: coords }, { fetchImpl: mockFetch });
+    assert.equal(fetchCalls, callsAfterRecovery, 'healthy grid response must be cached');
+  });
+
+  it('bypasses shared TTL cache on single-layer development pipeline outage', async () => {
+    clearDevelopmentPipelineCache();
+    let bdmHealthy = false;
+    let fetchCalls = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      fetchCalls++;
+      const url = String(input);
+      if (url.includes('FeatureServer/1')) {
+        if (!bdmHealthy) {
+          return new Response('bdm down', { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.426, -33.919] },
+                properties: {
+                  SL_PSRM_CASE_KEY: 901001,
+                  CASE_CAT: 'BDM',
+                  CASE_STS: 'Submitted',
+                  SL_LAND_PRCL_SG_KEY: 4201,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4265, -33.9195] },
+              properties: {
+                SL_PSRM_CASE_KEY: 901002,
+                CASE_CAT: 'LUM',
+                CASE_STS: 'In Circulation',
+                SL_LAND_PRCL_SG_KEY: 4202,
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const center: [number, number] = [18.426, -33.919];
+    const degraded = await queryDevelopmentPipeline({ center, radiusMeters: 250 }, { fetchImpl: mockFetch });
+    assert.equal(degraded.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+    assert.ok(degraded.provenance.partialWarning);
+    assert.equal(degraded.summary.parcelBdmCount, 0);
+
+    // Without calling clearDevelopmentPipelineCache(), recovery must return full BDM + LUM data.
+    bdmHealthy = true;
+    const callsBeforeRecovery = fetchCalls;
+    const recovered = await queryDevelopmentPipeline({ center, radiusMeters: 250 }, { fetchImpl: mockFetch });
+    assert.ok(fetchCalls > callsBeforeRecovery, 'partial pipeline outage must not poison TTL cache');
+    assert.equal(recovered.provenance.partialWarning, undefined);
+    assert.equal(recovered.summary.parcelBdmCount, 1);
+    assert.equal(recovered.summary.nearbyLumCount, 1);
+  });
+
+  it('paginates exceededTransferLimit (root and GeoJSON properties) with resultOffset, deduplicates, and sorts by distance', async () => {
+    clearDevelopmentPipelineCache();
+    const seenUrls: string[] = [];
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      seenUrls.push(url);
+      const parsed = new URL(url);
+      const offset = Number(parsed.searchParams.get('resultOffset') ?? '0');
+
+      if (url.includes('FeatureServer/1')) {
+        if (offset === 0) {
+          return new Response(
+            JSON.stringify({
+              type: 'FeatureCollection',
+              exceededTransferLimit: true,
+              features: [
+                {
+                  type: 'Feature',
+                  geometry: { type: 'Point', coordinates: [18.4315, -33.9225] }, // further
+                  properties: {
+                    SL_PSRM_CASE_KEY: 'BDM-FAR',
+                    CASE_CAT: 'BDM',
+                    CASE_STS: 'Submitted',
+                    SL_LAND_PRCL_SG_KEY: 8001,
+                  },
+                },
+                {
+                  type: 'Feature',
+                  geometry: { type: 'Point', coordinates: [18.4308, -33.922] }, // duplicate across pages
+                  properties: {
+                    SL_PSRM_CASE_KEY: 'BDM-DUP',
+                    CASE_CAT: 'BDM',
+                    CASE_STS: 'Submitted',
+                    SL_LAND_PRCL_SG_KEY: 8002,
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            exceededTransferLimit: false,
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4308, -33.922] },
+                properties: {
+                  SL_PSRM_CASE_KEY: 'BDM-DUP',
+                  CASE_CAT: 'BDM',
+                  CASE_STS: 'Submitted',
+                  SL_LAND_PRCL_SG_KEY: 8002,
+                },
+              },
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4302, -33.922] }, // closer than BDM-FAR
+                properties: {
+                  SL_PSRM_CASE_KEY: 'BDM-NEAR',
+                  CASE_CAT: 'BDM',
+                  CASE_STS: 'In Circulation',
+                  SL_LAND_PRCL_SG_KEY: 8003,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      // Layer 2 (LUM) reports exceededTransferLimit inside GeoJSON properties object.
+      if (offset === 0) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            properties: { exceededTransferLimit: true },
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.431, -33.922] },
+                properties: {
+                  SL_PSRM_CASE_KEY: 'LUM-P1',
+                  CASE_CAT: 'LUM',
+                  CASE_STS: 'Assess Application',
+                  SL_LAND_PRCL_SG_KEY: 8004,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          properties: { exceededTransferLimit: false },
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4303, -33.922] },
+              properties: {
+                SL_PSRM_CASE_KEY: 'LUM-P2',
+                CASE_CAT: 'LUM',
+                CASE_STS: 'Submitted',
+                SL_LAND_PRCL_SG_KEY: 8005,
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const result = await queryDevelopmentPipeline(
+      { center: [18.430, -33.922], radiusMeters: 300 },
+      { fetchImpl: mockFetch },
+    );
+
+    assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+    assert.equal(result.provenance.truncated, undefined);
+    assert.equal(result.provenance.partialWarning, undefined);
+    assert.ok(
+      seenUrls.some((u) => u.includes('FeatureServer/1') && u.includes('resultOffset=2')),
+      'BDM must issue follow-up request with resultOffset',
+    );
+    assert.ok(
+      seenUrls.some((u) => u.includes('FeatureServer/2') && u.includes('resultOffset=1')),
+      'LUM must paginate when GeoJSON properties.exceededTransferLimit is true',
+    );
+
+    const caseKeys = result.nearbyCases.map((c) => c.caseKey);
+    assert.equal(caseKeys.length, 5, 'deduplicated merged cases across both layers and pages');
+    assert.equal(caseKeys[0], 'BDM-NEAR', 'closest page-2 case must sort first');
+    for (let i = 1; i < result.nearbyCases.length; i++) {
+      assert.ok(
+        (result.nearbyCases[i - 1].distanceMeters ?? 0) <= (result.nearbyCases[i].distanceMeters ?? 0),
+        'merged nearbyCases must remain sorted by distance',
+      );
+    }
+  });
+
+  it('discloses truncation at the page cap, skips caching, and downgrades development_pipeline tool confidence', async () => {
+    clearDevelopmentPipelineCache();
+    let bdmPages = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('FeatureServer/1')) {
+        bdmPages++;
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            exceededTransferLimit: true,
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.435 + bdmPages * 0.0001, -33.925] },
+                properties: {
+                  SL_PSRM_CASE_KEY: `BDM-CAP-${bdmPages}`,
+                  CASE_CAT: 'BDM',
+                  CASE_STS: 'Submitted',
+                  SL_LAND_PRCL_SG_KEY: 9100 + bdmPages,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const center: [number, number] = [18.435, -33.925];
+    const result = await queryDevelopmentPipeline({ center, radiusMeters: 250 }, { fetchImpl: mockFetch });
+    assert.equal(bdmPages, 3, 'spatial queries must cap at 3 pages');
+    assert.equal(result.provenance.truncated, true);
+    assert.match(result.provenance.partialWarning ?? '', /truncated/i);
+
+    // Truncated results must not be cached; agent tool call should re-query and emit medium confidence.
+    const pagesBeforeTool = bdmPages;
+    const registry = createDefaultRegistry({
+      fetch: mockFetch,
+      now: () => new Date('2026-12-31T08:00:00Z'),
+      newId: () => 'pipe-trunc',
+    });
+    const devTool = registry.find((t) => t.name === 'development_pipeline');
+    assert.ok(devTool);
+    const toolOut = await devTool.handler({ center, radiusMeters: 250 }, toolCtx);
+    assert.ok(bdmPages > pagesBeforeTool, 'truncated pipeline results must bypass TTL cache');
+    assert.equal(toolOut.evidence.length, 1);
+    assert.equal(toolOut.evidence[0].confidence, 'medium');
+    assert.match(toolOut.evidence[0].assertions[0], /Incomplete coverage/i);
+  });
+
+  it('preserves exact SL_LAND_PRCL_SG_KEY parcel cases when both spatial envelope queries fail', async () => {
+    clearDevelopmentPipelineCache();
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('esriGeometryEnvelope')) {
+        return new Response('spatial timeout', { status: 503 });
+      }
+      if (url.includes('FeatureServer/1') && url.includes('SL_LAND_PRCL_SG_KEY%3D7777')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.44, -33.93] },
+                properties: {
+                  SL_PSRM_CASE_KEY: 'EXACT-BDM-7777',
+                  CASE_CAT: 'BDM',
+                  CASE_TYPE: 'Additions',
+                  CASE_STS: 'In Circulation',
+                  SL_LAND_PRCL_SG_KEY: 7777,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await queryDevelopmentPipeline(
+      { center: [18.44, -33.93], parcelKey: 7777, radiusMeters: 250 },
+      { fetchImpl: mockFetch },
+    );
+
+    assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+    assert.equal(result.parcelCases.length, 1);
+    assert.equal(result.parcelCases[0].caseKey, 'EXACT-BDM-7777');
+    assert.equal(result.parcelCases[0].matchScope, 'PARCEL_EXACT');
+    assert.equal(result.nearbyCases.length, 0);
+    assert.match(result.provenance.partialWarning ?? '', /spatial/i);
+  });
+
+  it('propagates exact-parcel lookup failures when spatial queries return zero features and prevents high confidence', async () => {
+    clearDevelopmentPipelineCache();
+    let fetchCalls = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      fetchCalls++;
+      const url = String(input);
+      if (url.includes('where=SL_LAND_PRCL_SG_KEY%3D8888')) {
+        return new Response('exact lookup down', { status: 503 });
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const center: [number, number] = [18.445, -33.935];
+    const result = await queryDevelopmentPipeline(
+      { center, parcelKey: 8888, radiusMeters: 250 },
+      { fetchImpl: mockFetch },
+    );
+
+    assert.equal(result.evidenceTier, 'NO_ACTIVE_CASES_RECORDED');
+    assert.ok(result.provenance.partialWarning, 'exact lookup failure must attach partialWarning');
+    assert.match(result.provenance.partialWarning ?? '', /Exact parcel lookup failed/i);
+
+    // Must not cache degraded result, and agent tool must not emit high confidence.
+    const callsBeforeTool = fetchCalls;
+    const registry = createDefaultRegistry({
+      fetch: mockFetch,
+      now: () => new Date('2026-12-31T08:00:00Z'),
+      newId: () => 'pipe-exact-fail',
+    });
+    const devTool = registry.find((t) => t.name === 'development_pipeline');
+    assert.ok(devTool);
+    const toolOut = await devTool.handler({ center, parcelKey: 8888, radiusMeters: 250 }, toolCtx);
+    assert.ok(fetchCalls > callsBeforeTool, 'exact-lookup failure result must bypass TTL cache');
+    assert.equal(toolOut.evidence.length, 1);
+    assert.equal(toolOut.evidence[0].confidence, 'medium');
+    assert.notEqual(toolOut.evidence[0].confidence, 'high');
+    assert.match(toolOut.evidence[0].assertions[0], /Incomplete coverage/i);
   });
 });

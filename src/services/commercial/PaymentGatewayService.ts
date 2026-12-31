@@ -68,7 +68,15 @@
  */
 
 import crypto from 'node:crypto';
-import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import {
+  CREDIT_PACK_CATALOG,
+  PLAN_CATALOG,
+  getPlanPriceZar,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '../billing/planCatalog.js';
+import type { BillingCycle, CreditPackId } from '../billing/types.js';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -160,6 +168,7 @@ export interface TokenVerificationResult {
 
 export interface CreateSubscriptionCheckoutParams {
   planId: PaidPlanTier;
+  billingCycle?: BillingCycle;
   tenantId: string;
   userId: string;
   buyerEmail: string;
@@ -176,7 +185,27 @@ export interface SubscriptionCheckoutSessionResult {
   planId: PaidPlanTier;
   maxUsers: number;
   exportQuota: number;
-  billingCycle: 'monthly';
+  billingCycle: BillingCycle;
+  isMock?: boolean;
+}
+
+export interface CreateCreditPackCheckoutParams {
+  packId: CreditPackId;
+  tenantId: string;
+  userId: string;
+  buyerEmail: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+}
+
+export interface CreditPackCheckoutSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  amountZar: number;
+  currency: 'ZAR';
+  packId: CreditPackId;
+  credits: number;
   isMock?: boolean;
 }
 
@@ -184,7 +213,7 @@ export interface PaymentSessionSubscriptionOptions {
   subscriptionType: 1;
   billingDate: string;
   recurringAmountZar: number;
-  frequency: 3; // 3 = Monthly in PayFast recurring billing
+  frequency: 3 | 6; // 3 = Monthly, 6 = Annual in PayFast recurring billing
   cycles: 0; // 0 = Indefinite until cancelled
 }
 
@@ -1023,7 +1052,7 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Create a recurring monthly ZAR subscription checkout session for a workspace tier.
+   * Create a recurring monthly or annual ZAR subscription checkout session for a workspace tier.
    * Server computes all pricing, seat limits, and export quotas from PLAN_CATALOG.
    */
   async createSubscriptionCheckoutSession(
@@ -1037,12 +1066,16 @@ export class PaymentGatewayService {
     }
 
     const plan = PLAN_CATALOG[params.planId];
+    const billingCycle: BillingCycle = params.billingCycle === 'annual' ? 'annual' : 'monthly';
+    const amountZar = getPlanPriceZar(params.planId, billingCycle);
+    const frequency: 3 | 6 = billingCycle === 'annual' ? 6 : 3;
     const reference = `sub_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
     const billingDate = new Date().toISOString().slice(0, 10);
-    const itemName = `CapeWise ${plan.name} Plan (Monthly)`;
+    const cycleLabel = billingCycle === 'annual' ? 'Annual' : 'Monthly';
+    const itemName = `CapeWise ${plan.name} Plan (${cycleLabel})`;
 
     const session = await this.provider.createSession({
-      amountZar: plan.monthlyPriceZar,
+      amountZar,
       reference,
       buyerEmail: params.buyerEmail,
       itemName,
@@ -1052,11 +1085,12 @@ export class PaymentGatewayService {
       customStr1: params.tenantId,
       customStr2: plan.id,
       customStr3: 'subscription',
+      customStr4: billingCycle,
       subscription: {
         subscriptionType: 1,
         billingDate,
-        recurringAmountZar: plan.monthlyPriceZar,
-        frequency: 3,
+        recurringAmountZar: amountZar,
+        frequency,
         cycles: 0,
       },
     });
@@ -1064,12 +1098,55 @@ export class PaymentGatewayService {
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
-      amountZar: plan.monthlyPriceZar,
+      amountZar,
       currency: 'ZAR',
       planId: params.planId,
       maxUsers: plan.maxUsers,
       exportQuota: plan.exportQuota,
-      billingCycle: 'monthly',
+      billingCycle,
+      isMock: this.provider.name === 'mock',
+    };
+  }
+
+  /**
+   * Create a one-off prepaid dossier credit-pack checkout session.
+   * Server computes all pricing and credit quantities strictly from CREDIT_PACK_CATALOG.
+   */
+  async createCreditPackCheckoutSession(
+    params: CreateCreditPackCheckoutParams
+  ): Promise<CreditPackCheckoutSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!isCreditPackId(params.packId)) {
+      throw new Error('INVALID_CREDIT_PACK');
+    }
+
+    const pack = CREDIT_PACK_CATALOG[params.packId];
+    const reference = `cpk_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
+    const itemName = `CapeWise ${pack.name} (${pack.credits} Dossier Credits)`;
+
+    const session = await this.provider.createSession({
+      amountZar: pack.priceZar,
+      reference,
+      buyerEmail: params.buyerEmail,
+      itemName,
+      returnUrl: params.returnUrl,
+      cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customStr1: params.tenantId,
+      customStr2: pack.id,
+      customStr3: 'credit_pack',
+      customStr4: String(pack.credits),
+    });
+
+    return {
+      sessionId: session.sessionId,
+      checkoutUrl: session.checkoutUrl,
+      amountZar: pack.priceZar,
+      currency: 'ZAR',
+      packId: pack.id,
+      credits: pack.credits,
       isMock: this.provider.name === 'mock',
     };
   }
