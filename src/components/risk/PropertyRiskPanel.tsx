@@ -215,7 +215,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
            <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
            <div>
              <p className="text-[10px] font-black text-surface-500 uppercase tracking-wider mb-0.5">Observation Gaps</p>
-             <p className="text-[10px] text-surface-400 leading-tight">
+             <p className="text-[10px] text-fg-secondary leading-tight">
                Primary metrics for <span className="font-medium text-surface-600">{risk.missingData.join(', ')}</span> are currently unverified for this precinct.
              </p>
            </div>
@@ -231,7 +231,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
          </div>
       ) : null}
       
-      <p className="text-caption text-surface-400 mt-3 pt-3 border-t border-surface-200">
+      <p className="text-caption text-fg-secondary mt-3 pt-3 border-t border-surface-200">
         This is an automated scoring based on available spatial data (e.g. flood areas, zoning). It does not substitute professional environmental or engineering assessments.
       </p>
     </div>

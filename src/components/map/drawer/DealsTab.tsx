@@ -361,7 +361,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             )}
           </div>
 
-          <Suspense fallback={<div className="p-8 text-center text-xs text-surface-400">Loading Site Assembly Studio…</div>}>
+          <Suspense fallback={<div className="p-8 text-center text-xs text-fg-secondary">Loading Site Assembly Studio…</div>}>
             <SiteAssemblyStudio
               parcels={assembledParcels}
               onRemoveParcel={onRemoveAssembledParcel || (() => {})}
@@ -554,7 +554,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                         {compItem.zoning || 'SR1'}
                       </span>
                     </td>
-                    <td className="p-2.5 text-right text-[10px] text-surface-400 font-mono">
+                    <td className="p-2.5 text-right text-[10px] text-fg-secondary font-mono">
                       Class Var
                     </td>
                   </tr>

@@ -322,4 +322,98 @@ describe('CompareTray and PropertyComparisonModal user-triggered Quick Peek', ()
       assert.ok(dialogText.includes('500 m²'));
     });
   });
+
+  it('applies mobile-first vertical reflow classes on property cards and the single-item placeholder card', async () => {
+    await withDom(async ({ dom, mount }) => {
+      const { PropertyComparisonModal } = await import('../PropertyComparisonModal');
+      let api: ReturnType<typeof useCompareState> | null = null;
+
+      const Probe = () => {
+        api = useCompareState();
+        return null;
+      };
+
+      await mount(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/map'] },
+          React.createElement(
+            CompareProvider,
+            { autoHydrate: false },
+            React.createElement(Probe),
+            React.createElement(PropertyComparisonModal, {
+              open: true,
+              onOpenChange: () => {},
+            })
+          )
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('301', 'ERF 301'));
+      });
+
+      const dialog = dom.window.document.querySelector('[role="dialog"]');
+      assert.ok(dialog, 'modal dialog must render for 1 shortlisted item');
+
+      const cardsContainer = dialog!.querySelector('[data-testid="property-comparison-cards"]');
+      assert.ok(cardsContainer, 'cards container must render');
+      const containerTokens = cardsContainer!.className.split(/\s+/);
+      assert.ok(containerTokens.includes('flex-col'), 'cards container must stack vertically below sm');
+      assert.ok(containerTokens.includes('sm:flex-row'), 'cards container must restore horizontal row at sm+');
+      assert.strictEqual(
+        containerTokens.includes('min-w-max'),
+        false,
+        'cards container must not enforce uncapped min-w-max below sm'
+      );
+      assert.ok(containerTokens.includes('sm:min-w-max'), 'cards container must scope min-w-max to sm+');
+
+      const propertyCards = Array.from(
+        dialog!.querySelectorAll('[data-testid="property-comparison-card"]')
+      ) as HTMLElement[];
+      assert.strictEqual(propertyCards.length, 1);
+      for (const card of propertyCards) {
+        const tokens = card.className.split(/\s+/);
+        assert.ok(tokens.includes('w-full'), 'property card must apply w-full below sm');
+        assert.ok(tokens.includes('max-w-full'), 'property card must apply max-w-full below sm');
+        assert.strictEqual(
+          tokens.includes('w-[420px]'),
+          false,
+          'property card must not hardcode uncapped w-[420px]'
+        );
+      }
+
+      const addCard = dialog!.querySelector('[data-testid="property-comparison-add-card"]');
+      assert.ok(addCard, 'single-item placeholder card must render when 1 item is shortlisted');
+      const addCardTokens = addCard!.className.split(/\s+/);
+      assert.ok(addCardTokens.includes('w-full'), 'placeholder card must apply w-full below sm');
+      assert.ok(addCardTokens.includes('max-w-full'), 'placeholder card must apply max-w-full below sm');
+      assert.strictEqual(
+        addCardTokens.includes('w-[420px]'),
+        false,
+        'placeholder card must not hardcode uncapped w-[420px]'
+      );
+
+      // Add a second parcel and verify all rendered cards keep w-full max-w-full without bare w-[420px]
+      await act(async () => {
+        api!.addToCompare(makeParcel('302', 'ERF 302'));
+      });
+
+      const twoCards = Array.from(
+        dialog!.querySelectorAll('[data-testid="property-comparison-card"]')
+      ) as HTMLElement[];
+      assert.strictEqual(twoCards.length, 2);
+      for (const card of twoCards) {
+        const tokens = card.className.split(/\s+/);
+        assert.ok(tokens.includes('w-full'));
+        assert.ok(tokens.includes('max-w-full'));
+        assert.strictEqual(tokens.includes('w-[420px]'), false);
+      }
+      assert.strictEqual(
+        dialog!.querySelector('[data-testid="property-comparison-add-card"]'),
+        null,
+        'placeholder card must hide once 2+ items are shortlisted'
+      );
+    });
+  });
 });
