@@ -48,8 +48,8 @@ import {
 } from '@/source_connectors/cctOpenDataClient';
 import {
   COCT_AGOL_LAYERS,
-  COCT_HUB_ITEM_IDS,
-  resetResolvedHubUrlCache,
+  COCT_AGOL_SERVICES_CATALOG_URL,
+  resetCoctCatalogCache,
 } from '@/registry/gisEndpoints';
 import { hasLayer, layerDataRights } from '@/registry/mapLayerRegistry';
 import {
@@ -259,9 +259,9 @@ describe('Municipal services connectors, registry, and pages', () => {
 
   it('resolves Hub-backed AGOL billing tables with static fallback, paginates, parses live schema, and surfaces HTTP 200 ArcGIS errors', async () => {
     env = setupDom('http://localhost/app/services/billing');
-    resetResolvedHubUrlCache();
+    resetCoctCatalogCache();
 
-    // 1. Live Hub resolution + pagination + formatted Amount/Quantity + "*" redaction + Billing_Class breakdown
+    // 1. Live AGOL catalog resolution + pagination + formatted Amount/Quantity + "*" redaction + Billing_Class breakdown
     const hubResolvedElecBase =
       'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Electricity_Billing_2021_to_Oct_2026/FeatureServer';
     const requestedUrls: string[] = [];
@@ -271,12 +271,17 @@ describe('Municipal services connectors, registry, and pages', () => {
       requestedUrls.push(url);
       const decoded = decodeURIComponent(url);
 
-      // Hub item resolution: electricity resolves to a newer date-stamped URL; water returns 503 to trigger static fallback
-      if (decoded.includes(`www.arcgis.com/sharing/rest/content/items/${COCT_HUB_ITEM_IDS.suburbElectricityBilling}`)) {
-        return jsonResponse({ url: hubResolvedElecBase });
-      }
-      if (decoded.includes(`www.arcgis.com/sharing/rest/content/items/${COCT_HUB_ITEM_IDS.suburbWaterBilling}`)) {
-        return new Response('Hub temporarily unavailable', { status: 503 });
+      // Live AGOL catalog discovery: electricity resolves to a newer date-stamped URL; water is omitted to trigger static fallback
+      if (decoded.includes(COCT_AGOL_SERVICES_CATALOG_URL)) {
+        return jsonResponse({
+          services: [
+            {
+              name: 'Suburb_Level_Electricity_Billing_2021_to_Oct_2026',
+              type: 'FeatureServer',
+              url: hubResolvedElecBase,
+            },
+          ],
+        });
       }
 
       // Water table (static fallback URL) with 2 pages via exceededTransferLimit
@@ -406,10 +411,10 @@ describe('Municipal services connectors, registry, and pages', () => {
     );
 
     // 2. HTTP 200 ArcGIS { error } payload must return available: false with surfaced error message
-    resetResolvedHubUrlCache();
+    resetCoctCatalogCache();
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const decoded = decodeURIComponent(String(input));
-      if (decoded.includes('www.arcgis.com/sharing/rest/content/items/')) {
+      if (decoded.includes(COCT_AGOL_SERVICES_CATALOG_URL)) {
         return new Response('Unavailable', { status: 503 });
       }
       return jsonResponse({
@@ -435,7 +440,7 @@ describe('Municipal services connectors, registry, and pages', () => {
 
   it('renders BillingExplorerPage with ?suburb= hydration, loading skeletons, Billing_Class filter without extra fetches, redaction note, Table toggle, CSV export, Open in Map link, and zero leaked symbols', async () => {
     env = setupDom('http://localhost/app/services/billing?suburb=Sea%20Point');
-    resetResolvedHubUrlCache();
+    resetCoctCatalogCache();
 
     let resolveBillingFetch: (() => void) | null = null;
     const billingGate = new Promise<void>((resolve) => {
@@ -452,7 +457,7 @@ describe('Municipal services connectors, registry, and pages', () => {
       if (decoded.includes('FeatureServer/6')) {
         return jsonResponse({ type: 'FeatureCollection', features: [{ properties: { WARD_NAME: 'Ward 54' } }] });
       }
-      if (decoded.includes('www.arcgis.com/sharing/rest/content/items/')) {
+      if (decoded.includes(COCT_AGOL_SERVICES_CATALOG_URL)) {
         return new Response('Fallback to static', { status: 503 });
       }
       await billingGate;
@@ -648,7 +653,7 @@ describe('Municipal services connectors, registry, and pages', () => {
 
   it('shows an error alert with Retry on BillingExplorerPage when billing fetches fail and recovers on retry', async () => {
     env = setupDom('http://localhost/app/services/billing?suburb=Claremont');
-    resetResolvedHubUrlCache();
+    resetCoctCatalogCache();
     let shouldFail = true;
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -660,7 +665,7 @@ describe('Municipal services connectors, registry, and pages', () => {
       if (decoded.includes('FeatureServer/6')) {
         return jsonResponse({ type: 'FeatureCollection', features: [] });
       }
-      if (decoded.includes('www.arcgis.com/sharing/rest/content/items/')) {
+      if (decoded.includes(COCT_AGOL_SERVICES_CATALOG_URL)) {
         return new Response('Hub fallback', { status: 503 });
       }
       if (shouldFail) {
