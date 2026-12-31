@@ -28,7 +28,8 @@
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
  *   - 2026-12-31: Split pure 2D preview from 2D DXF download, reset stale
  *     previews on mode/parcel change, added Lo19 axis orientation selector, and
- *     removed silent SR1 zoning fallback.
+ *     removed silent SR1 zoning fallback. Fixed ProgressiveAuthGateCard zoning
+ *     metric to reference resolvedZoningCode instead of removed zoningCode.
  * ============================================================
  */
 
@@ -457,7 +458,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           teaserMetrics={
             [
               { label: 'Layers', value: '4 CAD layers', tone: 'info' },
-              { label: 'Zoning', value: zoningCode, tone: 'neutral' },
+              { label: 'Zoning', value: resolvedZoningCode ?? 'Zoning required', tone: 'neutral' },
               ...(preview
                 ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
                 : []),
