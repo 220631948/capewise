@@ -330,7 +330,19 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/valuations',
         '/app/suburbs',
       ],
-      'Guest Cmd+K search must expose live public-first spatial and suburb preview routes without unready arrears',
+      'Guest Cmd+K search must expose public-first spatial routes while hiding unready arrears',
+    );
+    assert.ok(
+      !guestSpatialGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      'Guest Spatial & Planning sidebar group must hide /app/services/arrears while datasets are unverified/unconfigured',
+    );
+    const readyGuestSpatialGroup = getSidebarGroups(
+      { isAuthenticated: false, municipalArrearsReady: true },
+      'general',
+    ).find((g) => g.key === 'spatial');
+    assert.ok(
+      readyGuestSpatialGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      'Guest Spatial & Planning sidebar group must expose /app/services/arrears when at least one dataset is approved and configured',
     );
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');

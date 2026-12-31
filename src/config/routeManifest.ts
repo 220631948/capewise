@@ -159,6 +159,8 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   searchable: boolean;
   /** Optional preview feature flag that can opt a hidden route into sidebar & search. */
   previewFlag?: 'solar' | 'arrears';
+  /** Optional live-data readiness gate that hides a route from sidebar & search until cleared and configured. */
+  readinessGate?: 'municipal_arrears';
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
   /** Optional short badge label (e.g. 'Preview') shown next to the sidebar item. */
@@ -232,6 +234,14 @@ export function isArrearsDatasetReady(
   });
 }
 
+/**
+ * Returns true when at least one municipal arrears or prepaid electricity dataset
+ * is both approved in mapLayerRegistry and configured with a live queryUrl.
+ */
+export function isMunicipalArrearsServiceReady(): boolean {
+  return isArrearsDatasetReady();
+}
+
 export interface BottomUtilityNavItem {
   to: string;
   label: string;
@@ -258,6 +268,8 @@ export interface RouteAccessContext {
   arrearsPreviewEnabled?: boolean;
   /** Optional override for arrears/prepaid dataset readiness (defaults to isArrearsDatasetReady()). */
   arrearsDatasetsReady?: boolean;
+  /** Optional override for municipal arrears/prepaid dataset readiness (defaults to isMunicipalArrearsServiceReady()). */
+  municipalArrearsReady?: boolean;
 }
 
 export interface SidebarNavGroup {
@@ -415,7 +427,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/services/billing',
     disposition: 'nav',
     label: 'Municipal Billing',
-    description: 'Suburb-level electricity and water billing time series — consumption kWh and billed amount ZAR, 2021 to September 2026, from City of Cape Town open data',
+    description: 'Suburb-level electricity (kWh) and water (kL) billing time series — consumption and billed amount (ZAR), 2021 to September 2026, from City of Cape Town open data',
     icon: Banknote,
     iconName: 'Banknote',
     navGroup: 'spatial',
@@ -438,6 +450,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: false,
     searchable: false,
     previewFlag: 'arrears',
+    readinessGate: 'municipal_arrears',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
   {
@@ -1149,10 +1162,23 @@ function isPreviewRouteEnabled(
   if (entry.previewFlag === 'arrears') {
     return (
       (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
-      (access.arrearsDatasetsReady ?? isArrearsDatasetReady())
+      (access.arrearsDatasetsReady ?? access.municipalArrearsReady ?? isArrearsDatasetReady())
     );
   }
   return false;
+}
+
+function isRouteReady(
+  entry: AppRouteManifestEntry,
+  access: RouteAccessContext,
+): boolean {
+  if (entry.readinessGate === 'municipal_arrears') {
+    return (
+      (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
+      (access.arrearsDatasetsReady ?? access.municipalArrearsReady ?? isMunicipalArrearsServiceReady())
+    );
+  }
+  return true;
 }
 
 /**
@@ -1178,6 +1204,7 @@ export function getSidebarGroups(
     const items = APP_ROUTE_MANIFEST.filter(
       (entry) =>
         (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
+        isRouteReady(entry, access) &&
         entry.disposition === 'nav' &&
         entry.navGroup === def.key &&
         canAccessManifestRoute(entry, access, { allowLockedPreview: !def.isAdminSection }),
@@ -1206,6 +1233,7 @@ export function searchManifestRoutes(
   const permitted = APP_ROUTE_MANIFEST.filter(
     (entry) =>
       (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
+      isRouteReady(entry, access) &&
       entry.disposition !== 'redirect' &&
       canAccessManifestRoute(entry, access),
   );

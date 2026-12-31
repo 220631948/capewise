@@ -78,6 +78,7 @@ import {
  type CctDatasetResult,
 } from '@/source_connectors/cctOpenDataClient';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import { downloadCsv } from '@/utils/csvExport';
 import {
   Card,
   CardContent,
@@ -92,6 +93,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableHead,
   TableHeader,
   TableRow,
   TableCaption,
@@ -103,6 +105,8 @@ import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContain
 import {
   FileText,
   AlertTriangle,
+  BarChart3,
+  Download,
   Shield,
   RefreshCw,
   ChevronRight,
@@ -110,6 +114,7 @@ import {
   PiggyBank,
   MapPinned,
   Database,
+  Table as TableIcon,
 } from 'lucide-react';
 import {
   BarChart,
@@ -324,16 +329,17 @@ function skeletonBlock(className = ''): React.ReactElement {
   );
 }
 
-function ArrearsPanel({
- result,
- panelState,
- onRetry,
+export function ArrearsPanel({
+  result,
+  panelState,
+  onRetry,
 }: {
- result: CctDatasetResult<CctMunicipalArrearsRecord[]>;
- panelState: PanelState;
- onRetry: () => void;
+  result: CctDatasetResult<CctMunicipalArrearsRecord[]>;
+  panelState: PanelState;
+  onRetry: () => void;
 }): React.ReactElement {
- const records = useMemo(() => result.data ?? [], [result.data]);
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const records = useMemo(() => result.data ?? [], [result.data]);
  const bySuburb = useMemo(() => aggregateArrearsBySuburbBucket(records), [records]);
  const totalZar = useMemo(() => sumAmounts(records), [records]);
  const totalAccounts = useMemo(
@@ -412,7 +418,66 @@ function ArrearsPanel({
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(records.length)} published arrears record(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Arrears view mode"
+            className="inline-flex rounded-lg border border-border-default bg-muted p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            onClick={() =>
+              downloadCsv(
+                'capewise-municipal-arrears.csv',
+                ['Suburb', 'Service type', 'Ageing bucket', 'Arrears (ZAR)', 'Accounts', 'Period'],
+                records.map((r) => [
+                  r.suburb,
+                  r.serviceType,
+                  r.ageingBucket,
+                  r.amountZar,
+                  r.accountCount,
+                  r.period,
+                ]),
+              )
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
+      </div>
+
+      {viewMode === 'chart' ? (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Arrears ageing by suburb</CardTitle>
@@ -422,15 +487,15 @@ function ArrearsPanel({
           </CardHeader>
           <CardContent className="p-4 pt-2 flex-1">
             <AccessibleChartContainer
- label="Municipal arrears ageing by suburb chart"
- summary={showArrearsChartSummary(topSeries, buckets)}
- tableData={{
- caption: 'Arrears by suburb and ageing bucket (ZAR)',
- headers: ['Suburb', ...buckets, 'Total'],
- rows: topSeries.map((s) => [
- s.suburb,
+              label="Municipal arrears ageing by suburb chart"
+              summary={showArrearsChartSummary(topSeries, buckets)}
+              tableData={{
+                caption: 'Arrears by suburb and ageing bucket (ZAR)',
+                headers: ['Suburb', ...buckets, 'Total'],
+                rows: topSeries.map((s) => [
+                  s.suburb,
                   ...buckets.map((b) => formatZar(s.buckets.get(b) ?? null)),
- formatZar(s.total),
+                  formatZar(s.total),
                 ]),
               }}
             >
@@ -440,10 +505,10 @@ function ArrearsPanel({
                     <XAxis type="number" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} />
                     <YAxis dataKey="suburb" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} width={80} />
                     <ChartTooltip content={({ active, payload }) => {
- if (!active || !payload || payload.length === 0) return null;
- const p = payload[0].payload as ArrearsBucketSeries & { [key: string]: number };
- const bucket = (payload[0] as { payload?: { dataKey?: string } }).payload?.dataKey ?? 'bucket';
- return (
+                      if (!active || !payload || payload.length === 0) return null;
+                      const p = payload[0].payload as ArrearsBucketSeries & { [key: string]: number };
+                      const bucket = (payload[0] as { payload?: { dataKey?: string } }).payload?.dataKey ?? 'bucket';
+                      return (
                         <div className="bg-elevated border border-border-default p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
                           <p className="font-bold text-fg-placeholder mb-0.5">{p.suburb}</p>
                           <p className="text-fg-secondary mb-0.5">{String(bucket)}: {formatZar(p[bucket as string] ?? null)}</p>
@@ -459,7 +524,7 @@ function ArrearsPanel({
             </AccessibleChartContainer>
           </CardContent>
         </Card>
-
+      ) : (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Arrears register</CardTitle>
@@ -472,12 +537,12 @@ function ArrearsPanel({
               <TableCaption className="sr-only">Municipal arrears by suburb, service type and ageing bucket</TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Service type</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Ageing bucket</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Arrears (ZAR)</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Accounts</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Period</TableCell>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Service type</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Ageing bucket</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Arrears (ZAR)</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Accounts</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Period</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -500,7 +565,7 @@ function ArrearsPanel({
             )}
           </CardContent>
         </Card>
-      </div>
+      )}
     </div>
   );
 }
@@ -519,16 +584,17 @@ const BUCKET_COLORS = [
   'var(--color-state-info)',
 ];
 
-function PrepaidPanel({
- result,
- panelState,
- onRetry,
+export function PrepaidPanel({
+  result,
+  panelState,
+  onRetry,
 }: {
- result: CctDatasetResult<CctPrepaidElectricityRecord[]>;
- panelState: PanelState;
- onRetry: () => void;
+  result: CctDatasetResult<CctPrepaidElectricityRecord[]>;
+  panelState: PanelState;
+  onRetry: () => void;
 }): React.ReactElement {
- const records = useMemo(() => result.data ?? [], [result.data]);
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const records = useMemo(() => result.data ?? [], [result.data]);
  const monthly = useMemo(() => aggregatePrepaidMonthly(records), [records]);
  const totalSales = useMemo(
     () => records.reduce((a, r) => a + (r.salesZar ?? 0), 0),
@@ -612,7 +678,66 @@ function PrepaidPanel({
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(records.length)} published prepaid record(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Prepaid sales view mode"
+            className="inline-flex rounded-lg border border-border-default bg-muted p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            onClick={() =>
+              downloadCsv(
+                'capewise-prepaid-electricity-sales.csv',
+                ['Suburb', 'Tariff', 'Sales (ZAR)', 'Units (kWh)', 'Transactions', 'Month'],
+                records.map((r) => [
+                  r.suburb,
+                  r.tariff,
+                  r.salesZar,
+                  r.unitsKwh,
+                  r.transactionCount,
+                  r.month,
+                ]),
+              )
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
+      </div>
+
+      {viewMode === 'chart' ? (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Prepaid sales by month</CardTitle>
@@ -622,12 +747,12 @@ function PrepaidPanel({
           </CardHeader>
           <CardContent className="p-4 pt-2 flex-1">
             <AccessibleChartContainer
- label="Prepaid electricity sales by month chart"
- summary={showPrepaidChartSummary(monthly)}
- tableData={{
- caption: 'Prepaid electricity sales by month (ZAR)',
- headers: ['Month', 'Sales (ZAR)'],
- rows: monthly.map((m) => [m.month, formatZar(m.sales)]),
+              label="Prepaid electricity sales by month chart"
+              summary={showPrepaidChartSummary(monthly)}
+              tableData={{
+                caption: 'Prepaid electricity sales by month (ZAR)',
+                headers: ['Month', 'Sales (ZAR)'],
+                rows: monthly.map((m) => [m.month, formatZar(m.sales)]),
               }}
             >
               <div className="h-64 w-full">
@@ -636,9 +761,9 @@ function PrepaidPanel({
                     <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} />
                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} />
                     <ChartTooltip content={({ active, payload }) => {
- if (!active || !payload || payload.length === 0) return null;
- const p = payload[0].payload as { month: string; sales: number };
- return (
+                      if (!active || !payload || payload.length === 0) return null;
+                      const p = payload[0].payload as { month: string; sales: number };
+                      return (
                         <div className="bg-elevated border border-border-default p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
                           <p className="font-bold text-fg-placeholder mb-0.5">{p.month}</p>
                           <p className="text-state-success font-bold">{formatZar(p.sales)}</p>
@@ -652,7 +777,7 @@ function PrepaidPanel({
             </AccessibleChartContainer>
           </CardContent>
         </Card>
-
+      ) : (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Prepaid sales register</CardTitle>
@@ -665,12 +790,12 @@ function PrepaidPanel({
               <TableCaption className="sr-only">Prepaid electricity sales by suburb, tariff and month</TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Tariff</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Sales (ZAR)</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Units (kWh)</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Transactions</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Month</TableCell>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Tariff</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Sales (ZAR)</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Units (kWh)</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Transactions</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Month</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -693,7 +818,7 @@ function PrepaidPanel({
             )}
           </CardContent>
         </Card>
-      </div>
+      )}
     </div>
   );
 }
