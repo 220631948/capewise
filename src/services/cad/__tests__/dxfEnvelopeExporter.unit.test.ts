@@ -75,6 +75,61 @@ function getHeaderVar(pairs: DxfPair[], varName: string): DxfPair[] {
   return result;
 }
 
+interface ParsedR12Polyline {
+  layer: string;
+  hasVerticesFollowFlag: boolean;
+  closedFlag: number;
+  elevation: number;
+  vertices: Array<{ x: number; y: number; z: number }>;
+  closedWithSeqend: boolean;
+}
+
+function parseR12Polylines(pairs: DxfPair[]): ParsedR12Polyline[] {
+  const result: ParsedR12Polyline[] = [];
+  let i = 0;
+  while (i < pairs.length) {
+    if (pairs[i].code === 0 && pairs[i].value === 'POLYLINE') {
+      const poly: ParsedR12Polyline = {
+        layer: '',
+        hasVerticesFollowFlag: false,
+        closedFlag: 0,
+        elevation: 0,
+        vertices: [],
+        closedWithSeqend: false,
+      };
+      i += 1;
+      while (i < pairs.length && pairs[i].code !== 0) {
+        if (pairs[i].code === 8) poly.layer = pairs[i].value;
+        if (pairs[i].code === 66 && pairs[i].value === '1') poly.hasVerticesFollowFlag = true;
+        if (pairs[i].code === 70) poly.closedFlag = Number(pairs[i].value);
+        if (pairs[i].code === 30) poly.elevation = Number(pairs[i].value);
+        i += 1;
+      }
+      while (i < pairs.length && pairs[i].code === 0 && pairs[i].value === 'VERTEX') {
+        let vx = 0;
+        let vy = 0;
+        let vz = 0;
+        i += 1;
+        while (i < pairs.length && pairs[i].code !== 0) {
+          if (pairs[i].code === 10) vx = Number(pairs[i].value);
+          if (pairs[i].code === 20) vy = Number(pairs[i].value);
+          if (pairs[i].code === 30) vz = Number(pairs[i].value);
+          i += 1;
+        }
+        poly.vertices.push({ x: vx, y: vy, z: vz });
+      }
+      if (i < pairs.length && pairs[i].code === 0 && pairs[i].value === 'SEQEND') {
+        poly.closedWithSeqend = true;
+        i += 1;
+      }
+      result.push(poly);
+    } else {
+      i += 1;
+    }
+  }
+  return result;
+}
+
 function assertValidR2000Structure(dxf: string): void {
   const pairs = parseDxfPairs(dxf);
 
@@ -737,11 +792,11 @@ describe('cadDxfRoutes handlers', () => {
     });
 
     const pairs = parseDxfPairs(local.dxf);
-    assert.deepEqual(getHeaderVar(pairs, '$ACADVER'), { '1': 'AC1009' });
-    assert.deepEqual(getHeaderVar(pairs, '$MEASUREMENT'), { '70': '1' });
-    assert.equal(getHeaderVar(pairs, '$INSUNITS'), null, 'R12 corridor DXF must not emit $INSUNITS');
+    assert.deepEqual(getHeaderVar(pairs, '$ACADVER'), [{ code: 1, value: 'AC1009' }]);
+    assert.deepEqual(getHeaderVar(pairs, '$MEASUREMENT'), [{ code: 70, value: '1' }]);
+    assert.deepEqual(getHeaderVar(pairs, '$INSUNITS'), [], 'R12 corridor DXF must not emit $INSUNITS');
     assert.ok(!local.dxf.includes('LWPOLYLINE'), 'R12 corridor DXF must not emit LWPOLYLINE');
-    assert.equal(pairs.filter((p) => p.code === '100').length, 0, 'R12 corridor DXF must not emit 100 subclass markers');
+    assert.equal(pairs.filter((p) => p.code === 100).length, 0, 'R12 corridor DXF must not emit 100 subclass markers');
 
     const polylines = parseR12Polylines(pairs);
     const trenchPoly = polylines.find((p) => p.layer === DXF_LAYER_TRENCH_CENTERLINE);
