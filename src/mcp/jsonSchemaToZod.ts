@@ -271,13 +271,25 @@ function validateBboxValue(
   val: unknown,
   assertCoords: (lon: unknown, lat: unknown) => [number, number]
 ): void {
+  if (!Array.isArray(val) || val.length !== 4) {
+    assertCoords(NaN, NaN);
+    throw new McpError(
+      ErrorCode.InvalidParams,
+      'SpatialBoundaryFailure: Bounding box must be a 4-element array [minLng, minLat, maxLng, maxLat]'
+    );
+  }
+  const [minLng, minLat, maxLng, maxLat] = val;
+  assertCoords(minLng, minLat);
+  assertCoords(maxLng, maxLat);
+  // Also guard against a bbox straddling Null-Island [0, 0] via caller's coordinate assertion
+  assertCoords(
+    (Number(minLng) + Number(maxLng)) / 2,
+    (Number(minLat) + Number(maxLat)) / 2
+  );
   const bboxError = validateBbox(val);
   if (bboxError !== null) {
     throw new McpError(ErrorCode.InvalidParams, `SpatialBoundaryFailure: ${bboxError}`);
   }
-  const [minLng, minLat, maxLng, maxLat] = val as [number, number, number, number];
-  assertCoords(minLng, minLat);
-  assertCoords(maxLng, maxLat);
 }
 
 function scanSpatialValue(
