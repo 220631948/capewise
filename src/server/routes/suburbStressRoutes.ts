@@ -10,7 +10,15 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { getSuburbStressSnapshot } from '../../services/suburbStressService.ts';
 
-export async function handleSuburbStressRequest(req: Request, res: Response): Promise<Response> {
+export interface SuburbStressRouteDependencies {
+  getSuburbStressSnapshot?: typeof getSuburbStressSnapshot;
+}
+
+export async function handleSuburbStressRequest(
+  req: Request,
+  res: Response,
+  deps: SuburbStressRouteDependencies = {},
+): Promise<Response> {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const rawMin = req.query.minSample !== undefined ? Number(req.query.minSample) : undefined;
@@ -20,16 +28,26 @@ export async function handleSuburbStressRequest(req: Request, res: Response): Pr
     const includeIndustrial = req.query.includeIndustrial === 'true';
     const includeSuppressed = req.query.includeSuppressed === 'true';
 
-    const snapshot = await getSuburbStressSnapshot({
+    const fetchSnapshot = deps.getSuburbStressSnapshot ?? getSuburbStressSnapshot;
+    const snapshot = await fetchSnapshot({
       search,
       minSample,
       includeIndustrial,
       includeSuppressed,
       limit,
     });
+    if (snapshot.provenance === 'upstream-unavailable') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(503).json({
+        code: 'UPSTREAM_UNAVAILABLE',
+        message: 'The municipal suburb valuation roll is currently unavailable.',
+        data: snapshot,
+      });
+    }
     res.setHeader('Cache-Control', 'public, max-age=300');
     return res.status(200).json({ data: snapshot });
   } catch {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(500).json({
       code: 'SUBURB_STRESS_ERROR',
       message: 'Suburb stress benchmarks could not be assembled.',
@@ -37,15 +55,18 @@ export async function handleSuburbStressRequest(req: Request, res: Response): Pr
   }
 }
 
-export function createSuburbStressRouter(limiter?: RequestHandler): Router {
+export function createSuburbStressRouter(
+  limiter?: RequestHandler,
+  deps: SuburbStressRouteDependencies = {},
+): Router {
   const router = Router();
   if (limiter) {
     router.get('/api/suburbs/stress', limiter, (req, res) => {
-      void handleSuburbStressRequest(req, res);
+      void handleSuburbStressRequest(req, res, deps);
     });
   } else {
     router.get('/api/suburbs/stress', (req, res) => {
-      void handleSuburbStressRequest(req, res);
+      void handleSuburbStressRequest(req, res, deps);
     });
   }
   return router;

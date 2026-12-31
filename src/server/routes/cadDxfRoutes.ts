@@ -38,10 +38,15 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { z } from 'zod';
 import {
+  DxfGeometryValidationError,
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
 import { getDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
+
+export interface CadDxfRouteDependencies {
+  exportParcelDxfEnvelope?: typeof exportParcelDxfEnvelope;
+}
 
 function normalizeZoningCodeInput(raw: string): string {
   const trimmed = raw.trim();
@@ -75,7 +80,11 @@ function sanitizeFileSlug(raw?: string | null): string {
   return (cleaned || 'parcel').slice(0, 40);
 }
 
-export function handleCadDxfPreview(req: Request, res: Response): Response {
+export function handleCadDxfPreview(
+  req: Request,
+  res: Response,
+  deps: CadDxfRouteDependencies = {},
+): Response {
   const parsed = cadDxfRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -86,7 +95,8 @@ export function handleCadDxfPreview(req: Request, res: Response): Response {
   }
 
   try {
-    const result = exportParcelDxfEnvelope({
+    const exporter = deps.exportParcelDxfEnvelope ?? exportParcelDxfEnvelope;
+    const result = exporter({
       ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
       zoningCode: parsed.data.zoningCode,
       erfNumber: parsed.data.erfNumber ?? null,
@@ -98,15 +108,24 @@ export function handleCadDxfPreview(req: Request, res: Response): Response {
     });
     return res.status(200).json({ data: result });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'DXF preview could not be generated.';
-    return res.status(400).json({
-      code: 'CAD_GEOMETRY_ERROR',
-      message,
+    if (err instanceof DxfGeometryValidationError) {
+      return res.status(400).json({
+        code: err.code,
+        message: err.message,
+      });
+    }
+    return res.status(500).json({
+      code: 'CAD_DXF_EXPORT_ERROR',
+      message: 'DXF preview could not be generated.',
     });
   }
 }
 
-export function handleCadDxfMassing(req: Request, res: Response): Response {
+export function handleCadDxfMassing(
+  req: Request,
+  res: Response,
+  deps: CadDxfRouteDependencies = {},
+): Response {
   const parsed = cadDxfRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -117,7 +136,8 @@ export function handleCadDxfMassing(req: Request, res: Response): Response {
   }
 
   try {
-    const result = exportParcelDxfEnvelope({
+    const exporter = deps.exportParcelDxfEnvelope ?? exportParcelDxfEnvelope;
+    const result = exporter({
       ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
       zoningCode: parsed.data.zoningCode,
       erfNumber: parsed.data.erfNumber ?? null,
@@ -136,30 +156,39 @@ export function handleCadDxfMassing(req: Request, res: Response): Response {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(200).send(result.dxf);
   } catch (err) {
-    const message = err instanceof Error ? err.message : '3D DXF massing export failed.';
-    return res.status(400).json({
-      code: 'CAD_GEOMETRY_ERROR',
-      message,
+    if (err instanceof DxfGeometryValidationError) {
+      return res.status(400).json({
+        code: err.code,
+        message: err.message,
+      });
+    }
+    return res.status(500).json({
+      code: 'CAD_DXF_EXPORT_ERROR',
+      message: '3D DXF massing export failed.',
     });
   }
 }
 
 export function createCadDxfRouter(
   requireAuthMiddleware: RequestHandler,
-  previewLimiter?: RequestHandler,
+  limiter?: RequestHandler,
+  deps: CadDxfRouteDependencies = {},
 ): Router {
   const router = Router();
-  if (previewLimiter) {
-    router.post('/api/cad/dxf/preview', previewLimiter, (req, res) => {
-      handleCadDxfPreview(req, res);
+  if (limiter) {
+    router.post('/api/cad/dxf/preview', limiter, (req, res) => {
+      handleCadDxfPreview(req, res, deps);
+    });
+    router.post('/api/cad/dxf/massing', limiter, requireAuthMiddleware, (req, res) => {
+      handleCadDxfMassing(req, res, deps);
     });
   } else {
     router.post('/api/cad/dxf/preview', (req, res) => {
-      handleCadDxfPreview(req, res);
+      handleCadDxfPreview(req, res, deps);
+    });
+    router.post('/api/cad/dxf/massing', requireAuthMiddleware, (req, res) => {
+      handleCadDxfMassing(req, res, deps);
     });
   }
-  router.post('/api/cad/dxf/massing', requireAuthMiddleware, (req, res) => {
-    handleCadDxfMassing(req, res);
-  });
   return router;
 }

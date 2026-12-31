@@ -122,6 +122,15 @@ export const DXF_LAYER_DISCLAIMER = '04_CONSTRAINTS_DISCLAIMER';
 export const DXF_STATUTORY_DISCLAIMER =
   'ADVISORY ONLY (Planning Profession Act Section 41): Derived from Cape Town open cadastral boundary and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).';
 
+export class DxfGeometryValidationError extends Error {
+  public readonly code = 'CAD_GEOMETRY_ERROR' as const;
+
+  public constructor(message: string) {
+    super(message);
+    this.name = 'DxfGeometryValidationError';
+  }
+}
+
 // WGS84 ellipsoid constants for Lo19 (EPSG:2048, central meridian 19°E, south-facing SA convention -> standard easting/northing in metres)
 const WGS84_A = 6_378_137.0;
 const WGS84_F = 1 / 298.257_223_563;
@@ -143,7 +152,10 @@ function fmtCoord(value: number): string {
  */
 export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
   if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-    throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
+    throw new DxfGeometryValidationError(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
+  }
+  if (Math.abs(lat) >= 89.5) {
+    throw new DxfGeometryValidationError(`Latitude ${lat} outside Lo19 Transverse Mercator projection bounds.`);
   }
   const lon0Deg = 19.0;
   const phi = (lat * Math.PI) / 180;
@@ -182,15 +194,15 @@ export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
   if (!Array.isArray(rawRing) || rawRing.length < 3) {
-    throw new Error('Parcel polygon ring must contain at least 3 vertices.');
+    throw new DxfGeometryValidationError('Parcel polygon ring must contain at least 3 vertices.');
   }
   const ring: [number, number][] = rawRing.map((pt) => {
     if (!Array.isArray(pt) || pt.length < 2) {
-      throw new Error('Each polygon vertex must be a [longitude, latitude] tuple.');
+      throw new DxfGeometryValidationError('Each polygon vertex must be a [longitude, latitude] tuple.');
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new Error(`Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`);
+      throw new DxfGeometryValidationError(`Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`);
     }
     return [lng, lat];
   });
@@ -201,7 +213,7 @@ function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] 
     ring.push([first[0], first[1]]);
   }
   if (ring.length < 4) {
-    throw new Error('Closed parcel polygon ring must contain at least 4 coordinates.');
+    throw new DxfGeometryValidationError('Closed parcel polygon ring must contain at least 4 coordinates.');
   }
   return ring;
 }
@@ -212,7 +224,12 @@ function projectRing(
   originWgs84: [number, number],
 ): [number, number][] {
   if (mode === 'utm_34s') {
-    return ring.map(([lng, lat]) => wgs84ToUtm(lng, lat, 32734));
+    return ring.map(([lng, lat]) => {
+      if (lat < -80 || lat > 84) {
+        throw new DxfGeometryValidationError(`Latitude ${lat} outside UTM 34S projection domain [-80, 84].`);
+      }
+      return wgs84ToUtm(lng, lat, 32734);
+    });
   }
   if (mode === 'georeferenced_lo19') {
     return ring.map(([lng, lat]) => wgs84ToLo19Metric(lng, lat));
@@ -358,7 +375,7 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const polyFeature = turfPolygon([closedRing]);
   const parcelAreaM2 = Number(turfArea(polyFeature).toFixed(2));
   if (!Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-    throw new Error('Parcel polygon must have a positive geodesic area.');
+    throw new DxfGeometryValidationError('Parcel polygon must have a positive geodesic area.');
   }
 
   const zoningCode = input.zoningCode.trim().toUpperCase() || 'SR1';
