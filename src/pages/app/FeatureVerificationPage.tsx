@@ -411,7 +411,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 setConsoleLogs(['[SYSTEM] Logs cleared. Matrix initialized.']);
                 appendLog("All spatial system parameters normal.");
               }}
-              className="text-xs bg-muted border border-border-default hover:border-primary-500/40 px-3 py-2 rounded-lg text-fg-primary flex items-center gap-2 hover:bg-canvas active:scale-95 transition-all cursor-pointer"
+              className="text-xs bg-muted border border-border-control hover:border-primary-500/40 px-3 py-2 rounded-lg text-fg-primary flex items-center gap-2 hover:bg-canvas active:scale-95 transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Clear Console
             </button>
