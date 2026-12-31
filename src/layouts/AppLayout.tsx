@@ -374,7 +374,7 @@ export const AppLayout = () => {
             <SheetClose asChild>
               <button
                 type="button"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-fg-secondary hover:text-fg-primary rounded-lg border border-border-default bg-muted hover:bg-muted/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-fg-secondary hover:text-fg-primary rounded-lg border border-border-control bg-muted hover:bg-muted/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Close workspace navigation"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
