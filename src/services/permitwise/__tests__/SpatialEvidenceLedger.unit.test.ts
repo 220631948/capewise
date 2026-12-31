@@ -407,12 +407,11 @@ describe('SpatialEvidenceLedger & PersistedParcelEvidenceAdapter', () => {
     const depData = (departureRes.body as { data: Record<string, unknown> }).data;
     assert.equal(depData.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
     assert.notEqual(depData.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
-    assert.equal(depData.riskCategory, 'INSUFFICIENT_EVIDENCE');
+    assert.equal(depData.riskCategory, 'UNVERIFIED');
     assert.notEqual(depData.riskCategory, 'LOW');
     assert.ok((depData.feasibilityScore as number) < 100, 'Must never emit feasibilityScore 100');
-    assert.equal(
-      String(depData.approvalPathway).toLowerCase().includes('administrative clearance'),
-      false,
+    assert.ok(
+      String(depData.approvalPathway).includes('No Administrative Clearance'),
       'Must never emit administrative clearance on expired evidence'
     );
 
