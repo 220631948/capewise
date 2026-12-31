@@ -81,8 +81,11 @@ import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupCl
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
+  DOSSIER_PRIVACY_MODES,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
   DossierTierComparisonTable,
   type DossierProfile,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
@@ -111,7 +114,10 @@ export interface CommercialSnapshotCheckoutModalProps {
   initialProfile?: DossierProfile;
   /** Display-only prior Tier 1 credit in ZAR (e.g. 199 -> R251 Tier 2 upgrade). Server re-verifies independently. */
   upgradeCreditZar?: number;
+  initialPrivacyMode?: DossierPrivacyMode;
   portalContainer?: HTMLElement | null;
+  /** Optional workflow metadata forwarded to the checkout session endpoint. */
+  metadata?: Record<string, unknown>;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -175,7 +181,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   sg26: initialSg26,
   initialProfile = 'TIER_1_FACTUAL',
   upgradeCreditZar = 0,
+  initialPrivacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   portalContainer,
+  metadata,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -184,6 +192,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(initialPrivacyMode);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [session, setSession] = useState<{
@@ -213,9 +222,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   useEffect(() => {
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialProfile, initialPrivacyMode, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -223,6 +233,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   buyerEmailRef.current = buyerEmail;
   const initialSg26Ref = React.useRef(initialSg26);
   initialSg26Ref.current = initialSg26;
+  const privacyModeRef = React.useRef(privacyMode);
+  privacyModeRef.current = privacyMode;
+  const metadataRef = React.useRef(metadata);
+  metadataRef.current = metadata;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -241,6 +255,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
@@ -248,7 +263,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setEntitlement(null);
     setError(null);
     onClose();
-  }, [initialProfile, onClose]);
+  }, [initialProfile, initialPrivacyMode, onClose]);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
@@ -270,12 +285,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             profile: selectedProfile,
+            privacyMode: privacyModeRef.current,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
             sg26: lookupResult?.sg26Code || initialSg26Ref.current,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(metadataRef.current ? { metadata: metadataRef.current } : {}),
           }),
         });
 
@@ -728,6 +745,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}
+                privacyMode={privacyMode}
+                onSelectPrivacyMode={(mode) => {
+                  setPrivacyMode(mode);
+                  if (error) clearError();
+                }}
               />
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
@@ -899,9 +921,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       <span className="rounded-full bg-state-success/15 px-2 py-0.5 text-[11px] font-semibold text-state-success">
                         -R{effectiveUpgradeCredit} Tier 1 credit
                       </span>
+                      <span className="text-xs font-normal text-fg-secondary">
+                        • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                      </span>
                     </>
                   ) : (
-                    selectedTier.shortLabel
+                    <>
+                      {selectedTier.shortLabel} • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                    </>
                   )}
                 </p>
               </div>

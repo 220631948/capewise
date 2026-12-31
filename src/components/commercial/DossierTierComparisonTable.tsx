@@ -30,6 +30,27 @@ import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierPrivacyMode = 'no_pi' | 'standard';
+
+export const DEFAULT_DOSSIER_PRIVACY_MODE: DossierPrivacyMode = 'no_pi';
+
+export const DOSSIER_PRIVACY_MODES: Record<
+  DossierPrivacyMode,
+  { id: DossierPrivacyMode; label: string; shortLabel: string; description: string }
+> = {
+  no_pi: {
+    id: 'no_pi',
+    label: 'NO PI (Redacted)',
+    shortLabel: 'NO PI (Redacted)',
+    description: 'Redacts personal owner identifiers for external review and client distribution.',
+  },
+  standard: {
+    id: 'standard',
+    label: 'Standard',
+    shortLabel: 'Standard',
+    description: 'Includes full municipal and public record attributes where available.',
+  },
+};
 
 export interface DossierTierSpec {
   id: DossierProfile;
@@ -93,9 +114,71 @@ export function getPopiaWarrantyNotice(
   return 'POPIA Notice: Personal owner details are redacted in public previews. Unqualified bank-submission POPIA warranties remain gated pending legal counsel sign-off (WD-STAT-01).';
 }
 
+export interface DossierPrivacyModeSelectorProps {
+  value: DossierPrivacyMode;
+  onChange?: (mode: DossierPrivacyMode) => void;
+  compact?: boolean;
+  className?: string;
+}
+
+export const DossierPrivacyModeSelector: React.FC<DossierPrivacyModeSelectorProps> = ({
+  value,
+  onChange,
+  compact = false,
+  className,
+}) => {
+  const modes = [DOSSIER_PRIVACY_MODES.no_pi, DOSSIER_PRIVACY_MODES.standard];
+  return (
+    <div className={cn('space-y-2', className)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-fg-primary">POPIA Export Privacy Mode</span>
+        <span className="text-[11px] font-medium text-primary-700 dark:text-primary-300">
+          {DOSSIER_PRIVACY_MODES[value].shortLabel}
+        </span>
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="Dossier POPIA privacy mode"
+        className={cn('grid gap-2', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}
+      >
+        {modes.map((mode) => {
+          const isSelected = value === mode.id;
+          return (
+            <button
+              key={mode.id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              onClick={() => onChange?.(mode.id)}
+              className={cn(
+                'w-full min-h-[44px] rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                isSelected
+                  ? 'border-primary-500 bg-primary-500/10'
+                  : 'border-border-control bg-elevated hover:border-primary-500/60'
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-fg-primary">{mode.label}</span>
+                {mode.id === DEFAULT_DOSSIER_PRIVACY_MODE && (
+                  <span className="text-[10px] font-semibold text-primary-700 dark:text-primary-300">
+                    Default
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-fg-secondary mt-0.5 leading-snug">{mode.description}</p>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export interface DossierTierComparisonTableProps {
   selectedProfile?: DossierProfile;
   onSelectTier?: (profile: DossierProfile) => void;
+  privacyMode?: DossierPrivacyMode;
+  onSelectPrivacyMode?: (mode: DossierPrivacyMode) => void;
   variant?: 'full' | 'compact';
   /** Prior Tier 1 paid credit in ZAR (display-only; server re-verifies on checkout). */
   upgradeCreditZar?: number;
@@ -125,6 +208,8 @@ const renderCellValue = (value: boolean | string, tierLabel: string) => {
 export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProps> = ({
   selectedProfile,
   onSelectTier,
+  privacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
+  onSelectPrivacyMode,
   variant = 'full',
   upgradeCreditZar = 0,
   className,
@@ -133,6 +218,20 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   const isCompact = variant === 'compact';
   const effectiveCredit = upgradeCreditZar > 0 ? Math.min(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, upgradeCreditZar) : 0;
   const tier2DisplayPrice = Math.max(0, DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar - effectiveCredit);
+  const [internalPrivacyMode, setInternalPrivacyMode] = React.useState<DossierPrivacyMode>(privacyMode);
+
+  React.useEffect(() => {
+    setInternalPrivacyMode(privacyMode);
+  }, [privacyMode]);
+
+  const effectivePrivacyMode = onSelectPrivacyMode ? privacyMode : internalPrivacyMode;
+  const handlePrivacyModeChange = (mode: DossierPrivacyMode) => {
+    if (onSelectPrivacyMode) {
+      onSelectPrivacyMode(mode);
+    } else {
+      setInternalPrivacyMode(mode);
+    }
+  };
 
   return (
     <section
@@ -240,6 +339,13 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
           ))}
         </tbody>
       </Table>
+
+      {/* POPIA Privacy Mode Selector (NO PI Redacted default) */}
+      <DossierPrivacyModeSelector
+        value={effectivePrivacyMode}
+        onChange={handlePrivacyModeChange}
+        compact={isCompact}
+      />
 
       {/* Static Redacted Sample PDF Link + WD-STAT-01 Notice */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
