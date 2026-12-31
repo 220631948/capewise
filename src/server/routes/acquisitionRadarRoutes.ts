@@ -3,16 +3,21 @@
  * FILE: src/server/routes/acquisitionRadarRoutes.ts
  * PURPOSE:
  *   Express routes for Acquisition & Disposal Radar:
- *   - GET /api/planning/acquisition-radar (dual-mode: verifies Bearer token when
- *     present for full ranked list; falls back to public top-3 preview when absent;
- *     returns HTTP 401 on invalid/expired Authorization headers)
- *   - GET /api/planning/acquisition-radar/preview (backwards-compatible public alias)
+ *   - GET /api/planning/acquisition-radar (dual-mode, rate-limited: verifies
+ *     Bearer token when present for full ranked list; falls back to public top-3
+ *     preview when absent; returns HTTP 401 on invalid/expired Authorization
+ *     headers; fails closed with HTTP 200 and dataStatus: 'upstream-unavailable'
+ *     until live joins are wired)
+ *   - GET /api/planning/acquisition-radar/preview (backwards-compatible public
+ *     alias, rate-limited; fails closed with HTTP 200 and
+ *     dataStatus: 'upstream-unavailable' until live joins are wired)
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Converted GET /api/planning/acquisition-radar to dual-mode with
  *     optional auth resolution and strict Cache-Control / Vary: Authorization headers.
  *   - 2026-12-31: Enforced default express-rate-limit middleware fallback on both
  *     Acquisition Radar routes so authorization is always rate-limited (CodeQL CWE-770).
+ *   - 2026-12-31: Merged fail-closed upstream-unavailable responses from master (#2023).
  * ============================================================
  */
 

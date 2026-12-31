@@ -2,28 +2,35 @@
  * ============================================================
  * FILE: src/server/routes/acquisitionRadarRoutes.test.ts
  * PURPOSE:
- *   HTTP route tests for dual-mode GET /api/planning/acquisition-radar
+ *   HTTP and handler unit tests for dual-mode GET /api/planning/acquisition-radar
  *   and backwards-compatible GET /api/planning/acquisition-radar/preview.
  *
  * RESPONSIBILITIES:
- *   - Verify anonymous GET /api/planning/acquisition-radar returns HTTP 200
- *     with top-3 preview, lockedCount, sanitized lockedTeasers, and public
- *     cache headers (Cache-Control: public, max-age=300; Vary: Authorization).
+ *   - Verify handleAcquisitionRadarPreview and handleAcquisitionRadarFull return
+ *     HTTP 200 fail-closed upstream-unavailable JSON envelopes with strict
+ *     Cache-Control and Vary: Authorization headers.
+ *   - Verify anonymous GET /api/planning/acquisition-radar falls back to public
+ *     preview mode (HTTP 200, maxPerSuburb: 3, Cache-Control: public, max-age=300,
+ *     Vary: Authorization).
  *   - Verify authenticated GET /api/planning/acquisition-radar returns HTTP 200
- *     with all matched items, truncatedForPublic: false, lockedCount: 0, and
- *     private cache headers (Cache-Control: private, no-store; Vary: Authorization).
+ *     with maxPerSuburb: null, lockedCount: 0, lockedTeasers: [], and
+ *     Cache-Control: private, no-store, Vary: Authorization.
  *   - Verify invalid or expired Bearer tokens return HTTP 401 without falling
  *     back to anonymous preview.
- *   - Verify GET /api/planning/acquisition-radar/preview remains a public alias.
+ *   - Verify default express-rate-limit enforcement returns HTTP 429 before auth.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import express, { type RequestHandler } from 'express';
+import express, { type Request, type RequestHandler, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { createAcquisitionRadarRouter } from './acquisitionRadarRoutes.ts';
+import {
+  createAcquisitionRadarRouter,
+  handleAcquisitionRadarFull,
+  handleAcquisitionRadarPreview,
+} from './acquisitionRadarRoutes.ts';
 
 const VALID_BEARER = 'valid-radar-session-credential';
 
@@ -35,6 +42,34 @@ const mockRequireAuth: RequestHandler = (req, res, next) => {
   }
   res.status(401).json({ error: 'invalid or expired bearer token' });
 };
+
+function createMockResponse() {
+  const headers: Record<string, string> = {};
+  let statusCode = 200;
+  let body: unknown = null;
+
+  const res = {
+    setHeader(name: string, value: string) {
+      headers[name.toLowerCase()] = value;
+      return res;
+    },
+    status(code: number) {
+      statusCode = code;
+      return res;
+    },
+    json(payload: unknown) {
+      body = payload;
+      return res;
+    },
+  } as unknown as Response;
+
+  return {
+    res,
+    getStatus: () => statusCode,
+    getBody: () => body,
+    getHeader: (name: string) => headers[name.toLowerCase()],
+  };
+}
 
 async function withServer(
   run: (baseUrl: string) => Promise<void>,
@@ -57,7 +92,69 @@ async function withServer(
 }
 
 describe('acquisitionRadarRoutes', () => {
-  it('serves anonymous preview with sanitized lockedTeasers and public cache headers on GET /api/planning/acquisition-radar', async () => {
+  it('returns HTTP 200 fail-closed JSON envelope from handleAcquisitionRadarPreview', () => {
+    const req = { query: { suburb: 'WOODSTOCK' } } as unknown as Request;
+    const mock = createMockResponse();
+
+    handleAcquisitionRadarPreview(req, mock.res);
+
+    assert.equal(mock.getStatus(), 200);
+    assert.equal(mock.getHeader('cache-control'), 'public, max-age=300');
+    assert.match(mock.getHeader('vary') ?? '', /Authorization/i);
+    const payload = mock.getBody() as {
+      data: {
+        items: unknown[];
+        totalMatched: number;
+        truncatedForPublic: boolean;
+        lockedCount: number;
+        lockedTeasers: unknown[];
+        maxPerSuburb: number | null;
+        dataStatus: string;
+        disclaimer: string;
+      };
+    };
+    assert.deepEqual(payload.data.items, []);
+    assert.equal(payload.data.totalMatched, 0);
+    assert.equal(payload.data.truncatedForPublic, false);
+    assert.equal(payload.data.lockedCount, 0);
+    assert.deepEqual(payload.data.lockedTeasers, []);
+    assert.equal(payload.data.maxPerSuburb, 3);
+    assert.equal(payload.data.dataStatus, 'upstream-unavailable');
+    assert.ok(payload.data.disclaimer.length > 0);
+  });
+
+  it('returns HTTP 200 fail-closed JSON envelope from handleAcquisitionRadarFull', () => {
+    const req = { query: { suburb: 'BELLVILLE', limit: '25' } } as unknown as Request;
+    const mock = createMockResponse();
+
+    handleAcquisitionRadarFull(req, mock.res);
+
+    assert.equal(mock.getStatus(), 200);
+    assert.equal(mock.getHeader('cache-control'), 'private, no-store');
+    assert.match(mock.getHeader('vary') ?? '', /Authorization/i);
+    const payload = mock.getBody() as {
+      data: {
+        items: unknown[];
+        totalMatched: number;
+        truncatedForPublic: boolean;
+        lockedCount: number;
+        lockedTeasers: unknown[];
+        maxPerSuburb: number | null;
+        dataStatus: string;
+        disclaimer: string;
+      };
+    };
+    assert.deepEqual(payload.data.items, []);
+    assert.equal(payload.data.totalMatched, 0);
+    assert.equal(payload.data.truncatedForPublic, false);
+    assert.equal(payload.data.lockedCount, 0);
+    assert.deepEqual(payload.data.lockedTeasers, []);
+    assert.equal(payload.data.maxPerSuburb, null);
+    assert.equal(payload.data.dataStatus, 'upstream-unavailable');
+    assert.ok(payload.data.disclaimer.length > 0);
+  });
+
+  it('serves anonymous preview with public cache headers and fail-closed envelope on GET /api/planning/acquisition-radar', async () => {
     await withServer(async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/planning/acquisition-radar?suburb=WOODSTOCK`);
       assert.equal(res.status, 200);
@@ -66,34 +163,27 @@ describe('acquisitionRadarRoutes', () => {
 
       const body = (await res.json()) as {
         data: {
-          items: Array<Record<string, unknown>>;
+          items: unknown[];
           totalMatched: number;
           truncatedForPublic: boolean;
           lockedCount: number;
-          lockedTeasers: Array<Record<string, unknown>>;
+          lockedTeasers: unknown[];
+          maxPerSuburb: number | null;
+          dataStatus: string;
         };
       };
 
-      assert.equal(body.data.items.length, 3);
-      assert.equal(body.data.totalMatched, 4);
-      assert.equal(body.data.truncatedForPublic, true);
-      assert.equal(body.data.lockedCount, 1);
-      assert.deepEqual(body.data.lockedTeasers, [
-        { suburb: 'WOODSTOCK', zoningBand: 'GR4' },
-      ]);
-
-      for (const teaser of body.data.lockedTeasers as Array<Record<string, unknown>>) {
-        assert.deepEqual(Object.keys(teaser).sort(), ['suburb', 'zoningBand']);
-        assert.equal(teaser['label'], undefined);
-        assert.equal(teaser['radarScore'], undefined);
-        assert.equal(teaser['pipelineCases12m'], undefined);
-        assert.equal(teaser['substationSpareMva'], undefined);
-        assert.equal(teaser['disposalActive'], undefined);
-      }
+      assert.deepEqual(body.data.items, []);
+      assert.equal(body.data.totalMatched, 0);
+      assert.equal(body.data.truncatedForPublic, false);
+      assert.equal(body.data.lockedCount, 0);
+      assert.deepEqual(body.data.lockedTeasers, []);
+      assert.equal(body.data.maxPerSuburb, 3);
+      assert.equal(body.data.dataStatus, 'upstream-unavailable');
     });
   });
 
-  it('serves full unlocked radar with private no-store cache headers when valid Bearer token is provided', async () => {
+  it('serves authenticated radar with private no-store cache headers when valid Bearer token is provided', async () => {
     await withServer(async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/planning/acquisition-radar?suburb=WOODSTOCK`, {
         headers: { Authorization: `Bearer ${VALID_BEARER}` },
@@ -104,19 +194,23 @@ describe('acquisitionRadarRoutes', () => {
 
       const body = (await res.json()) as {
         data: {
-          items: Array<Record<string, unknown>>;
+          items: unknown[];
           totalMatched: number;
           truncatedForPublic: boolean;
           lockedCount: number;
-          lockedTeasers: Array<Record<string, unknown>>;
+          lockedTeasers: unknown[];
+          maxPerSuburb: number | null;
+          dataStatus: string;
         };
       };
 
-      assert.equal(body.data.items.length, 4);
-      assert.equal(body.data.totalMatched, 4);
+      assert.deepEqual(body.data.items, []);
+      assert.equal(body.data.totalMatched, 0);
       assert.equal(body.data.truncatedForPublic, false);
       assert.equal(body.data.lockedCount, 0);
       assert.deepEqual(body.data.lockedTeasers, []);
+      assert.equal(body.data.maxPerSuburb, null);
+      assert.equal(body.data.dataStatus, 'upstream-unavailable');
     });
   });
 
@@ -140,19 +234,23 @@ describe('acquisitionRadarRoutes', () => {
 
       const body = (await res.json()) as {
         data: {
-          items: Array<Record<string, unknown>>;
+          items: unknown[];
+          totalMatched: number;
           truncatedForPublic: boolean;
           lockedCount: number;
-          lockedTeasers: Array<Record<string, unknown>>;
+          lockedTeasers: unknown[];
+          maxPerSuburb: number | null;
+          dataStatus: string;
         };
       };
 
-      assert.equal(body.data.items.length, 3);
-      assert.equal(body.data.truncatedForPublic, true);
-      assert.equal(body.data.lockedCount, 1);
-      assert.deepEqual(body.data.lockedTeasers, [
-        { suburb: 'BELLVILLE', zoningBand: 'GR2' },
-      ]);
+      assert.deepEqual(body.data.items, []);
+      assert.equal(body.data.totalMatched, 0);
+      assert.equal(body.data.truncatedForPublic, false);
+      assert.equal(body.data.lockedCount, 0);
+      assert.deepEqual(body.data.lockedTeasers, []);
+      assert.equal(body.data.maxPerSuburb, 3);
+      assert.equal(body.data.dataStatus, 'upstream-unavailable');
     });
   });
 

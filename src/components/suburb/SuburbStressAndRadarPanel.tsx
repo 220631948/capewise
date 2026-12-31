@@ -17,6 +17,9 @@
  *     teaser rows + tab-preserving Sign-Up/Sign-In CTAs for guests, and added router-safe
  *     /app/areas/:slug and /app/map?allotmentArea=... links on all Stress 360 & Radar rows.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillars 1 & 4.
+ *   - 2026-12-31: Render fail-closed unavailable banner when Acquisition Radar
+ *     is upstream-unavailable, fix SARS Section 13quat UDZ spelling, render
+ *     neutral UNSCORED stress badges, and update attribution footers.
  * ============================================================
  */
 
@@ -356,7 +359,12 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
 
       {activeTab === 'radar' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
-          {isTruncatedForPublic ? (
+          {radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live' ? (
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Live cross-layer municipal joins not yet active</span>
+            </span>
+          ) : isTruncatedForPublic ? (
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
@@ -465,11 +473,13 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
                       <span
                         className={cn(
                           'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold border tabular-nums',
-                          row.stressTier === 'HIGH'
-                            ? 'bg-state-error-bg text-state-error border-state-error-border'
-                            : row.stressTier === 'ELEVATED' || row.stressTier === 'SUPPRESSED'
-                              ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
-                              : 'bg-muted text-fg-secondary border-border-control',
+                          row.stressTier === 'UNSCORED'
+                            ? 'bg-muted text-fg-secondary border-border-control'
+                            : row.stressTier === 'HIGH'
+                              ? 'bg-state-error-bg text-state-error border-state-error-border'
+                              : row.stressTier === 'ELEVATED' || row.stressTier === 'SUPPRESSED'
+                                ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
+                                : 'bg-muted text-fg-secondary border-border-control',
                         )}
                       >
                         {row.stressScore !== null ? `${row.stressScore} · ${row.stressTier}` : row.stressTier}
@@ -490,6 +500,14 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
               </tbody>
             </table>
           )
+        ) : radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live' ? (
+          <div className="p-6 text-xs text-state-warning flex items-center gap-2 bg-state-warning-bg" role="status">
+            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {radarResult.disclaimer ||
+                'Acquisition Radar is currently unavailable — live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are not yet active. No fallback rankings are shown.'}
+            </span>
+          </div>
         ) : pagedRadarItems.length === 0 ? (
           <div className="p-6 text-xs text-fg-secondary">
             No acquisition or disposal radar signals match the current filter.
@@ -527,7 +545,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
                       </SafeRouterLink>
                       {item.udzEligible && (
                         <span className="px-1.5 py-0.5 rounded bg-state-info-bg text-state-info border border-state-info-border whitespace-nowrap">
-                          SARS Section 13quad UDZ
+                          SARS Section 13quat UDZ
                         </span>
                       )}
                       {item.disposalActive && (
@@ -703,8 +721,8 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
       {/* Attribution Footer */}
       <div className="px-4 py-2.5 border-t border-border-default text-[10px] text-fg-secondary leading-relaxed">
         {activeTab === 'stress'
-          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. No fabricated fallback figures are shown during upstream outages.'
-          : 'Illustrative preview rankings — live cross-layer join against City of Cape Town valuation roll, development pipeline, property disposal, and substation capacity records is not yet active on this endpoint. No Deeds Office title or ownership data is implied.'}
+          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. C3 service request and municipal arrears stress scoring awaits live joins; suburbs display UNSCORED until those feeds are connected. No fabricated fallback figures are shown during upstream outages.'
+          : 'Acquisition Radar is currently unavailable while live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are pending. No fallback rankings or Deeds Office title or ownership data is implied.'}
       </div>
 
       {/* Dev-only break-ui toggle (completely tree-shaken in production builds) */}
