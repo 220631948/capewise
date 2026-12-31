@@ -30,6 +30,9 @@
  *   - 2026-12-31: Updated expectations for readiness-gated /app/services/arrears
  *     (hidden by default, visible when municipalArrearsReady is true) and added
  *     eager-bundle import guard for PublicLayout.tsx.
+ *   - 2026-12-31: Added unit tests verifying desktop Sign In, desktop Get Started, and mobile
+ *     Sign In links preserve returnTo + state.from on public tool routes, omit returnTo on /,
+ *     and preserve location.search + location.state on /sign-in and /sign-up.
  *   - 2026-12-30: Created unit tests for PublicLayout Explorers menu, mobile drawer, and footer.
  *
  * AI AGENT NOTES:
@@ -43,7 +46,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { User } from 'firebase/auth';
 import { PublicLayout, type PublicLayoutProps } from '../PublicLayout';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -162,7 +165,11 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     }
   });
 
-  async function renderPublicLayout(props: PublicLayoutProps = {}) {
+  async function renderPublicLayout(
+    initialEntry: string | { pathname: string; search?: string; hash?: string; state?: unknown } = '/rates',
+    onLocationChange?: (loc: ReturnType<typeof useLocation>) => void,
+    props: PublicLayoutProps = {},
+  ) {
     env = setupDom();
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(env.container);
@@ -172,14 +179,26 @@ describe('PublicLayout cross-shell explorers navigation', () => {
       });
     };
 
+    const LocationSpy: React.FC = () => {
+      const loc = useLocation();
+      onLocationChange?.(loc);
+      return null;
+    };
+
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={['/rates']}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <MotionPreferenceProvider>
             <AuthContext.Provider value={makeAuthValue(null)}>
+              <LocationSpy />
               <Routes>
                 <Route element={<PublicLayout {...props} />}>
+                  <Route path="/" element={<div>Landing Content</div>} />
                   <Route path="/rates" element={<div>Rates Calculator Content</div>} />
+                  <Route path="/second-dwelling" element={<div>Second Dwelling Content</div>} />
+                  <Route path="/str-screener" element={<div>STR Screener Content</div>} />
+                  <Route path="/sign-in" element={<div>Sign In Content</div>} />
+                  <Route path="/sign-up" element={<div>Sign Up Content</div>} />
                   <Route path="/app/*" element={<div>App Explorer</div>} />
                 </Route>
               </Routes>
@@ -284,7 +303,9 @@ describe('PublicLayout cross-shell explorers navigation', () => {
   });
 
   it('displays /app/services/arrears across desktop dropdown, mobile drawer, and footer when municipalArrearsReady is true', async () => {
-    const { container } = await renderPublicLayout({ municipalArrearsReady: true });
+    const { container } = await renderPublicLayout('/rates', undefined, {
+      municipalArrearsReady: true,
+    });
 
     // Desktop dropdown
     const trigger = container.querySelector('button[aria-controls="public-explorers-menu"]') as HTMLButtonElement | null;
@@ -341,5 +362,121 @@ describe('PublicLayout cross-shell explorers navigation', () => {
       !/from\s+['"][^'"]*mapLayerRegistry['"]/.test(publicLayoutSource),
       'PublicLayout.tsx must not import mapLayerRegistry.ts',
     );
+  });
+
+  it('encodes returnTo and forwards state.from on desktop Sign In, Get Started, and mobile Sign In from public tool routes', async () => {
+    let latestLocation: ReturnType<typeof useLocation> | null = null;
+    const { container } = await renderPublicLayout('/rates?value=2500000', (loc) => {
+      latestLocation = loc;
+    });
+
+    const header = container.querySelector('header')!;
+    const desktopSignIn = Array.from(header.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Sign In',
+    ) as HTMLAnchorElement | undefined;
+    const desktopGetStarted = Array.from(header.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Get Started',
+    ) as HTMLAnchorElement | undefined;
+
+    assert.ok(desktopSignIn, 'expected desktop Sign In link');
+    assert.ok(desktopGetStarted, 'expected desktop Get Started link');
+    assert.equal(
+      desktopSignIn.getAttribute('href'),
+      '/sign-in?returnTo=%2Frates%3Fvalue%3D2500000',
+    );
+    assert.equal(
+      desktopGetStarted.getAttribute('href'),
+      '/sign-up?returnTo=%2Frates%3Fvalue%3D2500000',
+    );
+
+    const mobileBtn = container.querySelector('button[aria-controls="public-mobile-nav"]') as HTMLButtonElement;
+    await act(async () => {
+      mobileBtn.click();
+    });
+    const mobileNav = container.querySelector('#public-mobile-nav')!;
+    const mobileSignIn = Array.from(mobileNav.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Sign In',
+    ) as HTMLAnchorElement | undefined;
+    assert.ok(mobileSignIn, 'expected mobile Sign In link');
+    assert.equal(
+      mobileSignIn.getAttribute('href'),
+      '/sign-in?returnTo=%2Frates%3Fvalue%3D2500000',
+    );
+
+    await act(async () => {
+      mobileSignIn.click();
+    });
+
+    assert.equal(latestLocation?.pathname, '/sign-in');
+    assert.equal(latestLocation?.search, '?returnTo=%2Frates%3Fvalue%3D2500000');
+    const stateFrom = (latestLocation?.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+    assert.equal(stateFrom?.pathname, '/rates');
+    assert.equal(stateFrom?.search, '?value=2500000');
+  });
+
+  it('omits returnTo and state.from on bare landing route / so auth lands on /app/map', async () => {
+    let latestLocation: ReturnType<typeof useLocation> | null = null;
+    const { container } = await renderPublicLayout('/', (loc) => {
+      latestLocation = loc;
+    });
+
+    const header = container.querySelector('header')!;
+    const desktopSignIn = Array.from(header.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Sign In',
+    ) as HTMLAnchorElement | undefined;
+    const desktopGetStarted = Array.from(header.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Get Started',
+    ) as HTMLAnchorElement | undefined;
+
+    assert.equal(desktopSignIn?.getAttribute('href'), '/sign-in');
+    assert.equal(desktopGetStarted?.getAttribute('href'), '/sign-up');
+
+    await act(async () => {
+      desktopSignIn!.click();
+    });
+
+    assert.equal(latestLocation?.pathname, '/sign-in');
+    assert.equal(latestLocation?.search, '');
+    assert.equal(latestLocation?.state, null);
+  });
+
+  it('preserves existing location.search and location.state when switching between /sign-in and /sign-up in header', async () => {
+    let latestLocation: ReturnType<typeof useLocation> | null = null;
+    const preservedState = {
+      from: {
+        pathname: '/app/planning',
+        search: '',
+        hash: '',
+        state: { selectedErf: { id: 'erf-1029', erfNumber: '1029' } },
+      },
+    };
+    const { container } = await renderPublicLayout(
+      {
+        pathname: '/sign-in',
+        search: '?returnTo=%2Fapp%2Fplanning',
+        state: preservedState,
+      },
+      (loc) => {
+        latestLocation = loc;
+      },
+    );
+
+    const header = container.querySelector('header')!;
+    const desktopGetStarted = Array.from(header.querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Get Started',
+    ) as HTMLAnchorElement | undefined;
+
+    assert.equal(
+      desktopGetStarted?.getAttribute('href'),
+      '/sign-up?returnTo=%2Fapp%2Fplanning',
+    );
+
+    await act(async () => {
+      desktopGetStarted!.click();
+    });
+
+    assert.equal(latestLocation?.pathname, '/sign-up');
+    assert.equal(latestLocation?.search, '?returnTo=%2Fapp%2Fplanning');
+    assert.deepEqual(latestLocation?.state, preservedState);
   });
 });
