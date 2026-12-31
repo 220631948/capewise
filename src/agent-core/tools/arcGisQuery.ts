@@ -106,6 +106,14 @@ function toEsriPolygonGeometry(polygonJson: unknown): string {
   return JSON.stringify({ rings, spatialReference: { wkid: 4326 } });
 }
 
+export interface ArcGisFeatureCollection extends FeatureCollection {
+  exceededTransferLimit?: boolean;
+  properties?: {
+    exceededTransferLimit?: boolean;
+    [key: string]: unknown;
+  };
+}
+
 export interface FeatureQueryParams {
   center?: LngLat;
   polygonJson?: unknown;
@@ -119,7 +127,7 @@ export interface FeatureQueryParams {
 }
 
 export interface FeatureServerQueryResult {
-  featureCollection: FeatureCollection;
+  featureCollection: ArcGisFeatureCollection;
   exceededTransferLimit: boolean;
 }
 
@@ -302,7 +310,7 @@ export async function queryFeatureServerWithMeta(
       properties?.exceededTransferLimit === true;
 
     return {
-      featureCollection: payload as FeatureCollection,
+      featureCollection: payload as ArcGisFeatureCollection,
       exceededTransferLimit,
     };
   } finally {
@@ -314,7 +322,7 @@ export async function queryFeatureServer(
   endpoint: string,
   params: FeatureQueryParams,
   fetcher: typeof fetch
-): Promise<FeatureCollection> {
+): Promise<ArcGisFeatureCollection> {
   const { featureCollection } = await queryFeatureServerWithMeta(
     endpoint,
     params,

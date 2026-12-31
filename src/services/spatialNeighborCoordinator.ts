@@ -14,10 +14,10 @@
  *   - Maintain a bounded LRU in-memory cache with a short TTL so long
  *     map sessions neither leak memory nor serve stale data indefinitely.
  *   - Satisfy narrower-radius requests on the same parcel from a valid
- *     cached wider-radius response without issuing a new remote query.
+ *     cached wider-radius response only when that entry is verified complete.
  *   - Deduplicate concurrent in-flight requests for the same parcel and
- *     exact or wider radius with reference-counted AbortController
- *     cancellation so one unmounting subscriber does not abort another.
+ *     exact radius with reference-counted AbortController cancellation so
+ *     one unmounting subscriber does not abort another.
  *   - Provide a deterministic reset helper for unit tests.
  *
  * ARCHITECTURE ROLE:
@@ -71,6 +71,12 @@ export interface SpatialNeighborCoverageResult<T> {
   completeUpToRadiusMeters: number;
 }
 
+export interface SpatialNeighborFetchResponse<T> {
+  neighbors: T[];
+  complete: boolean;
+  completeUpToRadiusMeters?: number;
+}
+
 export interface SpatialNeighborQueryRequest<T> {
   center: readonly [number, number];
   radiusMeters: number;
@@ -79,7 +85,7 @@ export interface SpatialNeighborQueryRequest<T> {
     center: [number, number],
     radiusMeters: number,
     signal: AbortSignal
-  ) => Promise<SpatialNeighborCoverageResult<T> | T[]>;
+  ) => Promise<SpatialNeighborCoverageResult<T> | SpatialNeighborFetchResponse<T> | T[]>;
 }
 
 export interface SpatialNeighborQueryResult<T> {
@@ -284,13 +290,21 @@ export function createSpatialNeighborCoordinator(
                 complete: true,
                 completeUpToRadiusMeters: roundedRadiusM,
               }
-            : {
-                neighbors: rawResult.neighbors,
-                complete: Boolean(rawResult.complete),
-                completeUpToRadiusMeters: Number.isFinite(rawResult.completeUpToRadiusMeters)
-                  ? Math.max(0, rawResult.completeUpToRadiusMeters)
-                  : 0,
-              };
+            : (() => {
+                const isComplete = Boolean(rawResult.complete);
+                const coverageMeters =
+                  typeof rawResult.completeUpToRadiusMeters === 'number' &&
+                  Number.isFinite(rawResult.completeUpToRadiusMeters)
+                    ? Math.max(0, rawResult.completeUpToRadiusMeters)
+                    : isComplete
+                      ? roundedRadiusM
+                      : 0;
+                return {
+                  neighbors: rawResult.neighbors,
+                  complete: isComplete,
+                  completeUpToRadiusMeters: coverageMeters,
+                };
+              })();
           if (inFlight.get(exactKey)?.controller === controller) {
             inFlight.delete(exactKey);
           }

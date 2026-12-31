@@ -510,7 +510,10 @@ describe('Watchlist monitoring Express routes', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/geo+json' },
+      });
     }) as typeof fetch;
 
     const router = createWatchlistMonitorRouter({
@@ -538,7 +541,11 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(body.checkedWatchlists, 1);
       assert.equal(body.createdMatchLogs, 0);
       assert.equal(matchLogs.length, 0);
-      assert.deepEqual(body.results[0].upstreamErrors, ['zoning:upstream_error']);
+      assert.deepEqual(
+        body.results[0]?.upstreamErrors,
+        ['zoning:upstream_error'],
+        'HTTP 200 ArcGIS error payload must populate upstreamErrors instead of silently returning zero changes',
+      );
     });
   });
 });

@@ -224,9 +224,10 @@ const NULL_ISLAND_EPSILON = 0.0001;
 const MIN_LOCAL_CANDIDATES_BEFORE_REMOTE = 5;
 const REMOTE_FALLBACK_MIN_RADIUS_M = 250;
 const REMOTE_FALLBACK_MAX_RADIUS_M = 5000;
+export const COCT_SPATIAL_NEIGHBOR_MAX_FEATURES = 100;
 export const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
 export const SPATIAL_INNER_RING_RADIUS_M = 500;
-export const SPATIAL_PAGE_SIZE = 100;
+export const SPATIAL_PAGE_SIZE = COCT_SPATIAL_NEIGHBOR_MAX_FEATURES;
 export const SPATIAL_MAX_REQUESTS = 3;
 export const SPATIAL_ORDER_BY_FIELDS = 'SL_LAND_PRCL_KEY ASC';
 
@@ -235,6 +236,8 @@ export interface FetchCoctSpatialNeighborsResult {
   complete: boolean;
   completeUpToRadiusMeters: number;
 }
+
+export type SpatialNeighborFetchResult = FetchCoctSpatialNeighborsResult;
 
 /**
  * Validates that a coordinate pair is finite EPSG:4326 [lng, lat] and rejects
@@ -556,7 +559,9 @@ export async function fetchCoctSpatialNeighbors(
         });
       }
 
-      if (!exceededTransferLimit || features.length === 0) {
+      const pageTruncated =
+        exceededTransferLimit || features.length >= SPATIAL_PAGE_SIZE;
+      if (!pageTruncated || features.length === 0) {
         ringComplete = true;
         break;
       }

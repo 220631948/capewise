@@ -141,11 +141,9 @@ export const PaiaPage: React.FC = () => {
             <li>
               <strong className="text-surface-100">Transactional Email &amp; Workspace Integrations:</strong>{' '}
               Workspace invitation and commercial dossier recovery email delivery records (via Resend or
-              configured outbound webhooks), metadata-only Gmail appraisal dispatch audit logs, and
-              incrementally authorized, user-initiated Google Workspace API requests across Google Meet,
-              Gmail, People/Contacts (third-party contact names and email addresses looked up only when
-              explicitly requested by the user), Chat, Drive, Docs, Sheets, Slides, Calendar, Tasks,
-              Forms, and opt-in Keep notes. OAuth tokens are held in memory only and revoked on sign-out.
+              configured outbound webhooks) and incremental, user-initiated Google Meet space creation
+              (Google Workspace OAuth is limited strictly to Meet-only scope on request; tokens are kept
+              in memory and revoked on sign-out).
             </li>
             <li>
               <strong className="text-surface-100">Geocoding &amp; Mapping Lookups:</strong>{' '}
