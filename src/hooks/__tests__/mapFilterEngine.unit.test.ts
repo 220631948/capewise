@@ -157,6 +157,46 @@ describe('URL search parameter filter serialization', () => {
     );
     assert.deepEqual(parsedMixed.locations, ['Claremont', 'Stellenbosch']);
   });
+
+  it('parses legacy suburb query params as allotmentAreas fallback and deduplicates with allotmentArea precedence', () => {
+    const parsedAlias = parseFiltersFromSearchParams(
+      new URLSearchParams('suburb=Sea+Point&erf=12345&tab=planning'),
+    );
+    assert.deepEqual(parsedAlias.allotmentAreas, ['Sea Point']);
+
+    const parsedEmptySuburb = parseFiltersFromSearchParams(
+      new URLSearchParams('suburb=+++&suburb='),
+    );
+    assert.deepEqual(parsedEmptySuburb.allotmentAreas, []);
+
+    const parsedBoth = parseFiltersFromSearchParams(
+      new URLSearchParams('allotmentArea=Claremont&suburb=Claremont&suburb=Sea+Point'),
+    );
+    assert.deepEqual(parsedBoth.allotmentAreas, ['Claremont', 'Sea Point']);
+  });
+
+  it('strips legacy suburb query params on filter updates and clears while preserving non-filter params', () => {
+    const legacy = new URLSearchParams('erf=4567&tab=planning&view=map&suburb=Sea+Point');
+
+    const updated = applyFiltersToSearchParams(legacy, {
+      ...EMPTY_MAP_FILTERS,
+      allotmentAreas: ['Sea Point'],
+    });
+    assert.deepEqual(updated.getAll('allotmentArea'), ['Sea Point']);
+    assert.equal(updated.get('suburb'), null);
+    assert.equal(updated.get('erf'), '4567');
+    assert.equal(updated.get('tab'), 'planning');
+    assert.equal(updated.get('view'), 'map');
+
+    const cleared = clearFilterSearchParams(
+      new URLSearchParams('erf=4567&tab=planning&view=map&allotmentArea=Claremont&suburb=Sea+Point'),
+    );
+    assert.equal(cleared.get('allotmentArea'), null);
+    assert.equal(cleared.get('suburb'), null);
+    assert.equal(cleared.get('erf'), '4567');
+    assert.equal(cleared.get('tab'), 'planning');
+    assert.equal(cleared.get('view'), 'map');
+  });
 });
 
 describe('MapLibre filter compiler & original filter preservation', () => {

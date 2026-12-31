@@ -307,6 +307,18 @@ export const PublicLayout: React.FC = () => {
                         </span>
                       </Link>
                     ))}
+                    <Link
+                      to="/sell-ready"
+                      onClick={() => setOpenMenu(null)}
+                      className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      <span className="text-xs font-bold text-fg-primary">
+                        Sell Ready
+                      </span>
+                      <span className="text-[11px] font-normal text-fg-secondary line-clamp-1">
+                        Estimate Section 118 clearance buffer and screen transfer CoCs
+                      </span>
+                    </Link>
                   </div>
                 </div>
               )}
@@ -406,6 +418,13 @@ export const PublicLayout: React.FC = () => {
                     {tool.label}
                   </Link>
                 ))}
+                <Link
+                  to="/sell-ready"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Sell Ready
+                </Link>
               </div>
               <div className="mt-2 pt-2 border-t border-border-subtle flex flex-col gap-1">
                 <Link
@@ -501,6 +520,7 @@ export const PublicLayout: React.FC = () => {
                   {tool.label}
                 </Link>
               ))}
+              <Link to="/sell-ready" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Sell Ready</Link>
               <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             </div>
             <div className="flex flex-col gap-1" role="group" aria-label="Legal and Support">
