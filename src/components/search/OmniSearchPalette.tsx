@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Preserved active route and parcel query via returnTo and state.from
+ *     when navigating to /sign-in from the ERF auth notice.
  *   - 2026-12-30: Added transient router-state handoff (`location.state.initialSearchQuery`)
  *     so unmatched landing hero queries open the palette prefilled on an unfiltered map
  *     and clear the state via replace navigation so refreshes do not reopen it.
@@ -112,6 +114,7 @@ import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 
 import { useNavigate, useLocation } from 'react-router';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
@@ -1422,7 +1425,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
                   >
                     <Navigation className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
-                    Workspace Pages ({matchingPages.length})
+                    Pages &amp; Public Tools ({matchingPages.length})
                   </span>
                   {matchingPages.map((page, idx) => {
                     const PageIcon = page.icon;
@@ -1812,7 +1815,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   {erfAuthNotice && (
                     <button
                       type="button"
-                      onClick={() => navigate('/sign-in')}
+                      onClick={() =>
+                        navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+                          state: { from: location },
+                        })
+                      }
                       className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}
