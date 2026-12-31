@@ -4,7 +4,8 @@
  * PURPOSE:
  *   Unit tests for HeroCopy inline search classification, parallel debounced
  *   GET /api/suburbs?search=... and GET /api/commercial/lookup/address?q=...
- *   suggestions, grouped combobox rendering, and ERF/suburb/street routing.
+ *   suggestions, submit-time suburb fallback, grouped combobox rendering, and
+ *   ERF/suburb/street routing.
  *
  * RESPONSIBILITIES:
  *   - Verify classifyHeroSearchQuery routes ERF numbers to /app/map?erf=...
@@ -12,7 +13,8 @@
  *   - Verify classifyHeroSearchQuery routes street queries to /app/map?q=...
  *   - Verify HeroCopy debounces parallel suburb + street autocomplete (>=300ms),
  *     displays grouped labels, navigates to /app/map?erf=... on street pick,
- *     and handles partial failures (503) gracefully
+ *     resolves fast-typed suburbs on immediate submit, routes ERF queries
+ *     without calling /api/suburbs, and handles partial failures (503) gracefully
  *
  * HARNESS: jsdom + React createRoot + MemoryRouter (node:test).
  * ============================================================
@@ -313,6 +315,69 @@ describe('HeroCopy inline search form', () => {
     }
   });
 
+  it('resolves fast-typed suburb on immediate submit before 300ms debounce fires', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      fetchedUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          suburbs: [{ suburb: 'CLAREMONT', propertyCount: 2100 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        let currentRoute = '/';
+        const LocationSpy = () => {
+          const loc = useLocation();
+          currentRoute = `${loc.pathname}${loc.search}`;
+          return null;
+        };
+
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(LocationSpy),
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/', element: React.createElement(HeroCopy) }),
+              React.createElement(Route, { path: '*', element: React.createElement('div', null, 'Navigated') }),
+            ),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeInputValue(input, 'Claremont', dom);
+        });
+
+        // Submit immediately before 300ms debounce resolves
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.strictEqual(fetchedUrls.length, 1);
+        assert.ok(
+          fetchedUrls[0].includes('/api/suburbs?search=Claremont&pageSize=6'),
+          `expected submit-time /api/suburbs lookup, got ${fetchedUrls[0]}`,
+        );
+        assert.strictEqual(currentRoute, '/app/areas/claremont');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('submits unmatched street address directly to /app/map?q=... instead of ?location=...', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
@@ -355,9 +420,62 @@ describe('HeroCopy inline search form', () => {
 
         await act(async () => {
           form!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
         });
 
         assert.strictEqual(currentRoute, '/app/map?q=12%20Kloof%20Street%2C%20Gardens');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('routes ERF queries directly to /app/map?erf=... without calling /api/suburbs', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ suburbs: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        let currentRoute = '/';
+        const LocationSpy = () => {
+          const loc = useLocation();
+          currentRoute = `${loc.pathname}${loc.search}`;
+          return null;
+        };
+
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(LocationSpy),
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/', element: React.createElement(HeroCopy) }),
+              React.createElement(Route, { path: '*', element: React.createElement('div', null, 'Navigated') }),
+            ),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeInputValue(input, 'ERF 104958', dom);
+        });
+
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.strictEqual(fetchCalls, 0);
+        assert.strictEqual(currentRoute, '/app/map?erf=104958');
       });
     } finally {
       globalThis.fetch = originalFetch;

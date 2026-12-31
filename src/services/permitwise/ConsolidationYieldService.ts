@@ -40,6 +40,7 @@ import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import {
   dmsScheduleRepository,
   DMS_SCHEDULE_VERSION,
+  type DmsZoneCategory,
 } from './DmsScheduleRepository';
 import {
   normalizeDmsZoningCode,
@@ -69,6 +70,10 @@ type YieldParcelInput = (CadastralParcelInput | AssemblyParcelSummary) & {
   buildingFootprintSqm?: number;
   storeys?: number;
 };
+
+function isResidentialYieldCategory(category: DmsZoneCategory | undefined): boolean {
+  return category === 'RESIDENTIAL' || category === 'MIXED_USE';
+}
 
 function isValidPolygonGeometry(geometry: unknown): geometry is Feature<Polygon | MultiPolygon> {
   if (!geometry || typeof geometry !== 'object') return false;
@@ -267,11 +272,27 @@ export class ConsolidationYieldService {
     const commonSetbackBySg26 = new Map<string, number>();
     const commonSetbackByZone = new Map<string, number>();
     const baselineCommonSetbacks: number[] = [];
+    const unmappedZoningCodes = new Set<string>();
+    let missingZoningCount = 0;
 
     const baselineParcels: BaselineParcelYield[] = parcels.map((parcel, idx) => {
       const areaSqm = resolvedAreas[idx];
-      const zoningCode = normalizeDmsZoningCode(parcel.zoningCode, { defaultToSr1: true });
-      const envelope = resolveZoneEnvelope(zoningCode, areaSqm);
+      const rawZoningCode = typeof parcel.zoningCode === 'string' ? parcel.zoningCode.trim() : '';
+      const envelope = resolveZoneEnvelope(rawZoningCode, areaSqm);
+      const zoningCode = normalizeDmsZoningCode(rawZoningCode, { defaultToSr1: true });
+
+      if (envelope.resolutionStatus === 'UNMAPPED_FALLBACK') {
+        unmappedZoningCodes.add(rawZoningCode.toUpperCase());
+      } else if (envelope.resolutionStatus === 'MISSING_INPUT') {
+        missingZoningCount += 1;
+      }
+
+      const zoneCategory =
+        envelope.resolutionStatus === 'EXACT'
+          ? dmsScheduleRepository.getZoneRules(zoningCode)?.category
+          : undefined;
+      const allowsResidentialDwellings =
+        envelope.resolutionStatus === 'EXACT' && isResidentialYieldCategory(zoneCategory);
 
       const sg26Key = (parcel.sg26 || '').trim().toUpperCase();
       if (sg26Key) commonSetbackBySg26.set(sg26Key, envelope.commonSetbackM);
@@ -298,12 +319,15 @@ export class ConsolidationYieldService {
         erfNumber: parcel.erfNumber || `Erf ${idx + 1}`,
         areaSqm,
         zoningCode,
+        zoningResolutionStatus: envelope.resolutionStatus,
         permissibleGfaSqm: envelope.permissibleGfaSqm,
         floorFactor: envelope.floorFactor,
         maxCoverageSqm: envelope.maxCoverageSqm,
         coverageRatio: envelope.coverageRatio,
         maxHeightMeters: envelope.maxHeightMeters,
-        maxDwellingUnits: zoningCode.startsWith('SR') ? 2 : 4,
+        maxDwellingUnits: allowsResidentialDwellings
+          ? (zoningCode.startsWith('SR') ? 2 : 4)
+          : 0,
         estimatedBuiltGfaSqm: estimatedBuiltGfa,
         unutilizedHeadroomSqm: unutilizedHeadroom,
         provenance,
@@ -319,6 +343,7 @@ export class ConsolidationYieldService {
     const uniqueZonings = Array.from(new Set(baselineParcels.map((p) => p.zoningCode)));
     const isSplitZoned = uniqueZonings.length > 1;
     const primaryZoningCode = uniqueZonings[0] || 'SR1';
+    const allBaselineExact = baselineParcels.every((p) => p.zoningResolutionStatus === 'EXACT');
 
     // 3. Compute Consolidated Envelope
     let consolidatedPermissibleGfa = 0;
@@ -328,14 +353,26 @@ export class ConsolidationYieldService {
 
     if (!isSplitZoned) {
       // Uniform zoning: evaluate consolidated extent as a single statutory erf
-      const unifiedEnvelope = resolveZoneEnvelope(primaryZoningCode, totalBaselineArea);
+      const unifiedEnvelope = resolveZoneEnvelope(
+        allBaselineExact ? primaryZoningCode : (unmappedZoningCodes.size > 0 ? primaryZoningCode : ''),
+        totalBaselineArea,
+      );
       consolidatedPermissibleGfa = unifiedEnvelope.permissibleGfaSqm;
       consolidatedMaxCoverageSqm = unifiedEnvelope.maxCoverageSqm;
       consolidatedMaxHeightMeters = unifiedEnvelope.maxHeightMeters;
-      // In Cape Town MPBL §35, consolidation allows additional units / townhouses
-      consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
-        ? (totalBaselineArea >= 1000 ? 3 : 2)
-        : Math.floor(totalBaselineArea / 100);
+      const primaryCategory =
+        allBaselineExact && unifiedEnvelope.resolutionStatus === 'EXACT'
+          ? dmsScheduleRepository.getZoneRules(primaryZoningCode)?.category
+          : undefined;
+      // Gate residential dwelling yields strictly to residential/mixed-use zones
+      consolidatedMaxUnits =
+        allBaselineExact &&
+        unifiedEnvelope.resolutionStatus === 'EXACT' &&
+        isResidentialYieldCategory(primaryCategory)
+          ? (primaryZoningCode.startsWith('SR')
+            ? (totalBaselineArea >= 1000 ? 3 : 2)
+            : Math.floor(totalBaselineArea / 100))
+          : 0;
     } else {
       // Split-zoned assemblage: compute area-weighted sub-envelope sum and participating max height
       for (const p of baselineParcels) {
@@ -428,6 +465,16 @@ export class ConsolidationYieldService {
     }
     if (rawHeadroom < 0) {
       advisories.push('NON_CONFORMING_EXISTING_OVERBULK: Current built floor space exceeds maximum statutory permissible bulk. Existing rights are preserved under MPBL Section 38 non-conforming use protections.');
+    }
+    if (unmappedZoningCodes.size > 0) {
+      advisories.push(
+        `UNMAPPED_ZONING_FALLBACK: Unrecognized zoning code(s) (${Array.from(unmappedZoningCodes).join(', ')}) are not mapped in the CoCT DMS 2015 schedule. Indicative fallback envelope parameters were applied for estimation only and do not represent verified statutory entitlements; confirm zoning via a City of Cape Town Section 13 zoning certificate.`,
+      );
+    }
+    if (missingZoningCount > 0) {
+      advisories.push(
+        `UNMAPPED_ZONING_FALLBACK: Missing zoning metadata on ${missingZoningCount} parcel(s). Indicative fallback envelope parameters were applied for estimation only and do not represent verified statutory entitlements; supply verified municipal zoning codes before relying on yield outputs.`,
+      );
     }
 
     // 5. Context-Aware 1,000m² Rezoning Opportunity Ladder
