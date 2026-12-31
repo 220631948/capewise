@@ -169,7 +169,7 @@ export const LibraryPage: React.FC = () => {
         <div className="flex flex-col gap-4 border-b border-surface-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <span className="bg-primary-50 text-primary-700 text-xs font-mono font-semibold uppercase tracking-wider py-1 px-2.5 rounded-sm">
+              <span className="bg-primary-tint text-fg-primary-tint text-xs font-mono font-semibold uppercase tracking-wider py-1 px-2.5 rounded-sm">
                 Studio Collection
               </span>
               <span className="text-surface-500 text-xs font-mono">
