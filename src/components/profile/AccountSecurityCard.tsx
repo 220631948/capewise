@@ -294,14 +294,14 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
 
   return (
     <Card>
-      <CardHeader className="pb-4 border-b border-surface-100">
+      <CardHeader className="pb-4 border-b border-border-default">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle className="flex items-center gap-2 text-surface-900">
+            <CardTitle className="flex items-center gap-2 text-fg-primary">
               <Shield className="h-5 w-5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Security &amp; Sign-In
             </CardTitle>
-            <CardDescription className="mt-1 text-surface-600">
+            <CardDescription className="mt-1 text-fg-secondary">
               Rotate your password and protect your account with two-factor authentication.
             </CardDescription>
           </div>
@@ -316,13 +316,13 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
         <section aria-labelledby="profile-password-heading" className="space-y-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-            <h3 id="profile-password-heading" className="text-sm font-semibold text-surface-900">
+            <h3 id="profile-password-heading" className="text-sm font-semibold text-fg-primary">
               Password
             </h3>
           </div>
 
           {hasPasswordProvider ? (
-            <form onSubmit={handlePasswordSubmit} className="space-y-4 p-4 rounded-xl bg-surface-50 border border-surface-200">
+            <form onSubmit={handlePasswordSubmit} className="space-y-4 p-4 rounded-xl bg-muted border border-border-default">
               {passwordError && (
                 <InlineAlert variant="error" className="text-xs rounded-md">
                   {passwordError}
@@ -336,7 +336,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="security-current-password" className="text-xs font-medium text-surface-700">
+                  <label htmlFor="security-current-password" className="text-xs font-medium text-fg-primary">
                     Current Password
                   </label>
                   <Input
@@ -351,7 +351,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="security-new-password" className="text-xs font-medium text-surface-700">
+                  <label htmlFor="security-new-password" className="text-xs font-medium text-fg-primary">
                     New Password
                   </label>
                   <Input
@@ -367,7 +367,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="security-confirm-password" className="text-xs font-medium text-surface-700">
+                  <label htmlFor="security-confirm-password" className="text-xs font-medium text-fg-primary">
                     Confirm New Password
                   </label>
                   <Input
@@ -385,7 +385,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <p className="text-xs text-surface-600">
+                <p className="text-xs text-fg-secondary">
                   Use at least {MIN_PASSWORD_LENGTH} characters. Re-verification with your current password is required.
                 </p>
                 <Button
@@ -399,14 +399,14 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
               </div>
             </form>
           ) : (
-            <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="p-4 rounded-xl bg-muted border border-border-default flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 text-xs font-semibold">
                     {isGoogleOnly ? 'Signed in with Google' : 'Managed Sign-In Provider'}
                   </Badge>
                 </div>
-                <p className="text-xs text-surface-600 leading-relaxed">
+                <p className="text-xs text-fg-secondary leading-relaxed">
                   {isGoogleOnly
                     ? 'Your password is managed by Google. Update your password or recovery options directly in your Google Account security settings.'
                     : 'Password rotation is managed by your external sign-in provider.'}
@@ -417,7 +417,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                   href="https://myaccount.google.com/security"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-surface-300 bg-surface-100 px-4 py-2 text-xs font-semibold text-surface-900 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-border-control bg-elevated px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   Manage Security at Google
                   <ExternalLink className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
@@ -428,15 +428,15 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
         </section>
 
         {/* Multi-Factor Authentication */}
-        <section aria-labelledby="profile-mfa-heading" className="space-y-4 pt-4 border-t border-surface-200">
+        <section aria-labelledby="profile-mfa-heading" className="space-y-4 pt-4 border-t border-border-default">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <Smartphone className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <h3 id="profile-mfa-heading" className="text-sm font-semibold text-surface-900">
+              <h3 id="profile-mfa-heading" className="text-sm font-semibold text-fg-primary">
                 Two-Factor Authentication (MFA)
               </h3>
             </div>
-            <span className="text-xs text-surface-600">
+            <span className="text-xs text-fg-secondary">
               {enrolledFactors.length} {enrolledFactors.length === 1 ? 'factor enrolled' : 'factors enrolled'}
             </span>
           </div>
@@ -457,7 +457,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
             </InlineAlert>
           )}
 
-          <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 space-y-4">
+          <div className="p-4 rounded-xl bg-muted border border-border-default space-y-4">
             {enrolledFactors.length > 0 ? (
               <ul className="space-y-2.5" aria-label="Enrolled second factors">
                 {enrolledFactors.map((factor) => (
@@ -468,10 +468,10 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                     <div className="flex items-start gap-2.5">
                       <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
                       <div>
-                        <p className="text-sm font-medium text-surface-900">
+                        <p className="text-sm font-medium text-fg-primary">
                           {factor.displayName || formatFactorType(factor.factorId)}
                         </p>
-                        <p className="text-xs text-surface-600">
+                        <p className="text-xs text-fg-secondary">
                           {formatFactorType(factor.factorId)}
                           {factor.enrollmentTime ? ` • Enrolled ${factor.enrollmentTime}` : ''}
                         </p>
@@ -492,14 +492,14 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-surface-600 leading-relaxed">
+              <p className="text-xs text-fg-secondary leading-relaxed">
                 Add an authenticator app (TOTP) as a second verification step when signing in to your CapeWise workspace.
               </p>
             )}
 
             {hasPasswordProvider && !pendingChallenge && (
               <div className="max-w-sm space-y-1.5">
-                <label htmlFor="security-mfa-reauth-password" className="text-xs font-medium text-surface-700">
+                <label htmlFor="security-mfa-reauth-password" className="text-xs font-medium text-fg-primary">
                   Current Password (required to enroll or remove MFA)
                 </label>
                 <Input
@@ -531,11 +531,11 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
             ) : (
               <form onSubmit={handleCompleteMfaSetup} className="space-y-4 p-4 rounded-lg bg-elevated border border-border-default">
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-surface-900">
+                  <p className="text-xs font-semibold text-fg-primary">
                     1. Add this setup key to your authenticator app
                   </p>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <code className="px-2.5 py-1.5 rounded-md bg-surface-100 border border-surface-200 font-mono text-xs text-surface-900 break-all">
+                    <code className="px-2.5 py-1.5 rounded-md bg-muted border border-border-default font-mono text-xs text-fg-primary break-all">
                       {pendingChallenge.secretKey}
                     </code>
                     <Button
@@ -562,7 +562,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label htmlFor="security-mfa-label" className="text-xs font-medium text-surface-700">
+                    <label htmlFor="security-mfa-label" className="text-xs font-medium text-fg-primary">
                       Device Label
                     </label>
                     <Input
@@ -575,7 +575,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="security-mfa-code" className="text-xs font-medium text-surface-700">
+                    <label htmlFor="security-mfa-code" className="text-xs font-medium text-fg-primary">
                       6-Digit Verification Code
                     </label>
                     <Input

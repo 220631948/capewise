@@ -925,12 +925,12 @@ export const ProfilePage = ({
           {deletionTicketId && (
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-lg border border-state-warning/50 bg-surface-100 p-4 text-sm text-surface-900"
+              className="flex items-start gap-2.5 rounded-lg border border-state-warning/50 bg-muted p-4 text-sm text-fg-primary"
             >
               <CheckCircle2 className="h-5 w-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <p className="font-semibold">Fallback cleanup ticket logged</p>
-                <p className="text-surface-700">
+                <p className="text-fg-secondary">
                   Reference ID:{' '}
                   <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
                     {deletionTicketId}
@@ -943,7 +943,7 @@ export const ProfilePage = ({
           {deletionError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-surface-100 p-4 text-sm text-state-error"
+              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-muted p-4 text-sm text-state-error"
             >
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{deletionError}</span>
@@ -1002,8 +1002,8 @@ export const ProfilePage = ({
         <DialogContent className="bg-elevated border-border-default text-fg-primary">
           <form onSubmit={handleConfirmAccountDeletion} className="space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-surface-900">Delete account permanently?</DialogTitle>
-              <DialogDescription className="text-surface-600">
+              <DialogTitle className="text-fg-primary">Delete account permanently?</DialogTitle>
+              <DialogDescription className="text-fg-secondary">
                 This permanently removes your sign-in credentials, profile, map preferences, saved projects, bookmarks, watchlists, and uploaded files. This action cannot be undone.
               </DialogDescription>
             </DialogHeader>
@@ -1016,7 +1016,7 @@ export const ProfilePage = ({
 
             {hasPasswordProvider ? (
               <div className="space-y-1.5">
-                <label htmlFor="delete-account-password" className="text-xs font-medium text-surface-700">
+                <label htmlFor="delete-account-password" className="text-xs font-medium text-fg-primary">
                   Confirm your current password to continue
                 </label>
                 <Input
@@ -1031,7 +1031,7 @@ export const ProfilePage = ({
                 />
               </div>
             ) : (
-              <p className="text-xs text-surface-600 rounded-lg bg-surface-50 border border-surface-200 p-3">
+              <p className="text-xs text-fg-secondary rounded-lg bg-muted border border-border-default p-3">
                 You will be asked to verify your sign-in with Google before your account is permanently deleted.
               </p>
             )}
