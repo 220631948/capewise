@@ -180,7 +180,8 @@ export const TenantRolesPage: React.FC<TenantRolesPageProps> = ({
 
   if (loading) {
     return (
-      <div id="roles-loading" className="p-8 flex flex-col justify-center items-center py-24 space-y-4">
+      <div id="roles-loading" role="status" aria-live="polite" className="p-8 flex flex-col justify-center items-center py-24 space-y-4">
+        <h1 className="sr-only">Loading roles and custom permissions</h1>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
         <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">Querying Access Schema Matrix...</p>
       </div>
