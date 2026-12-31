@@ -48,8 +48,10 @@
  * ============================================================
  */
 
-import type { Request, Response, RequestHandler } from 'express';
+import type { Request, Response } from 'express';
 import type { AuthedRequest } from '../authGuard';
+
+export type AccountRouteHandler = (req: Request, res: Response) => Promise<Response>;
 
 export const RECENT_AUTH_WINDOW_SECONDS = 5 * 60;
 
@@ -183,7 +185,7 @@ async function deleteOwnedCollectionDocs(
   return deleted;
 }
 
-export function createAccountExportHandler(deps: AccountRoutesDeps): RequestHandler {
+export function createAccountExportHandler(deps: AccountRoutesDeps): AccountRouteHandler {
   const log = deps.logger ?? console;
 
   return async (req: Request, res: Response) => {
@@ -263,7 +265,7 @@ export function createAccountExportHandler(deps: AccountRoutesDeps): RequestHand
   };
 }
 
-export function createAccountDeleteHandler(deps: AccountRoutesDeps): RequestHandler {
+export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRouteHandler {
   const log = deps.logger ?? console;
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 

@@ -370,12 +370,13 @@ export function getUserAuthProviders(user: Pick<User, 'providerData'> | null | u
 }
 
 export function isPasswordAuthUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
-  return getUserAuthProviders(user).includes('password');
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(EmailAuthProvider.PROVIDER_ID);
 }
 
 export function isGoogleOnlyUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
-  const providers = getUserAuthProviders(user);
-  return providers.includes('google.com') && !providers.includes('password');
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(GoogleAuthProvider.PROVIDER_ID) && !providerIds.has(EmailAuthProvider.PROVIDER_ID);
 }
 
 export async function reauthenticateCurrentUser(

@@ -203,7 +203,7 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     } as unknown as Request;
     const res = createMockRes();
 
-    await handler(req, res as unknown as Response, () => {});
+    await handler(req, res as unknown as Response);
 
     assert.strictEqual(res.statusCode, 200);
     assert.match(res.headers['content-type'] || '', /application\/json/);
@@ -254,7 +254,7 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     } as unknown as Request;
     const res = createMockRes();
 
-    await handler(req, res as unknown as Response, () => {});
+    await handler(req, res as unknown as Response);
 
     assert.strictEqual(res.statusCode, 403);
     assert.strictEqual((res.body as { code?: string }).code, 'REAUTH_REQUIRED');
@@ -299,7 +299,7 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     } as unknown as Request;
     const res = createMockRes();
 
-    await handler(req, res as unknown as Response, () => {});
+    await handler(req, res as unknown as Response);
 
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual((res.body as { deleted?: boolean }).deleted, true);
@@ -353,7 +353,7 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
 
     // First attempt fails transiently on Azure Blob purge -> Auth must NOT be deleted yet.
     const res1 = createMockRes();
-    await handler(req, res1 as unknown as Response, () => {});
+    await handler(req, res1 as unknown as Response);
     assert.strictEqual(res1.statusCode, 500);
     assert.strictEqual((res1.body as { code?: string }).code, 'PARTIAL_CLEANUP_FAILURE');
     assert.strictEqual(authDeleted, false);
@@ -361,7 +361,7 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     // Retry after transient storage error clears -> completes idempotently.
     failBlobs = false;
     const res2 = createMockRes();
-    await handler(req, res2 as unknown as Response, () => {});
+    await handler(req, res2 as unknown as Response);
     assert.strictEqual(res2.statusCode, 200);
     assert.strictEqual((res2.body as { deleted?: boolean }).deleted, true);
     assert.strictEqual(authDeleted, true);
