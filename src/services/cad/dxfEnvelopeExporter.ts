@@ -55,7 +55,8 @@
 
 import turfArea from '@turf/area';
 import turfBuffer from '@turf/buffer';
-import { polygon as turfPolygon } from '@turf/helpers';
+import { lineString as turfLineString, polygon as turfPolygon } from '@turf/helpers';
+import turfLength from '@turf/length';
 import {
   calculateStatutoryBulk,
   DMS_ZONING_DATABASE,
@@ -144,8 +145,15 @@ export const DXF_LAYER_SETBACKS = '02_DMS_SETBACKS';
 export const DXF_LAYER_MASSING = '03_MASSING_ENVELOPE';
 export const DXF_LAYER_DISCLAIMER = '04_CONSTRAINTS_DISCLAIMER';
 
+export const DXF_LAYER_TRENCH_CENTERLINE = '01_TRENCH_CENTERLINE';
+export const DXF_LAYER_CORRIDOR_RESERVE = '02_CORRIDOR_RESERVE';
+export const DXF_LAYER_CONFLICT_MARKERS = '03_WAYLEAVE_CONFLICTS';
+
 export const DXF_STATUTORY_DISCLAIMER =
   'ADVISORY ONLY (Planning Profession Act Section 41): Derived from Cape Town open cadastral boundary and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).';
+
+export const DXF_WAYLEAVE_DISCLAIMER =
+  'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary linear corridor alignment derived from City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit or Professional Land Surveyor (PLS) certified plan.';
 
 function sanitizeDxfText(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, ' ').trim();
@@ -1061,6 +1069,372 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     previewSvgPaths: {
       boundary: boundarySvg,
       setback: setbackSvg,
+      viewBox: `0 0 ${width} ${height}`,
+    },
+  };
+}
+
+export interface DxfCorridorConflictMarkerInput {
+  layer: string;
+  label: string;
+  coordinates: DxfLngLat;
+  distanceMeters?: number | null;
+}
+
+export interface DxfCorridorInput {
+  coordinates: readonly DxfLngLat[];
+  halfWidthMeters: number;
+  corridorName?: string | null;
+  coordinateMode?: DxfCoordinateMode;
+  homesPassedCount?: number | null;
+  homesPassedPerKm?: number | null;
+  conflicts?: readonly DxfCorridorConflictMarkerInput[];
+  retrievedAt?: string;
+}
+
+export interface DxfCorridorSummary {
+  corridorName: string;
+  coordinateMode: DxfCoordinateMode;
+  epsg: number | null;
+  units: 'meters';
+  dxfVersion: 'AC1009';
+  measurement: 1;
+  trenchLengthMeters: number;
+  trenchLengthKm: number;
+  halfWidthMeters: number;
+  vertexCount: number;
+  conflictMarkerCount: number;
+  homesPassedCount: number | null;
+  homesPassedPerKm: number | null;
+  layers: string[];
+  disclaimer: string;
+  retrievedAt: string;
+}
+
+export interface DxfCorridorExportResult {
+  dxf: string;
+  summary: DxfCorridorSummary;
+  previewSvgPaths: {
+    centerline: string;
+    corridorReserve: string;
+    viewBox: string;
+  };
+}
+
+function normalizeOpenLineString(rawCoords: readonly DxfLngLat[]): [number, number][] {
+  if (!Array.isArray(rawCoords) || rawCoords.length < 2) {
+    throw new CadDxfInputError(
+      'Corridor trench polyline must contain at least 2 [longitude, latitude] vertices.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+  return rawCoords.map((pt, idx) => {
+    if (!Array.isArray(pt) || pt.length < 2) {
+      throw new CadDxfInputError(
+        `Corridor vertex #${idx + 1} must be a [longitude, latitude] tuple.`,
+        'CAD_GEOMETRY_ERROR',
+      );
+    }
+    const [lng, lat] = pt;
+    if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+      throw new CadDxfInputError(
+        `Rejected invalid or Null-Island corridor vertex #${idx + 1} [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
+      );
+    }
+    return [lng, lat];
+  });
+}
+
+function emitOpenPolyline(layer: string, pts: readonly [number, number][], elevation = 0): string[] {
+  const zStr = fmtCoord(elevation);
+  const lines = [
+    '0', 'POLYLINE',
+    '8', layer,
+    '66', '1',
+    '10', '0.0000',
+    '20', '0.0000',
+    '30', zStr,
+    '70', '0',
+  ];
+  for (const [x, y] of pts) {
+    lines.push(
+      '0', 'VERTEX',
+      '8', layer,
+      '10', fmtCoord(x),
+      '20', fmtCoord(y),
+      '30', zStr,
+    );
+  }
+  lines.push('0', 'SEQEND', '8', layer);
+  return lines;
+}
+
+function emitCircle(layer: string, x: number, y: number, radius: number): string[] {
+  return [
+    '0', 'CIRCLE',
+    '8', layer,
+    '10', fmtCoord(x),
+    '20', fmtCoord(y),
+    '30', '0.0000',
+    '40', fmtCoord(radius),
+  ];
+}
+
+function toOpenSvgPath(
+  pts: readonly [number, number][],
+  minX: number,
+  maxY: number,
+  scale: number,
+  offsetX: number,
+  offsetY: number,
+): string {
+  if (pts.length === 0) return '';
+  return pts
+    .map(([x, y], idx) => {
+      const sx = offsetX + (x - minX) * scale;
+      const sy = offsetY + (maxY - y) * scale;
+      return `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+/**
+ * Exports a linear trench corridor alignment to AutoCAD R12 (AC1009) ASCII DXF with:
+ * - 01_TRENCH_CENTERLINE: open POLYLINE (70=0)
+ * - 02_CORRIDOR_RESERVE: closed dashed POLYLINE buffer boundary (70=1)
+ * - 03_WAYLEAVE_CONFLICTS: conflict marker circles + TEXT callouts
+ * - 04_CONSTRAINTS_DISCLAIMER: advisory wayleave disclaimer (never PLS or WMS permit)
+ */
+export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridorExportResult {
+  const lineCoords = normalizeOpenLineString(input.coordinates);
+  if (
+    typeof input.halfWidthMeters !== 'number' ||
+    !Number.isFinite(input.halfWidthMeters) ||
+    input.halfWidthMeters <= 0 ||
+    input.halfWidthMeters > 5_000
+  ) {
+    throw new CadDxfInputError(
+      'Corridor halfWidthMeters must be a positive finite number up to 5000m.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+
+  const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
+  const retrievedAt = input.retrievedAt ?? new Date().toISOString();
+  const corridorName = (input.corridorName ?? '').trim() || 'Proposed Trench Corridor';
+
+  const lineFeature = turfLineString(lineCoords);
+  const trenchLengthKmRaw = turfLength(lineFeature, { units: 'kilometers' });
+  const trenchLengthMeters = Number((trenchLengthKmRaw * 1000).toFixed(2));
+  const trenchLengthKm = Number(trenchLengthKmRaw.toFixed(4));
+  if (!Number.isFinite(trenchLengthMeters) || trenchLengthMeters <= 0) {
+    throw new CadDxfInputError(
+      'Corridor trench polyline must have a positive geodesic length.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+
+  const buffered = turfBuffer(lineFeature, input.halfWidthMeters, { units: 'meters' });
+  const reserveRingsWgs84: [number, number][][] = [];
+  const geom = buffered?.geometry;
+  if (geom?.type === 'Polygon' && geom.coordinates[0]?.length >= 4) {
+    reserveRingsWgs84.push(geom.coordinates[0].map((c) => [c[0], c[1]]));
+  } else if (geom?.type === 'MultiPolygon') {
+    for (const polyCoords of geom.coordinates) {
+      if (polyCoords[0]?.length >= 4) {
+        reserveRingsWgs84.push(polyCoords[0].map((c) => [c[0], c[1]]));
+      }
+    }
+  }
+  if (reserveRingsWgs84.length === 0) {
+    throw new CadDxfInputError(
+      'Unable to compute corridor reserve polygon for DXF export.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+
+  const validConflictMarkers: Array<{
+    layer: string;
+    label: string;
+    coordinates: [number, number];
+    distanceMeters: number | null;
+  }> = [];
+  for (const marker of input.conflicts ?? []) {
+    if (!Array.isArray(marker.coordinates) || marker.coordinates.length < 2) {
+      throw new CadDxfInputError(
+        'Each conflict marker must provide a [longitude, latitude] tuple.',
+        'CAD_GEOMETRY_ERROR',
+      );
+    }
+    const [lng, lat] = marker.coordinates;
+    if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+      throw new CadDxfInputError(
+        `Rejected invalid or Null-Island conflict marker coordinate [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
+      );
+    }
+    validConflictMarkers.push({
+      layer: marker.layer,
+      label: marker.label,
+      coordinates: [lng, lat],
+      distanceMeters:
+        typeof marker.distanceMeters === 'number' && Number.isFinite(marker.distanceMeters)
+          ? marker.distanceMeters
+          : null,
+    });
+  }
+
+  const originWgs84: [number, number] = [
+    lineCoords.reduce((acc, pt) => acc + pt[0], 0) / lineCoords.length,
+    lineCoords.reduce((acc, pt) => acc + pt[1], 0) / lineCoords.length,
+  ];
+
+  const projectedLine = projectRing(lineCoords, mode, originWgs84);
+  const projectedReserves = reserveRingsWgs84.map((r) => projectRing(r, mode, originWgs84));
+  const projectedMarkers = validConflictMarkers.map((m) => {
+    const [projected] = projectRing([m.coordinates], mode, originWgs84);
+    return { ...m, projected };
+  });
+
+  const allPts: [number, number][] = [
+    ...projectedLine,
+    ...projectedReserves.flat(),
+    ...projectedMarkers.map((m) => m.projected),
+  ];
+  const xs = allPts.map((p) => p[0]);
+  const ys = allPts.map((p) => p[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const span = Math.max(maxX - minX, maxY - minY, 1);
+
+  const layerDefs: Array<{ name: string; color: number; lineType?: string }> = [
+    { name: DXF_LAYER_TRENCH_CENTERLINE, color: 5 }, // Blue solid centerline
+    { name: DXF_LAYER_CORRIDOR_RESERVE, color: 3, lineType: 'DASHED' }, // Green dashed reserve
+    { name: DXF_LAYER_CONFLICT_MARKERS, color: 1 }, // Red conflict callouts
+    { name: DXF_LAYER_DISCLAIMER, color: 7 }, // White/black advisory text
+  ];
+
+  const entities: string[] = [];
+  entities.push(...emitOpenPolyline(DXF_LAYER_TRENCH_CENTERLINE, projectedLine, 0));
+  for (const reserveRing of projectedReserves) {
+    entities.push(...emitClosedPolyline(DXF_LAYER_CORRIDOR_RESERVE, reserveRing, 0));
+  }
+
+  const textHeight = Math.max(0.8, span * 0.025);
+  const markerRadius = Math.max(1.5, Math.min(input.halfWidthMeters * 0.35, span * 0.015));
+  for (const marker of projectedMarkers) {
+    const [mx, my] = marker.projected;
+    const distTag =
+      marker.distanceMeters !== null ? ` (${Math.round(marker.distanceMeters)}m)` : '';
+    entities.push(
+      ...emitCircle(DXF_LAYER_CONFLICT_MARKERS, mx, my, markerRadius),
+      ...emitText(
+        DXF_LAYER_CONFLICT_MARKERS,
+        mx + markerRadius * 1.4,
+        my + markerRadius * 0.5,
+        textHeight * 0.72,
+        `CONFLICT [${marker.layer}]: ${marker.label}${distTag}`,
+      ),
+    );
+  }
+
+  const labelY = minY - textHeight * 2.4;
+  const crsLabel =
+    mode === 'utm_34s'
+      ? 'EPSG:32734 (UTM 34S, m)'
+      : mode === 'georeferenced_lo19'
+        ? 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
+        : 'Local Metric (m, alignment origin)';
+  const densityLabel =
+    typeof input.homesPassedCount === 'number' && Number.isFinite(input.homesPassedCount)
+      ? ` | Homes Passed: ${input.homesPassedCount}` +
+        (typeof input.homesPassedPerKm === 'number' && Number.isFinite(input.homesPassedPerKm)
+          ? ` (${input.homesPassedPerKm.toFixed(1)}/km)`
+          : '')
+      : '';
+
+  entities.push(
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY,
+      textHeight,
+      `CORRIDOR: ${corridorName} | Length ${trenchLengthMeters.toFixed(1)}m (${trenchLengthKm.toFixed(3)} km) | Half-Width ${input.halfWidthMeters.toFixed(1)}m${densityLabel}`,
+    ),
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY - textHeight * 1.6,
+      textHeight * 0.82,
+      `CRS: ${crsLabel} | Conflicts Flagged: ${projectedMarkers.length} | Generated: ${retrievedAt.slice(0, 10)}`,
+    ),
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY - textHeight * 3.2,
+      textHeight * 0.75,
+      DXF_WAYLEAVE_DISCLAIMER,
+    ),
+  );
+
+  const dxfLines = [
+    ...buildDxfComments(mode, originWgs84, retrievedAt),
+    ...buildDxfHeader(minX, labelY - textHeight * 5.0, maxX, maxY, 0),
+    ...buildDxfTables(layerDefs),
+    '0', 'SECTION',
+    '2', 'ENTITIES',
+    ...entities,
+    '0', 'ENDSEC',
+    '0', 'EOF',
+  ];
+
+  // Build normalized 240x160 SVG preview paths
+  const width = 240;
+  const height = 160;
+  const pad = 16;
+  const dx = Math.max(maxX - minX, 0.01);
+  const dy = Math.max(maxY - minY, 0.01);
+  const scale = Math.min((width - pad * 2) / dx, (height - pad * 2) / dy);
+  const offsetX = pad + (width - pad * 2 - dx * scale) / 2;
+  const offsetY = pad + (height - pad * 2 - dy * scale) / 2;
+
+  const centerlineSvg = toOpenSvgPath(projectedLine, minX, maxY, scale, offsetX, offsetY);
+  const reserveSvg = projectedReserves
+    .map((r) =>
+      toSvgPath(r, minX, maxY, scale, 0).replace(
+        /([ML])(-?[\d.]+),(-?[\d.]+)/g,
+        (_m, cmd: string, sx: string, sy: string) =>
+          `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`,
+      ),
+    )
+    .join(' ');
+
+  return {
+    dxf: `${dxfLines.join('\r\n')}\r\n`,
+    summary: {
+      corridorName,
+      coordinateMode: mode,
+      epsg: mode === 'utm_34s' ? 32734 : mode === 'georeferenced_lo19' ? 2048 : null,
+      units: 'meters',
+      dxfVersion: 'AC1009',
+      measurement: 1,
+      trenchLengthMeters,
+      trenchLengthKm,
+      halfWidthMeters: input.halfWidthMeters,
+      vertexCount: lineCoords.length,
+      conflictMarkerCount: projectedMarkers.length,
+      homesPassedCount: input.homesPassedCount ?? null,
+      homesPassedPerKm: input.homesPassedPerKm ?? null,
+      layers: layerDefs.map((l) => l.name),
+      disclaimer: DXF_WAYLEAVE_DISCLAIMER,
+      retrievedAt,
+    },
+    previewSvgPaths: {
+      centerline: centerlineSvg,
+      corridorReserve: reserveSvg,
       viewBox: `0 0 ${width} ${height}`,
     },
   };
