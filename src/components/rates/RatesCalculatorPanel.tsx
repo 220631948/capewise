@@ -1434,7 +1434,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </div>
 
                 {/* Delta & Multiplier Summary Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-500/35 bg-primary-500/10 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-tint bg-primary-tint px-3.5 py-2.5 text-xs">
                   <div>
                     <span className={`block text-[11px] font-semibold uppercase tracking-wider ${subtleTextClass}`}>
                       Annual Commercial Reclassification Delta
@@ -1529,7 +1529,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 type="button"
                 onClick={handleExportPdf}
                 disabled={isExportingPdf}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/40 bg-primary-500/10 px-3.5 py-2 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-tint bg-primary-tint px-3.5 py-2 text-xs font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50"
               >
                 {isExportingPdf ? (
                   <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
