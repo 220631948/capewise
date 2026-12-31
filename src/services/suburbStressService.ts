@@ -361,10 +361,11 @@ function parseFiniteNonNegativeOrNull(raw: unknown): number | null {
 }
 
 function classifyFetchError(err: unknown): string {
-  if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
-    return 'timeout';
-  }
-  return 'upstream_error';
+  const errName =
+    typeof err === 'object' && err !== null && 'name' in err
+      ? String((err as { name?: unknown }).name)
+      : '';
+  return errName === 'TimeoutError' || errName === 'AbortError' ? 'timeout' : 'upstream_error';
 }
 
 function extractSuburbKey(attrs: Record<string, unknown>, includeOfficial = false): string {

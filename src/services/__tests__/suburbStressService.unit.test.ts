@@ -330,4 +330,21 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(snap.rows[0].stressScore, null);
     assert.equal(snap.rows[0].stressTier, 'UNSCORED');
   });
+
+  it('classifies TimeoutError as timeout unavailableReason', async () => {
+    resetSuburbStressCache();
+    const snap = await getSuburbStressSnapshot(
+      {},
+      {
+        fetchImpl: async (url) => {
+          if (String(url).includes('arcgis.com/sharing/rest/content/items')) {
+            return new Response('{}', { status: 404 });
+          }
+          throw new DOMException('The operation timed out', 'TimeoutError');
+        },
+      },
+    );
+    assert.equal(snap.provenance, 'upstream-unavailable');
+    assert.equal(snap.unavailableReason, 'timeout');
+  });
 });
