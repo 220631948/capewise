@@ -46,10 +46,12 @@ import {
   COCT_AGSEXT_THEME_BASE,
   COCT_CATALOG_NEGATIVE_TTL_MS,
   COCT_CATALOG_POSITIVE_TTL_MS,
+  COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
   resetCoctCatalogCache,
+  resetResolvedHubUrlCache,
   resolveCoctHubServiceUrl,
   selectCoctCatalogServices,
   type CoctCatalogDatasetKey,
@@ -571,5 +573,70 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
 
     const selected = selectCoctCatalogServices(invalidEntries);
     assert.equal(selected.size, 0);
+  });
+
+  it('negatively caches HTTP 200 ArcGIS json.error payloads and clears cache via resetResolvedHubUrlCache', async () => {
+    resetResolvedHubUrlCache();
+    let fetchCount = 0;
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+
+    const errorPayloadFetch = (async () => {
+      fetchCount += 1;
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            messageCode: 'CONT_0001',
+            message: 'Item does not exist or is inaccessible.',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const baseNow = 1_700_400_000_000;
+    const fallback = COCT_AGOL_SERVICES.valuations2022_2025;
+
+    try {
+      const first = await resolveCoctHubServiceUrl('valuations2022_2025', fallback, errorPayloadFetch, baseNow);
+      const cached = await resolveCoctHubServiceUrl(
+        'valuations2022_2025',
+        fallback,
+        errorPayloadFetch,
+        baseNow + COCT_CATALOG_NEGATIVE_TTL_MS - 1_000,
+      );
+      assert.equal(first, fallback);
+      assert.equal(cached, fallback);
+      assert.equal(fetchCount, 1);
+      assert.equal(warnings.length, 1);
+      const parsed = JSON.parse(warnings[0]) as { event: string; reason: string };
+      assert.equal(parsed.event, 'coct_agol_catalog_fetch_failed');
+      assert.equal(parsed.reason, 'arcgis_error_400');
+
+      resetResolvedHubUrlCache();
+      await resolveCoctHubServiceUrl('valuations2022_2025', fallback, errorPayloadFetch, baseNow);
+      assert.equal(fetchCount, 2);
+    } finally {
+      console.warn = origWarn;
+      resetResolvedHubUrlCache();
+    }
+  });
+
+  it('retains all 5 canonical COCT_HUB_ITEM_IDS keys with 32-char hex item IDs', () => {
+    const keys: CoctCatalogDatasetKey[] = [
+      'serviceRequests',
+      'suburbWaterBilling',
+      'valuations2022_2025',
+      'buildingPlans',
+      'propertyDisposals',
+    ];
+    for (const key of keys) {
+      const itemId = COCT_HUB_ITEM_IDS[key];
+      assert.ok(typeof itemId === 'string' && /^[a-f0-9]{32}$/.test(itemId), `Expected 32-char hex ID for ${key}`);
+    }
   });
 });
