@@ -41,6 +41,8 @@
  *     unzoned parcels still render Page 2 with an explicit amber verification-required
  *     callout, Section 42 departures/hard blockers, opportunity scoring, data-driven
  *     environmental hazard disclosures, and Appendix A after Page 2 feasibility sections.
+ *   - 2026-12-30: Passed dynamically imported pdf-lib clipOperators into PdfDocumentEngine
+ *     and enabled aspect-preserving `cover` fit mode in `drawMapFrame`.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
  *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
  *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
@@ -212,7 +214,17 @@ export async function buildDossierPdfFromPayload(
   payload: FeasibilityDossierPayload,
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const {
+    PDFDocument,
+    rgb,
+    StandardFonts,
+    degrees,
+    pushGraphicsState,
+    rectangle,
+    clip,
+    endPath,
+    popGraphicsState,
+  } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
@@ -246,6 +258,13 @@ export async function buildDossierPdfFromPayload(
     fontRegular,
     fontBold,
     rgb,
+    clipOperators: {
+      pushGraphicsState,
+      rectangle,
+      clip,
+      endPath,
+      popGraphicsState,
+    },
   });
 
   // =========================================================================
@@ -327,6 +346,7 @@ export async function buildDossierPdfFromPayload(
   engine.drawMapFrame({
     height: 104,
     embeddedImage: embeddedMapImage,
+    fit: 'cover',
     fallbackTitle: 'CADASTRAL SPATIAL BOUNDARY - EPSG:4326 WGS84',
     fallbackPrimaryLabel: `ERF ${payload.property.erfNumber}`,
     fallbackSecondaryLabel: `${payload.property.extentM2.toLocaleString()} m²`,
