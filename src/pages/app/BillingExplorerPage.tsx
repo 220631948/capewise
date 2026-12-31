@@ -3,24 +3,25 @@
  * FILE: src/pages/app/BillingExplorerPage.tsx
  * PURPOSE:
  *   Route-level page for /app/services/billing. Suburb-level municipal
- * billing explorer: electricity and water billing time series
- *   (consumption kWh + billed amount ZAR, 2021-01 through 2026-09),
+ * billing explorer: electricity (kWh) and water (kL) billing time series
+ *   (consumption + billed amount ZAR, 2021-01 through 2026-09),
  * aggregated by suburb from the City of Cape Town Open Data Portal
  * billing datasets via cctOpenDataClient.
  *
  * RESPONSIBILITIES:
- * - Suburb selector (search debounced >= 300ms over GET /api/suburbs)
+ * - Suburb selector (search debounced >= 300ms over GET /api/suburbs) synced
+ *   with ?suburb= URL query parameter and /app/map?suburb= handoff
  * - Fail-closed geographic scope gate: layerDataRights('suburb_boundaries')
  * must be 'approved' before billing charts render; the canonical
  * suburb_boundaries layer (mapLayerRegistry id 'suburb_boundaries') is
  * resolved via getLayer() and its rights checked before any data path
  * - Suburb-wards spatial context via queryAllCctSuburbWards()
- * - Electricity & water series from queryCctSuburbElectricityBilling() /
+ * - Electricity (kWh) & water (kL) series from queryCctSuburbElectricityBilling() /
  * queryCctSuburbWaterBilling(); missing series render as null with a
  * data-availability note, never fabricated values
  * - Recharts time-series panels wrapped in AccessibleChartContainer with
- * sr-only sibling data tables (WCAG 2.2 SC 1.1.1)
- * - Loading, empty, error, and partial-failure states
+ *   Chart / Table view toggle and client-side CSV export
+ * - Loading skeletons, empty, error with retry, and partial-failure states
  *
  * ARCHITECTURE ROLE:
  *   Authenticated route-level page under /app/services/billing, registered
@@ -76,14 +77,18 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   AlertCircle,
   Banknote,
+  BarChart3,
   ChevronDown,
+  Download,
   Info,
   Map,
+  RefreshCw,
   Search,
+  Table as TableIcon,
   X,
 } from 'lucide-react';
 import {
@@ -98,15 +103,26 @@ import {
 } from 'recharts';
 import { SuburbListItem } from '@/types/suburb';
 import {
- queryAllCctSuburbWards,
- queryCctSuburbElectricityBilling,
- queryCctSuburbWaterBilling,
- type CctSuburbBillingSeries,
+  queryAllCctSuburbWards,
+  queryCctSuburbElectricityBilling,
+  queryCctSuburbWaterBilling,
+  type CctSuburbBillingSeries,
 } from '@/source_connectors/cctOpenDataClient';
 import { getLayer, layerDataRights } from '@/registry/mapLayerRegistry';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
-import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { downloadCsv } from '@/utils/csvExport';
+import {
+  Button,
+  Input,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -124,14 +140,16 @@ interface BillingChartDataPoint {
  value: number | null;
 }
 
+type BillingDisplayUnit = 'kWh' | 'kL' | 'ZAR';
+
 interface BillingLineChartProps {
- title: string;
- measure: string;
- unit: 'kWh' | 'ZAR';
- data: readonly BillingChartDataPoint[];
- available: boolean;
- note: string | null;
- accent: string;
+  title: string;
+  measure: string;
+  unit: BillingDisplayUnit;
+  data: readonly BillingChartDataPoint[];
+  available: boolean;
+  note: string | null;
+  accent: string;
 }
 
 const ELECTRICITY_ACCENT = 'var(--color-primary-500)';
@@ -140,40 +158,32 @@ const WATER_ACCENT = 'var(--color-primary-700)';
 const GRID_STROKE = 'var(--color-surface-200)';
 const AXIS_FILL = 'var(--color-surface-500)';
 
-const formatValue = (value: number | null, unit: 'kWh' | 'ZAR'): string => {
- if (value == null) return '—';
- return unit === 'ZAR' ? formatZar(value) : formatNumberZa(value);
+const formatValue = (value: number | null, unit: BillingDisplayUnit): string => {
+  if (value == null) return '—';
+  return unit === 'ZAR' ? formatZar(value) : `${formatNumberZa(value)} ${unit}`;
 };
 
-const periodLabel = (period: string): string => {
- const [year, month] = period.split('-');
- if (!year || !month) return period;
- const monthNames = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
- const m = Number(month) - 1;
- return m >= 0 && m <= 11
-    ? `${monthNames[m]} ${year}`
- : period;
+const formatNumericCell = (value: number | null, unit: BillingDisplayUnit): string => {
+  if (value == null) return '—';
+  return unit === 'ZAR' ? formatZar(value) : formatNumberZa(value);
 };
 
 const BillingTooltip: React.FC<{
- active: boolean;
- payload: readonly { value: number | null }[];
- label: string;
- unit: 'kWh' | 'ZAR';
+  active: boolean;
+  payload: readonly { value: number | null }[];
+  label: string;
+  unit: BillingDisplayUnit;
 }> = ({ active, payload, label, unit }) => {
- if (!active || !payload.length) return null;
- const value = payload[0].value;
- return (
+  if (!active || !payload.length) return null;
+  const value = payload[0].value;
+  return (
     <div
- className="rounded-lg border border-border-default bg-canvas p-2 shadow-elevation-1"
- style={{ minWidth: '140px' }}
+      className="rounded-lg border border-border-default bg-canvas p-2 shadow-elevation-1"
+      style={{ minWidth: '140px' }}
     >
       <p className="text-xs text-fg-secondary">{label}</p>
       <p className="text-sm font-mono text-fg-primary">
-        {formatValue(value, unit)} {unit === 'ZAR' ? '' : 'kWh'}
+        {formatValue(value, unit)}
       </p>
     </div>
   );
@@ -196,9 +206,9 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
     [data],
   );
 
- const tableRows = useMemo(
+  const tableRows = useMemo(
     () =>
- data.map((d) => [d.period, formatValue(d.value, unit)]),
+      data.map((d) => [d.period, formatNumericCell(d.value, unit)]),
     [data, unit],
   );
 
@@ -233,11 +243,11 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
               ? `${tableRows.length} monthly periods plotted. Null values render as "—".`
  : `No ${measure.toLowerCase()} series returned; all values render as null. ${note ?? ''}`
           }
- tableData={{
- caption: `${title} — ${measure} history`,
- headers: ['Period', `${measure} (${unit === 'ZAR' ? 'ZAR' : 'kWh'})`],
- rows: tableRows,
-          }}
+  tableData={{
+  caption: `${title} — ${measure} history`,
+  headers: ['Period', `${measure} (${unit})`],
+  rows: tableRows,
+           }}
  className="h-[260px] min-h-[260px] w-full"
         >
           <div className="h-full w-full">
@@ -314,186 +324,298 @@ const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 25;
 
 export const BillingExplorerPage: React.FC = () => {
- useRouteMeta({ title: 'Municipal Billing Explorer — CapeWise GIS' });
- const location = useLocation();
- const navigate = useNavigate();
+  useRouteMeta({ title: 'Municipal Billing Explorer — CapeWise GIS' });
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlSuburb = searchParams.get('suburb')?.trim() || null;
 
- const redirectedFromArrears =
-   (location.state as { redirectedFrom?: string } | null)?.redirectedFrom === '/app/services/arrears';
- const [dismissedLocationKey, setDismissedLocationKey] = useState<string | null>(null);
- const showArrearsRedirectNotice =
-   redirectedFromArrears && dismissedLocationKey !== location.key;
+  const redirectedFromArrears =
+    (location.state as { redirectedFrom?: string } | null)?.redirectedFrom === '/app/services/arrears';
+  const [dismissedLocationKey, setDismissedLocationKey] = useState<string | null>(null);
+  const showArrearsRedirectNotice =
+    redirectedFromArrears && dismissedLocationKey !== location.key;
 
- const handleDismissArrearsNotice = useCallback(() => {
-   setDismissedLocationKey(location.key);
-   navigate(`${location.pathname}${location.search}${location.hash}`, {
-     replace: true,
-     state: null,
-   });
- }, [location.hash, location.key, location.pathname, location.search, navigate]);
+  const handleDismissArrearsNotice = useCallback(() => {
+    setDismissedLocationKey(location.key);
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: null,
+    });
+  }, [location.hash, location.key, location.pathname, location.search, navigate]);
 
- const [suburb, setSuburb] = useState<string | null>(null);
- const [searchQuery, setSearchQuery] = useState('');
- const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
- const [suburbsLoading, setSuburbsLoading] = useState(false);
- const [suburbsError, setSuburbsError] = useState<string | null>(null);
+  const [suburb, setSuburb] = useState<string | null>(urlSuburb);
+  const [searchQuery, setSearchQuery] = useState(urlSuburb ?? '');
+  const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
+  const [suburbsLoading, setSuburbsLoading] = useState(false);
+  const [suburbsError, setSuburbsError] = useState<string | null>(null);
 
- const [electricitySeries, setElectricitySeries] =
- useState<CctSuburbBillingSeries | null>(null);
- const [waterSeries, setWaterSeries] = useState<CctSuburbBillingSeries | null>(null);
- const [seriesLoading, setSeriesLoading] = useState(false);
- const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [electricitySeries, setElectricitySeries] =
+    useState<CctSuburbBillingSeries | null>(null);
+  const [waterSeries, setWaterSeries] = useState<CctSuburbBillingSeries | null>(null);
+  const [seriesLoading, setSeriesLoading] = useState(false);
+  const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
 
- const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
+  const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
 
- const suburbRef = useRef<string | null>(null);
- const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suburbRef = useRef<string | null>(urlSuburb);
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Canonical suburb/ward boundary layer from mapLayerRegistry; its rights
+  useEffect(() => {
+    if (urlSuburb !== suburbRef.current) {
+      suburbRef.current = urlSuburb;
+      setSuburb(urlSuburb);
+      setSearchQuery(urlSuburb ?? '');
+    }
+  }, [urlSuburb]);
+
+  // Canonical suburb/ward boundary layer from the registry; its rights
   // gate the billing data path fail-closed (approved = may render).
- const layer = getLayer('suburb_boundaries');
- const layerRights = layer ? layerDataRights(layer.id) : 'unverified';
- const scopeCleared = layerRights === 'approved' && Boolean(layer);
+  const layer = getLayer('suburb_boundaries');
+  const layerRights = layer ? layerDataRights(layer.id) : 'unverified';
+  const scopeCleared = layerRights === 'approved' && Boolean(layer);
 
   // Debounced suburb search over GET /api/suburbs (>= 300ms).
- const fetchSuburbs = useCallback(async (query: string) => {
- setSuburbsLoading(true);
- setSuburbsError(null);
- try {
- const params = new URLSearchParams({ search: query, pageSize: String(PAGE_SIZE) });
- const response = await fetch(`/api/suburbs?${params.toString()}`);
- if (!response.ok) {
- throw new Error(`Suburb list request failed (${response.status})`);
+  const fetchSuburbs = useCallback(async (query: string) => {
+    setSuburbsLoading(true);
+    setSuburbsError(null);
+    try {
+      const params = new URLSearchParams({ search: query, pageSize: String(PAGE_SIZE) });
+      const response = await fetch(`/api/suburbs?${params.toString()}`);
+      if (!response.ok) {
+        throw new Error(`Suburb list request failed (${response.status})`);
       }
- const data = (await response.json()) as SuburbsResponse;
- setSuburbs(Array.isArray(data.suburbs) ? data.suburbs : []);
+      const data = (await response.json()) as SuburbsResponse;
+      setSuburbs(Array.isArray(data.suburbs) ? data.suburbs : []);
     } catch (err: unknown) {
- const message = err instanceof Error ? err.message : 'Unknown error';
- setSuburbsError(message);
- setSuburbs([]);
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setSuburbsError(message);
+      setSuburbs([]);
     } finally {
- setSuburbsLoading(false);
+      setSuburbsLoading(false);
     }
   }, []);
 
- useEffect(() => {
- if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
- searchTimeoutRef.current = setTimeout(() => {
- void fetchSuburbs(searchQuery);
+  useEffect(() => {
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    searchTimeoutRef.current = setTimeout(() => {
+      void fetchSuburbs(searchQuery);
     }, DEBOUNCE_MS);
- return () => {
- if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    return () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     };
   }, [searchQuery, fetchSuburbs]);
 
-  // Ward layer spatial context (suburb-wards query, ODP_SPLIT_5/layer 6).
- useEffect(() => {
- void (async () => {
- try {
- const wards = await queryAllCctSuburbWards();
- setWardsLoaded(wards.length);
+  // Ward layer spatial context from City of Cape Town Open Data Portal.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const wards = await queryAllCctSuburbWards();
+        setWardsLoaded(wards.length);
       } catch {
- setWardsLoaded(null);
+        setWardsLoaded(null);
       }
     })();
   }, []);
 
-  // Load billing series for the selected suburb.
- useEffect(() => {
- if (!suburb) {
- setElectricitySeries(null);
- setWaterSeries(null);
- setSeriesError(null);
- return;
-    }
- suburbRef.current = suburb;
- setSeriesLoading(true);
- setSeriesError(null);
- void (async () => {
- try {
- const [electricity, water] = await Promise.all([
- queryCctSuburbElectricityBilling(suburb),
- queryCctSuburbWaterBilling(suburb),
-        ]);
- if (suburbRef.current !== suburb) return;
- setElectricitySeries(electricity);
- setWaterSeries(water);
-      } catch (err: unknown) {
- if (suburbRef.current !== suburb) return;
- const message = err instanceof Error ? err.message : 'Unknown error';
- setSeriesError(message);
- setElectricitySeries(null);
- setWaterSeries(null);
-      } finally {
- if (suburbRef.current === suburb) setSeriesLoading(false);
+  const loadBillingSeries = useCallback(async (targetSuburb: string) => {
+    suburbRef.current = targetSuburb;
+    setSeriesLoading(true);
+    setSeriesError(null);
+    try {
+      const [electricity, water] = await Promise.all([
+        queryCctSuburbElectricityBilling(targetSuburb),
+        queryCctSuburbWaterBilling(targetSuburb),
+      ]);
+      if (suburbRef.current !== targetSuburb) return;
+      if (!electricity.available && !water.available && (electricity.error || water.error)) {
+        setSeriesError(electricity.error ?? water.error ?? 'Failed to load billing series');
+        setElectricitySeries(null);
+        setWaterSeries(null);
+        return;
       }
-    })();
-  }, [suburb]);
+      setElectricitySeries(electricity);
+      setWaterSeries(water);
+    } catch (err: unknown) {
+      if (suburbRef.current !== targetSuburb) return;
+      const message = err instanceof Error ? err.message : 'Failed to load billing series';
+      setSeriesError(message);
+      setElectricitySeries(null);
+      setWaterSeries(null);
+    } finally {
+      if (suburbRef.current === targetSuburb) setSeriesLoading(false);
+    }
+  }, []);
 
- const selectSuburb = (name: string) => {
- setSuburb(name);
- setSearchQuery(name);
- setSuburbs([]);
+  // Load billing series for the selected suburb.
+  useEffect(() => {
+    if (!suburb) {
+      suburbRef.current = null;
+      setElectricitySeries(null);
+      setWaterSeries(null);
+      setSeriesError(null);
+      setSeriesLoading(false);
+      return;
+    }
+    void loadBillingSeries(suburb);
+  }, [suburb, loadBillingSeries]);
+
+  const selectSuburb = (name: string) => {
+    const trimmed = name.trim();
+    suburbRef.current = trimmed;
+    setSuburb(trimmed);
+    setSearchQuery(trimmed);
+    setSuburbs([]);
+    const next = new URLSearchParams(searchParams);
+    next.set('suburb', trimmed);
+    setSearchParams(next, { replace: true });
   };
 
- const clearSuburb = () => {
- setSuburb(null);
- setSearchQuery('');
- setSuburbs([]);
+  const clearSuburb = () => {
+    suburbRef.current = null;
+    setSuburb(null);
+    setSearchQuery('');
+    setSuburbs([]);
+    const next = new URLSearchParams(searchParams);
+    next.delete('suburb');
+    setSearchParams(next, { replace: true });
   };
 
- const seriesFor = (service: 'electricity' | 'water') =>
- service === 'electricity' ? electricitySeries : waterSeries;
+  const seriesFor = (service: 'electricity' | 'water') =>
+    service === 'electricity' ? electricitySeries : waterSeries;
 
- const panel = (service: 'electricity' | 'water', measure: 'consumptionKwh' | 'billedAmountZar') => {
- const series = seriesFor(service);
- const points = series?.points ?? [];
- const unit = measure === 'consumptionKwh' ? 'kWh' : 'ZAR';
- const data: BillingChartDataPoint[] = points.map((p) => ({
- period: p.period ?? '—',
- value: measure === 'consumptionKwh' ? p.consumptionKwh : p.billedAmountZar,
+  const panel = (service: 'electricity' | 'water', measure: 'consumption' | 'billedAmountZar') => {
+    const series = seriesFor(service);
+    const points = series?.points ?? [];
+    const unit: BillingDisplayUnit =
+      measure === 'billedAmountZar' ? 'ZAR' : service === 'water' ? 'kL' : 'kWh';
+    const measureLabel =
+      measure === 'billedAmountZar'
+        ? 'Billed amount (ZAR)'
+        : service === 'water'
+          ? 'Consumption (kL)'
+          : 'Consumption (kWh)';
+    const data: BillingChartDataPoint[] = points.map((p) => ({
+      period: p.period ?? '—',
+      value:
+        measure === 'billedAmountZar'
+          ? p.billedAmountZar
+          : service === 'water'
+            ? (p.consumptionKl ?? p.consumption)
+            : (p.consumptionKwh ?? p.consumption),
     }));
- const available = Boolean(series?.available);
- return (
+    const available = Boolean(series?.available);
+    return (
       <BillingLineChart
- key={`${service}-${measure}`}
- title={
- service === 'electricity'
-            ? 'Electricity billing'
- : 'Water billing'
-        }
- measure={
- measure === 'consumptionKwh'
-            ? 'Consumption (kWh)'
- : 'Billed amount (ZAR)'
-        }
- unit={unit}
- data={data}
- available={available}
- note={
- available && points.length > 0
+        key={`${service}-${measure}`}
+        title={service === 'electricity' ? 'Electricity billing' : 'Water billing'}
+        measure={measureLabel}
+        unit={unit}
+        data={data}
+        available={available}
+        note={
+          available && points.length > 0
             ? null
- : series?.note ??
-              `No ${service} ${measure} series returned for ${suburb ?? '—'}.`
+            : series?.note ??
+              `No ${service} ${measureLabel.toLowerCase()} series returned for ${suburb ?? '—'}.`
         }
- accent={service === 'electricity' ? ELECTRICITY_ACCENT : WATER_ACCENT}
+        accent={service === 'electricity' ? ELECTRICITY_ACCENT : WATER_ACCENT}
       />
     );
   };
 
- const latestValue = (
- series: CctSuburbBillingSeries | null,
- measure: 'consumptionKwh' | 'billedAmountZar',
+  const latestValue = (
+    series: CctSuburbBillingSeries | null,
+    service: 'electricity' | 'water',
+    measure: 'consumption' | 'billedAmountZar',
   ): string => {
- const point = series?.points[series.points.length - 1];
- if (!point) return '—';
- return formatValue(
- measure === 'consumptionKwh' ? point.consumptionKwh : point.billedAmountZar,
- measure === 'consumptionKwh' ? 'kWh' : 'ZAR',
+    const point = series?.points[series.points.length - 1];
+    if (!point) return '—';
+    const unit: BillingDisplayUnit =
+      measure === 'billedAmountZar' ? 'ZAR' : service === 'water' ? 'kL' : 'kWh';
+    const value =
+      measure === 'billedAmountZar'
+        ? point.billedAmountZar
+        : service === 'water'
+          ? (point.consumptionKl ?? point.consumption)
+          : (point.consumptionKwh ?? point.consumption);
+    return formatValue(value, unit);
+  };
+
+  const combinedRows = useMemo(() => {
+    const byPeriod = new globalThis.Map<
+      string,
+      {
+        period: string;
+        electricityKwh: number | null;
+        electricityZar: number | null;
+        waterKl: number | null;
+        waterZar: number | null;
+      }
+    >();
+
+    for (const p of electricitySeries?.points ?? []) {
+      if (!p.period) continue;
+      const existing = byPeriod.get(p.period) ?? {
+        period: p.period,
+        electricityKwh: null,
+        electricityZar: null,
+        waterKl: null,
+        waterZar: null,
+      };
+      existing.electricityKwh = p.consumptionKwh ?? p.consumption;
+      existing.electricityZar = p.billedAmountZar;
+      byPeriod.set(p.period, existing);
+    }
+
+    for (const p of waterSeries?.points ?? []) {
+      if (!p.period) continue;
+      const existing = byPeriod.get(p.period) ?? {
+        period: p.period,
+        electricityKwh: null,
+        electricityZar: null,
+        waterKl: null,
+        waterZar: null,
+      };
+      existing.waterKl = p.consumptionKl ?? p.consumption;
+      existing.waterZar = p.billedAmountZar;
+      byPeriod.set(p.period, existing);
+    }
+
+    return [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period));
+  }, [electricitySeries, waterSeries]);
+
+  const handleExportCsv = () => {
+    if (!suburb || combinedRows.length === 0) return;
+    const slug = suburb.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'suburb';
+    downloadCsv(
+      `${slug}-municipal-billing.csv`,
+      [
+        'Period',
+        'Electricity consumption (kWh)',
+        'Electricity billed (ZAR)',
+        'Water consumption (kL)',
+        'Water billed (ZAR)',
+      ],
+      combinedRows.map((row) => [
+        row.period,
+        row.electricityKwh,
+        row.electricityZar,
+        row.waterKl,
+        row.waterZar,
+      ]),
     );
   };
 
- return (
+  const rightsDisplayLabel =
+    layerRights === 'approved'
+      ? 'Approved for display'
+      : layerRights === 'restricted'
+        ? 'Restricted'
+        : 'Pending verification';
+
+  return (
     <div className="flex flex-col h-full w-full min-h-screen bg-canvas">
       <header className="bg-canvas border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
@@ -511,14 +633,21 @@ export const BillingExplorerPage: React.FC = () => {
                 Municipal Billing Explorer
               </h1>
               <p className="text-sm text-fg-secondary mt-1">
-                Suburb-level electricity and water billing time series
-                (consumption kWh and billed amount ZAR, 2021-01 through
- 2026-09) from City of Cape Town open data.
+                Suburb-level electricity (kWh) and water (kL) billing time series
+                and billed amounts (ZAR), 2021-01 through 2026-09, from the City
+                of Cape Town Open Data Portal.
               </p>
             </div>
             <button
- onClick={() => navigate('/app/map')}
- className="inline-flex items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
+              type="button"
+              onClick={() =>
+                navigate(
+                  suburb
+                    ? `/app/map?suburb=${encodeURIComponent(suburb)}`
+                    : '/app/map',
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
             >
               <Map className="h-4 w-4 mr-2" aria-hidden="true" />
               Open in Map
@@ -607,11 +736,11 @@ export const BillingExplorerPage: React.FC = () => {
               <div className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas">
                 {suburbs.map((s) => (
                   <Button
- key={s.suburb}
- type="button"
- variant="default"
- className="w-full text-left text-xs px-3 py-2 min-h-[44px] hover:bg-muted transition-colors"
- onClick={() => selectSuburb(s.suburb)}
+                    key={s.suburb}
+                    type="button"
+                    variant="ghost"
+                    className="w-full justify-start text-left text-xs px-3 py-2 min-h-[44px] text-fg-primary hover:bg-muted transition-colors"
+                    onClick={() => selectSuburb(s.suburb)}
                   >
                     {s.suburb}
                   </Button>
@@ -644,37 +773,36 @@ export const BillingExplorerPage: React.FC = () => {
             )}
           </section>
 
-          {/* 2. Geographic scope gate (fail-closed on layer rights) */}
+          {/* 2. Geographic scope & data attribution */}
           <section
- className="rounded-xl border border-border-default bg-canvas overflow-hidden"
+            className="rounded-xl border border-border-default bg-canvas overflow-hidden"
           >
             <div className="px-4 py-3 border-b border-border-default bg-muted">
               <h2 className="text-sm font-bold text-fg-primary">
-                Geographic scope
+                Geographic scope &amp; data attribution
               </h2>
               <p className="text-xs text-fg-secondary mt-0.5">
-                Suburb boundaries layer (mapLayerRegistry id: suburb_boundaries)
- and CoCT suburb-wards spatial context.
+                City of Cape Town Open Data Portal suburb and ward boundaries.
               </p>
             </div>
             <div className="p-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 <div className="flex flex-col gap-1">
-                  <span className="text-fg-secondary">Layer rights</span>
+                  <span className="text-fg-secondary">Data status</span>
                   <span
- className={`rounded border px-2 py-0.5 font-mono ${
- layerRights === 'approved'
+                    className={`rounded border px-2 py-0.5 font-medium w-fit ${
+                      layerRights === 'approved'
                         ? 'border-state-success/30 bg-state-success/10 text-state-success'
- : 'border-state-error/30 bg-state-error/10 text-state-error'
+                        : 'border-state-error/30 bg-state-error/10 text-state-error'
                     }`}
                   >
-                    {layerRights}
+                    {rightsDisplayLabel}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <span className="text-fg-secondary">Layer id</span>
-                  <span className="font-mono text-fg-primary truncate">
-                    {layer?.id ?? 'suburb_boundaries'}
+                  <span className="text-fg-secondary">Coverage</span>
+                  <span className="font-medium text-fg-primary truncate">
+                    Cape Town suburbs &amp; wards
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -684,36 +812,33 @@ export const BillingExplorerPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <span className="text-fg-secondary">Boundary source</span>
-                  <span className="font-mono text-fg-primary text-[10px] truncate">
-                    {layer?.url ?? 'ODP_SPLIT_5 FeatureServer layer 6'}
+                  <span className="text-fg-secondary">Data source</span>
+                  <span className="font-medium text-fg-primary truncate">
+                    City of Cape Town Open Data Portal
                   </span>
                 </div>
               </div>
               {!scopeCleared && (
                 <div className="bg-state-error/10 border border-state-error/30 rounded-lg p-3">
                   <p className="text-state-error font-medium text-sm">
-                    Geographic scope layer not cleared for rendering
+                    Suburb boundary data not cleared for display
                   </p>
                   <p className="text-xs text-fg-secondary mt-1">
- layerDataRights('suburb_boundaries') is
-                    '{layerRights}', not 'approved'. Billing charts remain
- unavailable (fail-closed) until the suburb_boundaries
- layer rights are approved.
+                    Billing charts remain unavailable until City of Cape Town Open Data Portal
+                    suburb boundary rights are verified for display.
                   </p>
                 </div>
               )}
               {scopeCleared && (
                 <p className="text-xs text-fg-secondary">
-                  Suburb boundaries layer rights approved — billing data path
- is open. Wards sourced from queryAllCctSuburbWards()
-                  (CoCT ODP_SPLIT_5/layer 6, 118 wards).
+                  Suburb and ward boundaries are verified from the City of Cape Town Open Data
+                  Portal. Unavailable months render as dashes with no estimated values.
                 </p>
               )}
             </div>
           </section>
 
-          {/* 3. Time-series charts */}
+          {/* 3. Time-series charts & table */}
           {!scopeCleared ? (
             <section className="rounded-xl border border-border-default bg-canvas overflow-hidden">
               <div className="px-4 py-3 border-b border-border-default bg-muted">
@@ -729,11 +854,205 @@ export const BillingExplorerPage: React.FC = () => {
               </div>
             </section>
           ) : suburb ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {panel('electricity', 'consumptionKwh')}
-              {panel('electricity', 'billedAmountZar')}
-              {panel('water', 'consumptionKwh')}
-              {panel('water', 'billedAmountZar')}
+            <div className="space-y-4">
+              {/* Toolbar: View toggle & CSV export */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-fg-primary">
+                    {suburb} — Monthly billing series
+                  </h2>
+                  <p className="text-xs text-fg-secondary">
+                    Electricity consumption (kWh), water consumption (kL), and billed amounts (ZAR).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Billing view mode"
+                    className="inline-flex rounded-lg border border-border-default bg-muted p-0.5"
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={viewMode === 'chart' ? 'default' : 'ghost'}
+                      aria-pressed={viewMode === 'chart'}
+                      className="min-h-[44px] px-3 text-xs"
+                      onClick={() => setViewMode('chart')}
+                    >
+                      <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                      Chart
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={viewMode === 'table' ? 'default' : 'ghost'}
+                      aria-pressed={viewMode === 'table'}
+                      className="min-h-[44px] px-3 text-xs"
+                      onClick={() => setViewMode('table')}
+                    >
+                      <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                      Table
+                    </Button>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] px-3 text-xs"
+                    disabled={seriesLoading || combinedRows.length === 0}
+                    onClick={handleExportCsv}
+                  >
+                    <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                    Export CSV
+                  </Button>
+                </div>
+              </div>
+
+              {seriesLoading ? (
+                <div
+                  role="status"
+                  aria-busy="true"
+                  aria-label={`Loading billing time series for ${suburb}`}
+                  className="space-y-4"
+                >
+                  <p className="text-xs text-fg-secondary">
+                    Loading electricity and water billing series for {suburb}…
+                  </p>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <section
+                        key={idx}
+                        className="rounded-xl border border-border-default bg-canvas overflow-hidden p-4 space-y-3"
+                      >
+                        <Skeleton className="h-5 w-44 bg-muted" />
+                        <Skeleton className="h-3 w-56 bg-muted" />
+                        <Skeleton className="h-[220px] w-full bg-muted" />
+                      </section>
+                    ))}
+                  </div>
+                </div>
+              ) : seriesError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-state-error/30 bg-state-error/10 p-6 text-center"
+                >
+                  <AlertCircle className="mx-auto h-6 w-6 text-state-error mb-2" aria-hidden="true" />
+                  <p className="text-sm font-medium text-state-error">
+                    Failed to load municipal billing series for {suburb}
+                  </p>
+                  <p className="text-xs text-fg-secondary mt-1">{seriesError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-4 min-h-[44px]"
+                    onClick={() => void loadBillingSeries(suburb)}
+                  >
+                    <RefreshCw className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                    Retry
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {/* Latest KPI summary strip */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="rounded-xl border border-border-default bg-canvas p-4">
+                      <div className="text-xs text-fg-secondary uppercase tracking-wider">
+                        Latest electricity
+                      </div>
+                      <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
+                        {latestValue(electricitySeries, 'electricity', 'consumption')}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-border-default bg-canvas p-4">
+                      <div className="text-xs text-fg-secondary uppercase tracking-wider">
+                        Latest electricity billed
+                      </div>
+                      <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
+                        {latestValue(electricitySeries, 'electricity', 'billedAmountZar')}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-border-default bg-canvas p-4">
+                      <div className="text-xs text-fg-secondary uppercase tracking-wider">
+                        Latest water
+                      </div>
+                      <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
+                        {latestValue(waterSeries, 'water', 'consumption')}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-border-default bg-canvas p-4">
+                      <div className="text-xs text-fg-secondary uppercase tracking-wider">
+                        Latest water billed
+                      </div>
+                      <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
+                        {latestValue(waterSeries, 'water', 'billedAmountZar')}
+                      </div>
+                    </div>
+                  </div>
+
+                  {viewMode === 'chart' ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {panel('electricity', 'consumption')}
+                      {panel('electricity', 'billedAmountZar')}
+                      {panel('water', 'consumption')}
+                      {panel('water', 'billedAmountZar')}
+                    </div>
+                  ) : (
+                    <section className="rounded-xl border border-border-default bg-canvas overflow-hidden">
+                      <div className="px-4 py-3 border-b border-border-default bg-muted">
+                        <h3 className="text-sm font-bold text-fg-primary">
+                          {suburb} — Monthly billing table
+                        </h3>
+                        <p className="text-xs text-fg-secondary">
+                          Electricity (kWh / ZAR) and water (kL / ZAR) monthly billing records.
+                        </p>
+                      </div>
+                      <div className="p-4 overflow-x-auto">
+                        {combinedRows.length === 0 ? (
+                          <p className="text-sm text-fg-secondary text-center py-6">
+                            No billing rows returned for {suburb}.
+                          </p>
+                        ) : (
+                          <Table>
+                            <TableCaption className="sr-only">
+                              Monthly electricity and water billing records for {suburb}
+                            </TableCaption>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Period</TableHead>
+                                <TableHead className="text-right">Electricity (kWh)</TableHead>
+                                <TableHead className="text-right">Electricity billed (ZAR)</TableHead>
+                                <TableHead className="text-right">Water (kL)</TableHead>
+                                <TableHead className="text-right">Water billed (ZAR)</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {combinedRows.map((row) => (
+                                <TableRow key={row.period}>
+                                  <TableCell className="font-mono text-sm text-fg-primary">
+                                    {row.period}
+                                  </TableCell>
+                                  <TableCell className="font-mono text-sm tabular-nums text-right">
+                                    {formatNumericCell(row.electricityKwh, 'kWh')}
+                                  </TableCell>
+                                  <TableCell className="font-mono text-sm tabular-nums text-right">
+                                    {formatNumericCell(row.electricityZar, 'ZAR')}
+                                  </TableCell>
+                                  <TableCell className="font-mono text-sm tabular-nums text-right">
+                                    {formatNumericCell(row.waterKl, 'kL')}
+                                  </TableCell>
+                                  <TableCell className="font-mono text-sm tabular-nums text-right">
+                                    {formatNumericCell(row.waterZar, 'ZAR')}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
             </div>
           ) : (
             <section className="rounded-xl border border-border-default bg-canvas overflow-hidden">
