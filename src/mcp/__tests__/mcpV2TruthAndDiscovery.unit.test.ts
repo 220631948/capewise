@@ -101,9 +101,125 @@ describe('CoCT esapqa <-> citymaps 5-minute failover', () => {
     assert.equal(getActiveCoctThemeBase(t0 + 6 * 60_000), COCT_AGSEXT_THEME_BASE);
     resetCoctFailoverState();
   });
+
+  it('fails over to citymaps and trips the circuit breaker when primary hangs past attemptTimeoutMs', async () => {
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+        return new Promise<Response>((_resolve, reject) => {
+          const keepAlive = setTimeout(() => reject(new Error('Mock socket guard')), 5_000);
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(keepAlive);
+              const err = new DOMException('The operation timed out.', 'TimeoutError');
+              reject(err);
+            },
+            { once: true },
+          );
+        });
+      }
+      return new Response(JSON.stringify({ features: [{ id: 1 }] }), { status: 200 });
+    };
+
+    const t0 = 1_700_000_000_000;
+    const res = await fetchWithCoctFailover(
+      `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_5/FeatureServer/7/query`,
+      { attemptTimeoutMs: 40, fetchImpl: mockFetch, nowMs: t0 },
+    );
+    assert.equal(res.status, 200);
+    assert.equal(calledUrls.length, 2);
+    assert.ok(calledUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+    assert.ok(calledUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+    assert.equal(getActiveCoctThemeBase(t0 + 60_000), COCT_AGSEXT_FAILOVER_BASE);
+    resetCoctFailoverState();
+  });
+
+  it('respects external callerSignal abort immediately without tripping circuit breaker or failing over', async () => {
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+    const callerController = new AbortController();
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calledUrls.push(url);
+      return new Promise<Response>((_resolve, reject) => {
+        const keepAlive = setTimeout(() => reject(new Error('Mock socket guard')), 5_000);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(keepAlive);
+            reject(new DOMException('Caller aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+        setTimeout(() => callerController.abort(), 15);
+      });
+    };
+
+    const t0 = 1_700_000_000_000;
+    await assert.rejects(
+      fetchWithCoctFailover(
+        `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_5/FeatureServer/7/query`,
+        {
+          attemptTimeoutMs: 2_000,
+          callerSignal: callerController.signal,
+          fetchImpl: mockFetch,
+          nowMs: t0,
+        },
+      ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+    assert.equal(calledUrls.length, 1);
+    assert.ok(calledUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+    assert.equal(getActiveCoctThemeBase(t0 + 60_000), COCT_AGSEXT_THEME_BASE);
+    resetCoctFailoverState();
+  });
 });
 
 describe('nearestFireStationService', () => {
+  it('fails over to citymaps mirror when esapqa hangs past per-attempt timeout', async () => {
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+    const res = await findNearestFireStation([18.4241, -33.9249], {
+      attemptTimeoutMs: 40,
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        calledUrls.push(url);
+        if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+          return new Promise<Response>((_resolve, reject) => {
+            const keepAlive = setTimeout(() => reject(new Error('Mock socket guard')), 5_000);
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(keepAlive);
+                reject(new DOMException('Timed out', 'TimeoutError'));
+              },
+              { once: true },
+            );
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                geometry: { type: 'Point', coordinates: [18.428, -33.922] },
+                properties: { FIRE_STN_NAME: 'Roeland Street Fire Station' },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    assert.equal(res.status, 'available');
+    assert.equal(res.name, 'Roeland Street Fire Station');
+    assert.equal(calledUrls.length, 2);
+    assert.ok(calledUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+    resetCoctFailoverState();
+  });
   it('selects closest fire station via Haversine and rejects Null Island', async () => {
     const nullIsland = await findNearestFireStation([0, 0]);
     assert.equal(nullIsland.status, 'unavailable');

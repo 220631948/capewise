@@ -111,19 +111,162 @@ export function getCoctFailoverMirrorUrl(url: string): string | null {
   return null;
 }
 
+export interface CoctFailoverOptions extends RequestInit {
+  /** Per-attempt timeout in milliseconds. Each mirror attempt gets its own fresh budget. */
+  attemptTimeoutMs?: number;
+  /** External caller abort signal. Aborting this exits immediately without failover. */
+  callerSignal?: AbortSignal;
+  /** Optional fetch implementation override (defaults to globalThis.fetch). */
+  fetchImpl?: typeof fetch;
+  /** Optional clock timestamp in ms for circuit-breaker evaluation (defaults to Date.now()). */
+  nowMs?: number;
+}
+
+function createAbortError(name: 'AbortError' | 'TimeoutError', message: string): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException(message, name);
+  }
+  const err = new Error(message);
+  err.name = name;
+  return err;
+}
+
+interface AttemptSignalHandle {
+  signal: AbortSignal | undefined;
+  cleanup: () => void;
+}
+
+/**
+ * Combines an optional per-attempt timeout signal with an optional caller abort
+ * signal. Uses AbortSignal.timeout + AbortSignal.any when supported by the
+ * runtime, falling back to a manual AbortController + timer otherwise.
+ */
+function createAttemptSignal(
+  attemptTimeoutMs?: number,
+  callerSignal?: AbortSignal,
+): AttemptSignalHandle {
+  const hasTimeout =
+    typeof attemptTimeoutMs === 'number' &&
+    Number.isFinite(attemptTimeoutMs) &&
+    attemptTimeoutMs > 0;
+
+  if (!hasTimeout) {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  const canUseTimeout =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function';
+  const canUseAny =
+    typeof AbortSignal !== 'undefined' &&
+    typeof (AbortSignal as { any?: (signals: AbortSignal[]) => AbortSignal }).any === 'function';
+
+  if (canUseTimeout) {
+    const timeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
+    if (!callerSignal) {
+      return { signal: timeoutSignal, cleanup: () => {} };
+    }
+    if (canUseAny) {
+      const anyFn = (AbortSignal as { any: (signals: AbortSignal[]) => AbortSignal }).any;
+      return { signal: anyFn([callerSignal, timeoutSignal]), cleanup: () => {} };
+    }
+
+    const controller = new AbortController();
+    const onCallerAbort = () =>
+      controller.abort(callerSignal.reason ?? createAbortError('AbortError', 'The operation was aborted.'));
+    const onTimeoutAbort = () =>
+      controller.abort(
+        timeoutSignal.reason ??
+          createAbortError('TimeoutError', `CoCT attempt timed out after ${attemptTimeoutMs}ms`),
+      );
+
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return { signal: controller.signal, cleanup: () => {} };
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    timeoutSignal.addEventListener('abort', onTimeoutAbort, { once: true });
+    return {
+      signal: controller.signal,
+      cleanup: () => {
+        callerSignal.removeEventListener('abort', onCallerAbort);
+        timeoutSignal.removeEventListener('abort', onTimeoutAbort);
+      },
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      createAbortError('TimeoutError', `CoCT attempt timed out after ${attemptTimeoutMs}ms`),
+    );
+  }, attemptTimeoutMs);
+
+  const onCallerAbort = () => {
+    clearTimeout(timer);
+    controller.abort(callerSignal?.reason ?? createAbortError('AbortError', 'The operation was aborted.'));
+  };
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return { signal: controller.signal, cleanup: () => clearTimeout(timer) };
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (callerSignal) {
+        callerSignal.removeEventListener('abort', onCallerAbort);
+      }
+    },
+  };
+}
+
 /**
  * Fetches a CoCT ArcGIS URL with automatic 5-minute esapqa <-> citymaps failover
- * on 5xx responses or network timeouts.
+ * on 5xx responses, network errors, or per-attempt timeouts. External caller aborts
+ * exit immediately without tripping the circuit breaker or failing over.
  */
 export async function fetchWithCoctFailover(
   url: string,
-  init?: RequestInit,
-  fetchImpl: typeof fetch = fetch,
-  nowMs = Date.now(),
+  options?: CoctFailoverOptions,
+  fetchImplArg?: typeof fetch,
+  nowMsArg?: number,
 ): Promise<Response> {
+  const {
+    attemptTimeoutMs,
+    callerSignal: explicitCallerSignal,
+    fetchImpl: optionsFetchImpl,
+    nowMs: optionsNowMs,
+    signal: initSignal,
+    ...restInit
+  } = options ?? {};
+
+  const callerSignal = explicitCallerSignal ?? (initSignal ?? undefined);
+  const fetchImpl = fetchImplArg ?? optionsFetchImpl ?? fetch;
+  const nowMs = nowMsArg ?? optionsNowMs ?? Date.now();
+
+  if (callerSignal?.aborted) {
+    throw callerSignal.reason ?? createAbortError('AbortError', 'The operation was aborted.');
+  }
+
+  const runAttempt = async (targetUrl: string): Promise<Response> => {
+    const { signal, cleanup } = createAttemptSignal(attemptTimeoutMs, callerSignal);
+    const attemptInit: RequestInit =
+      signal !== undefined ? { ...restInit, signal } : { ...restInit };
+    try {
+      return await fetchImpl(targetUrl, attemptInit);
+    } finally {
+      cleanup();
+    }
+  };
+
   const mirror = getCoctFailoverMirrorUrl(url);
   if (!mirror) {
-    return fetchImpl(url, init);
+    return runAttempt(url);
   }
   const primary =
     nowMs < esapqaCircuitOpenUntilMs && url.startsWith(COCT_AGSEXT_THEME_BASE)
@@ -132,20 +275,20 @@ export async function fetchWithCoctFailover(
   const secondary = primary === url ? mirror : url;
 
   try {
-    const res = await fetchImpl(primary, init);
+    const res = await runAttempt(primary);
     if (res.status >= 500 && res.status <= 599) {
       if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
         tripCoctEsapqaFailover(nowMs);
       }
-      return fetchImpl(secondary, init);
+      return await runAttempt(secondary);
     }
     return res;
   } catch (err) {
-    if (init?.signal?.aborted) throw err;
+    if (callerSignal?.aborted) throw err;
     if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
       tripCoctEsapqaFailover(nowMs);
     }
-    return fetchImpl(secondary, init);
+    return await runAttempt(secondary);
   }
 }
 

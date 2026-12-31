@@ -68,6 +68,8 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  createNearestFireStationHandler,
+  createSeasonalSpectralDeltaHandler,
   type StacObservationProvider,
 } from './contextRoutes.ts';
 
@@ -1007,4 +1009,94 @@ test('server.ts wires contextRouteDeps.stacProvider to stacSentinelProvider inst
     /getParcelObservation\s*:/,
     'contextRouteDeps.stacProvider must not use an inline stub',
   );
+});
+
+test('GET /api/context/nearest-fire-station and /api/context/seasonal-spectral-delta validate bounds, reject Null-Island, and delegate to providers', async () => {
+  const app = express();
+  const fireCalls: Array<[number, number]> = [];
+  const spectralCalls: Array<[number, number]> = [];
+
+  app.get(
+    '/api/context/nearest-fire-station',
+    createNearestFireStationHandler({
+      fireStationProvider: {
+        getNearestFireStation: async (lon, lat) => {
+          fireCalls.push([lon, lat]);
+          return {
+            status: 'available',
+            name: 'Roeland Street Fire Station',
+            distanceMeters: 420,
+            coordinates: [18.428, -33.922],
+            source: 'City of Cape Town Open Data Portal',
+            dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+            retrievedAt: '2026-12-30T10:00:00Z',
+            unavailableReason: null,
+          };
+        },
+      },
+    }),
+  );
+
+  app.get(
+    '/api/context/seasonal-spectral-delta',
+    createSeasonalSpectralDeltaHandler({
+      spectralDeltaProvider: {
+        getSeasonalSpectralDelta: async (lon, lat) => {
+          spectralCalls.push([lon, lat]);
+          return {
+            status: 'partial',
+            recentNdvi: 0.48,
+            recentNdwi: 0.11,
+            recentNbr: 0.29,
+            recentSceneDate: '2026-12-15T08:30:00Z',
+            priorNdvi: null,
+            priorNdwi: null,
+            priorNbr: null,
+            priorSceneDate: null,
+            ndviDelta: null,
+            ndwiDelta: null,
+            nbrDelta: null,
+            attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+            unavailableReason: 'Prior 180-day seasonal window unavailable.',
+          };
+        },
+      },
+    }),
+  );
+
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const localBase = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+
+  try {
+    // Null-Island rejected with 400
+    const fireNull = await realFetch(`${localBase}/api/context/nearest-fire-station?lat=0&lon=0`);
+    assert.equal(fireNull.status, 400);
+    const spectralNull = await realFetch(`${localBase}/api/context/seasonal-spectral-delta?lat=0&lon=0`);
+    assert.equal(spectralNull.status, 400);
+
+    // Out-of-bounds rejected with 400
+    const fireOob = await realFetch(`${localBase}/api/context/nearest-fire-station?lat=99&lon=18.42`);
+    assert.equal(fireOob.status, 400);
+
+    // Valid Cape Town coordinate succeeds with [lon, lat] order
+    const fireOk = await realFetch(`${localBase}/api/context/nearest-fire-station?lat=-33.9249&lon=18.4241`);
+    assert.equal(fireOk.status, 200);
+    assert.equal(fireOk.headers.get('x-capewise-provenance'), 'coct-fire-stations');
+    const fireJson = (await fireOk.json()) as { status: string; name: string };
+    assert.equal(fireJson.status, 'available');
+    assert.equal(fireJson.name, 'Roeland Street Fire Station');
+    assert.deepEqual(fireCalls, [[18.4241, -33.9249]]);
+
+    const spectralOk = await realFetch(`${localBase}/api/context/seasonal-spectral-delta?lat=-33.9249&lon=18.4241`);
+    assert.equal(spectralOk.status, 200);
+    assert.equal(spectralOk.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac-seasonal');
+    const spectralJson = (await spectralOk.json()) as { status: string; recentNdvi: number };
+    assert.equal(spectralJson.status, 'partial');
+    assert.equal(spectralJson.recentNdvi, 0.48);
+    assert.deepEqual(spectralCalls, [[18.4241, -33.9249]]);
+  } finally {
+    srv.close();
+  }
 });

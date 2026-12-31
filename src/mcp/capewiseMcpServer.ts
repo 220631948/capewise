@@ -83,6 +83,9 @@ import {
   type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
 import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import { registerServerGeospatialProviders } from '../services/geospatialProviders/registerServerProviders.ts';
+
+registerServerGeospatialProviders();
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
