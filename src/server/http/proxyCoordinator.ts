@@ -867,8 +867,9 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           const parsed: unknown = JSON.parse(responseText);
           const arcgisError = classifyArcGisJsonError(parsed, 'proxy');
           if (arcgisError) {
+            const safeHost = parsedUrl.hostname.replace(/[\r\n]/g, '');
             console.warn(
-              `[PROXY] Normalized ArcGIS HTTP 200 error (code=${arcgisError.upstreamCodeLabel}) to HTTP ${arcgisError.httpStatus} for ${url}`
+              `[PROXY] Normalized ArcGIS HTTP 200 error (code=${arcgisError.upstreamCodeLabel}) to HTTP ${arcgisError.httpStatus} for host ${safeHost}`
             );
             reportMessage(
               `Proxy upstream returned HTTP 200 ArcGIS error (${arcgisError.upstreamCodeLabel})`,
