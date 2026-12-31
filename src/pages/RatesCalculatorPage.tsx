@@ -125,7 +125,7 @@ export const RatesCalculatorPage: React.FC = () => {
   const mapScreenerHref = useMemo(() => {
     const params = new URLSearchParams();
     if (activeErf) params.set('erf', activeErf);
-    if (activeSuburb) params.set('suburb', activeSuburb);
+    if (activeSuburb) params.set('allotmentArea', activeSuburb);
     params.set('tab', 'planning');
     return `/app/map?${params.toString()}`;
   }, [activeErf, activeSuburb]);
