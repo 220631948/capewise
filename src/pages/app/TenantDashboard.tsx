@@ -311,7 +311,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
           ) : null}
           <button
             onClick={loadData}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-default text-xs font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-control text-xs font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Sync Workspace</span>
@@ -338,7 +338,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
               <span className="text-2xl font-bold text-fg-primary tracking-tight tabular-nums">
                 {item.value}
               </span>
-              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
+              <span className="text-[10px] text-fg-secondary dark:text-surface-500 block truncate">
                 {item.desc}
               </span>
             </div>
@@ -389,13 +389,13 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     Sourcing team list...
                   </td>
                 </tr>
               ) : filteredTeam.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     No matching members.
                   </td>
                 </tr>
@@ -421,12 +421,12 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right">
                         {isSelf ? (
-                          <span className="text-[10px] text-surface-400 dark:text-surface-500">You (Owner)</span>
+                          <span className="text-[10px] text-fg-secondary dark:text-surface-500">You (Owner)</span>
                         ) : (
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
                             disabled={impingUid === user.id || isImpersonating}
-                            className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
+                            className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-control hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
                             <span>{impingUid === user.id ? 'Starting...' : 'View As'}</span>

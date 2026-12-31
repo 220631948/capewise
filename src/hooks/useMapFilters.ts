@@ -36,6 +36,11 @@
  *     Unified MapFilters object; synchronized URL + store mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Accepted `suburb` as a fallback alias for `allotmentArea`
+ *     when parsing URL search params and added `suburb` to FILTER_SEARCH_PARAM_KEYS
+ *     so updates and clears strip legacy `suburb` parameters.
+ *   - 2026-12-30: Added defensive validation on `location` search parameters via
+ *     filterKnownWesternCapeLocations so malformed deep links never wipe out parcels.
  *   - 2026-12-27: Serialized and hydrated areaMin, areaMax, and merged
  *     deduplicated zoning/zonings params; restored bidirectional URL <-> store sync.
  *   - 2026-12-24: Added allotmentAreas (`allotmentArea` param) and zonings (`zoning` param) for watchlist map preview sync.
@@ -52,6 +57,7 @@ import {
   areMapFiltersEqual,
   countActiveMapFilters,
   EMPTY_MAP_FILTERS,
+  filterKnownWesternCapeLocations,
   mapFilterStore,
   normalizeMapFilters,
   useMapFilterStore,
@@ -75,6 +81,7 @@ export interface MapFilters {
 export const FILTER_SEARCH_PARAM_KEYS = [
   'location',
   'allotmentArea',
+  'suburb',
   'zoning',
   'areaMin',
   'areaMax',
@@ -104,9 +111,17 @@ function mergeUniqueStrings(primary?: string[], secondary?: string[]): string[] 
 
 export function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters {
   const zoningValues = mergeUniqueStrings(searchParams.getAll('zoning'));
+  const allotmentAreas = mergeUniqueStrings(
+    searchParams.getAll('allotmentArea'),
+    searchParams.getAll('suburb'),
+  );
+  const validLocations = filterKnownWesternCapeLocations(
+    searchParams.getAll('location'),
+    'useMapFilters',
+  );
   return normalizeMapFilters({
-    locations: searchParams.getAll('location'),
-    allotmentAreas: searchParams.getAll('allotmentArea'),
+    locations: validLocations,
+    allotmentAreas,
     zonings: zoningValues,
     zoning: zoningValues,
     areaMin: parseOptionalNumberParam(searchParams.get('areaMin')),

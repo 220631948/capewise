@@ -122,7 +122,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const loadingFallback = (
-    <div className="p-8 max-w-6xl mx-auto space-y-6">
+    <div role="status" aria-live="polite" className="p-8 max-w-6xl mx-auto space-y-6">
+      <h1 className="sr-only">Loading dashboard</h1>
       <Skeleton className="h-10 w-64 mb-4" />
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
@@ -134,6 +135,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return (
       <div className="p-8 max-w-4xl mx-auto flex justify-center">
         <ErrorState
+          headingAs="h1"
           title="Failed to load dashboard"
           description={error}
           onRetry={() => void fetchProjects()}

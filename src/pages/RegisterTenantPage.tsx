@@ -34,6 +34,8 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Use resolvePostAuthNavigation to forward validated location.state.from.state
+ *     (e.g. selectedErf) after tenant registration while dropping state on /register-tenant fallback.
  *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
  *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
  *     aria-invalid/aria-describedby and receives focus when submission fails.
@@ -58,8 +60,9 @@ import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import { resolvePostAuthNavigation } from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
@@ -112,12 +115,18 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const destination = resolveInternalReturnDestination(location.state?.from);
-      const target =
-        typeof destination !== 'string' && destination.pathname === '/register-tenant'
-          ? '/app/map'
-          : destination;
-      navigate(target, { replace: true });
+      const navigation = resolvePostAuthNavigation(location.state?.from, location.search);
+      const isSelfRegisterRoute =
+        typeof navigation.to === 'string'
+          ? navigation.to === '/register-tenant' ||
+            navigation.to.startsWith('/register-tenant?') ||
+            navigation.to.startsWith('/register-tenant#')
+          : navigation.to.pathname === '/register-tenant';
+      if (isSelfRegisterRoute) {
+        navigate('/app/map', { replace: true });
+      } else {
+        navigate(navigation.to, { replace: true, state: navigation.state });
+      }
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
@@ -187,12 +196,13 @@ export const RegisterTenantPage: React.FC = () => {
               <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
                 Workspace Name
               </label>
-              <input
+              <Input
                 id="tenantName"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? 'register-tenant-error' : undefined}
                 name="tenantName"
                 type="text"
+                purpose="organization"
                 required
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
