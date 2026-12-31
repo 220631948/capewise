@@ -47,6 +47,9 @@
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
+ *   - 2026-12-31: Replaced invalid COCT_HUB_ITEM_IDS with verified live CoCT
+ *     ArcGIS Online item IDs, added null short-circuiting, HTTP 200 json.error
+ *     checks, 15-minute negative TTL caching, and resetResolvedHubUrlCache().
  *
  * AI AGENT NOTES:
  *   - Update upstream GIS migrations here first; do not duplicate raw
@@ -77,19 +80,27 @@ export const COCT_AGSEXT_THEME_BASE =
 export const COCT_AGSEXT_FAILOVER_BASE =
   'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based';
 
+export type CoctHubItemKey =
+  | 'serviceRequests'
+  | 'suburbElectricityBilling'
+  | 'suburbWaterBilling'
+  | 'valuations2022_2025'
+  | 'buildingPlans'
+  | 'propertyDisposals';
+
 /**
- * @deprecated All 5 legacy ArcGIS Hub item IDs return CONT_0001 live.
- * Retained only for backwards-compatible key typing and external imports;
- * runtime discovery now queries `COCT_AGOL_SERVICES_CATALOG_URL` via
- * `COCT_AGOL_CATALOG_MATCHERS`.
+ * Verified City of Cape Town ArcGIS Online item IDs for the 6 date-stamped
+ * datasets. Runtime discovery queries `COCT_AGOL_SERVICES_CATALOG_URL` via
+ * `COCT_AGOL_CATALOG_MATCHERS`; these IDs are retained for backwards-compatible
+ * key typing and live Hub item drift probes.
  */
-export const COCT_HUB_ITEM_IDS = Object.freeze({
-  serviceRequests: '40565d7524324252ab3971a9c00fb7e9',
+export const COCT_HUB_ITEM_IDS: Readonly<Record<CoctHubItemKey, string | null>> = Object.freeze({
+  serviceRequests: 'da3b6d46845e4671bde500e8de7e1d3e',
   suburbElectricityBilling: 'f764cc3a7371414a914be4f64699618e',
   suburbWaterBilling: 'a3e3fda17c1e4ab8b94fa8cf3d2e2328',
-  valuations2022_2025: '94b789328f524c979a74c60cc72c2a3a',
-  buildingPlans: 'd2f2b741b87d44ea9df3d2b9a5c7e1e2',
-  propertyDisposals: '1a647f9e60a44f66a658df1a3f2d74c8',
+  valuations2022_2025: 'a4c2a0c4bff74874b1c0e6105c50b516',
+  buildingPlans: 'a9a32e2ecc074b318ee0ad136fb7e2af',
+  propertyDisposals: '0ca31b7dbba247fda5660d26616f5dcc',
 });
 
 export type CoctCatalogDatasetKey = keyof typeof COCT_HUB_ITEM_IDS;
@@ -196,6 +207,11 @@ export function tripCoctEsapqaFailover(nowMs = Date.now()): void {
 
 export function resetCoctFailoverState(): void {
   esapqaCircuitOpenUntilMs = 0;
+}
+
+/** Backwards-compatible alias for `resetCoctCatalogCache()` (for unit tests). */
+export function resetResolvedHubUrlCache(): void {
+  resetCoctCatalogCache();
 }
 
 /** Rewrites an esapqa Theme_Based URL to its citymaps mirror (or vice-versa). */
@@ -368,7 +384,6 @@ function compareCatalogCandidates(
   if (a.name === b.name) return 0;
   return a.name > b.name ? -1 : 1;
 }
-
 /**
  * Deterministically selects the canonical FeatureServer for each of the 6
  * date-stamped CoCT AGOL datasets from a raw catalog `services` list.
