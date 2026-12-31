@@ -10,8 +10,8 @@
  * RESPONSIBILITIES:
  *   - Verify total HTTP 502 outage renders error cards and Retry buttons on both panels
  *   - Verify error headings avoid internal jargon (ArcGIS, FeatureServer, HTTP status codes)
- *   - Verify partial building-plan trend outage shows available data, failed years, and Retry
- *   - Verify healthy HTTP 200 empty response renders empty state without an error card
+ *   - Verify partial building-plan trend outage shows available data, failed years, and working Retry
+ *   - Verify healthy HTTP 200 empty/zero responses render empty/zero states without an error card
  *   - Verify clicking Retry re-fetches and replaces error cards with chart data on recovery
  *
  * ARCHITECTURE ROLE:
@@ -21,7 +21,7 @@
  *   - ServicesValuationsPage, ValuationBandsPanel, BuildingPlanApprovalsTrendPanel
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, jsdom
+ *   - node:test, node:assert/strict, node:module, jsdom
  *   - react, react-dom/client, react-router
  *   - @/pages/app/ServicesValuationsPage
  *
@@ -31,12 +31,24 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created to cover outage, partial outage, healthy empty, and Retry recovery.
+ *   - 2026-12-31: Merged upstream CSS loader hook, partial-outage Retry recovery assertion,
+ *     and healthy zero-approvals notice check.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { JSDOM } from 'jsdom';
+
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    }
+    return nextLoad(url, context);
+  },
+});
 
 interface DomHarness {
   doc: Document;
@@ -57,6 +69,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     document: g.document,
     HTMLElement: g.HTMLElement,
     SVGElement: g.SVGElement,
+    HTMLFormElement: g.HTMLFormElement,
+    NodeFilter: g.NodeFilter,
+    DocumentFragment: g.DocumentFragment,
     Element: g.Element,
     Node: g.Node,
     Event: g.Event,
@@ -89,6 +104,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
   g.SVGElement = dom.window.SVGElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
@@ -173,6 +191,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.document = prev.document;
     g.HTMLElement = prev.HTMLElement;
     g.SVGElement = prev.SVGElement;
+    g.HTMLFormElement = prev.HTMLFormElement;
+    g.NodeFilter = prev.NodeFilter;
+    g.DocumentFragment = prev.DocumentFragment;
     g.Element = prev.Element;
     g.Node = prev.Node;
     g.Event = prev.Event;
@@ -234,8 +255,10 @@ describe('ServicesValuationsPage outage, partial outage, empty, and retry states
     });
   });
 
-  it('renders available bars, failed-year notice, and Retry button on partial building-plan outage', async () => {
+  it('renders available bars, failed-year notice, and working Retry button on partial building-plan outage', async () => {
     await withDom(async (h) => {
+      let failPartialYears = true;
+
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const urlStr = decodeURIComponent(decodeURIComponent(String(input)));
         if (urlStr.includes('Valuations_Suburbs')) {
@@ -258,8 +281,9 @@ describe('ServicesValuationsPage outage, partial outage, empty, and retry states
           );
         }
         if (
-          urlStr.includes(">= timestamp '2020-01-01") ||
-          urlStr.includes(">= timestamp '2021-01-01")
+          failPartialYears &&
+          (urlStr.includes(">= timestamp '2020-01-01") ||
+            urlStr.includes(">= timestamp '2021-01-01"))
         ) {
           return new Response(JSON.stringify({ error: 'Bad Gateway' }), {
             status: 502,
@@ -281,10 +305,17 @@ describe('ServicesValuationsPage outage, partial outage, empty, and retry states
       const retryButtons = getRetryButtons(h.doc);
       assert.equal(retryButtons.length, 1, 'Partial outage panel should render a Retry button');
       assert.ok(retryButtons[0].className.includes('min-h-[44px]'));
+
+      failPartialYears = false;
+      await h.click(retryButtons[0]);
+
+      const recoveredText = h.doc.body.textContent ?? '';
+      assert.doesNotMatch(recoveredText, /Could not load 2 year\(s\)/);
+      assert.equal(getRetryButtons(h.doc).length, 0);
     });
   });
 
-  it('renders empty state without an error card on healthy HTTP 200 with zero valuation features', async () => {
+  it('renders empty state and guarded zero-approvals notice without an error card on healthy HTTP 200 zero-record responses', async () => {
     await withDom(async (h) => {
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const urlStr = decodeURIComponent(String(input));
@@ -294,7 +325,7 @@ describe('ServicesValuationsPage outage, partial outage, empty, and retry states
             headers: { 'content-type': 'application/json' },
           });
         }
-        return new Response(JSON.stringify({ count: 400 }), {
+        return new Response(JSON.stringify({ count: 0 }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
@@ -304,7 +335,9 @@ describe('ServicesValuationsPage outage, partial outage, empty, and retry states
 
       const text = h.doc.body.textContent ?? '';
       assert.match(text, /No valued suburbs on roll/);
+      assert.match(text, /No building-plan approvals are recorded by the source since 2014\./);
       assert.doesNotMatch(text, /Municipal valuation data is temporarily unavailable/);
+      assert.doesNotMatch(text, /Building-plan approval data is temporarily unavailable/);
       assert.equal(getRetryButtons(h.doc).length, 0);
     });
   });
