@@ -33,7 +33,7 @@ import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiErrorBanner } from "../ApiErrorBanner";
+import { ApiErrorBanner, buildSessionExpiredSignInUrl } from "../ApiErrorBanner";
 import { ApiError, useApiErrorStore } from "@/lib/apiError";
 
 function renderBannerWithError(error: ApiError, expectedLabel: string) {
@@ -134,4 +134,23 @@ test("ApiErrorBanner invokes registered onRetry callback and clears store withou
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
     dom.window.close();
   }
+});
+
+test("buildSessionExpiredSignInUrl preserves pathname, search, and hash as validated returnTo", () => {
+  assert.equal(
+    buildSessionExpiredSignInUrl({
+      pathname: "/app/map",
+      search: "?erf=1029&tab=planning",
+      hash: "#rights",
+    }),
+    "/sign-in?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%26tab%3Dplanning%23rights",
+  );
+  assert.equal(
+    buildSessionExpiredSignInUrl({
+      pathname: "/sign-in",
+      search: "?plan=pro",
+      hash: "",
+    }),
+    "/sign-in",
+  );
 });
