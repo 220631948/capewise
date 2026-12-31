@@ -20,6 +20,8 @@
  *     live sources with missing IDs)
  *   - Probe every endpoint in COCT_ODP_LAYERS and verify its live ArcGIS
  *     geometryType matches every registered entry in mapLayerRegistry.ts
+ *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
+ *     verify all 5 date-stamped dataset matchers resolve expected FeatureServer roots
  *   - Verify every STORY_CHAPTER_DATA deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
  *   - Validate every registered connector `outFields` projection from
@@ -41,12 +43,13 @@
  *   - probeWcgHealth()
  *   - probeWcgMapServerSource() / probeWcgMapServerSources()
  *   - probeOdpRegistryGeometries()
+ *   - probeCoctCatalogDiscovery()
  *   - verifyStoryChapters()
  *   - runVerification()
  *
  * DEPENDENCIES:
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
- *   - ../src/registry/gisEndpoints (COCT_ODP_LAYERS, WCG_SERVICES)
+ *   - ../src/registry/gisEndpoints (COCT_ODP_LAYERS, WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
  *   - ../src/registry/mapLayerRegistry (MAP_LAYERS)
  *   - ../src/sources/WcgpSources (WcgpAdminBoundariesSource, WcgpZoningSource)
  *   - ../src/data/storyChapters (STORY_CHAPTER_DATA)
@@ -58,6 +61,8 @@
  *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
+ *     validating all 5 date-stamped dataset matchers in text and `--json` reports.
  *   - 2026-12-30: Decoupled from SpatialStorySection.tsx (imports zero-React
  *     src/data/storyChapters.ts), added exact-case keyFields validation against
  *     meta.fields, added WcgpSources.ts MapServer layer-ID checks, added
@@ -77,7 +82,18 @@
  */
 
 import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
-import { COCT_ODP_LAYERS, WCG_SERVICES, type ArcGisLayerEndpoint } from '../src/registry/gisEndpoints';
+import {
+  COCT_AGOL_CATALOG_MATCHERS,
+  COCT_AGOL_ORG_BASE,
+  COCT_AGOL_SERVICES,
+  COCT_AGOL_SERVICES_CATALOG_URL,
+  COCT_ODP_LAYERS,
+  WCG_SERVICES,
+  selectCoctCatalogServices,
+  type ArcGisLayerEndpoint,
+  type CoctCatalogDatasetKey,
+  type CoctCatalogServiceEntry,
+} from '../src/registry/gisEndpoints';
 import {
   MAP_LAYERS,
   type CanonicalLayerDefinition,
@@ -178,6 +194,27 @@ export interface ConnectorProjectionProbeResult {
   latencyMs: number;
 }
 
+export interface CoctCatalogDatasetDiscoveryResult {
+  key: CoctCatalogDatasetKey;
+  expectedServiceUrl: string;
+  resolvedServiceName: string | null;
+  resolvedServiceUrl: string | null;
+  matchesExpectedRoot: boolean;
+  passed: boolean;
+  errors: string[];
+}
+
+export interface CoctCatalogDiscoveryProbeResult {
+  catalogUrl: string;
+  httpStatus: number | null;
+  servicesCount: number;
+  datasetsTotal: number;
+  datasetsPassed: number;
+  datasets: CoctCatalogDatasetDiscoveryResult[];
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
 export interface DriftVerificationReport {
   timestamp: string;
   summary: {
@@ -193,6 +230,9 @@ export interface DriftVerificationReport {
     odpLayersTotal: number;
     odpLayersPassed: number;
     odpGeometryMismatchesTotal: number;
+    coctCatalogDiscoveryPassed: boolean;
+    coctCatalogDatasetsTotal: number;
+    coctCatalogDatasetsPassed: number;
     storyChaptersTotal: number;
     storyChaptersPassed: number;
     allPassed: boolean;
@@ -200,6 +240,7 @@ export interface DriftVerificationReport {
   wcgHealth: WcgHealthProbeResult;
   wcgMapServers: WcgMapServerProbeResult[];
   odpRegistryGeometries: OdpRegistryGeometryProbeResult[];
+  coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
   connectorProjections: ConnectorProjectionProbeResult[];
   storyChapters: StoryChapterCheckResult[];
@@ -786,6 +827,96 @@ export async function probeConnectorFieldProjection(
   }
 }
 
+export async function probeCoctCatalogDiscovery(
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<CoctCatalogDiscoveryProbeResult> {
+  const start = Date.now();
+  const keys = Object.keys(COCT_AGOL_CATALOG_MATCHERS) as CoctCatalogDatasetKey[];
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let servicesCount = 0;
+  let selected = new Map<CoctCatalogDatasetKey, { name: string; url: string }>();
+
+  try {
+    const res = await fetchJsonWithTimeout(COCT_AGOL_SERVICES_CATALOG_URL, timeoutMs, fetchFn);
+    httpStatus = res.status;
+    if (!res.ok) {
+      errors.push(`CoCT AGOL catalog returned HTTP ${res.status}`);
+    } else if (!res.body || typeof res.body !== 'object') {
+      errors.push('CoCT AGOL catalog returned non-JSON payload');
+    } else {
+      const body = res.body as {
+        services?: unknown;
+        error?: { code?: number; message?: string };
+      };
+      if (body.error) {
+        errors.push(`CoCT AGOL catalog ArcGIS error ${body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`);
+      } else if (!Array.isArray(body.services)) {
+        errors.push('CoCT AGOL catalog response missing services array');
+      } else {
+        const entries = body.services.filter(
+          (item): item is CoctCatalogServiceEntry =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as { name?: unknown }).name === 'string' &&
+            typeof (item as { type?: unknown }).type === 'string',
+        );
+        servicesCount = entries.length;
+        selected = selectCoctCatalogServices(entries);
+      }
+    }
+  } catch (err) {
+    errors.push(`CoCT AGOL catalog probe error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const datasets: CoctCatalogDatasetDiscoveryResult[] = keys.map((key) => {
+    const expectedServiceUrl = COCT_AGOL_SERVICES[key];
+    const resolved = selected.get(key) ?? null;
+    const datasetErrors: string[] = [];
+
+    if (!resolved) {
+      datasetErrors.push(`Matcher "${key}" resolved zero FeatureServer services`);
+    } else {
+      if (
+        !resolved.url.startsWith(`${COCT_AGOL_ORG_BASE}/`) ||
+        !resolved.url.endsWith('/FeatureServer')
+      ) {
+        datasetErrors.push(`Resolved URL "${resolved.url}" is outside expected CoCT FeatureServer root`);
+      }
+      if (resolved.url !== expectedServiceUrl) {
+        datasetErrors.push(
+          `Resolved FeatureServer "${resolved.url}" does not match expected canonical root "${expectedServiceUrl}"`,
+        );
+      }
+    }
+
+    return {
+      key,
+      expectedServiceUrl,
+      resolvedServiceName: resolved?.name ?? null,
+      resolvedServiceUrl: resolved?.url ?? null,
+      matchesExpectedRoot: resolved !== null && resolved.url === expectedServiceUrl,
+      passed: errors.length === 0 && datasetErrors.length === 0,
+      errors: datasetErrors,
+    };
+  });
+
+  const datasetsPassed = datasets.filter((d) => d.passed).length;
+
+  return {
+    catalogUrl: COCT_AGOL_SERVICES_CATALOG_URL,
+    httpStatus,
+    servicesCount,
+    datasetsTotal: datasets.length,
+    datasetsPassed,
+    datasets,
+    passed: errors.length === 0 && datasetsPassed === datasets.length,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
 export async function runVerification(
   timeoutMs = 20000,
   fetchFn: typeof fetch = fetch,
@@ -794,18 +925,25 @@ export async function runVerification(
     string,
     Promise<{ status: number | null; ok: boolean; body: unknown }>
   >();
-  const [wcgHealth, wcgMapServers, odpRegistryGeometries, datasets, connectorProjections] =
-    await Promise.all([
-      probeWcgHealth(timeoutMs, fetchFn),
-      probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
-      probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
-      Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
-      Promise.all(
-        CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
-          probeConnectorFieldProjection(spec, timeoutMs, metadataCache, fetchFn),
-        ),
+  const [
+    wcgHealth,
+    wcgMapServers,
+    odpRegistryGeometries,
+    coctCatalogDiscovery,
+    datasets,
+    connectorProjections,
+  ] = await Promise.all([
+    probeWcgHealth(timeoutMs, fetchFn),
+    probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
+    probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
+    probeCoctCatalogDiscovery(timeoutMs, fetchFn),
+    Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
+    Promise.all(
+      CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
+        probeConnectorFieldProjection(spec, timeoutMs, metadataCache, fetchFn),
       ),
-    ]);
+    ),
+  ]);
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
@@ -828,6 +966,7 @@ export async function runVerification(
     wcgHealth.passed &&
     wcgMapServersPassed === wcgMapServers.length &&
     odpLayersPassed === odpRegistryGeometries.length &&
+    coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
     connectorProjectionsPassed === connectorProjections.length &&
     storyChaptersPassed === storyChapters.length;
@@ -847,6 +986,9 @@ export async function runVerification(
       odpLayersTotal: odpRegistryGeometries.length,
       odpLayersPassed,
       odpGeometryMismatchesTotal,
+      coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
+      coctCatalogDatasetsTotal: coctCatalogDiscovery.datasetsTotal,
+      coctCatalogDatasetsPassed: coctCatalogDiscovery.datasetsPassed,
       storyChaptersTotal: storyChapters.length,
       storyChaptersPassed,
       allPassed,
@@ -854,6 +996,7 @@ export async function runVerification(
     wcgHealth,
     wcgMapServers,
     odpRegistryGeometries,
+    coctCatalogDiscovery,
     datasets,
     connectorProjections,
     storyChapters,
@@ -882,6 +1025,23 @@ function formatTextReport(report: DriftVerificationReport): string {
     );
     if (svc.errors.length > 0) {
       lines.push(`         Errors: ${svc.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `CoCT AGOL Catalog Discovery (${report.coctCatalogDiscovery.datasetsPassed}/${report.coctCatalogDiscovery.datasetsTotal} passed | HTTP ${report.coctCatalogDiscovery.httpStatus ?? 'ERR'} | services=${report.coctCatalogDiscovery.servicesCount} | ${report.coctCatalogDiscovery.latencyMs}ms):`,
+  );
+  if (report.coctCatalogDiscovery.errors.length > 0) {
+    lines.push(`  Errors: ${report.coctCatalogDiscovery.errors.join('; ')}`);
+  }
+  for (const ds of report.coctCatalogDiscovery.datasets) {
+    const status = ds.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${ds.key.padEnd(22)} -> ${ds.resolvedServiceName ?? 'n/a'} (matchesRoot=${ds.matchesExpectedRoot})`,
+    );
+    if (ds.errors.length > 0) {
+      lines.push(`         Errors: ${ds.errors.join('; ')}`);
     }
   }
 
