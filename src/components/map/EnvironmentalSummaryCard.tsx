@@ -76,7 +76,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
             <h4 className="text-[10px] font-bold uppercase tracking-wider">Vegetation (NDVI)</h4>
           </div>
           <p className="text-sm font-semibold text-state-success">0.42 - Moderate</p>
-          <div className="mt-2 text-caption text-surface-400">
+          <div className="mt-2 text-caption text-fg-secondary">
             Source: Sentinel-2
           </div>
         </Card>
@@ -87,7 +87,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
             <h4 className="text-[10px] font-bold uppercase tracking-wider">Heat Exposure</h4>
           </div>
           <p className="text-sm font-semibold text-state-error">Elevated (LST)</p>
-          <div className="mt-2 text-caption text-surface-400">
+          <div className="mt-2 text-caption text-fg-secondary">
             Source: Landsat 8
           </div>
         </Card>
@@ -98,7 +98,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
             <h4 className="text-[10px] font-bold uppercase tracking-wider">Water Context</h4>
           </div>
           <p className="text-sm font-semibold text-surface-900">Dry Surface</p>
-          <div className="mt-2 text-caption text-surface-400">
+          <div className="mt-2 text-caption text-fg-secondary">
             Analytical indicator only
           </div>
         </Card>
@@ -109,7 +109,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
             <h4 className="text-[10px] font-bold uppercase tracking-wider">Terrain</h4>
           </div>
           <p className="text-sm font-semibold text-surface-900">4% Slope</p>
-          <div className="mt-2 text-caption text-surface-400">
+          <div className="mt-2 text-caption text-fg-secondary">
             Derived from SRTM
           </div>
         </Card>
