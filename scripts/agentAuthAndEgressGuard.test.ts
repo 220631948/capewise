@@ -20,13 +20,16 @@
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
  *   - @/agent-core/loop (AgentEngine)
- *   - @/agent-core/tools/registry (createDefaultRegistry, createEgressGuardedFetch, findTool)
+ *   - @/agent-core/tools/registry (createDefaultRegistry, findTool)
  *   - @/agent-core/types (AgentEngineDeps, AgentToolContext, CapeWiseTool)
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created to cover requiresAuth and tool.egress enforcement.
  *   - 2026-12-29: Updated requiresAuth tool count from 15 to 18 after adding
  *     valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare.
+ *   - 2026-12-30: Retired direct unit tests for the removed legacy egress
+ *     wrapper; createToolEgressFetch is covered in
+ *     src/agent-core/__tests__/authAndEgressGuard.test.ts.
  * ============================================================
  */
 
@@ -35,7 +38,6 @@ import assert from 'node:assert/strict';
 import { AgentEngine } from '@/agent-core/loop';
 import {
   createDefaultRegistry,
-  createEgressGuardedFetch,
   findTool,
 } from '@/agent-core/tools/registry';
 import type {
@@ -70,7 +72,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 21 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
+  it('registry keeps 22 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -78,7 +80,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 21);
+    assert.strictEqual(authRequired.length, 22);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -131,10 +133,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 21 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 22 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 21);
+    assert.strictEqual(authRequiredTools.length, 22);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.
@@ -255,86 +257,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
   });
 });
 
-describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () => {
-  it('allows exact allowlisted HTTPS hostname and forwards RequestInit', async () => {
-    const calls: Array<{ url: string; method?: string }> = [];
-    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), method: init?.method });
-      return new Response('{}', { status: 200 });
-    }) as unknown as typeof fetch;
-
-    const guarded = createEgressGuardedFetch(
-      mockFetch,
-      ['services6.arcgis.com'],
-      'cct_zoning'
-    );
-
-    const res = await guarded(
-      'https://services6.arcgis.com/arcgis/rest/services/Zoning/FeatureServer/0/query',
-      { method: 'GET' }
-    );
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(calls.length, 1);
-    assert.strictEqual(calls[0].method, 'GET');
-
-    // URL object and Request object inputs should also work when allowlisted
-    await guarded(new URL('https://SERVICES6.ARCGIS.COM/test'));
-    await guarded(new Request('https://services6.arcgis.com/request-obj'));
-    assert.strictEqual(calls.length, 3);
-  });
-
-  it('blocks non-HTTPS URLs, relative URLs, and unallowlisted hosts', () => {
-    let baseCalled = false;
-    const mockFetch = (async () => {
-      baseCalled = true;
-      return new Response('{}', { status: 200 });
-    }) as unknown as typeof fetch;
-
-    const guarded = createEgressGuardedFetch(
-      mockFetch,
-      ['services6.arcgis.com'],
-      'cct_zoning'
-    );
-
-    const blockedUrls = [
-      'http://services6.arcgis.com/insecure',
-      'file:///etc/passwd',
-      'data:text/plain,hello',
-      '/api/places/nearbySearch',
-      'not-a-valid-url',
-      'https://evil.example.com/query',
-      'https://evil.services6.arcgis.com/query',
-      'https://services6.arcgis.com.evil.com/query',
-      'https://services6.arcgis.com@evil.com/query',
-      'https://169.254.169.254/latest/meta-data/',
-    ];
-
-    for (const url of blockedUrls) {
-      assert.throws(
-        () => guarded(url),
-        /Egress policy blocked/,
-        `expected URL to be blocked: ${url}`
-      );
-    }
-    assert.strictEqual(baseCalled, false);
-  });
-
-  it('blocks all fetches when tool.egress is empty', () => {
-    let baseCalled = false;
-    const mockFetch = (async () => {
-      baseCalled = true;
-      return new Response('{}', { status: 200 });
-    }) as unknown as typeof fetch;
-
-    const guarded = createEgressGuardedFetch(mockFetch, [], 'tax_udz_simulator');
-
-    assert.throws(
-      () => guarded('https://services6.arcgis.com/query'),
-      /no allowed egress hosts/i
-    );
-    assert.strictEqual(baseCalled, false);
-  });
-
+describe('createDefaultRegistry egress guard', () => {
   it('neighborhood_profile relative URL fails egress guard cleanly and falls back to offline fixture', async () => {
     let baseCalled = false;
     const mockFetch = (async () => {

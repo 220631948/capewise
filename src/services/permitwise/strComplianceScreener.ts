@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (DMS_2015_RULES_MATRIX, getDmsZoningRules, STATUTORY_DISCLAIMER)
- *   - @/services/SpatialComputationService (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS)
+ *   - @/services/municipalRatesService (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS)
  *   - @/config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *
  * DATA FLOW:
@@ -53,7 +53,7 @@ import {
   COCT_POST_SAPOA_2026_27_FACTORS,
   computeCoctRates,
   type ComputeCoctRatesResult,
-} from '@/services/SpatialComputationService';
+} from '@/services/municipalRatesService';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 
 export interface StrZoneOption {
