@@ -1452,7 +1452,8 @@ console.log(
 
 if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
-  process.exit(0);
+  process.exitCode = 0;
+} else {
+  console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
+  process.exitCode = 1;
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
-process.exit(1);
