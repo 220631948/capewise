@@ -223,6 +223,8 @@ const semanticRolePairs = [
     [`Dark Mode Semantic: Error text (state-error on ${surfaceKey})`, darkTokens['state-error'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Info text (state-info on ${surfaceKey})`, darkTokens['state-info'], darkTokens[surfaceKey], 4.5],
   ]),
+  ['Light Mode Semantic: Inverse text (fg-inverse on bg-inverse)', rootTokens['fg-inverse'], rootTokens['bg-inverse'], 4.5],
+  ['Dark Mode Semantic: Inverse text (fg-inverse on bg-inverse)', darkTokens['fg-inverse'], darkTokens['bg-inverse'], 4.5],
 ];
 
 const pairs = [
@@ -306,6 +308,7 @@ const pairs = [
   ['Public Editorial: Placeholder text on elevated (fg-placeholder on bg-elevated)', editorialTokens['fg-placeholder'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Overlay scrim foreground (overlay-fg on overlay-scrim)', editorialTokens['overlay-fg'], editorialTokens['overlay-scrim'], 4.5],
+  ['Public Editorial: Inverse text (fg-inverse on bg-inverse)', editorialTokens['fg-inverse'], editorialTokens['bg-inverse'], 4.5],
   ...semanticRolePairs,
 ];
 
@@ -522,6 +525,7 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  conflictingBgUtilities: [],
   invertedDarkSurfaceLightText: [],
   textWhiteOnLightSurface: [],
   unbackedAnimation: [],
@@ -620,6 +624,22 @@ const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
+const NON_COLOR_BG_UTILITY_RE =
+  /^bg-(?:linear|radial|conic|gradient|none|auto|cover|contain|fixed|local|scroll|clip|origin|blend|repeat|no-repeat|top|bottom|left|right|center)(?:$|-)/;
+const NON_COLOR_ARBITRARY_BG_RE =
+  /^bg-\[(?:url\(|linear-gradient\(|radial-gradient\(|conic-gradient\(|repeating-|length:|position:|size:|image:)/;
+
+function findUnprefixedBgColorUtilities(classString) {
+  return classString
+    .trim()
+    .split(/\s+/)
+    .filter((token) => {
+      if (!token.startsWith('bg-')) return false;
+      if (token.includes(':')) return false;
+      if (NON_COLOR_BG_UTILITY_RE.test(token) || NON_COLOR_ARBITRARY_BG_RE.test(token)) return false;
+      return true;
+    });
+}
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -864,6 +884,10 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const segments = collectClassSegments(classAttr.initializer);
     let flaggedOnElement = false;
     for (const seg of segments) {
+      const unprefixedBgColors = findUnprefixedBgColorUtilities(seg);
+      if (unprefixedBgColors.length >= 2) {
+        findings.conflictingBgUtilities.push(`${rel}:${line} (${unprefixedBgColors.join(' + ')})`);
+      }
       const lightBg = seg.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
       const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
       if (lightBg && lightText) {
@@ -1065,6 +1089,7 @@ gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrin
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Conflicting unprefixed bg-* color utilities in a single class string or cn() object key', findings.conflictingBgUtilities, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });

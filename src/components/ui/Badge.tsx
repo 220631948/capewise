@@ -35,6 +35,9 @@
  *   - 2026-12-24: Added warning and info variants and migrated all status variants
  *     to paired bg-state-*-bg, border-state-*-border, and text-state-* tokens for
  *     WCAG 2.2 AA contrast across :root, .dark, and .public-editorial.
+ *   - 2026-12-30: Replaced conflicting bg-surface-900/bg-muted classes on default
+ *     variant with semantic bg-inverse, text-fg-inverse, hover:bg-inverse/80, and
+ *     dark:border-border-default for WCAG 2.2 AA contrast across all themes.
  *
  * AI AGENT NOTES:
  *   - Add new variants to the variant record, not bespoke overrides
@@ -66,7 +69,7 @@ export function Badge({
       className={cn(
         "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
         {
-          "border-transparent bg-surface-900 bg-muted text-surface-50 hover:bg-surface-900/80 hover:bg-muted": variant === 'default',
+          "border-transparent dark:border-border-default bg-inverse text-fg-inverse hover:bg-inverse/80": variant === 'default',
           "border-transparent bg-muted/90 text-fg-primary font-semibold hover:bg-surface-200": variant === 'secondary',
           "border-border-default text-fg-primary font-medium": variant === 'outline',
           "border-state-error-border bg-state-error-bg text-state-error": variant === 'destructive' && !isSolid,

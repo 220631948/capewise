@@ -293,13 +293,13 @@ export const TenantRolesPage: React.FC = () => {
             </h2>
             <div className="space-y-4">
               <div className="flex gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">1</div>
+                <div className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">1</div>
                 <p className="text-[11px] text-surface-600 leading-normal">
                   <strong>Standard Analysts</strong> should be assigned the general analysis and spatial draw permissions.
                 </p>
               </div>
               <div className="flex gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">2</div>
+                <div className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">2</div>
                 <p className="text-[11px] text-surface-600 leading-normal">
                   Avoid giving <strong>Viewer</strong> accounts import and write privileges to safeguard original CoCT statutory valuation registries.
                 </p>

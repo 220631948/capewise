@@ -91,7 +91,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
 
       fs.writeFileSync(
         path.join(srcDir, 'SemanticCard.tsx'),
-        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
+        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25"><span className="text-state-success bg-state-warning/10">Ok</span></div>;\n`
       );
 
       const res = runGate(srcDir);
@@ -726,6 +726,80 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.notStrictEqual(adversarialFail.status, 0, 'Expected malformed adversarial var() box-shadow to fail');
       assert.match(adversarialFail.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
       assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
+    });
+  });
+
+  test('verifies fg-inverse on bg-inverse contrast across all 3 themes and blocks conflicting unprefixed bg-* color utilities inside cn() or className strings', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'BadgeConflict.tsx'),
+        [
+          'declare function cn(...inputs: unknown[]): string;',
+          'export const ConflictingBadge = ({ active }: { active?: boolean }) => (',
+          '  <span',
+          '    className={cn(',
+          '      "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs",',
+          '      {',
+          '        "border-transparent bg-surface-900 bg-muted text-surface-50 hover:bg-surface-900/80": active,',
+          '      }',
+          '    )}',
+          '  >',
+          '    Default',
+          '  </span>',
+          ');',
+          'export const ConflictingCard = () => (',
+          '  <div className="bg-surface-50 p-4 rounded-xl bg-state-warning-bg text-state-warning">Card</div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for conflicting unprefixed bg-* utilities');
+      assert.match(failRes.stdout, /PASS Light Mode Semantic: Inverse text \(fg-inverse on bg-inverse\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Inverse text \(fg-inverse on bg-inverse\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Inverse text \(fg-inverse on bg-inverse\)/);
+      assert.match(
+        failRes.stdout,
+        /✖ FAIL Conflicting unprefixed bg-\* color utilities in a single class string or cn\(\) object key: 2/
+      );
+      assert.match(failRes.stdout, /bg-surface-900 \+ bg-muted/);
+      assert.match(failRes.stdout, /bg-surface-50 \+ bg-state-warning-bg/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'BadgeConflict.tsx'),
+        [
+          'declare function cn(...inputs: unknown[]): string;',
+          'export const AccessibleBadge = ({ active }: { active?: boolean }) => (',
+          '  <span',
+          '    className={cn(',
+          '      "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs",',
+          '      {',
+          '        "border-transparent dark:border-border-default bg-inverse text-fg-inverse hover:bg-inverse/80": active,',
+          '      }',
+          '    )}',
+          '  >',
+          '    Default',
+          '  </span>',
+          ');',
+          'export const NonColorBgUtilities = () => (',
+          '  <div className="bg-elevated bg-no-repeat bg-center bg-cover text-fg-primary">Card</div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(
+        passRes.status,
+        0,
+        `Expected bg-inverse + text-fg-inverse and non-color bg-* utilities to pass, got:\n${passRes.stdout}\n${passRes.stderr}`
+      );
+      assert.match(
+        passRes.stdout,
+        /✔ Conflicting unprefixed bg-\* color utilities in a single class string or cn\(\) object key: 0/
+      );
     });
   });
 });
