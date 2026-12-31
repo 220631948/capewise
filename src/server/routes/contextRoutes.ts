@@ -72,13 +72,22 @@ import {
   fetchMeasuredOpenAqStation,
   type MeasuredAirQualityStation,
 } from '../connectors/openAqV3Connector.ts';
+import type {
+  StacParcelObservationOptions,
+  StacReflectanceSampler,
+} from '../../services/geospatialProviders/StacSentinelProvider.ts';
 
 export interface StacObservationProvider {
-  getParcelObservation(lon: number, lat: number): Promise<unknown>;
+  getParcelObservation(
+    lon: number,
+    lat: number,
+    options?: StacParcelObservationOptions,
+  ): Promise<unknown>;
 }
 
 export interface ContextRouteDependencies {
   stacProvider: StacObservationProvider;
+  reflectanceSampler?: StacReflectanceSampler;
 }
 
 /** GET /api/context/weather — Open-Meteo current conditions for a coordinate. */
@@ -408,7 +417,11 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
         });
       }
 
-      const observation = await deps.stacProvider.getParcelObservation(lon, lat);
+      const observation = deps.reflectanceSampler
+        ? await deps.stacProvider.getParcelObservation(lon, lat, {
+            customReflectanceSampler: deps.reflectanceSampler,
+          })
+        : await deps.stacProvider.getParcelObservation(lon, lat);
 
       return sendEarthObservationResponse(res, observation);
     } catch (err: any) {
@@ -453,7 +466,11 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
         });
       }
 
-      const observation = await deps.stacProvider.getParcelObservation(numLon, numLat);
+      const observation = deps.reflectanceSampler
+        ? await deps.stacProvider.getParcelObservation(numLon, numLat, {
+            customReflectanceSampler: deps.reflectanceSampler,
+          })
+        : await deps.stacProvider.getParcelObservation(numLon, numLat);
 
       return sendEarthObservationResponse(res, observation);
     } catch (err: any) {

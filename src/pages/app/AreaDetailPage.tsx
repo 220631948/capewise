@@ -182,6 +182,15 @@ export const AreaDetailPage = () => {
     [matchedSuburb?.geometry],
   );
 
+  const suburbCenter = useMemo<[number, number] | null>(() => {
+    if (!bboxValidation.ok) return null;
+    const [minLng, minLat, maxLng, maxLat] = bboxValidation.bbox;
+    return [
+      Number(((minLng + maxLng) / 2).toFixed(6)),
+      Number(((minLat + maxLat) / 2).toFixed(6)),
+    ];
+  }, [bboxValidation]);
+
   useEffect(() => {
     summaryAbortRef.current?.abort();
     summaryAbortRef.current = null;
@@ -707,7 +716,7 @@ export const AreaDetailPage = () => {
           </TabsContent>
 
           <TabsContent value="env" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <EnvironmentalSummaryCard featureId={areaId} />
+                <EnvironmentalSummaryCard featureId={areaId} coordinates={suburbCenter} />
           </TabsContent>
 
           <TabsContent value="infrastructure" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">

@@ -90,6 +90,7 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { createCogReflectanceSampler } from '../services/earthObservation/sentinelCogSampler.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
@@ -794,14 +795,19 @@ export function createCapewiseMcpServerWithDeps(
         null;
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: erf,
+            coordinates: coords,
+            address: addr,
+            suburb,
+            zoningCode: zoning,
+            marketValuationZar: valuation,
+          },
+          {
+            reflectanceSampler: createCogReflectanceSampler(),
+          },
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1076,6 +1082,7 @@ export function createCapewiseMcpServerWithDeps(
         const result = await stacSentinelProvider.getParcelObservation(longitude, latitude, {
           maxCloudCoverPercent,
           maxLookbackDays,
+          customReflectanceSampler: createCogReflectanceSampler(),
         });
 
         return {

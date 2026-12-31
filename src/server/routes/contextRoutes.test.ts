@@ -68,32 +68,37 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  type ContextRouteDependencies,
   type StacObservationProvider,
 } from './contextRoutes.ts';
+import type { StacReflectanceSampler } from '../../services/geospatialProviders/StacSentinelProvider.ts';
 
 // Captured BEFORE any test replaces globalThis.fetch. All client requests in
 // this file must go through realFetch, never through the global.
 const realFetch = globalThis.fetch;
 
 /** Mount exactly the way server.ts does, in the same order. */
-function mountApp(deps: StacObservationProvider) {
+function mountApp(deps: StacObservationProvider, reflectanceSampler?: StacReflectanceSampler) {
+  const routeDeps: ContextRouteDependencies = reflectanceSampler
+    ? { stacProvider: deps, reflectanceSampler }
+    : { stacProvider: deps };
   const app = express();
   app.use(express.json());
   app.get('/api/context/weather', createWeatherHandler());
   app.get('/api/context/air-quality', createAirQualityHandler());
   app.get('/api/context/fires', createFiresHandler());
   app.get('/api/context/seismic', createSeismicHandler());
-  app.get('/api/context/earth-observation', createEarthObservationGetHandler({ stacProvider: deps }));
-  app.post('/api/context/earth-observation', createEarthObservationPostHandler({ stacProvider: deps }));
+  app.get('/api/context/earth-observation', createEarthObservationGetHandler(routeDeps));
+  app.post('/api/context/earth-observation', createEarthObservationPostHandler(routeDeps));
   return app;
 }
 
 let server: http.Server | undefined;
 let baseUrl = '';
 
-async function start(deps: StacObservationProvider) {
+async function start(deps: StacObservationProvider, reflectanceSampler?: StacReflectanceSampler) {
   server?.close();
-  const srv = http.createServer(mountApp(deps));
+  const srv = http.createServer(mountApp(deps, reflectanceSampler));
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   server = srv;
@@ -1007,4 +1012,117 @@ test('server.ts wires contextRouteDeps.stacProvider to stacSentinelProvider inst
     /getParcelObservation\s*:/,
     'contextRouteDeps.stacProvider must not use an inline stub',
   );
+  assert.match(
+    depsMatch[1],
+    /\breflectanceSampler\s*:\s*createCogReflectanceSampler\(\)/,
+    'contextRouteDeps.reflectanceSampler must wire createCogReflectanceSampler()',
+  );
+  assert.match(
+    serverSource,
+    /\breflectanceSampler\s*:\s*createCogReflectanceSampler\(\)/,
+    'server.ts must wire createCogReflectanceSampler() into dossier hooks',
+  );
+});
+
+test('earth-observation GET and POST forward reflectanceSampler and return measured NDVI or fail-closed null', async () => {
+  const receivedSamplers: Array<StacReflectanceSampler | undefined> = [];
+  const measuredSampler: StacReflectanceSampler = async () => ({ nir: 0.48, red: 0.12 });
+
+  await start(
+    {
+      getParcelObservation: async (_lon, _lat, options) => {
+        receivedSamplers.push(options?.customReflectanceSampler);
+        const sampled = options?.customReflectanceSampler
+          ? await options.customReflectanceSampler(
+              {
+                id: 'S2A_CLEAR_001',
+                datetime: '2026-12-28T08:00:00Z',
+                cloudCoverPercent: 2.1,
+                assets: {},
+                properties: {},
+              },
+              _lon,
+              _lat,
+            )
+          : null;
+        return {
+          data: {
+            sceneId: 'S2A_CLEAR_001',
+            acquisitionDate: '2026-12-28T08:00:00Z',
+            cloudCoverPercent: 2.1,
+            ndvi: sampled ? Number(((sampled.nir - sampled.red) / (sampled.nir + sampled.red)).toFixed(4)) : null,
+            reflectanceRed: sampled?.red ?? null,
+            reflectanceNir: sampled?.nir ?? null,
+            indexComputed: Boolean(sampled),
+          },
+          state: 'LIVE',
+          retrievedAt: Date.parse('2026-12-29T08:00:00.000Z'),
+          expiresAt: Date.parse('2026-12-29T09:00:00.000Z'),
+          latencyMs: 12,
+          fromCache: false,
+        };
+      },
+    },
+    measuredSampler,
+  );
+
+  const getRes = await client('/api/context/earth-observation?lat=-33.9249&lon=18.4241');
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+  const getBody = (await getRes.json()) as { data: { ndvi: number; reflectanceRed: number; reflectanceNir: number; indexComputed: boolean } };
+  assert.equal(getBody.data.indexComputed, true);
+  assert.equal(getBody.data.ndvi, 0.6);
+  assert.equal(getBody.data.reflectanceRed, 0.12);
+  assert.equal(getBody.data.reflectanceNir, 0.48);
+
+  const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.4241, -33.9249] });
+  assert.equal(postRes.status, 200);
+  assert.equal(postRes.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+  const postBody = (await postRes.json()) as { data: { ndvi: number; indexComputed: boolean } };
+  assert.equal(postBody.data.indexComputed, true);
+  assert.equal(postBody.data.ndvi, 0.6);
+  assert.deepEqual(receivedSamplers, [measuredSampler, measuredSampler]);
+
+  // Fail-closed null when sampler returns null (e.g. masked pixels)
+  const maskedSampler: StacReflectanceSampler = async () => null;
+  await start(
+    {
+      getParcelObservation: async (_lon, _lat, options) => {
+        const sampled = options?.customReflectanceSampler
+          ? await options.customReflectanceSampler(
+              {
+                id: 'S2A_MASKED_002',
+                datetime: '2026-12-28T08:00:00Z',
+                cloudCoverPercent: 4.5,
+                assets: {},
+                properties: {},
+              },
+              _lon,
+              _lat,
+            )
+          : null;
+        return {
+          data: {
+            sceneId: 'S2A_MASKED_002',
+            ndvi: sampled ? 0.5 : null,
+            reflectanceRed: null,
+            reflectanceNir: null,
+            indexComputed: false,
+          },
+          state: 'LIVE',
+          retrievedAt: Date.parse('2026-12-29T08:00:00.000Z'),
+          expiresAt: Date.parse('2026-12-29T09:00:00.000Z'),
+          latencyMs: 9,
+          fromCache: false,
+        };
+      },
+    },
+    maskedSampler,
+  );
+
+  const maskedRes = await client('/api/context/earth-observation?lat=-33.9249&lon=18.4241');
+  assert.equal(maskedRes.status, 200);
+  const maskedBody = (await maskedRes.json()) as { data: { ndvi: number | null; indexComputed: boolean } };
+  assert.equal(maskedBody.data.ndvi, null);
+  assert.equal(maskedBody.data.indexComputed, false);
 });

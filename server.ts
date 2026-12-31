@@ -681,7 +681,10 @@ import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
-import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
+import {
+  createCogReflectanceSampler,
+  searchAndSampleSentinelCog,
+} from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
@@ -3978,6 +3981,7 @@ async function startServer() {
         },
         {
           resolveNearestFireStation: (coords) => findNearestFireStation(coords),
+          reflectanceSampler: createCogReflectanceSampler(),
           resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
             const dLat = 40 / 111_320;
             const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
@@ -4043,6 +4047,7 @@ async function startServer() {
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
+    reflectanceSampler: createCogReflectanceSampler(),
   };
 
   app.get('/api/context/weather', createWeatherHandler());

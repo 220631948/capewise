@@ -173,6 +173,32 @@ describe('StacSentinelProvider — fail-loud and Zero-Mock NDVI', () => {
     assert.strictEqual(result.data?.burnScarRiskTier, null);
   });
 
+  it('fails closed with null NDVI when customReflectanceSampler returns null for masked pixels', async () => {
+    const provider = new StacSentinelProvider();
+    const scene: StacSceneSummary = {
+      id: 'S2A_MASKED_PIXELS_003',
+      datetime: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString(),
+      cloudCoverPercent: 6.2,
+      assets: {},
+      properties: { 's2:vegetation_percentage': 75 },
+    };
+
+    const result = await provider.getParcelObservation(18.4722, -33.9822, {
+      customSceneFetcher: async () => [scene],
+      customReflectanceSampler: async () => null,
+      forceFresh: true,
+    });
+
+    assert.strictEqual(result.state, 'LIVE');
+    assert.strictEqual(result.data?.sceneId, 'S2A_MASKED_PIXELS_003');
+    assert.strictEqual(result.data?.indexComputed, false);
+    assert.strictEqual(result.data?.ndvi, null);
+    assert.strictEqual(result.data?.reflectanceRed, null);
+    assert.strictEqual(result.data?.reflectanceNir, null);
+    assert.strictEqual(result.data?.canopyHealthRating, null);
+    assert.ok(result.data?.canopyHealthDescription.includes('pixels masked'));
+  });
+
   it('throws from fetchStacScenes when upstream returns non-OK HTTP status', async () => {
     const provider = new StacSentinelProvider();
     globalThis.fetch = (async () =>
@@ -185,6 +211,104 @@ describe('StacSentinelProvider — fail-loud and Zero-Mock NDVI', () => {
       () => provider.fetchStacScenes([18.4, -33.95, 18.45, -33.9], 30),
       /STAC search failed across all endpoints/
     );
+  });
+});
+
+describe('PropertySpatialContextService — wired reflectanceSampler and seasonalSpectralDelta', () => {
+  it('populates earthObservation.ndvi via hooks.reflectanceSampler while retaining seasonalSpectralDelta', async () => {
+    const { PropertySpatialContextService } = await import('@/services/PropertySpatialContextService');
+    const { GeospatialProviderRegistry } = await import('@/services/geospatialProviders/GeospatialProviderRegistry');
+
+    const registry = GeospatialProviderRegistry.getInstance();
+    const eoProvider = registry.getStacSentinelProvider();
+    assert.ok(eoProvider, 'STAC Sentinel provider must be registered');
+
+    const origGetParcel = eoProvider.getParcelObservation.bind(eoProvider);
+    let capturedHasSampler = false;
+
+    eoProvider.getParcelObservation = (async (lon, lat, options) => {
+      capturedHasSampler = typeof options?.customReflectanceSampler === 'function';
+      const sampled = options?.customReflectanceSampler
+        ? await options.customReflectanceSampler(
+            {
+              id: 'S2B_DOSSIER_001',
+              datetime: '2026-12-28T08:00:00Z',
+              cloudCoverPercent: 1.5,
+              assets: {},
+              properties: {},
+            },
+            lon,
+            lat,
+          )
+        : null;
+      return {
+        data: {
+          parcelCoordinates: [lon, lat],
+          bbox: [lon - 0.002, lat - 0.002, lon + 0.002, lat + 0.002],
+          sceneId: 'S2B_DOSSIER_001',
+          acquisitionDate: '2026-12-28T08:00:00Z',
+          cloudCoverPercent: 1.5,
+          fallbackApplied: false,
+          ndvi: sampled ? 0.5625 : null,
+          reflectanceRed: sampled?.red ?? null,
+          reflectanceNir: sampled?.nir ?? null,
+          indexComputed: Boolean(sampled),
+          canopyHealthRating: sampled ? 'EXCELLENT' : null,
+          canopyHealthDescription: 'Dense canopy',
+          urbanHeatResilienceIndex: sampled ? 'HIGH' : null,
+          urbanHeatResilienceDescription: 'High shading',
+          burnScarRiskTier: sampled ? 'LOW' : null,
+          burnScarRiskDescription: 'Low burn risk',
+          lifecycleStatus: 'LIVE',
+          retrievedAt: '2026-12-29T08:00:00Z',
+          attribution: 'Copernicus Sentinel-2 (ESA)',
+        },
+        state: 'LIVE',
+        retrievedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+        latencyMs: 5,
+        fromCache: false,
+      };
+    }) as typeof eoProvider.getParcelObservation;
+
+    try {
+      const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+        {
+          erfNumber: '1029',
+          coordinates: [18.4241, -33.9249],
+          suburb: 'Gardens',
+          zoningCode: 'SR1',
+          marketValuationZar: 3200000,
+        },
+        {
+          reflectanceSampler: async () => ({ nir: 0.5, red: 0.14 }),
+          resolveSeasonalSpectralDelta: async () => ({
+            status: 'measured',
+            recentNdvi: 0.56,
+            recentNdwi: -0.12,
+            recentNbr: 0.34,
+            recentSceneDate: '2026-12-28T08:00:00Z',
+            priorNdvi: 0.44,
+            priorNdwi: -0.18,
+            priorNbr: 0.29,
+            priorSceneDate: '2026-06-28T08:00:00Z',
+            ndviDelta: 0.12,
+            ndwiDelta: 0.06,
+            nbrDelta: 0.05,
+            attribution: 'Copernicus Sentinel-2 L2A (ESA)',
+            unavailableReason: null,
+          }),
+        },
+      );
+
+      assert.strictEqual(capturedHasSampler, true);
+      assert.strictEqual(dossier.environmentalContext.earthObservation?.indexComputed, true);
+      assert.strictEqual(dossier.environmentalContext.earthObservation?.ndvi, 0.5625);
+      assert.strictEqual(dossier.environmentalContext.seasonalSpectralDelta?.status, 'measured');
+      assert.strictEqual(dossier.environmentalContext.seasonalSpectralDelta?.ndviDelta, 0.12);
+    } finally {
+      eoProvider.getParcelObservation = origGetParcel;
+    }
   });
 });
 

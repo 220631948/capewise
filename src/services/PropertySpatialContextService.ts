@@ -63,6 +63,7 @@
 
 import type { DataLifecycleState } from '@/services/DataGovernor';
 import { GeospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
+import type { StacReflectanceSampler } from '@/services/geospatialProviders/StacSentinelProvider';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import type { OpenMeteoWeatherObservation } from '@/services/geospatialProviders/OpenMeteoWeatherProvider';
 import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/FirmsFireProvider';
@@ -91,6 +92,7 @@ export interface SeasonalSpectralDelta {
 export interface DossierEnrichmentHooks {
   resolveNearestFireStation?: (coordinates: [number, number]) => Promise<NearestFireStationSummary>;
   resolveSeasonalSpectralDelta?: (coordinates: [number, number]) => Promise<SeasonalSpectralDelta>;
+  reflectanceSampler?: StacReflectanceSampler;
 }
 
 export interface DossierProvenanceItem {
@@ -223,7 +225,13 @@ export class PropertySpatialContextService {
       fireProvider ? fireProvider.getPropertyFireRisk(lon, lat) : Promise.reject('Fire provider unconfigured'),
       seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
       transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
-      eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured'),
+      eoProvider
+        ? hooks?.reflectanceSampler
+          ? eoProvider.getParcelObservation(lon, lat, {
+              customReflectanceSampler: hooks.reflectanceSampler,
+            })
+          : eoProvider.getParcelObservation(lon, lat)
+        : Promise.reject('EO provider unconfigured'),
       hooks?.resolveNearestFireStation ? hooks.resolveNearestFireStation([lon, lat]) : Promise.resolve(null),
       hooks?.resolveSeasonalSpectralDelta ? hooks.resolveSeasonalSpectralDelta([lon, lat]) : Promise.resolve(null),
     ]);

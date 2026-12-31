@@ -139,6 +139,12 @@ export interface PropertyEarthObservationSummary {
   attribution: string;
 }
 
+export type StacReflectanceSampler = (
+  scene: StacSceneSummary,
+  lon: number,
+  lat: number
+) => Promise<{ nir: number; red: number } | null>;
+
 export interface StacParcelObservationOptions {
   bufferMeters?: number;
   maxCloudCoverPercent?: number; // default 15
@@ -148,11 +154,7 @@ export interface StacParcelObservationOptions {
     bbox: [number, number, number, number],
     maxDays: number
   ) => Promise<StacSceneSummary[]>;
-  customReflectanceSampler?: (
-    scene: StacSceneSummary,
-    lon: number,
-    lat: number
-  ) => Promise<{ nir: number; red: number } | null>;
+  customReflectanceSampler?: StacReflectanceSampler;
 }
 
 /**
@@ -595,6 +597,9 @@ export class StacSentinelProvider implements GeospatialDataProvider {
             heatDescription = heat.description;
             burnTier = burn.tier;
             burnDescription = burn.description;
+          } else {
+            canopyDescription =
+              'NDVI pixel sampling unavailable for this scene (pixels masked or reflectance could not be sampled).';
           }
         }
 
