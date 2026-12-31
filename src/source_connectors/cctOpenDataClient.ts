@@ -825,18 +825,24 @@ export const SUBURB_WATER_BILLING_ENDPOINT =
   CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint;
 
 export type CctBillingService = 'electricity' | 'water';
+export type CctBillingConsumptionUnit = 'kWh' | 'kL';
 
 export interface CctSuburbBillingPoint {
   /** Billing period, 'YYYY-MM' (monthly, 2021-01 through 2026-09). */
   period: string | null;
+  /** Consumption volume in the series unit (kWh for electricity, kL for water). */
+  consumption: number | null;
+  /** Electricity consumption in kWh (null for water billing series). */
   consumptionKwh: number | null;
+  /** Water consumption in kilolitres / kL (null for electricity billing series). */
+  consumptionKl: number | null;
   billedAmountZar: number | null;
 }
 
 export interface CctSuburbBillingSeries {
   suburb: string;
   service: CctBillingService;
-  unit: 'kWh' | 'ZAR';
+  unit: CctBillingConsumptionUnit;
   points: readonly CctSuburbBillingPoint[];
   /** True only when the upstream returned at least one record for this suburb. */
   available: boolean;
@@ -845,23 +851,27 @@ export interface CctSuburbBillingSeries {
   provenance: string;
   /** Human-readable explanation when the series is unavailable (null values). */
   note: string | null;
+  /** Upstream error message when the request failed (null when request succeeded or returned empty). */
+  error?: string | null;
 }
 
 function billingUnavailable(
   suburb: string,
   service: CctBillingService,
   note: string,
+  error: string | null = null,
 ): CctSuburbBillingSeries {
   return {
     suburb,
     service,
-    unit: service === 'electricity' ? 'kWh' : 'ZAR',
+    unit: service === 'electricity' ? 'kWh' : 'kL',
     points: [],
     available: false,
     source: `cct-odp-suburb-billing-${service}`,
     retrievedAt: new Date().toISOString(),
     provenance: `cct-odp-suburb-billing-${service}`,
     note,
+    error,
   };
 }
 
@@ -887,20 +897,38 @@ async function queryCctSuburbBillingSeries(
         const p = f?.properties ?? f?.attributes ?? {};
         const period =
           p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null;
+        const consumptionValue =
+          service === 'water'
+            ? coerceNumber(
+                p.CONSUMPTION_KL ??
+                  p.WATER_CONSUMPTION_KL ??
+                  p.KL ??
+                  p.TOTAL_KL ??
+                  p.KILOLITRES ??
+                  p.VOLUME_KL ??
+                  p.CONSUMPTION ??
+                  null,
+              )
+            : coerceNumber(
+                p.CONSUMPTION_KWH ??
+                  p.ELECTRICITY_CONSUMPTION_KWH ??
+                  p.KWH ??
+                  p.TOTAL_KWH ??
+                  p.CONSUMPTION ??
+                  null,
+              );
         return {
           period,
-          consumptionKwh:
-            p.CONSUMPTION_KWH ??
-            p.CONSUMPTION ??
-            p.KWH ??
-            p.TOTAL_KWH ??
-            null,
-          billedAmountZar:
+          consumption: consumptionValue,
+          consumptionKwh: service === 'electricity' ? consumptionValue : null,
+          consumptionKl: service === 'water' ? consumptionValue : null,
+          billedAmountZar: coerceNumber(
             p.BILLED_AMOUNT_ZAR ??
-            p.BILLED_AMOUNT ??
-            p.AMOUNT_ZAR ??
-            p.TOTAL_TARIFF ??
-            null,
+              p.BILLED_AMOUNT ??
+              p.AMOUNT_ZAR ??
+              p.TOTAL_TARIFF ??
+              null,
+          ),
         };
       })
       .filter((p: CctSuburbBillingPoint) => p.period != null)
@@ -911,7 +939,7 @@ async function queryCctSuburbBillingSeries(
     return {
       suburb: trimmed,
       service,
-      unit: service === 'electricity' ? 'kWh' : 'ZAR',
+      unit: service === 'electricity' ? 'kWh' : 'kL',
       points,
       available: points.length > 0,
       source: `cct-odp-suburb-billing-${service}`,
@@ -928,6 +956,7 @@ async function queryCctSuburbBillingSeries(
       suburb,
       service,
       `Unable to load ${service} billing series for ${trimmed}.`,
+      'The City of Cape Town Open Data Portal billing service did not respond. Please try again.',
     );
   }
 }
@@ -949,7 +978,7 @@ export async function queryCctSuburbElectricityBilling(
 }
 
 /**
- * Monthly water billing series for a suburb (consumption kWh +
+ * Monthly water billing series for a suburb (consumption kL +
  * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
  * (points: [], available: false) when the upstream billing layer is not
  * reachable or returns no records.
@@ -1260,7 +1289,7 @@ function coerceString(value: unknown): string | null {
 }
 
 async function queryCctMunicipalTable<R>(
-  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string },
+  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string | null },
   mapRecord: (record: Record<string, unknown>) => R,
   opts?: { signal?: AbortSignal },
 ): Promise<CctDatasetResult<R[]>> {
@@ -1272,7 +1301,7 @@ async function queryCctMunicipalTable<R>(
       state: 'UNAVAILABLE',
       retrievedAt,
       sourceAttribution,
-      note: `${dataset.title}: query endpoint not configured. Dataset rights are unreleased (layerDataRights('${dataset.rightsLayerId}') !== 'approved'), so no rows are fetched or rendered.`,
+      note: `${dataset.title} is not yet available from the City of Cape Town Open Data Portal pending dataset rights clearance and endpoint configuration.`,
       error: null,
     };
   }
