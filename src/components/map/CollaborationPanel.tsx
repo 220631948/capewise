@@ -342,11 +342,11 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
       <div className="p-4 flex-1 overflow-y-auto space-y-5">
         <section
           aria-labelledby="collaboration-meet-heading"
-          className="bg-primary-50 border border-primary-100 rounded-xl p-4 space-y-3"
+          className="bg-primary-tint border border-primary-tint rounded-xl p-4 space-y-3"
         >
           <div className="text-center">
-            <div className="w-11 h-11 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-2.5">
-              <Video className="w-5 h-5 text-primary-600" aria-hidden="true" />
+            <div className="w-11 h-11 bg-primary-tint-strong rounded-full flex items-center justify-center mx-auto mb-2.5">
+              <Video className="w-5 h-5 text-fg-primary-tint" aria-hidden="true" />
             </div>
             <h3 id="collaboration-meet-heading" className="font-bold text-sm text-surface-900 mb-1">
               Google Meet Session
