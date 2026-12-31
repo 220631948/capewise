@@ -6,7 +6,7 @@
  *   the hostname-only HTTPS egress fetch guard in createDefaultRegistry.
  *
  * RESPONSIBILITIES:
- *   - Reject all 24 requiresAuth: true tools when ctx.userId is empty,
+ *   - Reject all 25 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
  *   - Allow all 5 requiresAuth: false tools (coct_municipal_rates,
  *     tax_udz_simulator, flood_risk, env_airquality, env_solar) to run without
@@ -72,7 +72,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 24 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
+  it('registry keeps 25 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -80,7 +80,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 24);
+    assert.strictEqual(authRequired.length, 25);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -133,10 +133,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 24 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 25 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 24);
+    assert.strictEqual(authRequiredTools.length, 25);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.

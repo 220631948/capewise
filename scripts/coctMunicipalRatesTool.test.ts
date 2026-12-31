@@ -75,10 +75,10 @@ const baseCtx: AgentToolContext = {
 };
 
 describe('coct_municipal_rates tool', () => {
-  it('registers in createDefaultRegistry as one of 29 tools with Tier-0 zero-egress metadata', () => {
+  it('registers in createDefaultRegistry as one of 30 tools with Tier-0 zero-egress metadata', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 29);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 29);
+    assert.strictEqual(registry.length, 30);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 30);
     assert.ok(REGISTERED_TOOL_NAMES.has('coct_municipal_rates'));
 
     const tool = registry.find((t) => t.name === 'coct_municipal_rates');

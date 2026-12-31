@@ -213,11 +213,12 @@ describe('validateDagPlan', () => {
     assert.strictEqual(result.valid, false);
   });
 
-  it('builds 29 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters, coct_municipal_rates, bylaw_rag_search, and 3 Tier-0 planning engines', () => {
+  it('builds 30 tools matching REGISTERED_TOOL_NAMES including spatial_corridor_buffer, the 3 underwriting adapters, coct_municipal_rates, bylaw_rag_search, and 3 Tier-0 planning engines', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 29);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 29);
+    assert.strictEqual(registry.length, 30);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 30);
     for (const name of [
+      'spatial_corridor_buffer',
       'valuation_estimate',
       'site_assembly_evaluate',
       'parcel_mcda_compare',
