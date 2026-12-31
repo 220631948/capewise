@@ -253,6 +253,23 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         </div>
       )}
 
+      {/* 2b. Provisional Scenario Notice (when statutory layers are unverified) */}
+      {!evaluation.fatalBlockerDetected &&
+        (evaluation.evidenceStatus !== 'SERVER_VERIFIED_SPATIAL' ||
+          evaluation.blockerVerdict === 'INSUFFICIENT_EVIDENCE') && (
+          <div className="rounded-xl border border-state-warning-border bg-state-warning-bg p-3.5 text-state-warning">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="text-xs leading-relaxed">
+                <span className="font-semibold">Provisional scenario simulation:</span>{' '}
+                Interactive toggles evaluate envelope departures only and do not represent verified
+                administrative clearance. Run live statutory screening to verify heritage, coastal,
+                and floodline layers.
+              </p>
+            </div>
+          </div>
+        )}
+
       {/* 3. Feasibility Score & Approval Pathway Card */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Score Dial */}
@@ -274,7 +291,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 evaluation.riskCategory === 'LOW'
                   ? 'bg-state-success-bg text-state-success'
-                  : evaluation.riskCategory === 'MODERATE'
+                  : evaluation.riskCategory === 'MODERATE' || evaluation.riskCategory === 'UNVERIFIED'
                   ? 'bg-state-warning-bg text-state-warning'
                   : 'bg-state-error-bg text-state-error'
               }`}
