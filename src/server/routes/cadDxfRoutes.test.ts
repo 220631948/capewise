@@ -230,36 +230,52 @@ describe('createCadDxfRouter HTTP routes', () => {
     });
   });
 
-  it('returns 500 with a generic message on unexpected exporter failures without leaking internal errors', async () => {
+  it('returns 500 with a generic message on unexpected exporter failures without leaking internal errors in production', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const origConsoleError = console.error;
+    console.error = () => {};
+
     const router = createCadDxfRouter(createFakeAuthMiddleware(), undefined, {
       exportParcelDxfEnvelope: () => {
         throw new Error('secret internal memory corruption');
       },
     });
 
-    await withTestServer(router, async (baseUrl) => {
-      const previewRes = await fetch(`${baseUrl}/api/cad/dxf/preview`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ring: VALID_RING, zoningCode: 'SR1' }),
-      });
-      assert.equal(previewRes.status, 500);
-      const previewBody = (await previewRes.json()) as { code: string; message: string };
-      assert.equal(previewBody.code, 'CAD_DXF_EXPORT_ERROR');
-      assert.ok(!previewBody.message.includes('secret internal memory corruption'));
+    try {
+      process.env.NODE_ENV = 'production';
+      await withTestServer(router, async (baseUrl) => {
+        const previewRes = await fetch(`${baseUrl}/api/cad/dxf/preview`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ring: VALID_RING, zoningCode: 'SR1' }),
+        });
+        assert.equal(previewRes.status, 500);
+        const previewBody = (await previewRes.json()) as { code: string; error: string };
+        assert.equal(previewBody.code, 'CAD_DXF_PREVIEW_ERROR');
+        assert.equal(previewBody.error, 'DXF preview could not be generated.');
+        assert.ok(!previewBody.error.includes('secret internal memory corruption'));
 
-      const massingRes = await fetch(`${baseUrl}/api/cad/dxf/massing`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer architect-1',
-        },
-        body: JSON.stringify({ ring: VALID_RING, zoningCode: 'SR1' }),
+        const massingRes = await fetch(`${baseUrl}/api/cad/dxf/massing`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer architect-1',
+          },
+          body: JSON.stringify({ ring: VALID_RING, zoningCode: 'SR1' }),
+        });
+        assert.equal(massingRes.status, 500);
+        const massingBody = (await massingRes.json()) as { code: string; error: string };
+        assert.equal(massingBody.code, 'CAD_DXF_MASSING_ERROR');
+        assert.equal(massingBody.error, '3D DXF massing export failed.');
+        assert.ok(!massingBody.error.includes('secret internal memory corruption'));
       });
-      assert.equal(massingRes.status, 500);
-      const massingBody = (await massingRes.json()) as { code: string; message: string };
-      assert.equal(massingBody.code, 'CAD_DXF_EXPORT_ERROR');
-      assert.ok(!massingBody.message.includes('secret internal memory corruption'));
-    });
+    } finally {
+      console.error = origConsoleError;
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = prevNodeEnv;
+      }
+    }
   });
 });

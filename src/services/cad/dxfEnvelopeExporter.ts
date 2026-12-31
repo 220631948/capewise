@@ -27,6 +27,7 @@
  *   and unit tests. Zero native CAD binaries or server-only imports.
  *
  * KEY ELEMENTS:
+ *   - CadDxfInputError: typed 4xx input/geometry/zoning validation error
  *   - exportParcelDxfEnvelope(input): DxfExportResult
  *   - DxfCoordinateMode: 'local_metric' | 'georeferenced_lo19' | 'utm_34s'
  *
@@ -45,6 +46,8 @@
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
  *   - 2026-12-31: Target AutoCAD R12 (AC1009), strict South-Oriented EPSG:2048
  *     via wgs84ToLo19, triangulated 3D caps + $EXTMAX Z, and strict zoning check.
+ *   - 2026-12-31: Enforce fail-closed DMS zoning lookup via resolveExactDmsZoningParams
+ *     and throw typed CadDxfInputError for input/geometry/zoning validation errors.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -67,6 +70,17 @@ import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards.ts';
+
+export class CadDxfInputError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = 'CAD_GEOMETRY_ERROR') {
+    super(message);
+    this.name = 'CadDxfInputError';
+    this.code = code;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
 
 export type DxfCoordinateMode =
   | 'local_metric'
@@ -131,12 +145,13 @@ export const DXF_LAYER_DISCLAIMER = '04_CONSTRAINTS_DISCLAIMER';
 export const DXF_STATUTORY_DISCLAIMER =
   'ADVISORY ONLY (Planning Profession Act Section 41): Derived from Cape Town open cadastral boundary and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).';
 
-export class DxfGeometryValidationError extends Error {
-  public readonly code = 'CAD_GEOMETRY_ERROR' as const;
+export class DxfGeometryValidationError extends CadDxfInputError {
+  declare public readonly code: 'CAD_GEOMETRY_ERROR';
 
   public constructor(message: string) {
-    super(message);
+    super(message, 'CAD_GEOMETRY_ERROR');
     this.name = 'DxfGeometryValidationError';
+    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -160,7 +175,9 @@ function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] 
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new DxfGeometryValidationError(`Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`);
+      throw new DxfGeometryValidationError(
+        `Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`,
+      );
     }
     return [lng, lat];
   });
@@ -522,12 +539,16 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
 
   const rawZoning = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
   if (!rawZoning) {
-    throw new Error('Zoning code is required and cannot be empty.');
+    throw new CadDxfInputError(
+      'Zoning code is required and cannot be empty.',
+      'UNSUPPORTED_ZONING_CODE',
+    );
   }
   const dmsParams = resolveExactDmsZoningParams(rawZoning);
   if (!dmsParams) {
-    throw new Error(
+    throw new CadDxfInputError(
       `Unrecognized DMS 2015 zoning code "${rawZoning}". Provide a codified CoCT zoning code (e.g. SR1, GR2, GB1, MU1, GI1).`,
+      'UNSUPPORTED_ZONING_CODE',
     );
   }
   const zoningCode = dmsParams.code;
