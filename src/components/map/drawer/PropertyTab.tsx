@@ -310,7 +310,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider leading-none">Elevation</span>
             </div>
             <span className="tabular-nums font-mono text-xs font-semibold text-fg-primary">
-              {elevation.toFixed(1)}m <span className="text-[10px] font-normal text-surface-400 font-sans">AMSL</span>
+              {elevation.toFixed(1)}m <span className="text-[10px] font-normal text-fg-secondary font-sans">AMSL</span>
             </span>
           </div>
         )}
