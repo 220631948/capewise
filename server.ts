@@ -543,13 +543,18 @@ import {
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
+import { CreditBalanceStore } from './src/services/billing/CreditBalanceStore.ts';
 import {
   PLAN_CATALOG,
+  getPlanPriceZar,
+  isBillingCycle,
+  isCreditPackId,
   isPaidPlanTier,
+  listCreditPacks,
   listPublicPlans,
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
-import { isPlanTier } from './src/services/billing/types.ts';
+import { isPlanTier, type BillingCycle } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
@@ -2980,7 +2985,7 @@ async function startServer() {
   });
 
   const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
-    if (req.body?.planId === undefined) {
+    if (req.body?.planId === undefined && req.body?.packId === undefined) {
       next();
       return;
     }
@@ -3004,6 +3009,77 @@ async function startServer() {
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
       const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
+      // One-off prepaid dossier credit-pack checkout flow (packId: 'pack_5' | 'pack_15' | 'pack_50')
+      if (body.packId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
+
+        if (!isCreditPackId(body.packId)) {
+          return res.status(400).json({
+            error: "Invalid credit pack. Choose pack_5, pack_15, or pack_50.",
+            code: "INVALID_CREDIT_PACK",
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+
+        try {
+          const paymentService = getPaymentGatewayService(db);
+          if (!paymentService) {
+            return res.status(503).json({
+              error: 'Payment gateway not configured',
+              code: 'PSP_NOT_CONFIGURED',
+            });
+          }
+          const session = await paymentService.createCreditPackCheckoutSession({
+            packId: body.packId,
+            tenantId,
+            userId: String(uid || ''),
+            buyerEmail: String(buyerEmail),
+            returnUrl: validatedReturnUrl.url,
+            cancelUrl: validatedCancelUrl.url,
+            notifyUrl,
+          });
+          return res.json(session);
+        } catch (err: any) {
+          if (err?.message === 'PSP_NOT_CONFIGURED') {
+            return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+          }
+          console.error('[Billing] Failed to create credit pack checkout session:', err);
+          return sendSafeError(res, err, { message: "Failed to create credit pack checkout session" });
+        }
+      }
+
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
         const tenantId = getAuthorizedTenantId(res);
@@ -3015,6 +3091,10 @@ async function startServer() {
         });
       }
 
+      const billingCycle: BillingCycle = isBillingCycle(body.billingCycle)
+        ? body.billingCycle
+        : 'monthly';
+
       const provider = resolvePaymentProvider(process.env);
       if (!provider) {
         return res.status(503).json({
@@ -3024,9 +3104,12 @@ async function startServer() {
       }
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const defaultSuccessPath = body.paymentMethodUpdate
+        ? '/app/settings?tab=billing&billing=card_updated'
+        : '/app/settings?tab=billing&billing=success';
       const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
         body.returnUrl,
-        '/app/settings?tab=billing&billing=success',
+        defaultSuccessPath,
         checkoutUrlConfig,
       );
       if (!validatedReturnUrl.ok) {
@@ -3064,11 +3147,13 @@ async function startServer() {
           await subStore.recordPendingPlanReplacement(
             tenantId,
             body.planId,
-            existingSub.gatewaySubscriptionToken
+            existingSub.gatewaySubscriptionToken,
+            billingCycle
           );
         }
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
+          billingCycle,
           tenantId,
           userId: String(uid || ''),
           buyerEmail: String(buyerEmail),
@@ -3196,6 +3281,45 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
+      const isCreditPackWebhook = payload.custom_str3 === 'credit_pack';
+
+      if (isCreditPackWebhook) {
+        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
+        const packId = payload.custom_str2 || payload.packId;
+        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
+        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
+        const normalizedStatus =
+          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+
+        const creditStore = new CreditBalanceStore({ db });
+        const grantResult = await Promise.race([
+          creditStore.grantCreditsFromPayment({
+            tenantId,
+            packId,
+            gatewayPaymentId,
+            gatewayId: provider.name || 'payfast',
+            status: normalizedStatus,
+            correlationId: gatewayPaymentId,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+          ),
+        ]);
+
+        if (!grantResult.success && grantResult.message === 'INVALID_CREDIT_PACK') {
+          return res.status(400).json({ error: 'Invalid credit pack', code: 'INVALID_CREDIT_PACK' });
+        }
+
+        return res.status(200).json({
+          received: true,
+          success: grantResult.success,
+          alreadyProcessed: grantResult.alreadyProcessed,
+          creditsGranted: grantResult.creditsGranted ?? 0,
+          creditBalance: grantResult.creditBalance,
+          invoiceNumber: grantResult.transaction?.invoiceNumber,
+        });
+      }
+
       const isSubscriptionWebhook =
         payload.custom_str3 === 'subscription' ||
         String(payload.subscription_type || '') === '1' ||
@@ -3204,6 +3328,12 @@ async function startServer() {
       if (isSubscriptionWebhook) {
         const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
         const planId = payload.custom_str2 || payload.planId;
+        const billingCycle: BillingCycle =
+          payload.custom_str4 === 'annual' ||
+          payload.billingCycle === 'annual' ||
+          String(payload.frequency || '') === '6'
+            ? 'annual'
+            : 'monthly';
         const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
@@ -3220,6 +3350,7 @@ async function startServer() {
           processor.process({
             tenantId,
             planId,
+            billingCycle,
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
@@ -3340,6 +3471,7 @@ async function startServer() {
       const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       const subStore = new SubscriptionStore({ db });
+      const creditStore = new CreditBalanceStore({ db });
 
       const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -3357,6 +3489,10 @@ async function startServer() {
         verifyEntitlementToken: (t) => paymentService.verifyEntitlementToken(t),
         checkCommercialTransaction: (params) => withFirestoreTimeout(paymentService.checkEntitlement(params)),
         getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+        getCreditBalance: async (tId) => {
+          const rec = await withFirestoreTimeout(creditStore.getBalance(tId));
+          return rec.balance;
+        },
       });
 
       const result = await resolver.resolve({
@@ -3408,9 +3544,18 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const creditStore = new CreditBalanceStore({ db });
+      const [storedSub, tenantSnap, creditBalance] = await Promise.all([
         subStore.getSubscription(tenantId),
         db.collection('tenants').doc(tenantId).get(),
+        creditStore.getBalance(tenantId).catch(() => ({
+          tenantId,
+          balance: 0,
+          reserved: 0,
+          lifetimeGranted: 0,
+          lifetimeConsumed: 0,
+          updatedAt: null,
+        })),
       ]);
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
@@ -3425,10 +3570,12 @@ async function startServer() {
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            billingCycle: storedSub.billingCycle || (planId === 'free' ? undefined : 'monthly'),
             exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
             exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
+            annualPriceZar: storedSub.annualPriceZar ?? plan.annualPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
         : {
@@ -3441,6 +3588,7 @@ async function startServer() {
             exportsUsed: 0,
             maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
             monthlyPriceZar: 0,
+            annualPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
             hasGatewayMandate: false,
@@ -3455,7 +3603,9 @@ async function startServer() {
       res.json({
         subscription,
         seatUsage,
+        creditBalance,
         plans: listPublicPlans(),
+        creditPacks: listCreditPacks(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
     } catch (err) {
@@ -3514,12 +3664,32 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const existing = await subStore.getSubscription(tenantId);
+        const [existing, tenantSnap] = await Promise.all([
+          subStore.getSubscription(tenantId),
+          db.collection('tenants').doc(tenantId).get(),
+        ]);
         if (!existing || existing.planId === 'free') {
           return res.status(400).json({
             error: "No active paid subscription to cancel.",
             code: "NO_ACTIVE_PAID_SUBSCRIPTION",
           });
+        }
+
+        // Enforce Free tier seat limit when downgrading to Free
+        if (req.body?.downgradeToFree === true) {
+          const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+          const currentUsers = Number(tenantData.currentUsers ?? 1);
+          const freeMaxUsers = PLAN_CATALOG.free.maxUsers;
+          if (currentUsers > freeMaxUsers) {
+            const seatsToFree = currentUsers - freeMaxUsers;
+            return res.status(409).json({
+              error: `Cannot downgrade to ${PLAN_CATALOG.free.name} (${freeMaxUsers} seats max) while ${currentUsers} workspace seats are active. Remove at least ${seatsToFree} member${seatsToFree === 1 ? '' : 's'} first.`,
+              code: "SEAT_LIMIT_EXCEEDED",
+              currentUsers,
+              targetMaxUsers: freeMaxUsers,
+              seatsToFree,
+            });
+          }
         }
 
         const token = existing.gatewaySubscriptionToken?.trim() || '';
@@ -3721,14 +3891,24 @@ async function startServer() {
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
-        if (currentPlanId === targetPlan.id && existing?.status === 'active') {
+        const currentBillingCycle: BillingCycle = existing?.billingCycle === 'annual' ? 'annual' : 'monthly';
+        const targetBillingCycle: BillingCycle = isBillingCycle(body.billingCycle)
+          ? body.billingCycle
+          : currentBillingCycle;
+        if (
+          currentPlanId === targetPlan.id &&
+          currentBillingCycle === targetBillingCycle &&
+          existing?.status === 'active'
+        ) {
           return res.status(400).json({
-            error: `Workspace is already on the ${targetPlan.name} plan.`,
+            error: `Workspace is already on the ${targetPlan.name} (${targetBillingCycle}) plan.`,
             code: "SAME_PLAN",
           });
         }
 
         const currentPlan = PLAN_CATALOG[currentPlanId];
+        const targetAmountZar = getPlanPriceZar(targetPlan.id, targetBillingCycle);
+        const targetFrequency = targetBillingCycle === 'annual' ? 6 : 3;
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
@@ -3758,18 +3938,22 @@ async function startServer() {
         const existingToken = existing?.gatewaySubscriptionToken?.trim() || '';
 
         // Path A: In-place PayFast recurring mandate update when an active paid mandate token exists
+        // Note: switching between monthly and annual cycles routes through replacement checkout
+        // so PayFast issues a fresh mandate with the new frequency without unsupported mid-cycle proration.
         if (
           existing &&
           existing.planId !== 'free' &&
           existing.status === 'active' &&
           existingToken &&
+          currentBillingCycle === targetBillingCycle &&
           typeof provider.updateSubscriptionAmount === 'function'
         ) {
           let pspRes;
           try {
             pspRes = await provider.updateSubscriptionAmount({
               token: existingToken,
-              amountZar: targetPlan.monthlyPriceZar,
+              amountZar: targetAmountZar,
+              frequency: targetFrequency,
             });
           } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
@@ -3792,7 +3976,11 @@ async function startServer() {
             });
           }
 
-          const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
+          const updated = await subStore.updateSubscriptionPlan(
+            tenantId,
+            targetPlan.id,
+            targetBillingCycle
+          );
 
           try {
             await getAuditLogService().logEvent({
@@ -3810,8 +3998,10 @@ async function startServer() {
               metadata: {
                 fromPlanId: currentPlanId,
                 toPlanId: targetPlan.id,
+                billingCycle: targetBillingCycle,
                 direction,
                 mode: 'in_place',
+                amountZar: targetAmountZar,
                 monthlyPriceZar: targetPlan.monthlyPriceZar,
                 maxUsers: targetPlan.maxUsers,
                 exportQuota: targetPlan.exportQuota,
@@ -3826,7 +4016,7 @@ async function startServer() {
             mode: 'in_place',
             direction,
             subscription: sanitizeSubscriptionForClient(updated),
-            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
+            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetAmountZar}/${targetBillingCycle === 'annual' ? 'yr' : 'mo'}).`,
           });
         }
 
@@ -3864,7 +4054,12 @@ async function startServer() {
         }
 
         if (existing) {
-          await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
+          await subStore.recordPendingPlanReplacement(
+            tenantId,
+            targetPlan.id,
+            existingToken || null,
+            targetBillingCycle
+          );
         }
 
         const returnUrl = validatedReturnUrl.url;
@@ -3873,6 +4068,7 @@ async function startServer() {
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
+          billingCycle: targetBillingCycle,
           tenantId,
           userId: String(decodedToken.uid || ''),
           buyerEmail: String(decodedToken.email || body.buyerEmail || 'buyer@capewise.co.za'),
@@ -3936,19 +4132,44 @@ async function startServer() {
       try {
         const subStore = new SubscriptionStore({ db });
         const ledger = new TransactionLedger({ db });
-        const [subscription, invoices] = await Promise.all([
+        const creditStore = new CreditBalanceStore({ db });
+        const [subscription, invoices, creditBalance] = await Promise.all([
           subStore.getSubscription(tenantId),
           ledger.listByTenant(tenantId, 20),
+          creditStore.getBalance(tenantId).catch(() => ({
+            tenantId,
+            balance: 0,
+            reserved: 0,
+            lifetimeGranted: 0,
+            lifetimeConsumed: 0,
+            updatedAt: null,
+          })),
         ]);
+
+        const isPaidActive = Boolean(
+          subscription &&
+            subscription.planId !== 'free' &&
+            subscription.status === 'active' &&
+            !subscription.cancelAtPeriodEnd
+        );
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
           subscription: sanitizeSubscriptionForClient(subscription),
+          creditBalance,
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
             canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
+            canDowngradeToFree: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
             canDownloadInvoices: true,
+            canUpdatePaymentMethod: isPaidActive,
+            canPurchaseCreditPacks: true,
+          },
+          actions: {
+            paymentMethodUpdateEndpoint: "/api/billing/create-checkout-session",
+            cancelEndpoint: "/api/billing/subscription/cancel",
+            invoicesEndpoint: "/api/billing/invoices",
           },
         });
       } catch (err) {
@@ -6662,6 +6883,7 @@ async function startServer() {
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
+    const creditStore = new CreditBalanceStore({ db });
 
     const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -6683,6 +6905,10 @@ async function startServer() {
         ? (params) => withFirestoreTimeout(paymentService.checkEntitlement(params))
         : undefined,
       getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+      getCreditBalance: async (tId) => {
+        const rec = await withFirestoreTimeout(creditStore.getBalance(tId));
+        return rec.balance;
+      },
     });
 
     try {
