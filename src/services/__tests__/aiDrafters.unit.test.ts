@@ -468,6 +468,63 @@ describe('Targeted AI Drafters — MPRA Section 49 & IC Memo Executive Summary',
       false,
       'PDF without executiveSummary option must not render summary block'
     );
+
+    const pdfFromPersistedDossier = await buildDealMemoPdfBytes({
+      deal: {
+        ...SAMPLE_UNVERIFIED_DEAL,
+        evidenceDossier: {
+          snapshotVersion: '1.0',
+          capturedAt: '2026-12-29T10:00:00.000Z',
+          capturedByUid: 'analyst-1',
+          parcelId: SAMPLE_UNVERIFIED_DEAL.parcelId,
+          statutoryUnderwriting: {
+            fiscalYear: 'FY2025/26',
+            valuationZar: 9500000,
+            valuationTier: DataConfidenceTier.VERIFIED,
+            taxableValuationZar: 9500000,
+            rebateDeductionZar: 0,
+            rateFactor: 0.006344,
+            monthlyRatesZar: 5022,
+            fixedWaterTariffZar: 500,
+            fixedElectricityServiceZar: 1200,
+            fixedRefuseChargeZar: 350,
+            totalMonthlyMunicipalCostZar: 7072,
+            formulaReference: 'CoCT FY2025/26 MPRA',
+          },
+          spatialFindings: [],
+          dueDiligenceChecklist: [],
+          executiveSummary: 'Persisted dossier summary for IC review.',
+        },
+      },
+      generatedAt: '2026-12-29T10:00:00.000Z',
+    });
+    const textFromPersistedDossier = await extractPdfText(pdfFromPersistedDossier);
+    assert.match(textFromPersistedDossier, /Persisted dossier summary for IC review/);
+
+    const pdfFromLegacyDeal = await buildDealMemoPdfBytes({
+      deal: {
+        ...SAMPLE_UNVERIFIED_DEAL,
+        executiveSummary: 'Persisted legacy deal summary.',
+      },
+      generatedAt: '2026-12-29T10:00:00.000Z',
+    });
+    const textFromLegacyDeal = await extractPdfText(pdfFromLegacyDeal);
+    assert.match(textFromLegacyDeal, /Persisted legacy deal summary/);
+
+    const pdfWithExplicitEmptyOverride = await buildDealMemoPdfBytes({
+      deal: {
+        ...SAMPLE_UNVERIFIED_DEAL,
+        executiveSummary: 'Persisted legacy deal summary.',
+      },
+      generatedAt: '2026-12-29T10:00:00.000Z',
+      executiveSummary: '',
+    });
+    const textWithExplicitEmptyOverride = await extractPdfText(pdfWithExplicitEmptyOverride);
+    assert.equal(
+      /UNDERWRITING EXECUTIVE SUMMARY & KEY RISKS/.test(textWithExplicitEmptyOverride),
+      false,
+      'Explicit empty options.executiveSummary must override persisted deal summary'
+    );
   });
 
   test('7. MPRA and IC Memo drafters pass structured ragContext and surface groundingCitations', async () => {

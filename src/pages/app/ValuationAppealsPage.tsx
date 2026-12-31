@@ -615,7 +615,7 @@ export const ValuationAppealsPage: React.FC = () => {
             <p className="font-semibold text-primary-900 dark:text-primary-200">
               Statutory Local Government: Municipal Property Rates Act (MPRA Act 6 of 2004) Notice
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
+            <p className="mt-1 text-xs leading-relaxed text-fg-secondary">
               City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
             </p>
           </div>
@@ -797,7 +797,7 @@ export const ValuationAppealsPage: React.FC = () => {
               </span>
               <span className="text-xs text-surface-600">/ 100 Index</span>
             </div>
-            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
+            <p className="mt-2 text-xs text-fg-secondary">
               +{analysis.relativeAnomalyDelta}% above suburb median trend ({analysis.suburbMedianPercentageChange}% baseline).
             </p>
           </div>
@@ -811,7 +811,7 @@ export const ValuationAppealsPage: React.FC = () => {
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
               R {analysis.previousRoll.marketValueZar.toLocaleString('en-ZA')}
             </div>
-            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
+            <p className="mt-2 text-xs text-fg-secondary">
               Monthly Rates: R {analysis.previousRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
             </p>
           </div>
@@ -825,7 +825,7 @@ export const ValuationAppealsPage: React.FC = () => {
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
               R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
             </div>
-            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
+            <p className="mt-2 text-xs text-fg-secondary">
               Monthly Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
             </p>
           </div>
@@ -839,7 +839,7 @@ export const ValuationAppealsPage: React.FC = () => {
             <div className="mt-2 text-2xl font-extrabold tracking-tight text-primary-700 dark:text-primary-300">
               R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}
             </div>
-            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
+            <p className="mt-2 text-xs text-fg-secondary">
               R {monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle: {fiveYearCycleSavingsZar.toLocaleString('en-ZA')})
             </p>
           </div>
@@ -886,7 +886,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 </h2>
                 <span className="text-xs text-surface-600">Select applicable grounds</span>
               </div>
-              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+              <p className="mt-1 text-xs text-fg-secondary">
                 Pursuant to Section 49(1)(a) of the Municipal Property Rates Act, objections must be formulated on recognized legal grounds.
               </p>
 
@@ -917,7 +917,7 @@ export const ValuationAppealsPage: React.FC = () => {
                             {ground.statutoryReference}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">{ground.description}</p>
+                        <p className="mt-1 text-xs text-fg-secondary">{ground.description}</p>
                       </div>
                     </label>
                   );
@@ -930,7 +930,7 @@ export const ValuationAppealsPage: React.FC = () => {
               <h2 id="verified-comparable-sales-heading" className="text-base font-semibold text-surface-900">
                 Verified Comparable Market Sales Schedule
               </h2>
-              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+              <p className="mt-1 text-xs text-fg-secondary">
                 Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
               </p>
 
@@ -958,7 +958,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       <td className="py-2.5 font-semibold text-surface-900">
                         R {comp.salePriceZar.toLocaleString('en-ZA')}
                       </td>
-                      <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
+                      <td className="py-2.5 font-mono text-fg-secondary">
                         R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
                       </td>
                       <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
@@ -976,7 +976,7 @@ export const ValuationAppealsPage: React.FC = () => {
               <h2 id="rate-simulation-heading" className="text-base font-semibold text-surface-900">
                 Proposed Valuation & Rate Impact Simulation
               </h2>
-              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+              <p className="mt-1 text-xs text-fg-secondary">
                 Adjust proposed market valuation to simulate City of Cape Town historical FY2025
                 band rates (for FY2026/27 post-SAPOA uniform factors, use{' '}
                 <Link
@@ -990,7 +990,7 @@ export const ValuationAppealsPage: React.FC = () => {
 
               <div className="mt-4 space-y-4">
                 <div>
-                  <div className="flex items-center justify-between text-xs text-surface-600 dark:text-surface-400">
+                  <div className="flex items-center justify-between text-xs text-fg-secondary">
                     <label htmlFor={proposedValueInputId} className="font-medium">
                       Proposed Market Valuation (ZAR)
                     </label>
@@ -1051,13 +1051,13 @@ export const ValuationAppealsPage: React.FC = () => {
               <h2 className="text-base font-semibold text-surface-900">
                 Objection Dossier Synthesis & Export
               </h2>
-              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+              <p className="mt-1 text-xs text-fg-secondary">
                 Generates a City of Cape Town MPRA Section 49 objection packet with comparable sales and legal motivations.
               </p>
 
               <div className="mt-4 space-y-3">
                 <div>
-                  <span className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
+                  <span className="text-xs font-medium text-fg-secondary block mb-1.5">
                     Select Statutory Form Category
                   </span>
                   <div className="grid grid-cols-2 gap-2">
@@ -1088,7 +1088,7 @@ export const ValuationAppealsPage: React.FC = () => {
 
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400">
+                    <label htmlFor={motivationTextareaId} className="text-xs font-medium text-fg-secondary">
                       Objection Motivation Summary
                     </label>
                     <Button
@@ -1124,7 +1124,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 <ObjectorParticularsFieldset form={objectorForm} density="standard" />
 
                 {!objectorForm.isValid && (
-                  <p className="text-[11px] text-surface-600 dark:text-surface-400">
+                  <p className="text-[11px] text-fg-secondary">
                     Complete all required objector particulars above to enable MPRA PDF export.
                   </p>
                 )}

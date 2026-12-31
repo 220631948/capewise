@@ -46,6 +46,10 @@
  *     Slide-over JSX, deal updates, stage moves, print dialog trigger
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Persisted IC Memo executive summary on DealEvidenceDossier
+ *     (or top-level DealRecord fallback) via onUpdateDeal with hydration on open/switch,
+ *     auto-save after AI drafting and blur, Save Summary control, inline save status,
+ *     and dirty-edit flush before closing or navigating to the map.
  *   - 2026-12-29: Added "Draft Executive Summary" AI drafting control in the
  *     Underwriting tab with deterministic fallback, editable review block, and
  *     reviewed summary forwarding into buildDealMemoPdfBytes.
@@ -69,7 +73,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect, useId } from 'react';
+import React, { useState, useMemo, useEffect, useId, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
@@ -109,6 +113,7 @@ import {
   Square,
   ExternalLink,
   Sparkles,
+  Save,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
@@ -125,6 +130,11 @@ export interface DealDossierDrawerProps {
 }
 
 type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
+type SummarySaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
+
+function getPersistedExecutiveSummary(record: DossierDealRecord | null): string {
+  return record?.evidenceDossier?.executiveSummary ?? record?.executiveSummary ?? '';
+}
 
 export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   deal,
@@ -139,17 +149,147 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
-  const [executiveSummary, setExecutiveSummary] = useState('');
+  const initialSummary = getPersistedExecutiveSummary(deal);
+  const [executiveSummary, setExecutiveSummary] = useState(initialSummary);
+  const [lastSavedSummary, setLastSavedSummary] = useState(initialSummary);
+  const [summarySaveStatus, setSummarySaveStatus] = useState<SummarySaveStatus>(
+    initialSummary ? 'saved' : 'idle',
+  );
   const [summaryCitations, setSummaryCitations] = useState<GroundingCitation[]>([]);
   const [summarySource, setSummarySource] = useState<'gemini' | 'fallback' | 'error-fallback' | null>(null);
   const [isDraftingSummary, setIsDraftingSummary] = useState(false);
   const executiveSummaryId = useId();
+  const activeDealIdRef = useRef<string | null>(deal?.id ?? null);
+  const wasOpenRef = useRef<boolean>(isOpen);
+  const executiveSummaryRef = useRef<string>(initialSummary);
+  const lastSavedSummaryRef = useRef<string>(initialSummary);
+  const inFlightSaveRef = useRef<{
+    dealId: string;
+    text: string;
+    promise: Promise<boolean>;
+  } | null>(null);
 
   useEffect(() => {
-    setExecutiveSummary('');
-    setSummaryCitations([]);
-    setSummarySource(null);
-  }, [deal?.id]);
+    const nextSaved = getPersistedExecutiveSummary(deal);
+    const nextDealId = deal?.id ?? null;
+    const dealChanged = activeDealIdRef.current !== nextDealId;
+    const reopened = isOpen && !wasOpenRef.current;
+
+    activeDealIdRef.current = nextDealId;
+    wasOpenRef.current = isOpen;
+
+    if (dealChanged || reopened) {
+      executiveSummaryRef.current = nextSaved;
+      lastSavedSummaryRef.current = nextSaved;
+      setExecutiveSummary(nextSaved);
+      setLastSavedSummary(nextSaved);
+      setSummarySaveStatus(nextSaved ? 'saved' : 'idle');
+      setSummaryCitations([]);
+      setSummarySource(null);
+      return;
+    }
+
+    if (
+      nextSaved !== lastSavedSummaryRef.current &&
+      executiveSummaryRef.current === lastSavedSummaryRef.current
+    ) {
+      executiveSummaryRef.current = nextSaved;
+      lastSavedSummaryRef.current = nextSaved;
+      setExecutiveSummary(nextSaved);
+      setLastSavedSummary(nextSaved);
+      setSummarySaveStatus(nextSaved ? 'saved' : 'idle');
+    }
+  }, [deal, isOpen]);
+
+  const persistExecutiveSummary = useCallback(
+    async (
+      nextSummary: string,
+      options?: { showErrorToast?: boolean; showMissingHandlerToast?: boolean },
+    ): Promise<boolean> => {
+      if (!deal) return false;
+      if (!onUpdateDeal) {
+        setSummarySaveStatus('dirty');
+        if (options?.showMissingHandlerToast) {
+          toast({
+            title: 'Save Failed',
+            description: 'Unable to save executive summary without a deal update handler.',
+            variant: 'destructive',
+          });
+        }
+        return false;
+      }
+
+      const dealId = deal.id;
+      const existingInFlight = inFlightSaveRef.current;
+      if (
+        existingInFlight &&
+        existingInFlight.dealId === dealId &&
+        existingInFlight.text === nextSummary
+      ) {
+        return existingInFlight.promise;
+      }
+
+      const currentDossier = deal.evidenceDossier;
+      const updates: Partial<DealRecord> = currentDossier
+        ? {
+            evidenceDossier: {
+              ...currentDossier,
+              executiveSummary: nextSummary,
+            },
+          }
+        : {
+            executiveSummary: nextSummary,
+          };
+
+      setSummarySaveStatus('saving');
+      const savePromise = (async () => {
+        try {
+          await onUpdateDeal(dealId, updates);
+          if (activeDealIdRef.current === dealId) {
+            lastSavedSummaryRef.current = nextSummary;
+            setLastSavedSummary(nextSummary);
+            setSummarySaveStatus(executiveSummaryRef.current === nextSummary ? 'saved' : 'dirty');
+          }
+          return true;
+        } catch (err: unknown) {
+          if (activeDealIdRef.current === dealId) {
+            setSummarySaveStatus('error');
+          }
+          if (options?.showErrorToast !== false) {
+            toast({
+              title: 'Save Failed',
+              description:
+                err instanceof Error && err.message
+                  ? err.message
+                  : 'Could not save executive summary. Your edits remain in the editor.',
+              variant: 'destructive',
+            });
+          }
+          return false;
+        } finally {
+          if (inFlightSaveRef.current?.promise === savePromise) {
+            inFlightSaveRef.current = null;
+          }
+        }
+      })();
+
+      inFlightSaveRef.current = { dealId, text: nextSummary, promise: savePromise };
+      return savePromise;
+    },
+    [deal, onUpdateDeal, toast],
+  );
+
+  const flushPendingExecutiveSummary = useCallback(async () => {
+    if (!deal || !onUpdateDeal) return;
+    const currentText = executiveSummaryRef.current;
+    if (currentText === lastSavedSummaryRef.current) return;
+    await persistExecutiveSummary(currentText);
+  }, [deal, onUpdateDeal, persistExecutiveSummary]);
+
+  const handleClose = useCallback(async () => {
+    await flushPendingExecutiveSummary();
+    onClose();
+  }, [flushPendingExecutiveSummary, onClose]);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -174,7 +314,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       const pdfBytes = await buildDealMemoPdfBytes({
         deal,
         branding: resolvedBranding,
-        ...(trimmedSummary ? { executiveSummary: trimmedSummary } : {}),
+        executiveSummary: trimmedSummary,
       });
 
       const parcelSegment = deal.parcelId.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Parcel';
@@ -225,6 +365,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         isAllVerified,
       };
       const result = await draftDealExecutiveSummary(deal, ratesData, zoningInfo, ddSummary);
+      executiveSummaryRef.current = result.text;
       setExecutiveSummary(result.text);
       setSummaryCitations(result.groundingCitations ?? []);
       setSummarySource(result.source);
@@ -243,6 +384,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           title: 'Executive Summary Drafted (Fallback)',
           description: 'Generated using rule-based underwriting template.',
         });
+      }
+      if (onUpdateDeal) {
+        await persistExecutiveSummary(result.text);
+      } else {
+        setSummarySaveStatus('dirty');
       }
     } finally {
       setIsDraftingSummary(false);
@@ -298,7 +444,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     await executeStageChange(deal.id, prev);
   };
 
-  const handleInspectMap = () => {
+  const handleInspectMap = async () => {
+    await flushPendingExecutiveSummary();
     if (onLocate) {
       onLocate(deal);
     } else {
@@ -327,8 +474,20 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     }
   };
 
+  const isSummaryDirty = executiveSummary !== lastSavedSummary;
+  const summaryStatusLabel =
+    summarySaveStatus === 'saving'
+      ? 'Saving...'
+      : summarySaveStatus === 'error'
+      ? 'Save failed'
+      : isSummaryDirty || summarySaveStatus === 'dirty'
+      ? 'Unsaved changes'
+      : summarySaveStatus === 'saved'
+      ? 'Saved'
+      : null;
+
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Sheet open={isOpen} onOpenChange={(open) => { if (!open) void handleClose(); }}>
       <SheetContent
         side="right"
         hideCloseButton
@@ -376,7 +535,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleInspectMap}
+              onClick={() => void handleInspectMap()}
               className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 h-8"
               title="Inspect on Interactive Map"
             >
@@ -400,8 +559,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              onClick={() => void handleClose()}
+              className="p-1.5 rounded-lg text-fg-secondary hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close dossier drawer"
             >
               <X className="w-5 h-5" />
@@ -486,13 +645,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               {/* Valuation & Yield Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Valuation (ZAR)</span>
                   <span className="text-base font-bold text-state-success font-mono">
                     {formatZar(ratesData.valuationZar, DEAL_DOSSIER_ZAR_OPTIONS)}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Net Yield</span>
                   <span className="text-base font-bold text-state-warning font-mono">
                     {deal.netAnnualYield ?? 8.5}%
                   </span>
@@ -535,15 +694,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     <span>Monthly Property Rates:</span>
                     <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
-                  <div className="flex items-center justify-between text-surface-400">
+                  <div className="flex items-center justify-between text-fg-secondary">
                     <span>Water Base Infrastructure Tariff:</span>
                     <span>{formatZar(ratesData.waterCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
-                  <div className="flex items-center justify-between text-surface-400">
+                  <div className="flex items-center justify-between text-fg-secondary">
                     <span>Electricity Base Access Tariff:</span>
                     <span>{formatZar(ratesData.electricityCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
-                  <div className="flex items-center justify-between text-surface-400">
+                  <div className="flex items-center justify-between text-fg-secondary">
                     <span>Refuse & Waste Removal:</span>
                     <span>{formatZar(ratesData.refuseCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
@@ -559,35 +718,95 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="p-4 bg-muted/60 border border-border-default rounded-xl space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
-                    <label
-                      htmlFor={executiveSummaryId}
-                      className="text-xs font-bold text-fg-primary block"
-                    >
-                      IC Memo Executive Summary
-                    </label>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label
+                        htmlFor={executiveSummaryId}
+                        className="text-xs font-bold text-fg-primary block"
+                      >
+                        IC Memo Executive Summary
+                      </label>
+                      {summaryStatusLabel && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className={cn(
+                            'text-[11px] font-mono font-medium',
+                            summarySaveStatus === 'error'
+                              ? 'text-state-error'
+                              : summarySaveStatus === 'saving'
+                              ? 'text-fg-secondary'
+                              : isSummaryDirty || summarySaveStatus === 'dirty'
+                              ? 'text-state-warning'
+                              : 'text-state-success',
+                          )}
+                        >
+                          {summaryStatusLabel}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-fg-secondary">
                       Synthesizes rates, fail-closed zoning, and due-diligence risks for the exported IC Memo PDF.
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleDraftExecutiveSummary()}
-                    disabled={isDraftingSummary}
-                    aria-busy={isDraftingSummary}
-                    className="bg-elevated hover:bg-muted border-border-control text-fg-primary text-xs font-semibold gap-1.5 min-h-[36px]"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                    <span>{isDraftingSummary ? 'Drafting…' : 'Draft Executive Summary'}</span>
-                  </Button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        void persistExecutiveSummary(executiveSummaryRef.current, {
+                          showErrorToast: true,
+                          showMissingHandlerToast: true,
+                        })
+                      }
+                      disabled={
+                        summarySaveStatus === 'saving' ||
+                        isDraftingSummary ||
+                        (!isSummaryDirty && summarySaveStatus !== 'error')
+                      }
+                      aria-busy={summarySaveStatus === 'saving'}
+                      className="bg-elevated hover:bg-muted border-border-control text-fg-primary text-xs font-semibold gap-1.5 min-h-[36px]"
+                    >
+                      <Save className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                      <span>Save Summary</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleDraftExecutiveSummary()}
+                      disabled={isDraftingSummary}
+                      aria-busy={isDraftingSummary}
+                      className="bg-elevated hover:bg-muted border-border-control text-fg-primary text-xs font-semibold gap-1.5 min-h-[36px]"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                      <span>{isDraftingSummary ? 'Drafting…' : 'Draft Executive Summary'}</span>
+                    </Button>
+                  </div>
                 </div>
 
                 <textarea
                   id={executiveSummaryId}
                   rows={6}
                   value={executiveSummary}
-                  onChange={(e) => setExecutiveSummary(e.target.value)}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    executiveSummaryRef.current = nextValue;
+                    setExecutiveSummary(nextValue);
+                    if (nextValue === lastSavedSummaryRef.current) {
+                      setSummarySaveStatus(nextValue ? 'saved' : 'idle');
+                    } else {
+                      setSummarySaveStatus('dirty');
+                    }
+                  }}
+                  onBlur={() => {
+                    if (
+                      onUpdateDeal &&
+                      executiveSummaryRef.current !== lastSavedSummaryRef.current
+                    ) {
+                      void persistExecutiveSummary(executiveSummaryRef.current);
+                    }
+                  }}
                   placeholder="Click Draft Executive Summary to generate an editable underwriting overview and risk list before exporting the IC Memo PDF..."
                   className="w-full rounded-lg border border-border-control bg-elevated p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
@@ -640,19 +859,19 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <span className="text-base font-bold text-primary-600 dark:text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Floor Factor (FAR)</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Max Height</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Max Coverage</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
                   </span>
@@ -677,7 +896,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-surface-400 font-mono">
+                  <p className="text-xs text-fg-secondary font-mono">
                     Unavailable — verify DMS 2015 zoning certificate before relying on permitted uses.
                   </p>
                 )}
@@ -695,7 +914,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           >
             {activeTab === 'evidence' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
+              <div className="flex items-center justify-between text-xs text-fg-secondary font-mono">
                 <span>Frozen Spatial Findings ({spatialFindings.length})</span>
                 {dossier?.capturedAt && <span>Captured {dossier.capturedAt.slice(0, 10)}</span>}
               </div>
@@ -711,7 +930,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       <div className="font-semibold text-xs text-surface-100">{finding.title}</div>
                       <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
                     </div>
-                    <p className="text-xs text-surface-400 font-sans leading-relaxed">{finding.details}</p>
+                    <p className="text-xs text-fg-secondary font-sans leading-relaxed">{finding.details}</p>
                     <div className="flex items-center gap-2 pt-1 font-mono text-[10px] text-surface-500">
                       <span>Source: {finding.source}</span>
                     </div>
@@ -765,7 +984,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                         className={cn(
                           'p-3 rounded-xl border transition-all flex items-start gap-3 text-left',
                           isVerified
-                            ? 'bg-surface-900/40 border-surface-800/80 text-surface-400'
+                            ? 'bg-surface-900/40 border-surface-800/80 text-fg-secondary'
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
@@ -776,20 +995,20 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                           label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
                           iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                          className="mt-0.5 text-fg-secondary hover:text-primary-400 rounded"
                         />
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                            <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-surface-400' : 'text-surface-100')}>
+                            <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-fg-secondary' : 'text-surface-100')}>
                               {item.title}
                             </span>
-                            <span className="text-caption font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
+                            <span className="text-caption font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-fg-secondary border border-surface-700">
                               {item.category}
                             </span>
                           </div>
                           {item.notes && (
-                            <p className="text-[11px] text-surface-400 leading-normal">{item.notes}</p>
+                            <p className="text-[11px] text-fg-secondary leading-normal">{item.notes}</p>
                           )}
                           {item.verifiedAt && (
                             <div className="text-[10px] font-mono text-state-success/80 mt-1">
