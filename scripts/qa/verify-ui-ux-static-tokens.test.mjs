@@ -626,7 +626,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           '  <div className="bg-overlay-scrim/85 text-overlay-fg">Photo HUD</div>',
           ');',
           'export const SemanticCardTitle = ({ active }: { active: boolean }) => (',
-          '  <div className={active ? "bg-primary-50" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
+          '  <div className={active ? "bg-primary-tint" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
           ');',
         ].join('\n')
       );
@@ -726,6 +726,76 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.notStrictEqual(adversarialFail.status, 0, 'Expected malformed adversarial var() box-shadow to fail');
       assert.match(adversarialFail.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
       assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
+    });
+  });
+
+  test('verifies semantic primary tint contrast across :root/.dark/.public-editorial and rejects un-dark-overridden bg-primary-50/100 in authenticated app files', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const compDir = path.join(srcDir, 'components', 'agent');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(compDir, { recursive: true });
+
+      // 1. Failing fixture: un-dark-overridden bg-primary-50/100 across JSX, modifiers, and non-JSX string maps
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryTintViolations.tsx'),
+        [
+          'const ROLE_BADGE = "bg-primary-100 text-primary-700 border-primary-200";',
+          'export const Violations = ({ active }: { active: boolean }) => (',
+          '  <div>',
+          '    <div className="bg-primary-50 text-surface-900">Card</div>',
+          '    <div className={active ? "bg-primary-50/70 border-primary-200" : "bg-elevated"}>Tab</div>',
+          '    <button type="button" className="bg-elevated hover:bg-primary-50 hover:text-primary-700">Action</button>',
+          '    <input type="file" aria-label="Upload" className="file:bg-primary-50 hover:file:bg-primary-100" />',
+          '    <span className={ROLE_BADGE}>Role</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for un-dark-overridden bg-primary-50/100 utilities');
+      assert.match(failRes.stdout, /PASS Light Mode Primary Tint: fg-primary-tint on bg-primary-tint/);
+      assert.match(failRes.stdout, /PASS Dark Mode Primary Tint: fg-primary on bg-primary-tint over bg-canvas/);
+      assert.match(failRes.stdout, /PASS Dark Mode Primary Tint: fg-primary-tint on bg-primary-tint-strong over bg-elevated/);
+      assert.match(failRes.stdout, /PASS Public Editorial Primary Tint: fg-primary-tint on bg-primary-tint over bg-elevated/);
+      assert.match(failRes.stdout, /✖ FAIL Un-dark-overridden bg-primary-50\/100 utility .*:\s*6/);
+
+      // 2. Passing fixture: semantic primary tint tokens + explicit dark:bg-* override
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryTintViolations.tsx'),
+        [
+          'const ROLE_BADGE = "bg-primary-tint-strong text-fg-primary-tint border-primary-tint";',
+          'export const SemanticTints = ({ active }: { active: boolean }) => (',
+          '  <div>',
+          '    <div className="bg-primary-tint border border-primary-tint text-fg-primary">Card</div>',
+          '    <div className={active ? "bg-primary-tint border-primary-tint" : "bg-elevated"}>Tab</div>',
+          '    <button type="button" className="bg-elevated text-fg-primary-tint border border-primary-tint hover:bg-primary-tint-strong">Action</button>',
+          '    <input type="file" aria-label="Upload" className="file:bg-primary-tint file:text-fg-primary-tint hover:file:bg-primary-tint-strong" />',
+          '    <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary">Explicit dark override</div>',
+          '    <span className={ROLE_BADGE}>Role</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic primary tint tokens and dark:bg-* override to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Un-dark-overridden bg-primary-50\/100 utility .*:\s*0/);
+
+      // 3. Regressing .dark --bg-primary-tint to un-adapted light #f0f7ff must fail WCAG contrast
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+      const regressedCssPath = path.join(tmpDir, 'regressed-primary-tint.css');
+      const regressedCss = realCss.replace(
+        '--bg-primary-tint: rgba(56, 189, 248, 0.12);',
+        '--bg-primary-tint: #f0f7ff;'
+      );
+      fs.writeFileSync(regressedCssPath, regressedCss);
+
+      const contrastFailRes = runGate(srcDir, ['--css-path', regressedCssPath]);
+      assert.notStrictEqual(contrastFailRes.status, 0, 'Expected regressed .dark --bg-primary-tint (#f0f7ff) to fail contrast gate');
+      assert.match(contrastFailRes.stdout, /✖ FAIL Dark Mode Primary Tint: fg-primary on bg-primary-tint/);
     });
   });
 
@@ -1026,6 +1096,88 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       const passRes = runGate(srcDir);
       assert.strictEqual(passRes.status, 0, `Expected semantic and opposite-polarity inline styles to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
       assert.match(passRes.stdout, /Inline style var\(--color-surface-800\/900\) paired with non-inverting or low-contrast foreground .*:\s*0/);
+    });
+  });
+
+  test('fails closed on active border-border-default buttons while preserving verified WCAG 2.2 SC 1.4.11 exclusions', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const uiDir = path.join(srcDir, 'components', 'ui');
+      fs.mkdirSync(uiDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(uiDir, 'IconButton.tsx'),
+        [
+          'const variants = {',
+          '  ghost: "text-fg-secondary hover:bg-muted",',
+          '  surface: "bg-muted text-fg-primary border border-border-default",',
+          '} as const;',
+          'export const IconButton = () => <button aria-label="Close" className={variants.surface}>X</button>;',
+        ].join('\n')
+      );
+
+      fs.writeFileSync(
+        path.join(srcDir, 'ButtonBorderFixture.tsx'),
+        [
+          'export const FailingButtons = ({ Button, IconButton, X, ready }: any) => (',
+          '  <div>',
+          '    <button type="button" className="border border-border-default bg-elevated text-fg-primary">Export</button>',
+          '    <button type="button" className="border border-border-default/70 bg-elevated/90 text-fg-primary">Filter</button>',
+          '    <Button variant="outline" className="bg-elevated border-border-default text-fg-primary">Map</Button>',
+          '    <IconButton icon={X} label="Clear" className="border border-border-default" />',
+          '    <div role="button" className="border border-border-default bg-muted text-fg-primary">Custom</div>',
+          '    <button type="button" disabled={!ready} className={ready ? "border border-border-default bg-elevated" : "border-transparent bg-muted"}>Clear</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for active buttons with border-border-default');
+      assert.match(failRes.stdout, /Active button with decorative border-border-default .*:\s*7/);
+      assert.match(failRes.stdout, /IconButton\.tsx:\d+ \(button primitive variants uses border-border-default/);
+      assert.match(failRes.stdout, /ButtonBorderFixture\.tsx:\d+ \(<button> uses border-border-default/);
+      assert.match(failRes.stdout, /ButtonBorderFixture\.tsx:\d+ \(<button> uses border-border-default\/70/);
+      assert.match(failRes.stdout, /ButtonBorderFixture\.tsx:\d+ \(<Button> uses border-border-default/);
+      assert.match(failRes.stdout, /ButtonBorderFixture\.tsx:\d+ \(<IconButton> uses border-border-default/);
+      assert.match(failRes.stdout, /ButtonBorderFixture\.tsx:\d+ \(<div role="button"> uses border-border-default/);
+
+      fs.writeFileSync(
+        path.join(uiDir, 'IconButton.tsx'),
+        [
+          'const variants = {',
+          '  ghost: "text-fg-secondary hover:bg-muted",',
+          '  surface: "bg-muted text-fg-primary border border-border-control",',
+          '} as const;',
+          'export const IconButton = () => <button aria-label="Close" className={variants.surface}>X</button>;',
+        ].join('\n')
+      );
+
+      fs.writeFileSync(
+        path.join(srcDir, 'ButtonBorderFixture.tsx'),
+        [
+          'export const PassingButtons = ({ Button, IconButton, X, ready, cn }: any) => (',
+          '  <div>',
+          '    <button type="button" className="border border-border-control bg-elevated text-fg-primary">Export</button>',
+          '    <Button variant="outline" className="bg-elevated text-fg-primary">Map</Button>',
+          '    <IconButton variant="surface" icon={X} label="Clear" />',
+          '    <button type="button" className="border-b border-border-default/70 w-full text-left">Legend Header</button>',
+          '    <button type="button" className="border-l border-border-default/70 px-2">Split Caret</button>',
+          '    <button type="button" disabled={!ready} className={cn("border", ready ? "border-primary-500/30 bg-primary-500/10" : "border-border-default bg-muted")}>Use Selected</button>',
+          '    <button type="button" disabled className="border border-border-default bg-muted">Unavailable</button>',
+          '    <button type="button" className="border border-border-subtle hover:border-border-default bg-muted">Activity Row</button>',
+          '    <button type="button" className="bg-primary-fill text-fg-on-primary border border-border-default">Primary</button>',
+          '    <div className="bg-linear-to-r from-state-warning via-state-error to-state-warning text-state-error-on-solid">',
+          '      <Button variant="outline" className="bg-surface-50 text-state-error border-border-default">End View-As</Button>',
+          '    </div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected migrated buttons and WCAG 1.4.11 exclusions to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Active button with decorative border-border-default .*:\s*0/);
     });
   });
 });
