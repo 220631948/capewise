@@ -28,9 +28,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
- *   - 2026-12-31: Update copy to AutoCAD R12 / Metric (m), remove SR1 fallback,
- *     decouple 2D preview from file download, add projection slug to filenames,
- *     reset stale preview state on mode/geometry/height/zoning changes, and add request abort/guard.
+ *   - 2026-12-31: Split pure 2D preview from 2D DXF download, add projection slug to
+ *     filenames, reset stale preview state with request abort/guard on mode/Lo19/geometry/
+ *     height/zoning changes, add Lo19 axis orientation selector, and enforce strict DMS zoning.
  * ============================================================
  */
 
@@ -41,8 +41,13 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
+import {
+  DMS_ZONING_DATABASE,
+  resolveExactDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 
 type CoordinateMode = 'local_metric' | 'georeferenced_lo19' | 'utm_34s';
+type Lo19AxisOrientation = 'south_oriented' | 'cad_right_handed';
 
 interface PreviewPayload {
   dxf: string;
@@ -55,6 +60,8 @@ interface PreviewPayload {
     setbackDegenerate: boolean;
     disclaimer: string;
     layers: string[];
+    crsConvention?: string;
+    lo19AxisOrientation?: Lo19AxisOrientation | null;
   };
   previewSvgPaths: {
     boundary: string;
@@ -130,12 +137,19 @@ const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string; slug: stri
   { id: 'utm_34s', label: 'UTM 34S', slug: 'utm-34s' },
 ];
 
+const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: string }> = [
+  { id: 'south_oriented', label: 'EPSG:2048 (+Y/+X)' },
+  { id: 'cad_right_handed', label: 'CAD North-Up (-Y/-X)' },
+];
+
 export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   feature,
   proposedHeightM,
   className,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
+  const [lo19AxisOrientation, setLo19AxisOrientation] =
+    useState<Lo19AxisOrientation>('south_oriented');
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -144,16 +158,18 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
   const ringKey = useMemo(() => (ring ? JSON.stringify(ring) : ''), [ring]);
-  const zoningCode = useMemo(() => {
-    const raw = typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
-    return raw.length > 0 ? raw : null;
-  }, [feature.zoning]);
+  const rawZoning = typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
+  const resolvedZoningCode = useMemo(() => {
+    if (!rawZoning) return null;
+    const matched = resolveExactDmsZoningParams(rawZoning);
+    if (!matched || !DMS_ZONING_DATABASE[matched.code]) return null;
+    return matched.code;
+  }, [rawZoning]);
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
   const activeMode = useMemo(
     () => MODE_LABELS.find((item) => item.id === mode) ?? MODE_LABELS[0],
     [mode],
   );
-  const canExport = Boolean(ring && zoningCode);
 
   // Reset stale preview state and cancel in-flight preview requests when projection, geometry, height, zoning, or parcel identity changes
   useEffect(() => {
@@ -163,7 +179,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     setPreview(null);
     setStatus('idle');
     setErrorMsg(null);
-  }, [mode, ringKey, proposedHeightM, zoningCode, feature.id, feature.erfNumber]);
+  }, [mode, lo19AxisOrientation, ringKey, proposedHeightM, resolvedZoningCode, rawZoning, feature.id, feature.erfNumber]);
 
   // Abort any in-flight preview request on unmount
   useEffect(() => {
@@ -177,22 +193,19 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const requestBody = useMemo(
     () => ({
       ring,
-      zoningCode,
+      zoningCode: resolvedZoningCode,
       erfNumber: feature.erfNumber ?? null,
       sg26Code: (feature.properties as Record<string, unknown> | undefined)?.SG26_CODE as string ?? null,
       suburb: feature.suburb ?? null,
       coordinateMode: mode,
+      lo19AxisOrientation,
       proposedHeightM: proposedHeightM ?? null,
     }),
-    [feature, mode, proposedHeightM, ring, zoningCode],
+    [feature, lo19AxisOrientation, mode, proposedHeightM, resolvedZoningCode, ring],
   );
 
-  const handleModeChange = useCallback((nextMode: CoordinateMode) => {
-    setMode(nextMode);
-  }, []);
-
-  const handlePreview2D = useCallback(async () => {
-    if (!ring || !zoningCode) return;
+  const fetchPreview2D = useCallback(async (): Promise<PreviewPayload | null> => {
+    if (!ring || !resolvedZoningCode) return null;
     previewAbortRef.current?.abort();
     const controller = new AbortController();
     previewAbortRef.current = controller;
@@ -209,35 +222,48 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       });
       const json = (await res.json()) as { data?: PreviewPayload; message?: string };
       if (requestId !== previewRequestIdRef.current || controller.signal.aborted) {
-        return;
+        return null;
       }
       if (!res.ok || !json.data) {
         setStatus('error');
         setErrorMsg(json.message ?? 'DXF preview could not be generated.');
-        return;
+        return null;
       }
       setPreview(json.data);
       setStatus('idle');
+      return json.data;
     } catch (err) {
       if (
         requestId !== previewRequestIdRef.current ||
         controller.signal.aborted ||
         (err instanceof Error && err.name === 'AbortError')
       ) {
-        return;
+        return null;
       }
       setStatus('error');
       setErrorMsg('Network error while generating 2D DXF preview.');
+      return null;
     }
-  }, [requestBody, ring, zoningCode]);
+  }, [requestBody, resolvedZoningCode, ring]);
 
-  const handleDownload2D = useCallback(() => {
-    if (!preview?.dxf) return;
-    triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
-  }, [activeMode.slug, erfSlug, preview]);
+  const handlePreview2D = useCallback(async () => {
+    await fetchPreview2D();
+  }, [fetchPreview2D]);
+
+  const handleDownload2D = useCallback(async () => {
+    if (!ring || !resolvedZoningCode) return;
+    if (preview) {
+      triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
+      return;
+    }
+    const data = await fetchPreview2D();
+    if (data) {
+      triggerDxfDownload(data.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
+    }
+  }, [activeMode.slug, erfSlug, fetchPreview2D, preview, resolvedZoningCode, ring]);
 
   const handleExport3D = useCallback(async () => {
-    if (!ring || !zoningCode) return;
+    if (!ring || !resolvedZoningCode) return;
     setErrorMsg(null);
     const currentUser = auth?.currentUser;
     if (!currentUser) {
@@ -273,7 +299,9 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('error');
       setErrorMsg('Network error while exporting 3D massing DXF.');
     }
-  }, [activeMode.slug, erfSlug, requestBody, ring, zoningCode]);
+  }, [activeMode.slug, erfSlug, requestBody, resolvedZoningCode, ring]);
+
+  const actionsDisabled = !ring || !resolvedZoningCode || status === 'loading';
 
   return (
     <section
@@ -293,12 +321,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               CAD / DXF Export
             </h5>
             <p className="text-[11px] text-fg-secondary">
-              4-layer AutoCAD R12 envelope ({zoningCode ?? 'Zoning unavailable'})
+              4-layer AutoCAD R2000 envelope ({resolvedZoningCode ?? 'Zoning required'})
             </p>
           </div>
         </div>
         <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-muted text-fg-secondary border border-border-control shrink-0">
-          Metric (m)
+          $INSUNITS=6
         </span>
       </div>
 
@@ -314,7 +342,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => handleModeChange(item.id)}
+              onClick={() => {
+                setMode(item.id);
+                setPreview(null);
+              }}
               aria-pressed={active}
               className={cn(
                 'min-h-[32px] rounded-md text-[11px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
@@ -328,6 +359,53 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           );
         })}
       </div>
+
+      {mode === 'georeferenced_lo19' && (
+        <div
+          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-muted border border-border-default"
+          role="group"
+          aria-label="Lo19 axis orientation"
+        >
+          {LO19_ORIENTATION_LABELS.map((item) => {
+            const active = lo19AxisOrientation === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setLo19AxisOrientation(item.id);
+                  setPreview(null);
+                }}
+                aria-pressed={active}
+                className={cn(
+                  'min-h-[28px] rounded-md text-[10px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+                  active
+                    ? 'bg-primary-fill text-fg-on-primary'
+                    : 'text-fg-secondary hover:text-fg-primary',
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Missing or Unrecognized Zoning Guard */}
+      {!resolvedZoningCode && (
+        <div
+          role="alert"
+          data-testid="cad-dxf-zoning-warning"
+          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-state-warning flex items-center gap-2"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {rawZoning
+              ? `Zoning code "${rawZoning}" is not a recognized DMS 2015 zone. A valid DMS 2015 zoning code is required before exporting DXF.`
+              : 'Zoning is missing for this parcel. A valid DMS 2015 zoning code is required before exporting DXF.'}
+          </span>
+        </div>
+      )}
 
       {/* Inline 2D Setback Schematic Preview */}
       {preview ? (
@@ -392,29 +470,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               </span>
             </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={status === 'loading'}
-            onClick={handleDownload2D}
-            className="w-full min-h-[40px] text-[11px] font-semibold cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-            Download 2D DXF
-          </Button>
         </div>
       ) : !ring ? (
         <div className="rounded-lg border border-border-default bg-muted p-3 text-[11px] text-fg-secondary">
           Valid parcel boundary geometry is required before generating a DXF export.
-        </div>
-      ) : !zoningCode ? (
-        <div
-          role="status"
-          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-[11px] text-state-warning flex items-center gap-2"
-        >
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Parcel zoning classification is required before generating a DXF export.</span>
         </div>
       ) : null}
 
@@ -448,20 +507,31 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           type="button"
           variant="outline"
           size="sm"
-          disabled={!canExport || status === 'loading'}
+          disabled={actionsDisabled}
           onClick={handlePreview2D}
           className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
         >
           <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          2D DXF Preview
+          Preview 2D
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={actionsDisabled}
+          onClick={handleDownload2D}
+          className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
+        >
+          <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+          Download 2D DXF
         </Button>
         <Button
           type="button"
           variant="default"
           size="sm"
-          disabled={!canExport || status === 'loading'}
+          disabled={actionsDisabled}
           onClick={handleExport3D}
-          className="min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
+          className="col-span-2 min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
         >
           <Lock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
           3D Massing DXF

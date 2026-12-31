@@ -320,7 +320,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
         lo19Btn.click();
       });
 
-      const previewBtn = findButtonByText(container, '2D DXF Preview');
+      const previewBtn = findButtonByText(container, 'Preview 2D');
       await act(async () => {
         previewBtn.click();
       });
@@ -426,7 +426,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
 
       // Start a 2D preview request under Local (m)
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
 
       // Switch projection to Lo19 while the first request is still in flight
@@ -455,7 +455,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
 
       // Request preview under Lo19, then switch to UTM 34S and verify preview clears
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
 
@@ -492,7 +492,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
       );
 
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
       assert.ok(container.querySelector('[data-testid="cad-dxf-preview-panel"]'));
@@ -509,7 +509,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
 
       // Re-preview then change parcel geometry -> stale preview clears
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
       assert.ok(container.querySelector('[data-testid="cad-dxf-preview-panel"]'));
@@ -631,9 +631,9 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
         'MassingSimulator height slider should reflect shared proposedHeightM from DepartureDeltaSimulator',
       );
 
-      // Click 2D DXF Preview and confirm proposedHeightM=19.5 is sent
+      // Click Preview 2D and confirm proposedHeightM=19.5 is sent
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
 
@@ -647,9 +647,9 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
       // Adjust height slider in MassingSimulator to 24m
       await setRangeValue(massingHeightSlider, 24);
 
-      // Click 2D DXF Preview again and confirm proposedHeightM=24 is sent
+      // Click Preview 2D again and confirm proposedHeightM=24 is sent
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
 
@@ -667,7 +667,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
       await flush();
 
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
 
@@ -685,7 +685,7 @@ describe('CadDxfExportCard — decoupled 2D preview, CRS reset, and proposedHeig
       await flush(60);
 
       await act(async () => {
-        findButtonByText(container, '2D DXF Preview').click();
+        findButtonByText(container, 'Preview 2D').click();
       });
       await flush();
 
