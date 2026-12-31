@@ -1194,7 +1194,7 @@ export const WatchlistsPage = ({
                            icon={Pencil}
                            label={`Edit watchlist ${wl.name}`}
                            onClick={() => handleStartEdit(wl)}
-                           className="text-surface-400 hover:text-primary-600 rounded"
+                           className="text-fg-secondary hover:text-primary-600 rounded"
                          />
                          <IconButton
                            type="button"
@@ -1204,7 +1204,7 @@ export const WatchlistsPage = ({
                            aria-pressed={Boolean(wl.alertsEnabled)}
                            onClick={() => handleToggleAlerts(wl)}
                            iconClassName={wl.alertsEnabled ? 'text-state-error' : undefined}
-                           className="text-surface-400 hover:text-state-error rounded"
+                           className="text-fg-secondary hover:text-state-error rounded"
                          />
                          <IconButton
                            ref={registerWatchlistRef(wl.id)}
@@ -1213,7 +1213,7 @@ export const WatchlistsPage = ({
                            icon={Trash2}
                            label={`Delete watchlist ${wl.name}`}
                            onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })}
-                           className="text-surface-400 hover:text-state-error rounded"
+                           className="text-fg-secondary hover:text-state-error rounded"
                          />
                        </div>
                      </div>
