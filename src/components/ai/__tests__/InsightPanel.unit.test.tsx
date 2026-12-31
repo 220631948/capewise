@@ -286,4 +286,94 @@ describe('InsightPanel cancellation, race protection, and aiProvider updates', (
       env.cleanup();
     }
   });
+
+  it('forwards AbortSignal to streamParcelInsights and aborts in-flight stream on parcel switch and unmount', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    const prevFetch = globalThis.fetch;
+    const prevStream = geminiService.streamParcelInsights;
+
+    const forwardedSignals: Array<{ parcelId: string; signal?: AbortSignal }> = [];
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ results: [{ elevation: 25 }], places: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    geminiService.streamParcelInsights = (async function* (parcel, _context, opts) {
+      forwardedSignals.push({ parcelId: String(parcel.id), signal: opts?.signal });
+      // Keep stream pending until aborted
+      await new Promise<void>((resolve) => {
+        if (opts?.signal?.aborted) {
+          resolve();
+          return;
+        }
+        opts?.signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      if (opts?.signal?.aborted) return;
+      yield `Insight for ${parcel.id}`;
+    }) as typeof geminiService.streamParcelInsights;
+
+    const parcelA = {
+      id: 'erf-stream-A',
+      erfNumber: '301',
+      center: { lat: -33.91, lng: 18.41 },
+    } as unknown as ParcelRecord;
+
+    const parcelB = {
+      id: 'erf-stream-B',
+      erfNumber: '302',
+      center: { lat: -33.92, lng: 18.42 },
+    } as unknown as ParcelRecord;
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(InsightPanel, { feature: parcelA }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+
+      assert.strictEqual(forwardedSignals.length, 1, 'Parcel A stream must have started');
+      assert.strictEqual(forwardedSignals[0].parcelId, 'erf-stream-A');
+      assert.ok(forwardedSignals[0].signal, 'InsightPanel must forward AbortSignal to streamParcelInsights');
+      assert.strictEqual(forwardedSignals[0].signal!.aborted, false, 'Parcel A signal must start active');
+
+      // Switch to Parcel B while Parcel A stream is active
+      await act(async () => {
+        root.render(React.createElement(InsightPanel, { feature: parcelB }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+
+      assert.strictEqual(
+        forwardedSignals[0].signal!.aborted,
+        true,
+        'Switching parcels must abort Parcel A stream signal',
+      );
+      assert.strictEqual(forwardedSignals.length, 2, 'Parcel B stream must have started');
+      assert.strictEqual(forwardedSignals[1].parcelId, 'erf-stream-B');
+      assert.ok(forwardedSignals[1].signal, 'Parcel B stream must receive AbortSignal');
+      assert.strictEqual(forwardedSignals[1].signal!.aborted, false, 'Parcel B signal must be active');
+
+      // Unmount InsightPanel while Parcel B stream is active
+      await act(async () => {
+        root.unmount();
+      });
+
+      assert.strictEqual(
+        forwardedSignals[1].signal!.aborted,
+        true,
+        'Unmounting InsightPanel must abort the active stream signal',
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      geminiService.streamParcelInsights = prevStream;
+      env.cleanup();
+    }
+  });
 });
