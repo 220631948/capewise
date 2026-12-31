@@ -29,14 +29,19 @@
  *   - 2026-12-31: Split pure 2D preview from 2D DXF download, reset stale
  *     previews on mode/parcel change, added Lo19 axis orientation selector, and
  *     removed silent SR1 zoning fallback.
+ *   - 2026-12-31: Fixed stale `zoningCode` reference in progressive auth gate
+ *     teaser metrics to use `resolvedZoningCode`.
  * ============================================================
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Eye, Lock, Compass, AlertTriangle } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
-import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
@@ -72,9 +77,10 @@ interface PreviewPayload {
 export interface CadDxfExportCardProps {
   feature: ErfRecord;
   proposedHeightM?: number;
-  className?: string;
   onSignIn?: () => void;
   onSignUp?: () => void;
+  onExportDossier?: () => void;
+  className?: string;
   getCurrentUser?: () => { getIdToken: () => Promise<string> } | null;
   fetchImpl?: typeof fetch;
 }
@@ -148,9 +154,10 @@ const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: s
 export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   feature,
   proposedHeightM,
-  className,
   onSignIn,
   onSignUp,
+  onExportDossier,
+  className,
   getCurrentUser,
   fetchImpl,
 }) => {
@@ -451,25 +458,33 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       )}
 
       {status === 'auth_required' && (
-        <DrawerGuestSignInGate
-          heading="3D Massing DXF Export"
-          description="Sign in to download the full 4-layer 3D Massing DXF."
-          signInLabel="Sign in to export 3D DXF"
+        <ProgressiveAuthGateCard
+          compact
+          title="3D Massing DXF Export"
+          description="Sign in to download the full 4-layer 3D Massing DXF with parcel boundary, setbacks, and volumetric envelope."
+          teaserMetrics={
+            [
+              { label: 'Layers', value: '4 CAD layers', tone: 'info' },
+              { label: 'Zoning', value: resolvedZoningCode ?? 'Zoning required', tone: 'neutral' },
+              ...(preview
+                ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
+                : []),
+            ] satisfies ProgressiveAuthGateMetric[]
+          }
           onSignIn={onSignIn}
           onSignUp={onSignUp}
-          onRetry={handleExport3D}
-          headingLevel="h6"
-          testId="cad-dxf-export-unauthorized"
+          onExportDossier={onExportDossier}
+          testId="cad-dxf-auth-gate"
         />
       )}
 
       {status === 'forbidden' && (
         <div
           data-testid="cad-dxf-export-forbidden"
-          className="rounded-xl border border-border-default bg-muted p-3 text-xs text-fg-secondary flex items-start gap-2.5"
+          className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2"
         >
-          <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-          <span>Your account does not have access to 3D Massing DXF export for this parcel.</span>
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Your account does not have permission to export the 3D Massing DXF.</span>
         </div>
       )}
 

@@ -132,11 +132,11 @@ test('the Authorization header carries the Firebase ID token', async () => {
   assert.equal(seenAuth, 'Bearer test-token');
 });
 
-test('missing or blank token returns unauthorized locally without calling fetch', async () => {
-  let called = false;
-  const spy = (async () => {
-    called = true;
-    return { status: 401, json: async () => ({}) };
+test('missing or blank token routes only to public /summary endpoint and falls back to unauthorized on non-200', async () => {
+  const requestedUrls: string[] = [];
+  const spy = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return { status: 429, json: async () => ({}) };
   }) as unknown as typeof fetch;
 
   const missingOutcome = await fetchDevelopmentPrecedent(
@@ -144,12 +144,15 @@ test('missing or blank token returns unauthorized locally without calling fetch'
     { fetchImpl: spy, getToken: async () => null },
   );
   assert.equal(missingOutcome.kind, 'unauthorized');
-  assert.equal(called, false);
 
   const blankOutcome = await fetchDevelopmentPrecedent(
     { sg26: 'C1', erfNumber: '1', suburb: 'X' },
     { fetchImpl: spy, getToken: async () => '   ' },
   );
   assert.equal(blankOutcome.kind, 'unauthorized');
-  assert.equal(called, false);
+  assert.equal(requestedUrls.length, 2);
+  assert.ok(
+    requestedUrls.every((u) => u.includes('/development-precedent/summary?')),
+    'guest requests must target public /summary endpoint only',
+  );
 });

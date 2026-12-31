@@ -32,9 +32,15 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, WifiOff, Lock } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
-import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import type {
+  DevelopmentPrecedentResult,
+  DevelopmentPrecedentTeaserSummary,
+} from '@/types/developmentPrecedent';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { DevelopmentPrecedentCard } from './DevelopmentPrecedentCard';
 import {
   extractParcelIdentity,
@@ -47,6 +53,7 @@ import { Button } from '@/components/ui/Button';
 type SectionState =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: DevelopmentPrecedentResult }
+  | { kind: 'preview'; summary: DevelopmentPrecedentTeaserSummary }
   | { kind: 'empty' }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -59,19 +66,49 @@ export interface DevelopmentPrecedentSectionProps {
   feature: ErfRecord;
   onSignIn?: () => void;
   onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: DevelopmentPrecedentClientDeps;
 }
 
+function buildPrecedentTeaserMetrics(
+  summary: DevelopmentPrecedentTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const activityLabel =
+    summary.latestActivityWindow === 'recent'
+      ? 'Last 5 yrs'
+      : summary.latestActivityWindow === 'historical'
+        ? 'Older'
+        : 'None';
+
+  return [
+    {
+      label: 'Recorded plans',
+      value: summary.recordCountBand === 'none' ? 'None recorded' : summary.recordCountBand,
+      tone: summary.hasRecords ? 'info' : 'neutral',
+    },
+    {
+      label: 'Completed works',
+      value: summary.hasCompletedWorks ? 'Yes' : 'None recorded',
+      tone: summary.hasCompletedWorks ? 'success' : 'neutral',
+    },
+    {
+      label: 'Latest activity',
+      value: activityLabel,
+      tone: 'neutral',
+    },
+  ];
+}
 export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
   feature,
   onSignIn,
   onSignUp,
+  onExportDossier,
   clientDeps,
 }) => {
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
   const authLoading = Boolean(authContext?.loading);
-
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
   const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}`;
 
@@ -108,6 +145,9 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
           case 'unavailable':
             setState({ kind: 'ready', result: outcome.result });
             break;
+          case 'preview':
+            setState({ kind: 'preview', summary: outcome.summary });
+            break;
           case 'unauthorized':
             setState({ kind: 'unauthorized' });
             break;
@@ -135,10 +175,25 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
 
   useEffect(() => {
     run();
-  }, [run, identityKey]);
+  }, [run, identityKey, authUid]);
 
   if (state.kind === 'ready') {
     return <DevelopmentPrecedentCard result={state.result} />;
+  }
+
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Building-Plan Approval History"
+        description="Sign in to inspect full municipal case records, approval dates, floor areas, and declared work values for this parcel."
+        teaserMetrics={buildPrecedentTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-precedent-gate"
+      />
+    );
   }
 
   if (state.kind === 'empty') {
@@ -166,14 +221,13 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
 
   if (state.kind === 'unauthorized') {
     return (
-      <DrawerGuestSignInGate
-        heading="Development Precedent"
+      <ProgressiveAuthGateCard
+        title="Building-Plan Approval History"
         description="Sign in to view this parcel’s official approval history."
-        signInLabel="Sign in to view approvals"
         onSignIn={onSignIn}
         onSignUp={onSignUp}
-        onRetry={run}
-        testId="development-precedent-unauthorized"
+        onExportDossier={onExportDossier}
+        testId="development-precedent-gate"
       />
     );
   }

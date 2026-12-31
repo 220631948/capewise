@@ -49,11 +49,11 @@ test('buildDevelopmentPipelineUrl requires valid center coordinates', () => {
   assert.ok(url?.includes('parcelKey=9243'));
 });
 
-test('missing or blank token returns unauthorized locally without calling fetch', async () => {
-  let called = false;
-  const spy = (async () => {
-    called = true;
-    return { status: 401, json: async () => ({}) };
+test('missing or blank token routes only to public /summary endpoint and falls back to unauthorized on non-200', async () => {
+  const requestedUrls: string[] = [];
+  const spy = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return { status: 429, json: async () => ({}) };
   }) as unknown as typeof fetch;
 
   const missing = await fetchDevelopmentPipeline(VALID_IDENTITY, 250, {
@@ -61,14 +61,17 @@ test('missing or blank token returns unauthorized locally without calling fetch'
     getToken: async () => null,
   });
   assert.equal(missing.kind, 'unauthorized');
-  assert.equal(called, false);
 
   const blank = await fetchDevelopmentPipeline(VALID_IDENTITY, 250, {
     fetchImpl: spy,
     getToken: async () => '   ',
   });
   assert.equal(blank.kind, 'unauthorized');
-  assert.equal(called, false);
+  assert.equal(requestedUrls.length, 2);
+  assert.ok(
+    requestedUrls.every((u) => u.includes('/development-pipeline/summary?')),
+    'guest requests must target public /summary endpoint only',
+  );
 });
 
 test('attaches Bearer token and maps 200, 502 unavailable, 401, 403, and offline', async () => {

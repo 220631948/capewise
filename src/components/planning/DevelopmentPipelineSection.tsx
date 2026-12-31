@@ -39,10 +39,14 @@ import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   DevelopmentPipelineResult,
+  DevelopmentPipelineTeaserSummary,
   PipelineRadiusOption,
 } from '@/types/developmentPipeline';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { DevelopmentPipelineCard } from './DevelopmentPipelineCard';
 import {
@@ -54,6 +58,7 @@ import {
 type SectionState =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: DevelopmentPipelineResult }
+  | { kind: 'preview'; summary: DevelopmentPipelineTeaserSummary }
   | { kind: 'empty' }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -66,19 +71,42 @@ export interface DevelopmentPipelineSectionProps {
   feature: ErfRecord;
   onSignIn?: () => void;
   onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: DevelopmentPipelineClientDeps;
 }
 
+function buildPipelineTeaserMetrics(
+  summary: DevelopmentPipelineTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  return [
+    {
+      label: 'On parcel',
+      value: summary.parcelActivityBand === 'none' ? 'None recorded' : summary.parcelActivityBand,
+      tone: summary.hasParcelCases ? 'warning' : 'neutral',
+    },
+    {
+      label: `Within ${summary.radiusMeters}m`,
+      value: summary.nearbyActivityBand === 'none' ? 'None recorded' : summary.nearbyActivityBand,
+      tone: summary.nearbyActivityBand !== 'none' ? 'info' : 'neutral',
+    },
+    {
+      label: 'In circulation',
+      value: summary.hasInCirculationCases ? 'Active' : 'None',
+      tone: summary.hasInCirculationCases ? 'warning' : 'neutral',
+    },
+  ];
+}
 export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProps> = ({
   feature,
   onSignIn,
   onSignUp,
+  onExportDossier,
   clientDeps,
 }) => {
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
   const authLoading = Boolean(authContext?.loading);
-
   const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
@@ -103,7 +131,6 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
       setState({ kind: 'loading', slow: false });
       return;
     }
-
     const requestIdentity = { sg26, center: [lng, lat] as [number, number], parcelKey };
     const runId = ++runIdRef.current;
     const controller = new AbortController();
@@ -133,6 +160,9 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
           case 'unavailable':
             setState({ kind: 'ready', result: outcome.result });
             break;
+          case 'preview':
+            setState({ kind: 'preview', summary: outcome.summary });
+            break;
           case 'unauthorized':
             setState({ kind: 'unauthorized' });
             break;
@@ -157,15 +187,15 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick, authContext, authUser, authLoading, clientDeps]);
+  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick, authContext, authUser, authUid, authLoading, clientDeps]);
 
- if (state.kind === 'ready') {
- return (
+  if (state.kind === 'ready') {
+    return (
       <div className="space-y-2">
         <DevelopmentPipelineCard
- result={state.result}
- radiusMeters={radiusMeters}
- onRadiusChange={setRadiusMeters}
+          result={state.result}
+          radiusMeters={radiusMeters}
+          onRadiusChange={setRadiusMeters}
         />
         {state.result.evidenceTier === 'UPSTREAM_UNAVAILABLE' && (
           <Button variant="secondary" size="sm" className="min-h-[44px]" onClick={retry}>
@@ -176,20 +206,35 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
     );
   }
 
- if (state.kind === 'empty') {
- return (
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Submitted BDM & Land Use Pipeline"
+        description="Sign in to inspect individual building-plan and land-use case references, statuses, and surrounding applications."
+        teaserMetrics={buildPipelineTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-pipeline-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'empty') {
+    return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
         Development pipeline lookup is unavailable because valid coordinates are missing for this parcel.
       </div>
     );
   }
 
- if (state.kind === 'loading') {
- return (
+  if (state.kind === 'loading') {
+    return (
       <div
- className="rounded-xl border border-border-default bg-elevated p-4"
- aria-busy="true"
- aria-live="polite"
+        className="rounded-xl border border-border-default bg-elevated p-4"
+        aria-busy="true"
+        aria-live="polite"
       >
         <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
         <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
@@ -205,14 +250,13 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
 
   if (state.kind === 'unauthorized') {
     return (
-      <DrawerGuestSignInGate
-        heading="Development Pipeline"
+      <ProgressiveAuthGateCard
+        title="Submitted BDM & Land Use Pipeline"
         description="Sign in to inspect active BDM and Land Use applications for this parcel."
-        signInLabel="Sign in to view pipeline"
         onSignIn={onSignIn}
         onSignUp={onSignUp}
-        onRetry={retry}
-        testId="development-pipeline-unauthorized"
+        onExportDossier={onExportDossier}
+        testId="development-pipeline-gate"
       />
     );
   }

@@ -34,12 +34,16 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { SpectralSampleResult } from '@/types/earthObservation';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
-import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
 import { cn } from '@/lib/utils';
 import { NdviVegetationCard } from './NdviVegetationCard';
 import {
@@ -66,22 +70,23 @@ function formatIsoDate(raw?: string): string | null {
 }
 
 export interface SpectralVegetationSectionProps {
- feature: ErfRecord;
- isProvincialFarm?: boolean;
- fallbackSceneDate?: string | null;
- fallbackCloudCoverPct?: number | null;
- fallbackSceneId?: string | null;
- fallbackSceneCount?: number | null;
- fallbackPreviousSceneDate?: string | null;
- fallbackPreviousCloudCoverPct?: number | null;
- fallbackRetrievedAt?: string | null;
- fallbackUnavailableReason?: string | null;
- onRetryMetadata?: () => void;
- isMetadataLoading?: boolean;
+  feature: ErfRecord;
+  isProvincialFarm?: boolean;
+  fallbackSceneDate?: string | null;
+  fallbackCloudCoverPct?: number | null;
+  fallbackSceneId?: string | null;
+  fallbackSceneCount?: number | null;
+  fallbackPreviousSceneDate?: string | null;
+  fallbackPreviousCloudCoverPct?: number | null;
+  fallbackRetrievedAt?: string | null;
+  fallbackUnavailableReason?: string | null;
+  onRetryMetadata?: () => void;
+  isMetadataLoading?: boolean;
   isLayerActive?: boolean;
   onToggleLayer?: () => void;
   onSignIn?: () => void;
   onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: SpectralSampleClientDeps;
   className?: string;
 }
@@ -103,10 +108,13 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
   onToggleLayer,
   onSignIn,
   onSignUp,
+  onExportDossier,
   clientDeps,
   className,
 }) => {
- const center = useMemo(() => extractSpectralCenter(feature), [feature]);
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
+  const center = useMemo(() => extractSpectralCenter(feature), [feature]);
  const lng = center?.[0] ?? null;
  const lat = center?.[1] ?? null;
  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
@@ -167,7 +175,7 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [lng, lat, reloadTick, clientDeps]);
+  }, [lng, lat, reloadTick, authUid, clientDeps]);
 
  if (state.kind === 'ready') {
  const r = state.result;
@@ -238,15 +246,35 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
   }
 
   if (state.kind === 'unauthorized') {
+    const spectralTeaserMetrics: ProgressiveAuthGateMetric[] = [];
+    const formattedDate = formatIsoDate(fallbackSceneDate ?? undefined);
+    if (formattedDate) {
+      spectralTeaserMetrics.push({ label: 'Latest scene', value: formattedDate, tone: 'info' });
+    }
+    if (typeof fallbackCloudCoverPct === 'number' && Number.isFinite(fallbackCloudCoverPct)) {
+      spectralTeaserMetrics.push({
+        label: 'Cloud cover',
+        value: `${Math.round(fallbackCloudCoverPct)}%`,
+        tone: fallbackCloudCoverPct <= 20 ? 'success' : 'neutral',
+      });
+    }
+    if (typeof fallbackSceneCount === 'number' && fallbackSceneCount > 0) {
+      spectralTeaserMetrics.push({
+        label: '180d scenes',
+        value: String(fallbackSceneCount),
+        tone: 'neutral',
+      });
+    }
+
     return (
-      <DrawerGuestSignInGate
-        heading="Sentinel-2 Spectral Indices"
-        description="Sign in to inspect Sentinel-2 spectral indices for this parcel."
-        signInLabel="Sign in to inspect spectral data"
+      <ProgressiveAuthGateCard
+        title="Sentinel-2 Spectral Indices"
+        description="Sign in to inspect Sentinel-2 NDVI, NDWI, and NBR spectral indices for this parcel."
+        teaserMetrics={spectralTeaserMetrics.length > 0 ? spectralTeaserMetrics : undefined}
         onSignIn={onSignIn}
         onSignUp={onSignUp}
-        onRetry={retry}
-        testId="spectral-vegetation-unauthorized"
+        onExportDossier={onExportDossier}
+        testId="spectral-vegetation-gate"
         className={className}
       />
     );

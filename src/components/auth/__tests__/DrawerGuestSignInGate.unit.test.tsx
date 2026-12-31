@@ -210,7 +210,7 @@ async function withDom(
 }
 
 describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
-  test('guest opening ParcelPlanningTab fires zero HTTP 401 requests and renders interactive gates with returnTo + source', async () => {
+  test('guest opening ParcelPlanningTab fires zero protected-route requests and renders interactive gates with returnTo', async () => {
     const requestedUrls: string[] = [];
 
     await withDom(async ({ container, render }) => {
@@ -218,15 +218,15 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         requestedUrls.push(String(input));
         return {
-          status: 401,
-          json: async () => ({ error: 'unauthenticated' }),
+          status: 429,
+          json: async () => ({ error: 'rate_limited' }),
         } as unknown as Response;
       }) as unknown as typeof fetch;
 
       const cases = [
-        { testId: 'development-precedent-unauthorized', source: 'development_precedent' },
-        { testId: 'development-pipeline-unauthorized', source: 'development_pipeline' },
-        { testId: 'grid-capacity-unauthorized', source: 'grid_capacity' },
+        { testId: 'development-precedent-gate', key: 'development_precedent' },
+        { testId: 'development-pipeline-gate', key: 'development_pipeline' },
+        { testId: 'grid-capacity-gate', key: 'grid_capacity' },
       ] as const;
 
       for (const item of cases) {
@@ -236,7 +236,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
             { value: makeAuthValue(null) },
             React.createElement(
               MemoryRouter,
-              { key: item.source, initialEntries: ['/app/map?erf=1029'] },
+              { key: item.key, initialEntries: ['/app/map?erf=1029'] },
               React.createElement(
                 Routes,
                 null,
@@ -265,7 +265,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
 
         const buttons = Array.from(gate.querySelectorAll('button')) as HTMLButtonElement[];
         const signInBtn = buttons.find((b) => /sign in/i.test(b.textContent || ''));
-        const signUpBtn = buttons.find((b) => /create account/i.test(b.textContent || ''));
+        const signUpBtn = buttons.find((b) => /create (free )?account/i.test(b.textContent || ''));
         assert.ok(signInBtn, `${item.testId} must include a Sign in button`);
         assert.ok(signUpBtn, `${item.testId} must include a Create account button`);
         assert.ok(signInBtn.className.includes('min-h-[44px]'), 'Sign in button must have >=44px target');
@@ -281,19 +281,19 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         assert.equal(nav.pathname, '/sign-in');
         const params = new URLSearchParams(nav.search);
         assert.equal(params.get('returnTo'), '/app/map?erf=1029');
-        assert.equal(params.get('source'), item.source);
       }
 
       const forbiddenGuestCalls = requestedUrls.filter(
         (u) =>
-          u.includes('/development-precedent') ||
-          u.includes('/development-pipeline') ||
-          u.includes('/api/infrastructure/grid-capacity'),
+          (u.includes('/development-precedent') ||
+            u.includes('/development-pipeline') ||
+            u.includes('/api/infrastructure/grid-capacity')) &&
+          !u.includes('/summary'),
       );
       assert.deepEqual(
         forbiddenGuestCalls,
         [],
-        'Guests must trigger zero unauthenticated requests to precedent, pipeline, or grid capacity endpoints',
+        'Guests must trigger zero unauthenticated requests to protected precedent, pipeline, or grid capacity endpoints',
       );
     });
   });
@@ -383,11 +383,11 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
           false,
           'Guest 3D click must not fire unauthenticated massing request',
         );
-        const gate = container.querySelector('[data-testid="cad-dxf-export-unauthorized"]');
+        const gate = container.querySelector('[data-testid="cad-dxf-auth-gate"]');
         assert.ok(gate, 'Guest gate must render for 3D Massing DXF');
         const gateButtons = Array.from(gate.querySelectorAll('button')) as HTMLButtonElement[];
         const signInBtn = gateButtons.find((b) => /sign in/i.test(b.textContent || ''));
-        const signUpBtn = gateButtons.find((b) => /create account/i.test(b.textContent || ''));
+        const signUpBtn = gateButtons.find((b) => /create (free )?account/i.test(b.textContent || ''));
         assert.ok(signInBtn && signUpBtn);
         await act(async () => {
           signInBtn.click();
@@ -417,7 +417,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
           'HTTP 403 must render distinct forbidden notice',
         );
         assert.equal(
-          container.querySelector('[data-testid="cad-dxf-export-unauthorized"]'),
+          container.querySelector('[data-testid="cad-dxf-auth-gate"]'),
           null,
           'HTTP 403 must not render Sign in prompt',
         );
@@ -480,8 +480,8 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         ),
       );
 
-      const gate = container.querySelector('[data-testid="spectral-vegetation-unauthorized"]');
-      assert.ok(gate, 'SpectralVegetationSection must render DrawerGuestSignInGate on 401');
+      const gate = container.querySelector('[data-testid="spectral-vegetation-gate"]');
+      assert.ok(gate, 'SpectralVegetationSection must render ProgressiveAuthGateCard on 401');
       const signInBtn = Array.from(gate.querySelectorAll('button')).find((b) =>
         /sign in/i.test(b.textContent || ''),
       ) as HTMLButtonElement | undefined;
@@ -497,7 +497,6 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
       assert.equal(nav.pathname, '/sign-in');
       const params = new URLSearchParams(nav.search);
       assert.equal(params.get('returnTo'), '/app/map?erf=1029');
-      assert.equal(params.get('source'), 'spectral_vegetation');
     });
   });
 

@@ -71,6 +71,7 @@ export interface Planning3DMassingViewProps {
   onNavigateToDossier?: () => void;
   onSignIn?: () => void;
   onSignUp?: () => void;
+  onExportDossier?: () => void;
 }
 
 export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
@@ -81,6 +82,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   onNavigateToDossier,
   onSignIn,
   onSignUp,
+  onExportDossier,
 }) => {
   const inRouterContext = useInRouterContext();
   const parcelAreaM2 = useMemo(() => {
@@ -199,6 +201,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           proposedHeightM={proposedHeightM}
           onSignIn={onSignIn}
           onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
         />
       ) : (
         <CadDxfExportCard
@@ -206,6 +209,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           proposedHeightM={proposedHeightM}
           onSignIn={onSignIn}
           onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
         />
       )}
 

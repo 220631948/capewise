@@ -36,9 +36,16 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
-import type { GridCapacityResult } from '@/types/gridCapacity';
+import type {
+  GridCapacityBand,
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+} from '@/types/gridCapacity';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerGuestSignInGate } from '@/components/auth/DrawerGuestSignInGate';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { GridCapacityCard } from './GridCapacityCard';
 import {
@@ -50,6 +57,7 @@ import {
 type SectionState =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: GridCapacityResult }
+  | { kind: 'preview'; summary: GridCapacityTeaserSummary }
   | { kind: 'empty' }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -62,19 +70,62 @@ export interface GridCapacitySectionProps {
   feature: ErfRecord;
   onSignIn?: () => void;
   onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: GridCapacityClientDeps;
 }
 
+function formatCapacityBand(band: GridCapacityBand): string {
+  switch (band) {
+    case 'available':
+      return 'Spare headroom';
+    case 'constrained':
+      return 'Constrained';
+    case 'unmapped':
+      return 'Unmapped / Eskom';
+    default:
+      return 'Indicative';
+  }
+}
+
+function buildGridTeaserMetrics(
+  summary: GridCapacityTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const bandTone =
+    summary.capacityBand === 'available'
+      ? 'success'
+      : summary.capacityBand === 'constrained'
+        ? 'warning'
+        : 'neutral';
+
+  return [
+    {
+      label: 'Capacity tier',
+      value: formatCapacityBand(summary.capacityBand),
+      tone: bandTone,
+    },
+    {
+      label: 'Transmission',
+      value: summary.hasTransmissionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasTransmissionCoverage ? 'info' : 'neutral',
+    },
+    {
+      label: 'Distribution',
+      value: summary.hasDistributionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasDistributionCoverage ? 'info' : 'neutral',
+    },
+  ];
+}
 export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   feature,
   onSignIn,
   onSignUp,
+  onExportDossier,
   clientDeps,
 }) => {
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
   const authLoading = Boolean(authContext?.loading);
-
   const identity = useMemo(() => extractGridIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
@@ -97,7 +148,6 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       setState({ kind: 'loading', slow: false });
       return;
     }
-
     const requestIdentity = { sg26, center: [lng, lat] as [number, number] };
     const runId = ++runIdRef.current;
     const controller = new AbortController();
@@ -127,6 +177,9 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
           case 'unavailable':
             setState({ kind: 'ready', result: outcome.result });
             break;
+          case 'preview':
+            setState({ kind: 'preview', summary: outcome.summary });
+            break;
           case 'unauthorized':
             setState({ kind: 'unauthorized' });
             break;
@@ -151,10 +204,10 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [sg26, lng, lat, reloadTick, authContext, authUser, authLoading, clientDeps]);
+  }, [sg26, lng, lat, reloadTick, authContext, authUser, authUid, authLoading, clientDeps]);
 
- if (state.kind === 'ready') {
- return (
+  if (state.kind === 'ready') {
+    return (
       <div className="space-y-2">
         <GridCapacityCard result={state.result} />
         {state.result.evidenceTier === 'UPSTREAM_UNAVAILABLE' && (
@@ -166,20 +219,35 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
     );
   }
 
- if (state.kind === 'empty') {
- return (
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view switching-station details, installed and firm MVA headroom, spare breakers, and fault levels."
+        teaserMetrics={buildGridTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'empty') {
+    return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
         Grid capacity lookup is unavailable because valid coordinates are missing for this parcel.
       </div>
     );
   }
 
- if (state.kind === 'loading') {
- return (
+  if (state.kind === 'loading') {
+    return (
       <div
- className="rounded-xl border border-border-default bg-elevated p-4"
- aria-busy="true"
- aria-live="polite"
+        className="rounded-xl border border-border-default bg-elevated p-4"
+        aria-busy="true"
+        aria-live="polite"
       >
         <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
         <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
@@ -195,14 +263,13 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
 
   if (state.kind === 'unauthorized') {
     return (
-      <DrawerGuestSignInGate
-        heading="Electrical Grid Capacity"
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
         description="Sign in to view electrical grid capacity zones for this parcel."
-        signInLabel="Sign in to view grid capacity"
         onSignIn={onSignIn}
         onSignUp={onSignUp}
-        onRetry={retry}
-        testId="grid-capacity-unauthorized"
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
       />
     );
   }

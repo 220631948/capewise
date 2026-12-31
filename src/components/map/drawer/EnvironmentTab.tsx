@@ -73,18 +73,20 @@ import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfi
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
-const RouterBoundSpectralVegetationSection: React.FC<SpectralVegetationSectionProps> = (props) => {
+const RouterWiredSpectralSection: React.FC<
+  Omit<SpectralVegetationSectionProps, 'onSignIn' | 'onSignUp'>
+> = (props) => {
   const navigate = useNavigate();
   const location = useLocation();
 
   const handleSignIn = useCallback(() => {
-    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location, source: 'spectral_vegetation' }), {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
       state: { from: location },
     });
   }, [location, navigate]);
 
   const handleSignUp = useCallback(() => {
-    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location, source: 'spectral_vegetation' }), {
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
       state: { from: location },
     });
   }, [location, navigate]);
@@ -107,9 +109,10 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isAnalyzingBuffer,
   onSaveBufferToDrawings,
   isSavingBuffer,
+  onOpenCommercialCheckout,
   className,
 }) => {
-  const inRouterContext = useInRouterContext();
+  const inRouter = useInRouterContext();
   // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
   const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
     if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
@@ -252,8 +255,8 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      {inRouterContext ? (
-        <RouterBoundSpectralVegetationSection
+      {inRouter ? (
+        <RouterWiredSpectralSection
           feature={feature}
           isProvincialFarm={isProvincialFarm}
           fallbackSceneDate={latestNdviScene?.acquisitionDate ?? null}
@@ -270,6 +273,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           }
           onRetryMetadata={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
           isMetadataLoading={isNdviLoading}
+          onExportDossier={onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined}
         />
       ) : (
         <SpectralVegetationSection
@@ -289,6 +293,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           }
           onRetryMetadata={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
           isMetadataLoading={isNdviLoading}
+          onExportDossier={onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined}
         />
       )}
 

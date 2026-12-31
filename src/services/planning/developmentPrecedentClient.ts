@@ -38,7 +38,10 @@
  * ============================================================
  */
 import type { ErfRecord } from '@/types/spatial';
-import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import type {
+  DevelopmentPrecedentResult,
+  DevelopmentPrecedentTeaserSummary,
+} from '@/types/developmentPrecedent';
 
 export interface ParcelPrecedentIdentity {
   sg26: string | null;
@@ -48,6 +51,7 @@ export interface ParcelPrecedentIdentity {
 
 export type DevelopmentPrecedentFetchOutcome =
   | { kind: 'ok'; result: DevelopmentPrecedentResult }
+  | { kind: 'preview'; summary: DevelopmentPrecedentTeaserSummary }
   | { kind: 'unavailable'; result: DevelopmentPrecedentResult }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -95,6 +99,16 @@ export function buildDevelopmentPrecedentUrl(identity: ParcelPrecedentIdentity):
   return `/api/planning/parcels/${encodeURIComponent(sg)}/development-precedent?${params.toString()}`;
 }
 
+export function buildDevelopmentPrecedentSummaryUrl(identity: ParcelPrecedentIdentity): string | null {
+  if (!identity.erfNumber || !identity.suburb) return null;
+  const sg = identity.sg26 ?? 'unknown';
+  const params = new URLSearchParams({
+    erfNumber: identity.erfNumber,
+    suburb: identity.suburb,
+  });
+  return `/api/planning/parcels/${encodeURIComponent(sg)}/development-precedent/summary?${params.toString()}`;
+}
+
 async function defaultGetToken(): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
@@ -109,21 +123,43 @@ export async function fetchDevelopmentPrecedent(
   deps: DevelopmentPrecedentClientDeps = {},
 ): Promise<DevelopmentPrecedentFetchOutcome> {
   const url = buildDevelopmentPrecedentUrl(identity);
-  if (!url) {
+  const summaryUrl = buildDevelopmentPrecedentSummaryUrl(identity);
+  if (!url || !summaryUrl) {
     return { kind: 'error', status: null, message: 'Parcel identity incomplete: erf number and suburb are required.' };
-  }
-
-  const getToken = deps.getToken ?? defaultGetToken;
-  const token = await getToken();
-  if (!token || !token.trim()) {
-    return { kind: 'unauthorized' };
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const getToken = deps.getToken ?? defaultGetToken;
+  const token = await getToken();
+  const trimmedToken = token?.trim() ?? '';
+  const isGuest = !trimmedToken;
+
+  if (isGuest) {
+    try {
+      const response = await fetchImpl(summaryUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (response.status !== 200) {
+        return { kind: 'unauthorized' };
+      }
+      const body = (await response.json().catch(() => null)) as {
+        data?: DevelopmentPrecedentTeaserSummary;
+      } | null;
+      if (!body?.data || body.data.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+        return { kind: 'unauthorized' };
+      }
+      return { kind: 'preview', summary: body.data };
+    } catch {
+      return { kind: 'unauthorized' };
+    }
+  }
+
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    Authorization: `Bearer ${token.trim()}`,
+    Authorization: `Bearer ${trimmedToken}`,
   };
 
   let response: Response;
