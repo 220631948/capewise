@@ -19,9 +19,6 @@
  * HARNESS: jsdom + React 19 createRoot + act + mocked global Worker.
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Attached dom.window.MutationObserver and dom.window.DocumentFragment in
- *     withDom and deferred SymbologyPanel import until after JSDOM globals are attached for
- *     @radix-ui/utils and @radix-ui/react-select compatibility.
  *   - 2026-12-26: Created for Web Worker classification offload verification.
  * ============================================================
  */
@@ -77,8 +74,6 @@ function setNativeInputValue(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new input.ownerDocument.defaultView!.Event('change', { bubbles: true }));
 }
 
-let SymbologyPanel: typeof import('../SymbologyPanel').SymbologyPanel;
-
 async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promise<void>, unmount: () => Promise<void>) => Promise<void>) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost/app/map',
@@ -94,11 +89,11 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
     DocumentFragment: g.DocumentFragment,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
-    MutationObserver: g.MutationObserver,
     getComputedStyle: g.getComputedStyle,
     requestAnimationFrame: g.requestAnimationFrame,
     cancelAnimationFrame: g.cancelAnimationFrame,
     ResizeObserver: g.ResizeObserver,
+    MutationObserver: g.MutationObserver,
     Worker: g.Worker,
     actEnv: g.IS_REACT_ACT_ENVIRONMENT,
   };
@@ -112,7 +107,6 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
   g.DocumentFragment = dom.window.DocumentFragment;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
-  g.MutationObserver = dom.window.MutationObserver;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
   g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id);
@@ -121,15 +115,12 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
     unobserve() {}
     disconnect() {}
   };
+  g.MutationObserver = dom.window.MutationObserver;
   g.Worker = TrackingWorker;
   g.IS_REACT_ACT_ENVIRONMENT = true;
   TrackingWorker.instances = [];
 
-  const [{ createRoot }, symbologyMod] = await Promise.all([
-    import('react-dom/client'),
-    import('../SymbologyPanel'),
-  ]);
-  SymbologyPanel = symbologyMod.SymbologyPanel;
+  const { createRoot } = await import('react-dom/client');
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
@@ -157,11 +148,11 @@ async function withDom(fn: (dom: JSDOM, mount: (el: React.ReactElement) => Promi
     g.DocumentFragment = prev.DocumentFragment;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
-    g.MutationObserver = prev.MutationObserver;
     g.getComputedStyle = prev.getComputedStyle;
     g.requestAnimationFrame = prev.requestAnimationFrame;
     g.cancelAnimationFrame = prev.cancelAnimationFrame;
     g.ResizeObserver = prev.ResizeObserver;
+    g.MutationObserver = prev.MutationObserver;
     g.Worker = prev.Worker;
     g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
     dom.window.close();
@@ -192,6 +183,7 @@ describe('SymbologyPanel Web Worker integration', () => {
     const emittedConfigs: LayerSymbologyConfig[] = [];
 
     await withDom(async (dom, mount, unmount) => {
+      const { SymbologyPanel } = await import('../SymbologyPanel');
       await mount(
         React.createElement(SymbologyPanel, {
           layerId: 'erf_boundaries',
