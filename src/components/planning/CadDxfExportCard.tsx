@@ -44,6 +44,10 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from
 import { Link } from 'react-router';
 import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
@@ -104,6 +108,9 @@ interface PreviewPayload {
 export interface CadDxfExportCardProps {
   feature: ErfRecord;
   proposedHeightM?: number;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
   className?: string;
 }
 
@@ -186,13 +193,18 @@ const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: s
 export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   feature,
   proposedHeightM,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
   className,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [lo19AxisOrientation, setLo19AxisOrientation] =
     useState<Lo19AxisOrientation>('south_oriented');
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required' | 'upgrade_required'>('idle');
+  const [status, setStatus] = useState<
+    'idle' | 'loading' | 'error' | 'auth_required' | 'upgrade_required' | 'forbidden'
+  >('idle');
   const [gateState, setGateState] = useState<MassingGateState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -367,11 +379,11 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
         if (res.status === 403) {
           const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-          setStatus('error');
+          setStatus('forbidden');
           setErrorMsg(
             json.error ||
               json.message ||
-              'Access denied for this parcel. Verify your Site Pack token matches this erf.',
+              'Your account does not have permission to export the 3D Massing DXF.',
           );
           return;
         }
@@ -592,73 +604,108 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         </div>
       )}
 
-      {(status === 'auth_required' || status === 'upgrade_required') && gateState && (
-        <div
-          role="region"
-          aria-label="Unlock 3D Massing DXF"
-          data-testid="cad-dxf-gate-panel"
-          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 space-y-2.5 text-[11px]"
-        >
-          <div className="flex items-start gap-2 text-state-warning">
-            <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="leading-relaxed">{gateState.message}</p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {status === 'auth_required' ? (
+      {status === 'auth_required' && (onSignIn || onSignUp || onExportDossier) && (
+        <ProgressiveAuthGateCard
+          compact
+          title="3D Massing DXF Export"
+          description={
+            gateState?.message ??
+            'Sign in to download the full 4-layer 3D Massing DXF with parcel boundary, setbacks, and volumetric envelope.'
+          }
+          teaserMetrics={
+            [
+              { label: 'Layers', value: '4 CAD layers', tone: 'info' },
+              ...(resolvedZoningCode
+                ? [{ label: 'Zoning', value: resolvedZoningCode, tone: 'neutral' as const }]
+                : []),
+              ...(preview
+                ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
+                : []),
+            ] satisfies ProgressiveAuthGateMetric[]
+          }
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
+          testId="cad-dxf-auth-gate"
+        />
+      )}
+
+      {((status === 'auth_required' && !(onSignIn || onSignUp || onExportDossier)) ||
+        status === 'upgrade_required') &&
+        gateState && (
+          <div
+            role="region"
+            aria-label="Unlock 3D Massing DXF"
+            data-testid="cad-dxf-gate-panel"
+            className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 space-y-2.5 text-[11px]"
+          >
+            <div className="flex items-start gap-2 text-state-warning">
+              <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed">{gateState.message}</p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {status === 'auth_required' ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[36px] text-[11px] font-semibold"
+                >
+                  <Link to="/sign-in">
+                    <LogIn className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Sign In
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[36px] text-[11px] font-semibold"
+                >
+                  <Link to="/pricing">
+                    <Sparkles className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Upgrade to Pro / Team
+                  </Link>
+                </Button>
+              )}
               <Button
-                asChild
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={() => openSitePackCheckout('TIER_1_FACTUAL')}
+                className="min-h-[36px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
+              >
+                <ShoppingBag className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                Site Pack R{tier1Price}
+              </Button>
+              <Button
+                type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[36px] text-[11px] font-semibold"
+                onClick={() => openSitePackCheckout('TIER_2_FEASIBILITY')}
+                className="min-h-[36px] text-[11px] font-semibold cursor-pointer"
               >
-                <Link to="/sign-in">
-                  <LogIn className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                  Sign In
-                </Link>
+                Full Feasibility R{tier2Price}
               </Button>
-            ) : (
-              <Button
-                asChild
-                size="sm"
-                variant="outline"
-                className="min-h-[36px] text-[11px] font-semibold"
-              >
-                <Link to="/pricing">
-                  <Sparkles className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                  Upgrade to Pro / Team
-                </Link>
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="default"
-              onClick={() => openSitePackCheckout('TIER_1_FACTUAL')}
-              className="min-h-[36px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
-            >
-              <ShoppingBag className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-              Site Pack R{tier1Price}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => openSitePackCheckout('TIER_2_FEASIBILITY')}
-              className="min-h-[36px] text-[11px] font-semibold cursor-pointer"
-            >
-              Full Feasibility R{tier2Price}
-            </Button>
-            {status === 'auth_required' && (
-              <Button
-                asChild
-                size="sm"
-                variant="ghost"
-                className="min-h-[36px] text-[11px] font-semibold text-fg-primary"
-              >
-                <Link to="/pricing">View Pro &amp; Team Plans</Link>
-              </Button>
-            )}
+              {status === 'auth_required' && (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-[36px] text-[11px] font-semibold text-fg-primary"
+                >
+                  <Link to="/pricing">View Pro &amp; Team Plans</Link>
+                </Button>
+              )}
+            </div>
           </div>
+        )}
+
+      {status === 'forbidden' && (
+        <div className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2">
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{errorMsg ?? 'Your account does not have permission to export the 3D Massing DXF.'}</span>
         </div>
       )}
 
