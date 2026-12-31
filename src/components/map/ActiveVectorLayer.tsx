@@ -94,6 +94,10 @@ import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
+import {
+  getTileCapableLayerIds,
+  resolveVectorLayerOrImported,
+} from '@/registry/vectorLayerRegistry';
 import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
@@ -177,16 +181,7 @@ export function resolveCadastreTileStrategy(
   };
 }
 
-export const TILE_CAPABLE_LAYERS = new Set([
-  'erf_boundaries',
-  'cadastre',
-  'properties',
-  'wcg-provincial-cadastre',
-  'provincial_cadastre',
-  'wcg_cadastre',
-  'cct-udz-boundary',
-  'udz',
-]);
+export const TILE_CAPABLE_LAYERS = getTileCapableLayerIds();
 
 // ------------------------------------------------------------
 // Symbology expression builders (MapLibre Style Spec)
@@ -697,7 +692,7 @@ export const ActiveVectorLayer: React.FC<{
         {onRetry && (
           <button
             onClick={onRetry}
-            className="min-h-6 inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-default bg-elevated px-2 py-1 text-[11px] font-semibold text-fg-secondary hover:bg-muted"
+            className="min-h-6 inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-control bg-elevated px-2 py-1 text-[11px] font-semibold text-fg-secondary hover:bg-muted"
           >
             <RefreshCw className="h-3 w-3" /> Retry
           </button>
@@ -794,12 +789,13 @@ export const ActiveVectorLayer: React.FC<{
   }
 
   if (useLegacyTileSource) {
-    const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
+    const vectorLayer = resolveVectorLayerOrImported(layerId);
+    const sourceLayer = vectorLayer.sourceLayer;
     return (
       <Source
         id={`src-${layerId}`}
         type="vector"
-        tiles={[resolveApiUrl(`/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
+        tiles={[resolveApiUrl(vectorLayer.tileUrlTemplate)]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >
