@@ -626,7 +626,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           '  <div className="bg-overlay-scrim/85 text-overlay-fg">Photo HUD</div>',
           ');',
           'export const SemanticCardTitle = ({ active }: { active: boolean }) => (',
-          '  <div className={active ? "bg-primary-50" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
+          '  <div className={active ? "bg-primary-tint" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
           ');',
         ].join('\n')
       );
@@ -726,6 +726,376 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.notStrictEqual(adversarialFail.status, 0, 'Expected malformed adversarial var() box-shadow to fail');
       assert.match(adversarialFail.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
       assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
+    });
+  });
+
+  test('verifies semantic primary tint contrast across :root/.dark/.public-editorial and rejects un-dark-overridden bg-primary-50/100 in authenticated app files', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const compDir = path.join(srcDir, 'components', 'agent');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(compDir, { recursive: true });
+
+      // 1. Failing fixture: un-dark-overridden bg-primary-50/100 across JSX, modifiers, and non-JSX string maps
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryTintViolations.tsx'),
+        [
+          'const ROLE_BADGE = "bg-primary-100 text-primary-700 border-primary-200";',
+          'export const Violations = ({ active }: { active: boolean }) => (',
+          '  <div>',
+          '    <div className="bg-primary-50 text-surface-900">Card</div>',
+          '    <div className={active ? "bg-primary-50/70 border-primary-200" : "bg-elevated"}>Tab</div>',
+          '    <button type="button" className="bg-elevated hover:bg-primary-50 hover:text-primary-700">Action</button>',
+          '    <input type="file" aria-label="Upload" className="file:bg-primary-50 hover:file:bg-primary-100" />',
+          '    <span className={ROLE_BADGE}>Role</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for un-dark-overridden bg-primary-50/100 utilities');
+      assert.match(failRes.stdout, /PASS Light Mode Primary Tint: fg-primary-tint on bg-primary-tint/);
+      assert.match(failRes.stdout, /PASS Dark Mode Primary Tint: fg-primary on bg-primary-tint over bg-canvas/);
+      assert.match(failRes.stdout, /PASS Dark Mode Primary Tint: fg-primary-tint on bg-primary-tint-strong over bg-elevated/);
+      assert.match(failRes.stdout, /PASS Public Editorial Primary Tint: fg-primary-tint on bg-primary-tint over bg-elevated/);
+      assert.match(failRes.stdout, /✖ FAIL Un-dark-overridden bg-primary-50\/100 utility .*:\s*6/);
+
+      // 2. Passing fixture: semantic primary tint tokens + explicit dark:bg-* override
+      fs.writeFileSync(
+        path.join(appDir, 'PrimaryTintViolations.tsx'),
+        [
+          'const ROLE_BADGE = "bg-primary-tint-strong text-fg-primary-tint border-primary-tint";',
+          'export const SemanticTints = ({ active }: { active: boolean }) => (',
+          '  <div>',
+          '    <div className="bg-primary-tint border border-primary-tint text-fg-primary">Card</div>',
+          '    <div className={active ? "bg-primary-tint border-primary-tint" : "bg-elevated"}>Tab</div>',
+          '    <button type="button" className="bg-elevated text-fg-primary-tint border border-primary-tint hover:bg-primary-tint-strong">Action</button>',
+          '    <input type="file" aria-label="Upload" className="file:bg-primary-tint file:text-fg-primary-tint hover:file:bg-primary-tint-strong" />',
+          '    <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary">Explicit dark override</div>',
+          '    <span className={ROLE_BADGE}>Role</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic primary tint tokens and dark:bg-* override to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Un-dark-overridden bg-primary-50\/100 utility .*:\s*0/);
+
+      // 3. Regressing .dark --bg-primary-tint to un-adapted light #f0f7ff must fail WCAG contrast
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+      const regressedCssPath = path.join(tmpDir, 'regressed-primary-tint.css');
+      const regressedCss = realCss.replace(
+        '--bg-primary-tint: rgba(56, 189, 248, 0.12);',
+        '--bg-primary-tint: #f0f7ff;'
+      );
+      fs.writeFileSync(regressedCssPath, regressedCss);
+
+      const contrastFailRes = runGate(srcDir, ['--css-path', regressedCssPath]);
+      assert.notStrictEqual(contrastFailRes.status, 0, 'Expected regressed .dark --bg-primary-tint (#f0f7ff) to fail contrast gate');
+      assert.match(contrastFailRes.stdout, /✖ FAIL Dark Mode Primary Tint: fg-primary on bg-primary-tint/);
+    });
+  });
+
+  test('blocks dimmed semantic state text (text-state-*/* and opacity-{0..95} in state containers) while allowing disabled, decorative, hover-reveal, and non-state surfaces', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'DimmedStateText.tsx'),
+        [
+          'export const BadSlashAlpha = () => <p className="text-state-warning/90">Warning</p>;',
+          'export const BadDarkSlashAlpha = () => <p className="text-state-warning dark:text-state-warning/80">Warning</p>;',
+          'export const BadInheritedOpacity = () => (',
+          '  <div className="bg-state-warning-bg text-state-warning">',
+          '    <p className="opacity-90">Dimmed body copy</p>',
+          '  </div>',
+          ');',
+          'export const BadOwnOpacity = () => <span className="bg-state-error/10 text-state-error opacity-80">Error</span>;',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected dimmed semantic state text to fail');
+      assert.match(failRes.stdout, /Dimmed semantic state text .*:\s*4/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'DimmedStateText.tsx'),
+        [
+          'export const GoodFullOpacity = () => (',
+          '  <div className="bg-state-warning-bg border border-state-warning-border text-state-warning">',
+          '    <strong className="font-semibold">Title</strong>',
+          '    <p className="text-current">Body copy at 100% opacity</p>',
+          '    <span className="text-fg-secondary">Neutral secondary copy</span>',
+          '    <button type="button" className="disabled:opacity-50" disabled>Retry</button>',
+          '    <span className="opacity-60" aria-hidden="true">|</span>',
+          '    <span className="animate-ping bg-state-success opacity-75" />',
+          '    <button type="button" className="opacity-0 group-hover:opacity-100">Dismiss</button>',
+          '  </div>',
+          ');',
+          'export const GoodNonStateSurface = () => (',
+          '  <div className="bg-elevated text-fg-primary">',
+          '    <p className="text-sm opacity-90">Toast description on neutral surface</p>',
+          '  </div>',
+          ');',
+          'export const GoodDecorativeIcon = () => <span className="text-state-success/50" aria-hidden="true" />;',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected full-opacity state text and allowed exclusions to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dimmed semantic state text .*:\s*0/);
+    });
+  });
+
+  test('fails on text-surface-400 and dark:text-surface-400 in authenticated workspace text/controls while allowing .public-editorial and decorative icons', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const uiDir = path.join(srcDir, 'components', 'ui');
+      const landingDir = path.join(srcDir, 'components', 'landing');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(uiDir, { recursive: true });
+      fs.mkdirSync(landingDir, { recursive: true });
+
+      // Authenticated violations: direct text node, dark:text-surface-400, conditional class, IconButton, and non-JSX config map
+      fs.writeFileSync(
+        path.join(appDir, 'WorkspacePanel.tsx'),
+        [
+          'export const WorkspacePanel = ({ active }: { active: boolean }) => (',
+          '  <div className="bg-elevated border border-surface-400">',
+          '    <span className="text-xs text-surface-400">Disclaimer</span>',
+          '    <p className={active ? "text-fg-primary" : "text-surface-600 dark:text-surface-400"}>Status</p>',
+          '    <IconButton icon={Search} label="Search" className="text-surface-400" />',
+          '    <Search className="w-4 h-4 text-surface-400" />',
+          '    <span aria-hidden="true" className="text-surface-400"><Search className="w-4 h-4" /></span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(uiDir, 'StatusMap.tsx'),
+        `export const BADGE_STYLES = { UNAVAILABLE: 'bg-surface-500/15 text-surface-600 dark:text-surface-400' };\n`
+      );
+      // Public editorial routes must remain allowed
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'LandingPage.tsx'),
+        'export const LandingPage = () => <p className="text-surface-400">Editorial subtitle</p>;\n'
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'FooterNote.tsx'),
+        'export const FooterNote = () => <span className="text-surface-400 dark:text-surface-400">Footer note</span>;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for workspace text-surface-400 usages');
+      assert.match(failRes.stdout, /✖ FAIL Low-contrast text-surface-400 on authenticated workspace text or control .*:\s*4/);
+      assert.match(failRes.stdout, /WorkspacePanel\.tsx:3/);
+      assert.match(failRes.stdout, /WorkspacePanel\.tsx:4/);
+      assert.match(failRes.stdout, /WorkspacePanel\.tsx:5/);
+      assert.match(failRes.stdout, /StatusMap\.tsx:1/);
+      assert.doesNotMatch(failRes.stdout, /WorkspacePanel\.tsx:6/);
+      assert.doesNotMatch(failRes.stdout, /WorkspacePanel\.tsx:7/);
+      assert.doesNotMatch(failRes.stdout, /LandingPage\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /FooterNote\.tsx/);
+
+      // Migrate workspace violations to text-fg-secondary while keeping decorative icons, border-surface-400, and .public-editorial
+      fs.writeFileSync(
+        path.join(appDir, 'WorkspacePanel.tsx'),
+        [
+          'export const WorkspacePanel = ({ active }: { active: boolean }) => (',
+          '  <div className="bg-elevated border border-surface-400">',
+          '    <span className="text-xs text-fg-secondary">Disclaimer</span>',
+          '    <p className={active ? "text-fg-primary" : "text-fg-secondary"}>Status</p>',
+          '    <IconButton icon={Search} label="Search" className="text-fg-secondary" />',
+          '    <Search className="w-4 h-4 text-surface-400" />',
+          '    <span aria-hidden="true" className="text-surface-400"><Search className="w-4 h-4" /></span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(uiDir, 'StatusMap.tsx'),
+        `export const BADGE_STYLES = { UNAVAILABLE: 'bg-surface-500/15 text-fg-secondary' };\n`
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected migrated workspace + .public-editorial + decorative icons to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Low-contrast text-surface-400 on authenticated workspace text or control .*:\s*0/);
+    });
+  });
+
+  test('traverses JSX inside self-closing and opening element attributes while resetting inherited bg across detached render props', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'AttributeJsxRegressions.tsx'),
+        [
+          'export const TooltipAndSlotViolations = ({ Tooltip, Panel }: { Tooltip: any; Panel: any }) => (',
+          '  <div>',
+          '    <Tooltip',
+          '      content={({ active }: { active: boolean }) => active ? (',
+          '        <div className="bg-surface-900 text-white">',
+          '          <span className="text-primary-400">2026</span>',
+          '        </div>',
+          '      ) : null}',
+          '    />',
+          '    <Panel',
+          '      leadingSlot={',
+          '        <button type="button" aria-label="Drag" className="text-fg-secondary hover:bg-surface-800 hover:text-white">',
+          '          Drag',
+          '        </button>',
+          '      }',
+          '      headerSlot={<div className="bg-surface-50 text-surface-100">Header</div>}',
+          '    >',
+          '      <span>Body</span>',
+          '    </Panel>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected attribute-nested JSX violations to fail');
+      assert.match(failRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*3/);
+      assert.match(failRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*1/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'AttributeJsxRegressions.tsx'),
+        [
+          'export const TooltipAndSlotClean = ({ Tooltip, Panel }: { Tooltip: any; Panel: any }) => (',
+          '  <div className="bg-surface-900 text-surface-100">',
+          '    <Tooltip',
+          '      content={({ active }: { active: boolean }) => active ? (',
+          '        <div className="bg-elevated text-fg-primary border border-border-default">',
+          '          <span className="text-fg-secondary">2026</span>',
+          '        </div>',
+          '      ) : null}',
+          '    />',
+          '    <Tooltip',
+          '      content={() => <span className="text-fg-primary">Detached portal resets inherited bg</span>}',
+          '    />',
+          '    <Panel',
+          '      leadingSlot={',
+          '        <button type="button" aria-label="Drag" className="bg-muted text-fg-secondary hover:text-fg-primary hover:bg-canvas">',
+          '          Drag',
+          '        </button>',
+          '      }',
+          '      headerSlot={<div className="bg-elevated text-fg-primary">Header</div>}',
+          '    >',
+          '      <span>Body</span>',
+          '    </Panel>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic attribute JSX and detached render prop reset to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*0/);
+      assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
+
+  test('inspects custom *ClassName props for inverted dark surfaces and same-polarity surface pairings', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'CustomClassNameRegressions.tsx'),
+        [
+          'export const CustomClassNameViolations = ({ SortableTableHead, Widget }: { SortableTableHead: any; Widget: any }) => (',
+          '  <div>',
+          '    <SortableTableHead className="bg-surface-900" buttonClassName="gap-1 hover:text-white">Col</SortableTableHead>',
+          '    <Widget panelClassName="bg-surface-900 text-white" headerClassName="bg-surface-50 text-surface-100" />',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected custom *ClassName violations to fail');
+      assert.match(failRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*2/);
+      assert.match(failRes.stdout, /buttonClassName inherited bg-surface-900 \+ hover:text-white/);
+      assert.match(failRes.stdout, /panelClassName bg-surface-900 \+ text-white/);
+      assert.match(failRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*1/);
+      assert.match(failRes.stdout, /headerClassName bg-surface-50 \+ text-surface-100/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'CustomClassNameRegressions.tsx'),
+        [
+          'export const CustomClassNameClean = ({ SortableTableHead, Widget }: { SortableTableHead: any; Widget: any }) => (',
+          '  <div>',
+          '    <SortableTableHead className="bg-muted text-fg-secondary" buttonClassName="gap-1 hover:text-fg-primary">Col</SortableTableHead>',
+          '    <Widget panelClassName="bg-elevated text-fg-primary" headerClassName="bg-surface-50 hover:bg-primary-600 hover:text-white" />',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic *ClassName props to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*0/);
+      assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
+
+  test('detects inline style var(--color-surface-800/900) backgrounds paired with non-inverting or low-contrast foreground variables', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'InlineStyleRegressions.tsx'),
+        [
+          'export const InlineStyleViolations = ({ Tooltip }: { Tooltip: any }) => (',
+          '  <div>',
+          '    <Tooltip',
+          '      contentStyle={{ backgroundColor: "var(--color-surface-900)", color: "var(--color-fg-primary)" }}',
+          '      itemStyle={{ color: "var(--color-primary-500)" }}',
+          '      labelStyle={{ color: "var(--color-surface-500)" }}',
+          '    />',
+          '    <div style={{ background: "var(--color-surface-800)", color: "white" }}>Inverted</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected inverted inline style objects to fail');
+      assert.match(failRes.stdout, /Inline style var\(--color-surface-800\/900\) paired with non-inverting or low-contrast foreground .*:\s*2/);
+      assert.match(failRes.stdout, /contentStyle:var\(--color-surface-900\)/);
+      assert.match(failRes.stdout, /style:var\(--color-surface-800\)/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'InlineStyleRegressions.tsx'),
+        [
+          'export const InlineStyleClean = ({ Tooltip }: { Tooltip: any }) => (',
+          '  <div>',
+          '    <Tooltip',
+          '      contentStyle={{ backgroundColor: "var(--chart-tooltip-bg)", color: "var(--chart-tooltip-fg)" }}',
+          '      itemStyle={{ color: "var(--chart-tooltip-fg)" }}',
+          '      labelStyle={{ color: "var(--chart-tooltip-fg)" }}',
+          '    />',
+          '    <Tooltip contentStyle={{ background: "var(--surface-900)", color: "var(--surface-50)" }} />',
+          '    <div style={{ backgroundColor: "var(--bg-elevated)", color: "var(--fg-primary)" }}>Semantic</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic and opposite-polarity inline styles to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Inline style var\(--color-surface-800\/900\) paired with non-inverting or low-contrast foreground .*:\s*0/);
     });
   });
 });
