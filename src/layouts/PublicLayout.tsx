@@ -190,9 +190,9 @@ export const PublicLayout: React.FC = () => {
               <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden lg:flex items-center gap-1 xl:gap-3 text-[11px] xl:text-xs font-bold text-fg-primary uppercase tracking-wide font-mono min-w-0">
+          <nav aria-label="Primary" className="hidden lg:flex items-center gap-0.5 xl:gap-1 text-[11px] font-bold text-fg-primary uppercase tracking-wide font-mono min-w-0">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
-            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-1 xl:px-1.5 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <div ref={explorersMenuRef} className="relative">
               <button
                 ref={explorersTriggerRef}
@@ -201,7 +201,7 @@ export const PublicLayout: React.FC = () => {
                 aria-expanded={explorersMenuOpen}
                 aria-haspopup="true"
                 aria-controls="public-explorers-menu"
-                className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center gap-1 whitespace-nowrap rounded uppercase tracking-wider cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+                className="inline-flex min-h-[44px] py-1.5 px-1 xl:px-1.5 items-center gap-1 whitespace-nowrap rounded uppercase tracking-wide cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
               >
                 <span>Explorers</span>
                 <ChevronDown
@@ -242,13 +242,13 @@ export const PublicLayout: React.FC = () => {
               <Link
                 key={tool.fullPath}
                 to={tool.canonicalTarget}
-                className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+                className="inline-flex min-h-[44px] py-1.5 px-1 xl:px-1.5 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
               >
                 {tool.shortLabel}
               </Link>
             ))}
-            <Link to="/sell-ready" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Sell Ready</Link>
-            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/sell-ready" className="inline-flex min-h-[44px] py-1.5 px-1 xl:px-1.5 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Sell Ready</Link>
+            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-1 xl:px-1.5 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <MotionToggle surface="public" />
