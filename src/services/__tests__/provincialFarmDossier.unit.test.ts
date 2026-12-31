@@ -359,9 +359,23 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     const allUnsealedText = unsealedRecords.map((r) => r.text).join('\n');
     assert.ok(allUnsealedText.includes('UNSEALED DRAFT'), 'Expected UNSEALED DRAFT notice when seal is absent');
     assert.ok(!/CW-[A-F0-9]{8}/.test(allUnsealedText), 'Unsealed farm PDF must never print a CW- seal code');
-    assert.ok(
-      !allUnsealedText.includes('https://capewise.io/verify/'),
-      'Unsealed farm PDF must never print a verification URL'
+    const unsealedUrls = allUnsealedText.match(/https?:\/\/\S+/gi) ?? [];
+    const hasVerificationUrl = unsealedUrls.some((rawUrl) => {
+      try {
+        const parsed = new URL(rawUrl);
+        return (
+          parsed.protocol === 'https:' &&
+          parsed.hostname === 'capewise.io' &&
+          parsed.pathname.startsWith('/verify/')
+        );
+      } catch {
+        return false;
+      }
+    });
+    assert.equal(
+      hasVerificationUrl,
+      false,
+      'Unsealed farm PDF must never print a verification URL',
     );
   });
 
