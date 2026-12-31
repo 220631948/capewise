@@ -832,7 +832,7 @@ export function ServicesValuationsPage(): React.ReactElement {
             <div className="flex items-center gap-2">
               <button
  onClick={() => navigate('/app/map')}
- className="inline-flex items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
+ className="inline-flex items-center gap-2 rounded-lg border border-border-control bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
               >
                 <ChevronRight className="w-4 h-4 mr-1.5" aria-hidden="true" />
                 Open map workspace
