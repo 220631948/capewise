@@ -1425,7 +1425,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
                   >
                     <Navigation className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
-                    Workspace Pages ({matchingPages.length})
+                    Pages &amp; Public Tools ({matchingPages.length})
                   </span>
                   {matchingPages.map((page, idx) => {
                     const PageIcon = page.icon;
