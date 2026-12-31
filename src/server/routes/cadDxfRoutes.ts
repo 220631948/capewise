@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Remove SR1 zoning coercion, validate zoning via
+ *     resolveExactDmsZoningParams, and raise ring vertex limit to 5,000.
  * ============================================================
  */
 
@@ -41,21 +43,29 @@ import {
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
-import { findExactDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
-
-function resolveValidatedZoningCode(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const exact = findExactDmsZoningParams(trimmed);
-  return exact ? exact.code : null;
-}
+import { resolveExactDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
 
 const cadDxfRequestSchema = z.object({
   ring: z
     .array(z.tuple([z.number().finite(), z.number().finite()]))
     .min(3)
-    .max(500),
-  zoningCode: z.string().trim().min(1, 'zoningCode is required.').max(120),
+    .max(5000),
+  zoningCode: z
+    .string()
+    .trim()
+    .min(1, 'zoningCode is required.')
+    .max(120)
+    .transform((raw, ctx) => {
+      const resolved = resolveExactDmsZoningParams(raw);
+      if (!resolved) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Unrecognized DMS 2015 zoning code "${raw}".`,
+        });
+        return z.NEVER;
+      }
+      return resolved.code;
+    }),
   erfNumber: z.string().trim().max(64).nullable().optional(),
   sg26Code: z.string().trim().max(32).nullable().optional(),
   suburb: z.string().trim().max(80).nullable().optional(),
@@ -86,18 +96,8 @@ function parseAndValidateCadRequest(body: unknown):
       code: onlyZoningIssues ? 'INVALID_ZONING_CODE' : 'INVALID_CAD_REQUEST',
       message: onlyZoningIssues
         ? 'A recognized City of Cape Town DMS 2015 zoningCode is required.'
-        : 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and a recognized DMS 2015 zoningCode.',
+        : 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and codified DMS 2015 zoningCode.',
       issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
-    };
-  }
-
-  const resolvedCode = resolveValidatedZoningCode(parsed.data.zoningCode);
-  if (!resolvedCode) {
-    return {
-      ok: false,
-      code: 'INVALID_ZONING_CODE',
-      message: `Unrecognized DMS 2015 zoningCode "${parsed.data.zoningCode}". Provide a valid City of Cape Town DMS zoning code (e.g. SR1, GR2, GB1, MU1).`,
-      issues: [{ path: 'zoningCode', message: `Unrecognized DMS 2015 zoningCode "${parsed.data.zoningCode}".` }],
     };
   }
 
@@ -105,7 +105,7 @@ function parseAndValidateCadRequest(body: unknown):
     ok: true,
     data: {
       ...parsed.data,
-      zoningCode: resolvedCode,
+      zoningCode: String(parsed.data.zoningCode),
     },
   };
 }
