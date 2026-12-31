@@ -15,6 +15,7 @@
  *   - Support optional live parcel zoning lookup via GET /api/commercial/lookup/erf
  *     with 409 suburb disambiguation, 404, and 503 graceful handling
  *   - Sync shareable URL query params (val, rooms, resident, zone, erf, suburb)
+ *   - Export an indicative summary PDF lazily via proformaExportService without window.print()
  *   - Validate valuation on blur and offer checkValuationSanityZar() shorthand fixes
  *   - Lazy-load CommercialSnapshotCheckoutModal pre-selected to TIER_2_FEASIBILITY
  *
@@ -44,6 +45,7 @@
  *           Tier 2 dossier checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added lazy pdf-lib summary PDF export action beside Share Link.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
  * AI AGENT NOTES:
@@ -62,10 +64,12 @@ import {
   Calculator,
   CheckCircle2,
   FileCheck2,
+  FileText,
   Home,
   Info,
   Link2,
   Link as LinkIcon,
+  Loader2,
   MapPin,
   Minus,
   Plus,
@@ -147,6 +151,7 @@ export const StrScreenerPage: React.FC = () => {
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
   const lookupRequestIdRef = useRef<number>(0);
   const urlSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -388,6 +393,35 @@ export const StrScreenerPage: React.FC = () => {
     }
   };
 
+  const handleExportPdf = async () => {
+    if (!ratesShock || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const { exportStrScreenerPdf } = await import('@/services/proformaExportService');
+      const filename = await exportStrScreenerPdf({
+        compliance,
+        ratesShock,
+        erfNumber: activeErfNumber || null,
+        suburb: activeSuburb || null,
+        extentM2: resolvedParcel?.extentM2 ?? null,
+      });
+      toast({
+        title: 'Summary PDF Downloaded',
+        description: `Saved ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description:
+          err instanceof Error ? err.message : 'Unable to build the STR screener summary PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
 
   const pathwayBadgeClasses =
@@ -579,7 +613,7 @@ export const StrScreenerPage: React.FC = () => {
             aria-labelledby="str-inputs-heading"
             className="lg:col-span-5 rounded-2xl border border-surface-800 bg-surface-900 p-5 sm:p-6 space-y-6"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="str-inputs-heading"
                 className="text-base font-bold text-surface-50 flex items-center gap-2"
@@ -587,15 +621,30 @@ export const StrScreenerPage: React.FC = () => {
                 <Calculator className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
                 Property &amp; Letting Inputs
               </h2>
-              <button
-                type="button"
-                onClick={() => void handleCopyShareableLink()}
-                disabled={!ratesShock}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-700 bg-surface-950 px-3 py-2 text-xs font-semibold text-surface-200 hover:border-primary-500 hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                Share Link
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareableLink()}
+                  disabled={!ratesShock}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Share Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf()}
+                  disabled={!ratesShock || isExportingPdf}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-2 text-xs font-semibold text-primary-300 hover:bg-primary-500/25 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {isExportingPdf ? 'Building PDF...' : 'Export PDF'}
+                </button>
+              </div>
             </div>
 
             {/* Valuation Roll Input */}
