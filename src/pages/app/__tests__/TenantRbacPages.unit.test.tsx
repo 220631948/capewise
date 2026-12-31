@@ -558,3 +558,352 @@ describe('TenantPermissionsPage catalog and grant indicators', () => {
     }
   });
 });
+
+describe('Canonical and custom role merging & resilient error recovery', () => {
+  const customSurveyorRole: TenantRole = {
+    id: 'role-surveyor',
+    name: 'Field Surveyor',
+    description: 'Collects cadastral observations in the field',
+    permissions: ['read_map', 'create_annotations', 'read:parcels'],
+    color: 'bg-primary-tint-strong text-fg-primary-tint border-primary-tint',
+    isSystem: false,
+  };
+
+  it('mergeCanonicalAndCustomRoles returns canonical system roles merged with custom roles and excludes legacy fallbacks', async () => {
+    const { buildCanonicalSystemTenantRoles, mergeCanonicalAndCustomRoles } = await import('@/lib/tenancy');
+    const canonical = buildCanonicalSystemTenantRoles();
+    assert.deepEqual(
+      canonical.map((r) => r.id),
+      ['super_admin', 'tenant_admin', 'standard_user']
+    );
+
+    const merged = mergeCanonicalAndCustomRoles([
+      {
+        id: 'owner',
+        name: 'Owner',
+        description: 'Legacy system owner',
+        permissions: ['read_map'],
+        color: '',
+        isSystem: true,
+      },
+      customSurveyorRole,
+    ]);
+    assert.deepEqual(
+      merged.map((r) => r.id),
+      ['super_admin', 'tenant_admin', 'standard_user', 'role-surveyor']
+    );
+    assert.equal(merged.find((r) => r.id === 'role-surveyor')?.isSystem, false);
+  });
+
+  it('TenantRolesPage reports accurate member counts for canonical and custom roles and recovers via Retry on fetch failure', async () => {
+    const { TenantRolesPage } = await import('@/pages/app/TenantRolesPage');
+    const { mergeCanonicalAndCustomRoles } = await import('@/lib/tenancy');
+    let failFirst = true;
+
+    const rolesFixture = mergeCanonicalAndCustomRoles([customSurveyorRole]);
+    const usersFixture = [
+      { uid: 'u-1', fullName: 'Admin One', email: 'admin@org.test', role: 'tenant_admin' },
+      { uid: 'u-2', fullName: 'Analyst One', email: 'analyst@org.test', role: 'standard_user' },
+      { uid: 'u-3', fullName: 'Analyst Two', email: 'analyst2@org.test', role: 'standard_user' },
+      {
+        uid: 'u-4',
+        fullName: 'Surveyor One',
+        email: 'surveyor@org.test',
+        role: 'standard_user',
+        customRoleId: 'role-surveyor',
+        customRoleName: 'Field Surveyor',
+      },
+    ];
+
+    await withRbacDom(
+      {
+        role: 'tenant_admin',
+        initialEntry: '/app/roles',
+        routePath: '/app/roles',
+        element: React.createElement(TenantRolesPage, {
+          loadRoles: async () => {
+            if (failFirst) {
+              failFirst = false;
+              throw new Error('Firestore roles read failed');
+            }
+            return rolesFixture;
+          },
+          loadUsers: async () => usersFixture,
+        }),
+      },
+      async ({ container }) => {
+        // Spinner must clear and show inline error with Retry button
+        assert.equal(container.querySelector('#roles-loading'), null, 'Loading spinner must clear on error');
+        assert.match(container.textContent ?? '', /Firestore roles read failed/);
+
+        const retryBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Retry'
+        ) as HTMLButtonElement | undefined;
+        assert.ok(retryBtn, 'Expected Retry button on load failure');
+
+        await act(async () => {
+          retryBtn.click();
+        });
+        await flushMicrotasks();
+
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Firestore roles read failed/);
+        assert.match(text, /Tenant Admin\s*1 assigned/);
+        assert.match(text, /Standard User\s*2 assigned/);
+        assert.match(text, /Field Surveyor\s*1 assigned/);
+      }
+    );
+  });
+
+  it('TenantUsersPage clears loading spinner on fetch error and recovers via Retry', async () => {
+    const { TenantUsersPage } = await import('@/pages/app/TenantUsersPage');
+    let failFirst = true;
+
+    await withRbacDom(
+      {
+        role: 'tenant_admin',
+        initialEntry: '/app/team',
+        routePath: '/app/team',
+        element: React.createElement(TenantUsersPage, {
+          loadTenant: async () => ({
+            id: 'tenant-1',
+            name: 'Cape Town Org',
+            ownerId: 'actor-1',
+            createdAt: null,
+            maxUsers: 10,
+            currentUsers: 1,
+            status: 'active' as const,
+          }),
+          loadUsers: async () => {
+            if (failFirst) {
+              failFirst = false;
+              throw new Error('Network unreachable');
+            }
+            return [
+              {
+                uid: 'member-custom',
+                fullName: 'Field Rep',
+                email: 'field@org.test',
+                role: 'standard_user',
+                customRoleId: 'role-surveyor',
+                customRoleName: 'Field Surveyor',
+              },
+            ];
+          },
+        }),
+      },
+      async ({ container }) => {
+        assert.equal(container.querySelector('#tenant-users-loading'), null, 'Loading spinner must clear on error');
+        assert.match(container.textContent ?? '', /Network unreachable/);
+
+        const retryBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Retry'
+        ) as HTMLButtonElement | undefined;
+        assert.ok(retryBtn, 'Expected Retry button on TenantUsersPage error');
+
+        await act(async () => {
+          retryBtn.click();
+        });
+        await flushMicrotasks();
+
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Network unreachable/);
+        assert.match(text, /Field Rep/);
+        assert.match(text, /Field Surveyor/);
+      }
+    );
+  });
+
+  it('TenantAddUserPage preselects standard_user, hides super_admin for tenant_admin, supports custom roles, confirms server role name, and recovers from role load errors', async () => {
+    const { TenantAddUserPage } = await import('@/pages/app/TenantAddUserPage');
+    const { mergeCanonicalAndCustomRoles } = await import('@/lib/tenancy');
+    let failFirst = true;
+    const submitted: Array<{ tenantId: string; email: string; role: string }> = [];
+
+    await withRbacDom(
+      {
+        role: 'tenant_admin',
+        initialEntry: '/app/team/invite',
+        routePath: '/app/team/invite',
+        element: React.createElement(TenantAddUserPage, {
+          loadRoles: async () => {
+            if (failFirst) {
+              failFirst = false;
+              throw new Error('Roles subcollection offline');
+            }
+            return mergeCanonicalAndCustomRoles([customSurveyorRole]);
+          },
+          inviteMember: async (tenantId, email, role) => {
+            submitted.push({ tenantId, email, role });
+            return {
+              success: true,
+              inviteCode: 'INV-CUSTOM123456',
+              claimUrl: 'https://capewise.test/join?invite=INV-CUSTOM123456',
+              emailDispatched: true,
+              role: 'standard_user',
+              roleName: 'Field Surveyor',
+              customRoleId: 'role-surveyor',
+              customRoleName: 'Field Surveyor',
+            };
+          },
+        }),
+      },
+      async ({ container }) => {
+        // Error recovery via Retry
+        assert.match(container.textContent ?? '', /Roles subcollection offline/);
+        const retryBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Retry'
+        ) as HTMLButtonElement | undefined;
+        assert.ok(retryBtn, 'Expected Retry button on role fetch error');
+
+        await act(async () => {
+          retryBtn.click();
+        });
+        await flushMicrotasks();
+
+        const radios = Array.from(container.querySelectorAll('input[type="radio"][name="role"]')) as HTMLInputElement[];
+        const radioValues = radios.map((r) => r.value);
+        assert.equal(radioValues.includes('super_admin'), false, 'tenant_admin must not see super_admin option');
+        assert.equal(radioValues.includes('tenant_admin'), true);
+        assert.equal(radioValues.includes('standard_user'), true);
+        assert.equal(radioValues.includes('role-surveyor'), true);
+
+        const standardRadio = radios.find((r) => r.value === 'standard_user')!;
+        assert.equal(standardRadio.checked, true, 'Standard User must be preselected by default');
+
+        // Select custom role and submit invite
+        const surveyorRadio = radios.find((r) => r.value === 'role-surveyor')!;
+        const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+
+        await act(async () => {
+          surveyorRadio.click();
+          setNativeInputValue(emailInput, 'new.surveyor@org.test');
+        });
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await flushMicrotasks();
+
+        assert.equal(submitted.length, 1);
+        assert.equal(submitted[0].role, 'role-surveyor');
+        const banner = container.querySelector('[data-testid="invite-sent-banner"]');
+        assert.ok(banner, 'Expected invite success banner');
+        assert.match(banner.textContent ?? '', /as Field Surveyor/);
+        assert.match(banner.textContent ?? '', /INV-CUSTOM123456/);
+      }
+    );
+  });
+
+  it('TenantUserRolePage loads and assigns custom roles, warns on deleted custom roles, and recovers via Retry on load error', async () => {
+    const { TenantUserRolePage } = await import('@/pages/app/TenantUserRolePage');
+    const { mergeCanonicalAndCustomRoles } = await import('@/lib/tenancy');
+    let failFirst = true;
+    const savedCalls: Array<{ uid: string; role: string; crud?: string[]; customRole?: any }> = [];
+
+    await withRbacDom(
+      {
+        role: 'super_admin',
+        initialEntry: '/app/team/member-3/edit',
+        routePath: '/app/team/:uid/edit',
+        element: React.createElement(TenantUserRolePage, {
+          loadUsers: async () => {
+            if (failFirst) {
+              failFirst = false;
+              throw new Error('User directory temporarily unavailable');
+            }
+            return [
+              {
+                uid: 'member-3',
+                fullName: 'Deleted Custom Member',
+                email: 'member3@org.test',
+                role: 'standard_user',
+                tenantId: 'tenant-1',
+                customRoleId: 'role-deleted-old',
+                customRoleName: 'Old Surveyor',
+                crudPermissions: ['read:parcels'],
+              },
+            ];
+          },
+          loadRoles: async () => mergeCanonicalAndCustomRoles([customSurveyorRole]),
+          saveMemberRole: async (uid, role, crud, customRole) => {
+            savedCalls.push({ uid, role, crud, customRole });
+          },
+        }),
+      },
+      async ({ container }) => {
+        // Initial load error shows Retry button
+        assert.match(container.textContent ?? '', /User directory temporarily unavailable/);
+        const retryBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Retry'
+        ) as HTMLButtonElement | undefined;
+        assert.ok(retryBtn, 'Expected Retry button on TenantUserRolePage load error');
+
+        await act(async () => {
+          retryBtn.click();
+        });
+        await flushMicrotasks();
+
+        // Deleted custom role fallback notice should be visible
+        assert.match(container.textContent ?? '', /Custom Role No Longer Active/);
+        assert.match(container.textContent ?? '', /Old Surveyor/);
+
+        // Select active custom role Field Surveyor and verify effective permissions preview
+        const roleButtons = Array.from(container.querySelectorAll('button[aria-pressed]')) as HTMLButtonElement[];
+        const surveyorBtn = roleButtons.find((b) => b.textContent?.includes('Field Surveyor'));
+        assert.ok(surveyorBtn, 'Expected Field Surveyor custom role button');
+
+        await act(async () => {
+          surveyorBtn.click();
+        });
+        assert.equal(surveyorBtn.getAttribute('aria-pressed'), 'true');
+        assert.match(container.textContent ?? '', /Preview of access rights granted by the Field Surveyor role/);
+
+        const saveBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Save Assignments'
+        ) as HTMLButtonElement;
+        await act(async () => {
+          saveBtn.click();
+        });
+        await flushMicrotasks();
+
+        assert.equal(savedCalls.length, 1);
+        assert.equal(savedCalls[0].uid, 'member-3');
+        assert.equal(savedCalls[0].role, 'standard_user');
+        assert.deepEqual(savedCalls[0].customRole, {
+          customRoleId: 'role-surveyor',
+          customRoleName: 'Field Surveyor',
+        });
+        assert.ok(savedCalls[0].crud?.includes('read_map'));
+        assert.ok(savedCalls[0].crud?.includes('create_annotations'));
+        assert.ok(savedCalls[0].crud?.includes('read:parcels'));
+      }
+    );
+  });
+
+  it('TenantInviteManager lists canonical and custom roles and hides super_admin for tenant_admin', async () => {
+    const { TenantInviteManager } = await import('@/components/admin/TenantInviteManager');
+    const { mergeCanonicalAndCustomRoles } = await import('@/lib/tenancy');
+
+    await withRbacDom(
+      {
+        role: 'tenant_admin',
+        initialEntry: '/app/team',
+        routePath: '/app/team',
+        element: React.createElement(TenantInviteManager, {
+          loadRoles: async () => mergeCanonicalAndCustomRoles([customSurveyorRole]),
+        }),
+      },
+      async ({ container }) => {
+        const select = container.querySelector('#invite-role-select') as HTMLSelectElement | null;
+        assert.ok(select, 'Expected #invite-role-select');
+        const optionValues = Array.from(select.querySelectorAll('option')).map((o) => o.value);
+        assert.equal(optionValues.includes('super_admin'), false, 'tenant_admin must not see super_admin');
+        assert.equal(optionValues.includes('tenant_admin'), true);
+        assert.equal(optionValues.includes('standard_user'), true);
+        assert.equal(optionValues.includes('role-surveyor'), true);
+      }
+    );
+  });
+});
+
