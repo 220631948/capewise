@@ -36,8 +36,6 @@ import { JSDOM } from 'jsdom';
 import { CompareProvider, COMPARE_STORAGE_KEY } from '@/contexts/CompareContext';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { DEFAULT_SCROLL_PADDING_BUFFER_PX } from '@/hooks/useScrollPaddingOffset';
-import { CompareTray } from '@/components/compare/CompareTray';
-import { SuburbTable } from '@/components/suburb/SuburbTable';
 
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
@@ -89,6 +87,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     HTMLElement: g.HTMLElement,
     SVGElement: g.SVGElement,
     Element: g.Element,
+    DocumentFragment: g.DocumentFragment,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
     MutationObserver: g.MutationObserver,
@@ -124,6 +123,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.HTMLElement = dom.window.HTMLElement;
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
   g.MutationObserver = dom.window.MutationObserver;
@@ -168,6 +168,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.HTMLElement = prev.HTMLElement;
     g.SVGElement = prev.SVGElement;
     g.Element = prev.Element;
+    g.DocumentFragment = prev.DocumentFragment;
     g.Node = prev.Node;
     g.NodeFilter = prev.NodeFilter;
     g.MutationObserver = prev.MutationObserver;
@@ -188,6 +189,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 describe('scroll-padding adoption across overlays and panels (WCAG 2.2 SC 2.4.11)', () => {
   it('CompareTray sets data-fixed-bottom-bar="true" and dynamically syncs --scroll-padding-bottom on AppScrollContainerContext', async () => {
     await withDom(async ({ dom, container, mount }) => {
+      const { CompareTray } = await import('@/components/compare/CompareTray');
       dom.window.localStorage.setItem(
         COMPARE_STORAGE_KEY,
         JSON.stringify({
@@ -363,7 +365,8 @@ describe('scroll-padding adoption across overlays and panels (WCAG 2.2 SC 2.4.11
     });
   });
 
-  it('SuburbTable applies scroll-pad-frozen-cols on its Table scroll wrapper', () => {
+  it('SuburbTable applies scroll-pad-frozen-cols on its Table scroll wrapper', async () => {
+    const { SuburbTable } = await import('@/components/suburb/SuburbTable');
     const html = renderToStaticMarkup(
       <SuburbTable
         suburbs={[
