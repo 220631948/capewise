@@ -307,12 +307,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                     <strong>{lastUploadResult?.validFeatureCount ?? validationResults.valid}</strong> / {validationResults.total} features normalized to WGS84.
                   </p>
                   {lastUploadResult?.crs?.reprojected && (
-                    <p className="text-[11px] opacity-90">
+                    <p className="text-[11px]">
                       Reprojected from <strong>{lastUploadResult.crs.name}</strong> to EPSG:4326.
                     </p>
                   )}
                   {lastUploadResult?.jobId && (
-                    <p className="text-[11px] opacity-90">
+                    <p className="text-[11px]">
                       Background CoCT enrichment started (Job <code className="font-mono">{lastUploadResult.jobId}</code>).
                     </p>
                   )}
@@ -321,7 +321,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                       <p className="font-semibold text-state-success mb-1 flex items-center gap-1">
                         <AlertTriangle className="w-3 h-3 text-state-warning" aria-hidden="true" /> Missing Properties:
                       </p>
-                      <ul className="list-disc list-inside opacity-90 pl-1 space-y-0.5">
+                      <ul className="list-disc list-inside pl-1 space-y-0.5">
                         {validationResults.missingErfNumber > 0 && <li>{validationResults.missingErfNumber} missing 'erfNumber'</li>}
                         {validationResults.missingMunicipality > 0 && <li>{validationResults.missingMunicipality} missing 'municipality'</li>}
                         {validationResults.missingZoning > 0 && <li>{validationResults.missingZoning} missing 'zoning'</li>}
