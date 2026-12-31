@@ -60,6 +60,10 @@
  *
  * CHANGE NOTES:
  * - Initial creation: suburb-level valuation services page
+ * - 2026-12-30: Guard zero-approvals notice on available years and add Retry button for partial trend outages
+ * - 2026-12-30: Migrated charts to ThemedChartFrame and THEMED_TOOLTIP_PROPS,
+ *   replaced orphaned CardHeader elements with semantic section headers,
+ *   compacted non-interactive badges, and cleaned user-facing provenance copy.
  *
  * AI AGENT NOTES:
  * - Authenticated route: registered behind RequireAuth ('auth' guard)
@@ -82,6 +86,7 @@ import {
  type CctValuationSuburbRecord,
 } from '@/source_connectors/cctOpenDataClient';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
+import { downloadCsv } from '@/utils/csvExport';
 import {
   Badge,
   Button,
@@ -94,23 +99,41 @@ import {
   EmptyState,
   Separator,
   Skeleton,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@/components/ui';
-import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import {
-  CHART_TOOLTIP_CONTENT_STYLE,
-  CHART_TOOLTIP_ITEM_STYLE,
-  CHART_TOOLTIP_LABEL_STYLE,
+  THEMED_TOOLTIP_PROPS,
+  ThemedChartFrame,
+} from '@/components/charts/ThemedChartPrimitives';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
 } from '@/lib/chartTheme';
 import {
   BarChart,
   Bar,
   CartesianGrid,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, Building2, ChevronRight, Info, PiggyBank } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  ChevronRight,
+  Download,
+  Info,
+  PiggyBank,
+  Table as TableIcon,
+} from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const PAGE_TITLE = 'Valuation Services — CapeWise GIS';
@@ -192,18 +215,19 @@ interface BandRow {
 }
 
 function ValuationBandsPanel({
- records,
- error,
- isLoading,
- onRetry,
+  records,
+  error,
+  isLoading,
+  onRetry,
 }: {
- records: CctValuationSuburbRecord[] | null;
- error: string | null;
- isLoading: boolean;
- onRetry: () => void;
+  records: CctValuationSuburbRecord[] | null;
+  error: string | null;
+  isLoading: boolean;
+  onRetry: () => void;
 }): React.ReactElement {
- const rights = layerDataRights('valuations_suburbs');
- const memo = useMemo(() => {
+  const rights = layerDataRights('valuations_suburbs');
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const memo = useMemo(() => {
  const counts = new Map<string, number>();
  for (const band of VALUATION_BANDS) counts.set(band.label, 0);
  let notValued = 0;
@@ -249,7 +273,7 @@ function ValuationBandsPanel({
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
           <h3 className="text-sm font-medium text-state-error">Failed to load valuation-roll data</h3>
-          <p className="text-sm text-fg-secondary mt-1">{error}</p>
+          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">{error}</p>
           <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
             Retry
           </Button>
@@ -271,54 +295,132 @@ function ValuationBandsPanel({
     );
   }
 
- return (
+  const handleExportCsv = () => {
+    downloadCsv(
+      'capewise-gv2025-valuation-bands.csv',
+      ['Valuation band (ZAR)', 'Suburbs on roll'],
+      bandRows.map((row) => [row.label, row.count]),
+    );
+  };
+
+  return (
     <Card className="border border-border-default bg-canvas overflow-hidden">
-      <div className="overflow-x-auto">
-        <AccessibleChartContainer
- label="GV2025 valuation roll: number of Cape Town suburbs per median-valuation band"
- summary={
- total > 0
-              ? `${total} suburbs on the roll; median of suburb medians ${formatZar(memo.median)}; ${memo.notValued} suburb(s) not yet valued on the roll.`
- : 'No suburb valuation records on the roll.'
-          }
- tableData={{
- caption: 'Suburbs per GV2025 median-valuation band',
- headers: ['Valuation band (ZAR)', 'Suburbs on roll'],
- rows: bandRows.map((row) => [row.label, row.count]),
-          }}
- className={CHART_WRAPPER}
-        >
-          <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 440, height: 300 }}>
-            <BarChart data={bandRows} margin={{ top: 8, right: 22, left: 0, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(total)} suburbs across {VALUATION_BANDS.length} bands
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Valuation bands view mode"
+            className="inline-flex rounded-lg border border-border-default bg-canvas p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            onClick={handleExportCsv}
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
+      </div>
+      {viewMode === 'chart' ? (
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <ThemedChartFrame
+            label="GV2025 valuation roll: number of Cape Town suburbs per median-valuation band"
+            summary={
+              total > 0
+                ? `${total} suburbs on the roll; median of suburb medians ${formatZar(memo.median)}; ${memo.notValued} suburb(s) not yet valued on the roll.`
+                : 'No suburb valuation records on the roll.'
+            }
+            tableData={{
+              caption: 'Suburbs per GV2025 median-valuation band',
+              headers: ['Valuation band (ZAR)', 'Suburbs on roll'],
+              rows: bandRows.map((row) => [row.label, row.count]),
+            }}
+            className={CHART_WRAPPER}
+            initialDimension={{ width: 440, height: 300 }}
+          >
+            <BarChart data={bandRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
- dataKey="label"
- axisLine={false}
- tickLine={false}
- tick={{ fontSize: 11, fill: 'var(--color-surface-500)' }}
+                dataKey="label"
+                axisLine={false}
+                tickLine={false}
+                tick={CHART_AXIS_TICK}
               />
-              <YAxis domain={[0, 'dataMax']} hide tick={{ fill: 'var(--color-surface-500)' }} />
+              <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
               <Tooltip
+                {...THEMED_TOOLTIP_PROPS}
                 labelFormatter={(label: number | string) => String(label)}
                 formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
-                contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
-                itemStyle={CHART_TOOLTIP_ITEM_STYLE}
-                labelStyle={CHART_TOOLTIP_LABEL_STYLE}
               />
               <Bar
- dataKey="count"
- fill="var(--color-primary-500)"
- radius={[4, 4, 0, 0]}
- label={{
- position: 'top' as const,
- fill: 'var(--color-surface-500)',
- formatter: (value: number) => formatNumberZa(value),
+                dataKey="count"
+                fill={CHART_COLORS.series1}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+                label={{
+                  position: 'top' as const,
+                  fill: CHART_COLORS.axis,
+                  fontSize: 11,
+                  formatter: (value: number) => formatNumberZa(value),
                 }}
               />
             </BarChart>
-          </ResponsiveContainer>
-        </AccessibleChartContainer>
-      </div>
+          </ThemedChartFrame>
+        </div>
+      ) : (
+        <div className="p-4 overflow-x-auto">
+          <Table>
+            <TableCaption className="sr-only">
+              Suburbs per GV2025 median-valuation band
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Valuation band (ZAR)</TableHead>
+                <TableHead className="text-right">Suburbs on roll</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {bandRows.map((row) => (
+                <TableRow key={row.label}>
+                  <TableCell className="text-sm font-medium text-fg-primary">{row.label}</TableCell>
+                  <TableCell className="text-sm font-mono tabular-nums text-right">
+                    {formatNumberZa(row.count)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       <CardFooter className="border-t border-border-default bg-canvas p-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
@@ -358,22 +460,25 @@ interface TrendRow {
 }
 
 function BuildingPlanApprovalsTrendPanel({
- trend,
- error,
- isLoading,
- onRetry,
+  trend,
+  error,
+  isLoading,
+  onRetry,
 }: {
- trend: CctBuildingPlanYearCount[] | null;
- error: string | null;
- isLoading: boolean;
- onRetry: () => void;
+  trend: CctBuildingPlanYearCount[] | null;
+  error: string | null;
+  isLoading: boolean;
+  onRetry: () => void;
 }): React.ReactElement {
- const rights = layerDataRights('building_plan_approvals');
- const available = (trend ?? []).filter((t) => t.available);
+  const rights = layerDataRights('building_plan_approvals');
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const available = (trend ?? []).filter((t) => t.available);
  const unavailableYears = (trend ?? [])
     .filter((t) => !t.available)
     .map((t) => t.year);
+ const hasUnavailableYears = unavailableYears.length > 0;
  const total = available.reduce((sum, t) => sum + (t.approvalCount ?? 0), 0);
+ const hasZeroRecordedApprovals = available.length > 0 && total === 0 && !hasUnavailableYears;
  const peak = available.reduce(
     (best, t) => (t.approvalCount ?? 0) > (best?.approvalCount ?? -1) ? t : best,
  null as CctBuildingPlanYearCount | null,
@@ -410,7 +515,7 @@ function BuildingPlanApprovalsTrendPanel({
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
           <h3 className="text-sm font-medium text-state-error">Failed to load approvals trend</h3>
-          <p className="text-sm text-fg-secondary mt-1">{error}</p>
+          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">{error}</p>
           <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
             Retry
           </Button>
@@ -432,65 +537,166 @@ function BuildingPlanApprovalsTrendPanel({
     );
   }
 
- return (
+  const handleExportCsv = () => {
+    downloadCsv(
+      'capewise-building-plan-approvals.csv',
+      ['Year', 'Building-plan approvals', 'Status'],
+      rows.map((row) => [
+        row.year,
+        row.available ? row.count : null,
+        row.available ? 'Available' : 'Unavailable',
+      ]),
+    );
+  };
+
+  return (
     <Card className="border border-border-default bg-canvas overflow-hidden">
-      <div className="overflow-x-auto">
-        <AccessibleChartContainer
- label="Building-plan approvals per calendar year since 2014"
- summary={
- total > 0
-              ? `${total} building-plan approvals on record from ${firstYear} to ${lastYear}${
- peak ? `; peak year ${peak.year} (${formatNumberZa(peak.approvalCount)} approvals)` : ''
-                }.${unavailableYears.length > 0 ? ` Years unavailable: ${unavailableYears.join(', ')}.` : ''}`
- : 'No approvals on record.'
-          }
- tableData={{
- caption: 'Building-plan approvals per calendar year since 2014',
- headers: ['Year', 'Building-plan approvals'],
- rows: rows.map((row) => [row.year, row.available ? formatNumberZa(row.count) : '—']),
-          }}
- className={CHART_WRAPPER}
-        >
-          <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 440, height: 300 }}>
-            <BarChart data={barRows} margin={{ top: 8, right: 22, left: 0, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(total)} approvals recorded across {available.length} year(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Building-plan approvals view mode"
+            className="inline-flex rounded-lg border border-border-default bg-canvas p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            disabled={rows.length === 0}
+            onClick={handleExportCsv}
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
+      </div>
+      {viewMode === 'chart' ? (
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <ThemedChartFrame
+            label="Building-plan approvals per calendar year since 2014"
+            summary={
+              total > 0
+                ? `${total} building-plan approvals on record from ${firstYear} to ${lastYear}${
+                    peak ? `; peak year ${peak.year} (${formatNumberZa(peak.approvalCount)} approvals)` : ''
+                  }.${hasUnavailableYears ? ` Years unavailable: ${unavailableYears.join(', ')}.` : ''}`
+                : hasZeroRecordedApprovals
+                  ? 'No approvals on record.'
+                  : `Building-plan approvals unavailable for ${unavailableYears.length} year(s): ${unavailableYears.join(', ')}.`
+            }
+            tableData={{
+              caption: 'Building-plan approvals per calendar year since 2014',
+              headers: ['Year', 'Building-plan approvals'],
+              rows: rows.map((row) => [row.year, row.available ? formatNumberZa(row.count) : '—']),
+            }}
+            className={CHART_WRAPPER}
+            initialDimension={{ width: 440, height: 300 }}
+          >
+            <BarChart data={barRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
- dataKey="year"
- axisLine={false}
- tickLine={false}
- tick={{ fontSize: 11, fill: 'var(--color-surface-500)' }}
+                dataKey="year"
+                axisLine={false}
+                tickLine={false}
+                tick={CHART_AXIS_TICK}
               />
-              <YAxis domain={[0, 'dataMax']} hide tick={{ fill: 'var(--color-surface-500)' }} />
+              <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
               <Tooltip
+                {...THEMED_TOOLTIP_PROPS}
                 labelFormatter={(label: number | string) => String(label)}
                 formatter={(value: number) => `${formatNumberZa(value)} approvals`}
-                contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
-                itemStyle={CHART_TOOLTIP_ITEM_STYLE}
-                labelStyle={CHART_TOOLTIP_LABEL_STYLE}
               />
               <Bar
- dataKey="count"
- fill="var(--color-primary-500)"
- radius={[4, 4, 0, 0]}
- label={{
- position: 'top' as const,
- fill: 'var(--color-surface-500)',
- formatter: (value: number) => formatNumberZa(value),
+                dataKey="count"
+                fill={CHART_COLORS.series1}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+                label={{
+                  position: 'top' as const,
+                  fill: CHART_COLORS.axis,
+                  fontSize: 11,
+                  formatter: (value: number) => formatNumberZa(value),
                 }}
               />
             </BarChart>
-          </ResponsiveContainer>
-        </AccessibleChartContainer>
-      </div>
-      {(unavailableYears.length > 0 || total === 0) && (
+          </ThemedChartFrame>
+        </div>
+      ) : (
+        <div className="p-4 overflow-x-auto">
+          <Table>
+            <TableCaption className="sr-only">
+              Building-plan approvals per calendar year since 2014
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Year</TableHead>
+                <TableHead className="text-right">Building-plan approvals</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.year}>
+                  <TableCell className="text-sm font-mono text-fg-primary">{row.year}</TableCell>
+                  <TableCell className="text-sm font-mono tabular-nums text-right">
+                    {row.available ? formatNumberZa(row.count) : '—'}
+                  </TableCell>
+                  <TableCell className="text-sm text-fg-secondary">
+                    {row.available ? 'Published' : 'Unavailable'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {(hasUnavailableYears || hasZeroRecordedApprovals) && (
         <CardFooter className="border-t border-border-default bg-canvas p-4">
-          <div className="flex items-start gap-3 text-sm text-fg-secondary">
-            <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="leading-relaxed">
-              {total === 0
-                ? 'No building-plan approvals are recorded by the source since 2014.'
- : `Register unavailable for ${unavailableYears.length} year(s) since 2014 (${unavailableYears.join(', ')}). Unavailable years are excluded from the trend — no interpolation.`}
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full text-sm text-fg-secondary">
+            <div className="flex items-start gap-3">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed">
+                {hasUnavailableYears
+                  ? `Register unavailable for ${unavailableYears.length} year(s) since 2014 (${unavailableYears.join(', ')}). Unavailable years are excluded from the trend — no interpolation.`
+                  : 'No building-plan approvals are recorded by the source since 2014.'}
+              </p>
+            </div>
+            {hasUnavailableYears && (
+              <Button
+                variant="outline"
+                className="min-h-[44px] shrink-0 self-start sm:self-center"
+                onClick={onRetry}
+                disabled={isLoading}
+              >
+                Retry
+              </Button>
+            )}
           </div>
         </CardFooter>
       )}
@@ -510,50 +716,47 @@ function SourceStrip(): React.ReactElement {
       </CardHeader>
       <CardContent className="p-4 pt-2">
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
               <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium text-fg-primary text-sm">GV2025 valuation roll — suburb level</p>
                 <p className="text-xs text-fg-secondary">
-                  City of Cape Town Open Data Portal —{' '}
-                  <span className="font-mono">Valuations_Suburbs_for_2022_and_2025</span>{' '}
-                  (FeatureServer / 0), queried via cctOpenDataClient through GET /api/proxy.
-                  Layer rights: <strong>{rightsLabel(layerDataRights('valuations_suburbs'))}</strong>.
+                  City of Cape Town Open Data Portal — General Valuation 2022 and 2025 suburb-level
+                  roll. Data rights:{' '}
+                  <strong>{rightsLabel(layerDataRights('valuations_suburbs'))}</strong>.
                 </p>
               </div>
             </div>
             <Badge
- variant={layerDataRights('valuations_suburbs') === 'approved' ? 'default' : 'secondary'}
- className="text-[10px] uppercase tracking-tighter min-h-[44px] px-3"
+              variant={layerDataRights('valuations_suburbs') === 'approved' ? 'default' : 'secondary'}
+              className="text-[10px] uppercase tracking-tighter px-2.5 py-0.5 self-start shrink-0 whitespace-normal"
             >
               {rightsLabel(layerDataRights('valuations_suburbs'))}
             </Badge>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
               <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium text-fg-primary text-sm">Building-plan approvals register</p>
                 <p className="text-xs text-fg-secondary">
-                  City of Cape Town Open Data Portal —{' '}
-                  <span className="font-mono">Building_Plan_Approvals_2014_to_2025</span>{' '}
-                  (FeatureServer / 0), queried via cctOpenDataClient through GET /api/proxy. One
- count-only query per calendar year since 2014. Layer rights:{' '}
+                  City of Cape Town Open Data Portal — Building-Plan Approvals Register (annual
+                  totals since 2014). Data rights:{' '}
                   <strong>{rightsLabel(layerDataRights('building_plan_approvals'))}</strong>.
                 </p>
               </div>
             </div>
             <Badge
- variant={layerDataRights('building_plan_approvals') === 'approved' ? 'default' : 'secondary'}
- className="text-[10px] uppercase tracking-tighter min-h-[44px] px-3"
+              variant={layerDataRights('building_plan_approvals') === 'approved' ? 'default' : 'secondary'}
+              className="text-[10px] uppercase tracking-tighter px-2.5 py-0.5 self-start shrink-0 whitespace-normal"
             >
               {rightsLabel(layerDataRights('building_plan_approvals'))}
             </Badge>
           </div>
           <p className="text-xs text-fg-secondary">
-            Unavailable years or suburbs are excluded rather than estimated. Right-click nothing — all
- figures are also available in the sr-only table beside each chart.
+            Unavailable years or suburbs are excluded rather than estimated. Use the Chart and Table
+            controls or Export CSV on each panel to inspect or download the underlying figures.
           </p>
         </div>
       </CardContent>
@@ -642,48 +845,48 @@ export function ServicesValuationsPage(): React.ReactElement {
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
           <section aria-label="GV2025 valuation roll bands">
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <CardHeader className="p-0 m-0 border-none bg-transparent flex items-center gap-2">
-                <CardTitle className="text-sm font-medium text-fg-primary">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h2 className="text-sm font-semibold text-fg-primary">
                   Valuation roll bands — GV2025
-                </CardTitle>
-                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2">
+                </h2>
+                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2 py-0.5 whitespace-normal">
                   Suburb-level median distribution
                 </Badge>
-              </CardHeader>
-              <CardDescription className="text-xs text-fg-secondary">
+              </div>
+              <p className="text-xs text-fg-secondary">
                 Number of suburbs in each GV2025 median-valuation band, straight from the roll.
-              </CardDescription>
+              </p>
             </div>
             <ValuationBandsPanel
- records={valuationRecords}
- error={valuationError}
- isLoading={isLoadingValuations}
- onRetry={() => void fetchValuations()}
+              records={valuationRecords}
+              error={valuationError}
+              isLoading={isLoadingValuations}
+              onRetry={() => void fetchValuations()}
             />
           </section>
 
           <Separator className="my-6" />
 
           <section aria-label="Building-plan approvals trend">
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <CardHeader className="p-0 m-0 border-none bg-transparent flex items-center gap-2">
-                <CardTitle className="text-sm font-medium text-fg-primary">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h2 className="text-sm font-semibold text-fg-primary">
                   Building-plan approvals trend
-                </CardTitle>
-                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2">
+                </h2>
+                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2 py-0.5 whitespace-normal">
                   Since 2014
                 </Badge>
-              </CardHeader>
-              <CardDescription className="text-xs text-fg-secondary">
+              </div>
+              <p className="text-xs text-fg-secondary">
                 Approvals per calendar year from the CoCT building-plan register.
-              </CardDescription>
+              </p>
             </div>
             <BuildingPlanApprovalsTrendPanel
- trend={trend}
- error={trendError}
- isLoading={isLoadingTrend}
- onRetry={() => void fetchTrend()}
+              trend={trend}
+              error={trendError}
+              isLoading={isLoadingTrend}
+              onRetry={() => void fetchTrend()}
             />
           </section>
 
