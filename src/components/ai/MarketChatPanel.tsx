@@ -181,7 +181,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
                   'inline-flex items-center gap-1 align-baseline mx-0.5 px-2 py-0.5 min-h-[24px] rounded-full text-[11px] font-medium transition-colors cursor-pointer',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   isParcel
-                    ? 'bg-primary-100 text-primary-800 border border-primary-300 hover:bg-primary-200'
+                    ? 'bg-primary-tint-strong text-fg-primary-tint border border-primary-tint hover:bg-primary-tint'
                     : 'bg-surface-200 text-surface-900 border border-border-control hover:bg-surface-300'
                 )}
               >
@@ -314,17 +314,17 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
 
   return (
     <Card className="flex flex-col w-full h-full shadow-2xl border-surface-200 overflow-hidden bg-surface-50">
-      <CardHeader className="flex flex-row items-center justify-between p-3 border-b border-surface-200 bg-primary-50">
+      <CardHeader className="flex flex-row items-center justify-between p-3 border-b border-surface-200 bg-primary-tint">
         <div className="flex items-center gap-2">
-          <Bot className="h-5 w-5 text-primary-600" />
-          <CardTitle className="text-sm font-semibold text-primary-900">Market Analyst AI</CardTitle>
+          <Bot className="h-5 w-5 text-fg-primary-tint" />
+          <CardTitle className="text-sm font-semibold text-fg-primary-tint">Market Analyst AI</CardTitle>
         </div>
         <div className="flex items-center gap-1">
           <select 
             value={engine} 
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
             aria-label="Select AI engine"
-            className="text-[10px] bg-primary-100 border border-primary-200 text-primary-800 rounded px-1.5 py-0.5 outline-none focus:border-primary-400 font-medium mr-1"
+            className="text-[10px] bg-primary-tint-strong border border-primary-tint text-fg-primary-tint rounded px-1.5 py-0.5 outline-none focus:border-primary-400 font-medium mr-1"
           >
             <option value="gemini">Gemini API</option>
             <option value="local">Local Mode</option>
