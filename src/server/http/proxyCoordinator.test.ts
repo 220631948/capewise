@@ -679,4 +679,133 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('bypasses cache on HTTP 200 ArcGIS JSON error and recovers immediately once upstream heals', async () => {
+    let fetchCount = 0;
+    const errorPayload = JSON.stringify({
+      error: { code: 500, message: 'Service temporarily unavailable' },
+    });
+    const healthyPayload = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', id: 7, properties: { name: 'Recovered' } }],
+    });
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        fetchCount += 1;
+        if (fetchCount === 1) {
+          return makeMockResponse(errorPayload, {
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          });
+        }
+        return makeMockResponse(healthyPayload, {
+          headers: { 'content-type': 'application/geo+json' },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const target = 'https://services6.arcgis.com/transient-fault/query?f=geojson';
+
+        // Request 1: upstream returns HTTP 200 ArcGIS error -> BYPASS, cache remains empty.
+        const firstRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(firstRes.status, 200);
+        assert.equal(firstRes.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(await firstRes.text(), errorPayload);
+        assert.equal(handlers.cache.size, 0);
+        assert.equal(fetchCount, 1);
+
+        // Request 2: upstream recovered -> MISS, fresh GeoJSON returned and cached.
+        const secondRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(secondRes.status, 200);
+        assert.equal(secondRes.headers.get('x-capewise-cache'), 'MISS');
+        assert.equal(await secondRes.text(), healthyPayload);
+        assert.equal(handlers.cache.size, 1);
+        assert.equal(fetchCount, 2);
+
+        // Request 3: healthy response is now served from ProxyLruCache as HIT.
+        const thirdRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(thirdRes.status, 200);
+        assert.equal(thirdRes.headers.get('x-capewise-cache'), 'HIT');
+        assert.equal(await thirdRes.text(), healthyPayload);
+        assert.equal(fetchCount, 2);
+      }
+    );
+  });
+
+  test('bypasses cache on Cache-Control no-cache, no-store, private, max-age=0, Pragma no-cache, Expires -1, and fallback payloads', async () => {
+    const cases: Array<{ path: string; body: string; headers: Record<string, string> }> = [
+      {
+        path: '/no-cache',
+        body: '{"type":"FeatureCollection","features":[]}',
+        headers: { 'cache-control': 'no-cache' },
+      },
+      {
+        path: '/no-store',
+        body: '{"type":"FeatureCollection","features":[]}',
+        headers: { 'cache-control': 'no-store' },
+      },
+      {
+        path: '/private',
+        body: '{"type":"FeatureCollection","features":[]}',
+        headers: { 'cache-control': 'private, max-age=60' },
+      },
+      {
+        path: '/max-age-zero',
+        body: '{"type":"FeatureCollection","features":[]}',
+        headers: { 'cache-control': 'public, max-age=0' },
+      },
+      {
+        path: '/pragma-no-cache',
+        body: '{"type":"FeatureCollection","features":[]}',
+        headers: { pragma: 'no-cache' },
+      },
+      {
+        path: '/expires-neg-one',
+        body: '{"type":"FeatureCollection","features":[]}',
+        headers: { expires: '-1' },
+      },
+      {
+        path: '/fallback-envelope',
+        body: '{"features":[],"fallback":true}',
+        headers: {},
+      },
+    ];
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        const match = cases.find((c) => url.endsWith(c.path));
+        assert.ok(match, `Unexpected URL: ${url}`);
+        return makeMockResponse(match.body, { headers: match.headers });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const tc of cases) {
+          const target = `https://services6.arcgis.com${tc.path}`;
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+          assert.equal(res.status, 200, `expected 200 for ${tc.path}`);
+          assert.equal(
+            res.headers.get('x-capewise-cache'),
+            'BYPASS',
+            `expected BYPASS for ${tc.path}`
+          );
+          assert.equal(await res.text(), tc.body);
+        }
+        assert.equal(handlers.cache.size, 0);
+      }
+    );
+  });
 });

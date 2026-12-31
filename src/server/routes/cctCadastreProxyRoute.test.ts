@@ -493,4 +493,143 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.ok(!capturedUrls[0].includes('upstream='));
     });
   });
+
+  test('bypasses cache, reports arcgis_json_error telemetry, and recovers on retry after HTTP 200 ArcGIS error', async () => {
+    let fetchCalls = 0;
+    const capturedMessages: Array<{ message: string; context: unknown }> = [];
+    const errorPayload = {
+      error: { code: 500, message: 'Service temporarily unavailable' },
+    };
+    const healthyPayload = {
+      type: 'FeatureCollection',
+      features: [{ id: 101, properties: { ERF_NO: '2026' } }],
+    };
+
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        return new Response(JSON.stringify(errorPayload), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-cache',
+          },
+        });
+      }
+      return new Response(JSON.stringify(healthyPayload), {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
+    };
+
+    await withTestServer(
+      mockFetch,
+      async (baseUrl) => {
+        const queryPath = '/api/cct-cadastre/query?upstream=parcels&where=ERF_NO%3D2026&f=json';
+
+        // Request 1: HTTP 200 ArcGIS error -> BYPASS + telemetry warning, not cached.
+        const first = await fetch(`${baseUrl}${queryPath}`);
+        assert.equal(first.status, 200);
+        assert.equal(first.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.deepEqual(await first.json(), errorPayload);
+        assert.equal(fetchCalls, 1);
+        assert.equal(capturedMessages.length, 1);
+        assert.deepEqual(capturedMessages[0].context, {
+          level: 'warning',
+          tags: {
+            route: '/api/cct-cadastre',
+            upstream: 'parcels',
+            failureKind: 'arcgis_json_error',
+            errorCode: '500',
+          },
+        });
+
+        // Request 2: upstream recovered -> MISS, fresh GeoJSON returned and cached.
+        const second = await fetch(`${baseUrl}${queryPath}`);
+        assert.equal(second.status, 200);
+        assert.equal(second.headers.get('x-capewise-cache'), 'MISS');
+        assert.deepEqual(await second.json(), healthyPayload);
+        assert.equal(fetchCalls, 2);
+
+        // Request 3: healthy response served from cache as HIT.
+        const third = await fetch(`${baseUrl}${queryPath}`);
+        assert.equal(third.status, 200);
+        assert.equal(third.headers.get('x-capewise-cache'), 'HIT');
+        assert.deepEqual(await third.json(), healthyPayload);
+        assert.equal(fetchCalls, 2);
+      },
+      500,
+      {
+        captureMessage: ((message: string, context?: unknown) => {
+          capturedMessages.push({ message, context });
+          return 'msg-id';
+        }) as CctCadastreProxyDeps['captureMessage'],
+      }
+    );
+  });
+
+  test('bypasses cache on Cache-Control no-cache and no-store responses and survives telemetry exceptions', async () => {
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      fetchCalls += 1;
+      const url = String(input);
+      if (url.includes('no-store')) {
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'cache-control': 'no-store',
+          },
+        });
+      }
+      if (url.includes('telemetry-boom')) {
+        return new Response(JSON.stringify({ error: 'Temporary ArcGIS fault' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'cache-control': 'no-cache',
+        },
+      });
+    };
+
+    await withTestServer(
+      mockFetch,
+      async (baseUrl) => {
+        // Cache-Control: no-cache -> never cached (both calls hit upstream).
+        const r1 = await fetch(`${baseUrl}/api/cct-cadastre/query?where=no-cache&f=json`);
+        const r2 = await fetch(`${baseUrl}/api/cct-cadastre/query?where=no-cache&f=json`);
+        assert.equal(r1.status, 200);
+        assert.equal(r2.status, 200);
+        assert.equal(r1.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(r2.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(fetchCalls, 2);
+
+        // Cache-Control: no-store -> never cached (both calls hit upstream).
+        const s1 = await fetch(`${baseUrl}/api/cct-cadastre/query?where=no-store&f=json`);
+        const s2 = await fetch(`${baseUrl}/api/cct-cadastre/query?where=no-store&f=json`);
+        assert.equal(s1.status, 200);
+        assert.equal(s2.status, 200);
+        assert.equal(s1.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(s2.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(fetchCalls, 4);
+
+        // Telemetry throwing inside captureMessage must not break HTTP 200 response.
+        const t1 = await fetch(`${baseUrl}/api/cct-cadastre/query?where=telemetry-boom&f=json`);
+        assert.equal(t1.status, 200);
+        assert.equal(t1.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.deepEqual(await t1.json(), { error: 'Temporary ArcGIS fault' });
+      },
+      500,
+      {
+        captureMessage: (() => {
+          throw new Error('Simulated Sentry outage');
+        }) as CctCadastreProxyDeps['captureMessage'],
+      }
+    );
+  });
 });
