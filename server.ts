@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
+ *     GET /api/account/export and DELETE /api/account behind accountLimiter and
+ *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
+ *     privacyMode ('no_pi' | 'standard') on POST /api/commercial/checkout/snapshot.
  *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
  *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
  *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
@@ -386,7 +390,14 @@ import {
   getAdminApp,
   getAdminAuth,
   getAdminDb,
+  getAdminStorage,
 } from './src/server/firebaseAdmin.ts';
+import {
+  createAccountExportHandler,
+  createAccountDeleteHandler,
+  type AccountBlobItem,
+  type FirestoreDbLike,
+} from './src/server/routes/accountRoutes.ts';
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
   invalidateLayerTileCache,
@@ -5998,6 +6009,82 @@ async function startServer() {
     }
   });
 
+  // Self-serve POPIA data export & re-authenticated account deletion.
+  const accountLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+      success: false,
+      error: 'Too many account requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+  });
+
+  const accountRouteDeps = {
+    getDb: () => getDb() as unknown as FirestoreDbLike | null,
+    getAdminAuth,
+    listUserBlobs: async (uid: string): Promise<AccountBlobItem[]> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return [];
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return [];
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      const items: AccountBlobItem[] = [];
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        items.push({
+          name: blob.name,
+          sizeBytes: typeof blob.properties?.contentLength === 'number' ? blob.properties.contentLength : null,
+          contentType: blob.properties?.contentType ?? null,
+          lastModified: blob.properties?.lastModified ? blob.properties.lastModified.toISOString() : null,
+        });
+      }
+      return items;
+    },
+    purgeUserBlobs: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return { deletedCount: 0, configured: false };
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return { deletedCount: 0, configured: false };
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      let deletedCount = 0;
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        const result = await container.getBlockBlobClient(blob.name).deleteIfExists();
+        if (result.succeeded) deletedCount += 1;
+      }
+      return { deletedCount, configured: true };
+    },
+    purgeUserAvatars: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const adminStorage = getAdminStorage();
+      const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || '';
+      if (!adminStorage || !bucketName) {
+        return { deletedCount: 0, configured: false };
+      }
+      try {
+        const bucket = adminStorage.bucket(bucketName);
+        const [files] = await bucket.getFiles({ prefix: `avatars/${uid}/` });
+        let deletedCount = 0;
+        for (const file of files) {
+          await file.delete({ ignoreNotFound: true });
+          deletedCount += 1;
+        }
+        return { deletedCount, configured: true };
+      } catch (err: unknown) {
+        const code = typeof err === 'object' && err !== null && 'code' in err ? Number((err as { code?: unknown }).code) : 0;
+        if (code === 404 || /bucket.*does not exist|not found/i.test(String(err))) {
+          return { deletedCount: 0, configured: false };
+        }
+        throw err;
+      }
+    },
+  };
+
+  app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
+
   // ---------------------------------------------------------------------------
   // Unified Server-Side Planning Workspace API
   // ---------------------------------------------------------------------------
@@ -7631,13 +7718,15 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+      const normalizedPrivacyMode: 'no_pi' | 'standard' =
+        privacyMode === 'standard' ? 'standard' : 'no_pi';
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
@@ -7671,6 +7760,7 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        privacyMode: normalizedPrivacyMode,
       });
 
       res.json(session);

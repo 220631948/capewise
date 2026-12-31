@@ -41,6 +41,9 @@
  *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added AccountSecurityCard (password rotation & MFA), self-serve
+ *     POPIA Export My Data (GET /api/account/export), and re-authenticated
+ *     DELETE /api/account flow with fallback support ticket only on partial failure.
  *   - Avatar upload validated to image type and 2MB size
  *   - 2026-09-07: Upgraded appearance theme switcher cards with surface-* tokens,
  *     accessible aria-pressed attributes, and high contrast active/hover states.
@@ -59,7 +62,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/Dialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
@@ -68,7 +71,9 @@ import { useProfile } from '@/contexts/useProfile';
 import { useLayerPreferences, type LayerPreferences } from '@/contexts/useLayerPreferences';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
-import { storage, db } from '@/lib/firebase';
+import { storage, db, isPasswordAuthUser, reauthenticateCurrentUser } from '@/lib/firebase';
+import { AccountSecurityCard, type AccountSecurityActions } from '@/components/profile/AccountSecurityCard';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   Edit2,
   Map,
@@ -83,6 +88,7 @@ import {
   Trash2,
   CheckCircle2,
   AlertTriangle,
+  Download,
 } from 'lucide-react';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import {
@@ -103,9 +109,15 @@ export interface ProfilePageProps {
     preferences: LayerPreferences | null;
     updatePreferences: (updates: Partial<LayerPreferences>) => Promise<void>;
   };
+  securityActionsOverride?: AccountSecurityActions;
+  downloadBlobOverride?: (blob: Blob, filename: string) => void;
 }
 
-export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {}) => {
+export const ProfilePage = ({
+  layerPreferencesOverride,
+  securityActionsOverride,
+  downloadBlobOverride,
+}: ProfilePageProps = {}) => {
   useRouteMeta({ title: 'Profile & Settings — CapeWise GIS' });
   const { user, logout } = useAuth();
   const { profile, updateProfile: updateFirestoreProfile } = useProfile();
@@ -137,62 +149,165 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const [isExportingData, setIsExportingData] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [exportSuccess, setExportSuccess] = useState('');
+
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [deleteReauthPassword, setDeleteReauthPassword] = useState('');
+  const [deleteDialogError, setDeleteDialogError] = useState('');
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
   const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
   const [deletionError, setDeletionError] = useState('');
 
-  const handleConfirmAccountDeletion = async () => {
+  const hasPasswordProvider = isPasswordAuthUser(user);
+  const reauthFn = securityActionsOverride?.reauthenticate ?? reauthenticateCurrentUser;
+  const triggerBlobDownload = downloadBlobOverride ?? downloadBlob;
+
+  const handleExportMyData = async () => {
+    if (!user) return;
+    setIsExportingData(true);
+    setExportError('');
+    setExportSuccess('');
+
+    try {
+      const token = typeof user.getIdToken === 'function' ? await user.getIdToken() : '';
+      if (!token) {
+        throw new Error('Could not verify your sign-in session. Please sign in again.');
+      }
+
+      const response = await fetch('/api/account/export', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload?.error || 'Could not export your account data.');
+      }
+
+      const jsonText = await response.text();
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const dateSlug = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `capewise-data-export-${dateSlug}.json`);
+      setExportSuccess('Your personal data archive has been downloaded.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      setExportError(
+        msg === 'Failed to fetch'
+          ? 'Could not reach the server. Check your connection and try again.'
+          : msg || 'Could not export your account data.',
+      );
+    } finally {
+      setIsExportingData(false);
+    }
+  };
+
+  const logFallbackDeletionTicket = async (token: string, failedSteps?: string[]): Promise<string | null> => {
     const accountEmail = user?.email?.trim();
-    if (!accountEmail) {
-      setDeletionError('Your account does not have an email address on file. Use the support page instead.');
-      setIsDeleteDialogOpen(false);
+    if (!accountEmail) return null;
+    try {
+      const response = await fetch('/api/support/tickets', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          email: accountEmail,
+          category: 'account_deletion',
+          message: failedSteps && failedSteps.length > 0
+            ? `Automated self-serve account deletion partially failed (${failedSteps.join(', ')}). Please complete remaining cleanup.`
+            : 'Automated self-serve account deletion partially failed. Please complete remaining cleanup.',
+          source: 'profile_settings_fallback',
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok) {
+        return String(payload.referenceId || payload.id || '') || null;
+      }
+    } catch {
+      // Best-effort fallback ticket only.
+    }
+    return null;
+  };
+
+  const handleConfirmAccountDeletion = async (e: React.SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!user) return;
+
+    if (hasPasswordProvider && !deleteReauthPassword) {
+      setDeleteDialogError('Enter your current password to confirm account deletion.');
       return;
     }
 
     setIsSubmittingDeletion(true);
+    setDeleteDialogError('');
     setDeletionError('');
 
+    let freshToken = '';
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (user && typeof user.getIdToken === 'function') {
-        try {
-          const token = await user.getIdToken();
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        } catch {
-          // Continue with email-identified ticket if token refresh fails.
-        }
-      }
+      freshToken = await reauthFn(
+        user,
+        hasPasswordProvider ? { currentPassword: deleteReauthPassword } : {},
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not verify your identity.';
+      setDeleteDialogError(msg);
+      setIsSubmittingDeletion(false);
+      return;
+    }
 
-      const response = await fetch('/api/support/tickets', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          email: accountEmail,
-          category: 'account_deletion',
-          message: 'Account deletion request submitted from profile settings.',
-          source: 'profile_settings',
-        }),
+    try {
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${freshToken}`,
+        },
       });
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload?.error || 'Could not submit account deletion request.');
+        if (response.status === 403 && payload?.code === 'REAUTH_REQUIRED') {
+          setDeleteDialogError(payload?.error || 'Recent sign-in required. Please re-authenticate and try again.');
+          setIsSubmittingDeletion(false);
+          return;
+        }
+
+        if (payload?.code === 'PARTIAL_CLEANUP_FAILURE' || response.status >= 500) {
+          const fallbackRef = await logFallbackDeletionTicket(
+            freshToken,
+            Array.isArray(payload?.failedSteps) ? payload.failedSteps : undefined,
+          );
+          if (fallbackRef) {
+            setDeletionTicketId(fallbackRef);
+          }
+          setDeletionError(
+            payload?.error ||
+              'Automated deletion encountered a partial cleanup error. A support ticket has been logged to finish cleanup.',
+          );
+          setDeleteReauthPassword('');
+          setIsDeleteDialogOpen(false);
+          return;
+        }
+
+        throw new Error(payload?.error || 'Could not delete your account.');
       }
 
-      setDeletionTicketId(String(payload.referenceId || payload.id || ''));
+      setDeleteReauthPassword('');
       setIsDeleteDialogOpen(false);
+      await logout();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
       setDeletionError(
         msg === 'Failed to fetch'
           ? 'Could not reach the server. Check your connection and try again.'
-          : msg || 'Could not submit account deletion request.',
+          : msg || 'Could not delete your account.',
       );
+      setDeleteReauthPassword('');
       setIsDeleteDialogOpen(false);
     } finally {
       setIsSubmittingDeletion(false);
@@ -475,6 +590,8 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
           </div>
         </CardContent>
       </Card>
+
+      <AccountSecurityCard user={user} actionsOverride={securityActionsOverride} />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
@@ -776,15 +893,15 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-surface-900">
             <HelpCircle className="h-5 w-5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-            Support &amp; Data Requests
+            Data Privacy, Export &amp; Support
           </CardTitle>
           <CardDescription className="text-surface-600">
-            Contact CapeWise support, report parcel data issues, or submit a POPIA, PAIA, or account deletion request.
+            Download a portable copy of your personal data under POPIA, contact support, or permanently delete your account.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-surface-700 leading-relaxed">
-            Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
+            Account deletion immediately removes your sign-in account, profile, stored map preferences, saved projects, bookmarks, watchlists, and uploaded datasets. See{' '}
             <Link
               to="/privacy"
               className="text-primary-600 dark:text-primary-400 hover:underline underline-offset-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs"
@@ -794,14 +911,25 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
             for full details.
           </p>
 
+          {exportSuccess && (
+            <InlineAlert variant="success" className="text-sm rounded-md">
+              {exportSuccess}
+            </InlineAlert>
+          )}
+          {exportError && (
+            <InlineAlert variant="error" className="text-sm rounded-md">
+              {exportError}
+            </InlineAlert>
+          )}
+
           {deletionTicketId && (
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
+              className="flex items-start gap-2.5 rounded-lg border border-state-warning/50 bg-surface-100 p-4 text-sm text-surface-900"
             >
-              <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
+              <CheckCircle2 className="h-5 w-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <p className="font-semibold">Account deletion request recorded</p>
+                <p className="font-semibold">Fallback cleanup ticket logged</p>
                 <p className="text-surface-700">
                   Reference ID:{' '}
                   <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
@@ -823,6 +951,17 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
           )}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleExportMyData()}
+              disabled={isExportingData}
+              className="min-h-[44px] flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              {isExportingData ? 'Preparing Data Export…' : 'Export My Data'}
+            </Button>
+
             <Link
               to="/support"
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-300 bg-surface-100 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -834,28 +973,91 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
             <Button
               type="button"
               variant="outline"
-              onClick={() => setIsDeleteDialogOpen(true)}
+              onClick={() => {
+                setDeleteDialogError('');
+                setDeleteReauthPassword('');
+                setIsDeleteDialogOpen(true);
+              }}
               disabled={isSubmittingDeletion}
               className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error/10 cursor-pointer"
             >
               <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Request Account Deletion
+              Delete Account
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      <ConfirmDialog
+      <Dialog
         open={isDeleteDialogOpen}
-        onOpenChange={setIsDeleteDialogOpen}
-        title="Request account deletion?"
-        description="This submits an account deletion request for your signed-in email address to remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets."
-        confirmText="Submit deletion request"
-        cancelText="Cancel"
-        variant="destructive"
-        isLoading={isSubmittingDeletion}
-        onConfirm={handleConfirmAccountDeletion}
-      />
+        onOpenChange={(open) => {
+          if (!open && isSubmittingDeletion) return;
+          setIsDeleteDialogOpen(open);
+          if (!open) {
+            setDeleteReauthPassword('');
+            setDeleteDialogError('');
+          }
+        }}
+      >
+        <DialogContent className="bg-elevated border-border-default text-fg-primary">
+          <form onSubmit={handleConfirmAccountDeletion} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle className="text-surface-900">Delete account permanently?</DialogTitle>
+              <DialogDescription className="text-surface-600">
+                This permanently removes your sign-in credentials, profile, map preferences, saved projects, bookmarks, watchlists, and uploaded files. This action cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+
+            {deleteDialogError && (
+              <InlineAlert variant="error" className="text-xs rounded-md">
+                {deleteDialogError}
+              </InlineAlert>
+            )}
+
+            {hasPasswordProvider ? (
+              <div className="space-y-1.5">
+                <label htmlFor="delete-account-password" className="text-xs font-medium text-surface-700">
+                  Confirm your current password to continue
+                </label>
+                <Input
+                  id="delete-account-password"
+                  name="deleteAccountPassword"
+                  type="password"
+                  autoComplete="current-password"
+                  value={deleteReauthPassword}
+                  onChange={(e) => setDeleteReauthPassword(e.target.value)}
+                  disabled={isSubmittingDeletion}
+                  required
+                />
+              </div>
+            ) : (
+              <p className="text-xs text-surface-600 rounded-lg bg-surface-50 border border-surface-200 p-3">
+                You will be asked to verify your sign-in with Google before your account is permanently deleted.
+              </p>
+            )}
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmittingDeletion}
+                onClick={() => setIsDeleteDialogOpen(false)}
+                className="min-h-[44px]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={isSubmittingDeletion}
+                className="min-h-[44px]"
+              >
+                {isSubmittingDeletion ? 'Deleting Account…' : 'Delete Account Permanently'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <div className="flex justify-end pt-4 pb-12">
          <Button variant="destructive" onClick={logout} className="min-h-[44px] flex items-center gap-2">

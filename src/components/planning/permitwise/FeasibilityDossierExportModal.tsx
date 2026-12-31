@@ -76,7 +76,11 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { cn } from '@/lib/utils';
 import {
   DOSSIER_TIERS,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
+  DossierPrivacyModeSelector,
+  getPopiaWarrantyNotice,
   SAMPLE_SEA_POINT_PDF_HREF,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import {
   X,
@@ -121,6 +125,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   initialProfile = 'TIER_2_FEASIBILITY',
 }) => {
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(DEFAULT_DOSSIER_PRIVACY_MODE);
   const [includeStrAppendix, setIncludeStrAppendix] = useState<boolean>(false);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
@@ -949,6 +954,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-caption text-surface-400 font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
+                <div className="pt-2 border-t border-border-default space-y-2">
+                  <DossierPrivacyModeSelector
+                    value={privacyMode}
+                    onChange={setPrivacyMode}
+                  />
+                  <p className="text-[11px] leading-relaxed text-fg-secondary">
+                    {getPopiaWarrantyNotice()}
+                  </p>
+                </div>
+
                 <div className="pt-2 border-t border-border-default text-caption text-surface-400 leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
@@ -1065,6 +1080,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
             suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
             initialProfile={selectedProfile}
+            initialPrivacyMode={privacyMode}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);
               setGuestEntitledToken(result.entitlementToken);
