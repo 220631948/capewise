@@ -14,11 +14,16 @@
  *   - Verify median ZAR/m² and municipal roll variance math
  *   - Verify CoCT FeatureServer neighbor parsing never fabricates addresses or prices
  *   - Verify map:center-on-feature CustomEvent payload
+ *   - Verify queryFeatureServer AbortSignal propagation and fallback without AbortSignal.any
+ *   - Verify fetchCoctSpatialNeighbors sends esriGeometryEnvelope and forwards AbortSignal
+ *   - Verify useCadastreComparables stabilizes clamped radiusKm, aborts superseded parcel
+ *     requests without stale IndexedDB hydration, and runs Phase 1 searches concurrently
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import {
   isValidCapeTownCoord,
@@ -26,9 +31,26 @@ import {
   scoreAndFilterComparables,
   fetchCoctSpatialNeighbors,
   dispatchCenterOnComparable,
+  useCadastreComparables,
+  resetSpatialNeighborCoordinator,
+  REMOTE_FALLBACK_DEBOUNCE_MS,
   type ComparableCandidateInput,
   type SubjectParcelInput,
 } from '../useCadastreComparables';
+import {
+  COCT_FEATURE_ENDPOINTS,
+  queryFeatureServer,
+} from '@/agent-core/tools/arcGisQuery';
+import { createSpatialNeighborCoordinator } from '@/services/spatialNeighborCoordinator';
+import {
+  clearOfflineCadastre,
+  forceInMemoryFallback,
+  getOfflineCadastreStats,
+  getOfflineRecordById,
+  OfflineCadastreRecordProvenance,
+  resetOfflineCachePolicy,
+  type OfflineParcelMetadata,
+} from '@/services/offlineCadastreService';
 import { DataConfidenceTier } from '@/types/confidence';
 
 const GREEN_POINT_SUBJECT: SubjectParcelInput = {
@@ -282,7 +304,25 @@ describe('useCadastreComparables pure engine', () => {
 
     const neighbors = await fetchCoctSpatialNeighbors([18.411, -33.908], 2000, mockFetcher);
     assert.ok(requestedUrl.includes('outSR=4326'), 'FeatureServer query must request EPSG:4326');
-    const outFields = new URL(requestedUrl, 'http://localhost').searchParams.get('outFields')?.split(',') ?? [];
+    const parsedUrl = new URL(requestedUrl, 'http://localhost');
+    assert.strictEqual(
+      parsedUrl.searchParams.get('geometryType'),
+      'esriGeometryEnvelope',
+      'fetchCoctSpatialNeighbors must use lightweight bbox envelope queries'
+    );
+    const envelope = JSON.parse(parsedUrl.searchParams.get('geometry') || '{}');
+    assert.ok(
+      typeof envelope.xmin === 'number' &&
+        typeof envelope.ymin === 'number' &&
+        typeof envelope.xmax === 'number' &&
+        typeof envelope.ymax === 'number' &&
+        envelope.xmin < 18.411 &&
+        envelope.xmax > 18.411 &&
+        envelope.ymin < -33.908 &&
+        envelope.ymax > -33.908,
+      'envelope geometry must bracket subject coordinates in WGS84'
+    );
+    const outFields = parsedUrl.searchParams.get('outFields')?.split(',') ?? [];
     assert.ok(outFields.includes('Shape__Area'), 'FeatureServer query must request Shape__Area');
     assert.strictEqual(outFields.includes('SHAPE_Area'), false, 'FeatureServer query must not request nonexistent SHAPE_Area');
     assert.strictEqual(neighbors.length, 1);
@@ -337,6 +377,899 @@ describe('useCadastreComparables pure engine', () => {
       dom.window.removeEventListener('map:center-on-feature', listener);
       (globalThis as Record<string, unknown>).window = prevWindow;
       (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      dom.window.close();
+    }
+  });
+
+  it('queryFeatureServer aborts fetch immediately on caller AbortSignal and preserves timeout', async () => {
+    const callerController = new AbortController();
+    let observedSignal: AbortSignal | undefined;
+
+    const slowFetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      observedSignal = init?.signal ?? undefined;
+      return await new Promise<Response>((_resolve, reject) => {
+        if (observedSignal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        observedSignal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true }
+        );
+      });
+    }) as typeof fetch;
+
+    const pending = queryFeatureServer(
+      COCT_FEATURE_ENDPOINTS.parcels,
+      {
+        bbox: [18.4, -33.92, 18.42, -33.9],
+        signal: callerController.signal,
+      },
+      slowFetcher
+    );
+
+    callerController.abort();
+    await assert.rejects(() => pending, /Aborted|AbortError/);
+    assert.ok(observedSignal, 'queryFeatureServer must pass an AbortSignal to fetch');
+    assert.strictEqual(observedSignal.aborted, true, 'combined signal must abort when caller aborts');
+
+    // Verify timeout still fires when no caller signal aborts
+    let timeoutObservedSignal: AbortSignal | undefined;
+    const timeoutPending = queryFeatureServer(
+      COCT_FEATURE_ENDPOINTS.parcels,
+      {
+        bbox: [18.4, -33.92, 18.42, -33.9],
+        timeoutMs: 25,
+      },
+      (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        timeoutObservedSignal = init?.signal ?? undefined;
+        return await new Promise<Response>((_resolve, reject) => {
+          timeoutObservedSignal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Timeout', 'TimeoutError')),
+            { once: true }
+          );
+        });
+      }) as typeof fetch
+    );
+
+    await assert.rejects(() => timeoutPending, /Timeout|TimeoutError/);
+    assert.strictEqual(timeoutObservedSignal?.aborted, true, 'timeout signal must abort when timeoutMs elapses');
+
+    // Verify safe fallback when AbortSignal.any is unavailable
+    const originalAnyDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
+    Reflect.deleteProperty(AbortSignal, 'any');
+    try {
+      const fallbackController = new AbortController();
+      let fallbackSignal: AbortSignal | undefined;
+      const fallbackPending = queryFeatureServer(
+        COCT_FEATURE_ENDPOINTS.parcels,
+        {
+          bbox: [18.4, -33.92, 18.42, -33.9],
+          signal: fallbackController.signal,
+        },
+        (async (_input: RequestInfo | URL, init?: RequestInit) => {
+          fallbackSignal = init?.signal ?? undefined;
+          return await new Promise<Response>((_resolve, reject) => {
+            fallbackSignal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted fallback', 'AbortError')),
+              { once: true }
+            );
+          });
+        }) as typeof fetch
+      );
+
+      fallbackController.abort();
+      await assert.rejects(() => fallbackPending, /Aborted fallback|AbortError/);
+      assert.strictEqual(fallbackSignal?.aborted, true, 'fallback combined signal must abort when caller aborts');
+    } finally {
+      if (originalAnyDescriptor) {
+        Object.defineProperty(AbortSignal, 'any', originalAnyDescriptor);
+      }
+    }
+  });
+
+  it('fetchCoctSpatialNeighbors sends esriGeometryEnvelope bbox and forwards caller AbortSignal', async () => {
+    const controller = new AbortController();
+    let capturedUrl = '';
+    let capturedSignal: AbortSignal | undefined;
+
+    const mockFetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedSignal = init?.signal ?? undefined;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({ type: 'FeatureCollection', features: [] }),
+      } as Response;
+    }) as typeof fetch;
+
+    await fetchCoctSpatialNeighbors([18.411, -33.908], 2000, mockFetcher, controller.signal);
+
+    const parsed = new URL(capturedUrl);
+    assert.strictEqual(
+      parsed.searchParams.get('geometryType'),
+      'esriGeometryEnvelope',
+      'fetchCoctSpatialNeighbors must query with esriGeometryEnvelope'
+    );
+    const geom = JSON.parse(parsed.searchParams.get('geometry') ?? '{}') as Record<string, unknown>;
+    assert.strictEqual(typeof geom.xmin, 'number');
+    assert.strictEqual(typeof geom.ymin, 'number');
+    assert.strictEqual(typeof geom.xmax, 'number');
+    assert.strictEqual(typeof geom.ymax, 'number');
+    assert.ok((geom.xmin as number) < 18.411 && (geom.xmax as number) > 18.411);
+    assert.ok((geom.ymin as number) < -33.908 && (geom.ymax as number) > -33.908);
+    assert.ok(capturedSignal, 'must pass an AbortSignal through to fetch');
+    assert.strictEqual(capturedSignal.aborted, false);
+    controller.abort();
+    assert.strictEqual(capturedSignal.aborted, true, 'caller AbortSignal must propagate to fetch signal');
+  });
+});
+
+describe('useCadastreComparables hook lifecycle & concurrency', () => {
+  afterEach(() => {
+    resetSpatialNeighborCoordinator();
+  });
+
+  const setupDom = () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    return {
+      dom,
+      container: dom.window.document.getElementById('root')!,
+      cleanup: () => {
+        (globalThis as Record<string, unknown>).window = prevWindow;
+        (globalThis as Record<string, unknown>).document = prevDocument;
+        (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+        dom.window.close();
+      },
+    };
+  };
+
+  const makeOfflineRecord = (
+    overrides: Partial<OfflineParcelMetadata> &
+      Pick<OfflineParcelMetadata, 'id' | 'erfNumber' | 'suburb' | 'address' | 'center'>
+  ): OfflineParcelMetadata => ({
+    allotmentArea: overrides.suburb,
+    municipality: 'City of Cape Town',
+    zoningCode: 'GR4',
+    hasGeometry: false,
+    shardKey: 'test-shard',
+    normalizedTokens: [],
+    provenance: 'offline_cadastre',
+    recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+    syncedAt: Date.now(),
+    isOffline: true,
+    ...overrides,
+  });
+
+  it('dragging radiusKm from 0.25 to 2.0 triggers only one CoCT FeatureServer request', async () => {
+    forceInMemoryFallback(true);
+    await clearOfflineCadastre();
+    const env = setupDom();
+
+    let remoteCallCount = 0;
+    const mockRemoteFetcher = (async () => {
+      remoteCallCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({ type: 'FeatureCollection', features: [] }),
+      } as Response;
+    }) as typeof fetch;
+
+    // Provide 2 local candidates at different distances (300m and 900m) to verify
+    // localWithinRadiusCount changes (0 -> 1 -> 2, still < 5) do NOT re-trigger remote fetch
+    const sparseSearcher = (async (query: string): Promise<OfflineParcelMetadata[]> => {
+      if (query.toLowerCase() === 'cape town') return [];
+      return [
+        makeOfflineRecord({
+          id: 'cct-local-1',
+          erfNumber: '3001',
+          suburb: 'Green Point',
+          address: '10 Somerset Road, Green Point',
+          center: { lng: 18.414, lat: -33.908 },
+        }),
+        makeOfflineRecord({
+          id: 'cct-local-2',
+          erfNumber: '3002',
+          suburb: 'Green Point',
+          address: '20 Somerset Road, Green Point',
+          center: { lng: 18.421, lat: -33.908 },
+        }),
+      ];
+    }) as typeof import('@/services/offlineCadastreService').searchOfflineCadastre;
+
+    const Probe: React.FC<{ radiusKm: number }> = ({ radiusKm }) => {
+      useCadastreComparables({
+        subject: GREEN_POINT_SUBJECT,
+        radiusKm,
+        zoningMatchOnly: false,
+        cadastreSearcher: sparseSearcher,
+        remoteFetcher: mockRemoteFetcher,
+      });
+      return null;
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(Probe, { radiusKm: 0.25 }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      assert.strictEqual(remoteCallCount, 1, 'initial mount should fire 1 remote request');
+
+      for (const radiusKm of [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]) {
+        await act(async () => {
+          root.render(React.createElement(Probe, { radiusKm }));
+        });
+      }
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, REMOTE_FALLBACK_DEBOUNCE_MS + 60));
+      });
+
+      assert.strictEqual(
+        remoteCallCount,
+        1,
+        'dragging radiusKm across 0.25..2.0 must not re-fire identical 2000m requests'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+      resetOfflineCachePolicy();
+      forceInMemoryFallback(false);
+      await clearOfflineCadastre();
+    }
+  });
+
+  it('switching parcels aborts prior request and prevents stale hydrateLiveCadastreRecords writes', async () => {
+    forceInMemoryFallback(true);
+    await clearOfflineCadastre();
+    const env = setupDom();
+
+    const capturedSignals: AbortSignal[] = [];
+    let resolveFirstFetch: ((res: Response) => void) | null = null;
+    let callIndex = 0;
+
+    const mockRemoteFetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      callIndex += 1;
+      const currentCall = callIndex;
+      if (init?.signal) {
+        capturedSignals.push(init.signal);
+      }
+
+      if (currentCall === 1) {
+        // Deliberately ignore abort and resolve later to verify post-await stale-write guard
+        return await new Promise<Response>((resolve) => {
+          resolveFirstFetch = resolve;
+        });
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.466, -33.9845] },
+              properties: {
+                SL_LAND_PRCL_KEY: '55002',
+                PRTY_NMBR: '55002',
+                ZONING: 'SR1',
+                OFC_SBRB_NAME: 'Claremont',
+                Shape__Area: 810,
+              },
+            },
+          ],
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    const emptySearcher = (async () => []) as typeof import('@/services/offlineCadastreService').searchOfflineCadastre;
+
+    const PARCEL_B: SubjectParcelInput = {
+      id: 'cct-9902',
+      erfNumber: '9902',
+      coordinates: [18.465, -33.984],
+      areaSqm: 800,
+      zoning: 'SR1',
+      suburb: 'Claremont',
+      municipalValuationZar: 6_000_000,
+    };
+
+    const Probe: React.FC<{ subject: SubjectParcelInput }> = ({ subject }) => {
+      useCadastreComparables({
+        subject,
+        radiusKm: 2,
+        zoningMatchOnly: false,
+        cadastreSearcher: emptySearcher,
+        remoteFetcher: mockRemoteFetcher,
+      });
+      return null;
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(Probe, { subject: GREEN_POINT_SUBJECT }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      assert.strictEqual(capturedSignals.length, 1, 'first parcel should start remote request');
+      assert.strictEqual(capturedSignals[0].aborted, false);
+
+      // Switch to second parcel before first request resolves
+      await act(async () => {
+        root.render(React.createElement(Probe, { subject: PARCEL_B }));
+      });
+
+      assert.strictEqual(
+        capturedSignals[0].aborted,
+        true,
+        'switching parcels must immediately abort prior in-flight request'
+      );
+
+      // Resolve the superseded first request after abort
+      resolveFirstFetch?.({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.412, -33.9075] },
+              properties: {
+                SL_LAND_PRCL_KEY: '55001',
+                PRTY_NMBR: '55001',
+                ZONING: 'GR4',
+                OFC_SBRB_NAME: 'Green Point',
+                Shape__Area: 640,
+              },
+            },
+          ],
+        }),
+      } as Response);
+
+      // Wait past debounce for second parcel to complete
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, REMOTE_FALLBACK_DEBOUNCE_MS + 80));
+      });
+
+      const staleRecord = await getOfflineRecordById('cct-55001');
+      assert.strictEqual(
+        staleRecord,
+        null,
+        'superseded response must never call hydrateLiveCadastreRecords'
+      );
+      const freshRecord = await getOfflineRecordById('cct-55002');
+      assert.ok(freshRecord, 'active parcel response should hydrate into offline cadastre');
+      const stats = await getOfflineCadastreStats();
+      assert.strictEqual(stats.recordCount, 1);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+      resetOfflineCachePolicy();
+      forceInMemoryFallback(false);
+      await clearOfflineCadastre();
+    }
+  });
+
+  it('Phase 1 runs suburb and Cape Town searches concurrently and preserves suburb-first deduplication order', async () => {
+    const env = setupDom();
+
+    const startedQueries: string[] = [];
+    let releaseSuburb: ((records: OfflineParcelMetadata[]) => void) | null = null;
+    let releaseBroader: ((records: OfflineParcelMetadata[]) => void) | null = null;
+
+    const concurrentSearcher = (async (query: string): Promise<OfflineParcelMetadata[]> => {
+      startedQueries.push(query);
+      if (query === 'Green Point') {
+        return await new Promise<OfflineParcelMetadata[]>((resolve) => {
+          releaseSuburb = resolve;
+        });
+      }
+      return await new Promise<OfflineParcelMetadata[]>((resolve) => {
+        releaseBroader = resolve;
+      });
+    }) as typeof import('@/services/offlineCadastreService').searchOfflineCadastre;
+
+    let observedComparables: Array<{ id: string; address: string | null }> = [];
+    const Probe: React.FC = () => {
+      const res = useCadastreComparables({
+        subject: GREEN_POINT_SUBJECT,
+        radiusKm: 2,
+        zoningMatchOnly: false,
+        enableRemoteFallback: false,
+        cadastreSearcher: concurrentSearcher,
+      });
+      observedComparables = res.comparables.map((c) => ({ id: c.id, address: c.address }));
+      return null;
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(Probe));
+      });
+
+      // Both queries must be started concurrently BEFORE either resolves
+      assert.deepStrictEqual(
+        startedQueries,
+        ['Green Point', 'Cape Town'],
+        'Phase 1 must launch suburb and Cape Town searches concurrently'
+      );
+
+      // Resolve broader Cape Town first with a duplicate ID ('cct-shared') to confirm suburb-first deduplication
+      await act(async () => {
+        releaseBroader?.([
+          makeOfflineRecord({
+            id: 'cct-shared',
+            erfNumber: '4001',
+            suburb: 'Cape Town',
+            address: 'Broader Version Address',
+            center: { lng: 18.412, lat: -33.908 },
+          }),
+          makeOfflineRecord({
+            id: 'cct-broader-only',
+            erfNumber: '4002',
+            suburb: 'Sea Point',
+            address: 'Broader Only Address',
+            center: { lng: 18.413, lat: -33.908 },
+          }),
+        ]);
+        releaseSuburb?.([
+          makeOfflineRecord({
+            id: 'cct-shared',
+            erfNumber: '4001',
+            suburb: 'Green Point',
+            address: 'Suburb Version Address',
+            center: { lng: 18.412, lat: -33.908 },
+          }),
+        ]);
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      const shared = observedComparables.find((c) => c.id === 'cct-shared');
+      assert.ok(shared, 'shared record must be present');
+      assert.strictEqual(
+        shared.address,
+        'Suburb Version Address',
+        'suburb hit must take precedence over broader Cape Town duplicate'
+      );
+      assert.ok(
+        observedComparables.some((c) => c.id === 'cct-broader-only'),
+        'non-duplicate broader Cape Town record must be merged'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
+});
+
+describe('queryFeatureServer AbortSignal propagation', () => {
+  it('aborts in-flight FeatureServer queries when caller AbortSignal fires', async () => {
+    const controller = new AbortController();
+    let observedSignal: AbortSignal | undefined;
+
+    const mockFetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      observedSignal = init?.signal ?? undefined;
+      return await new Promise<Response>((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(init.signal.reason ?? new Error('Aborted'));
+          return;
+        }
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(init.signal?.reason ?? new Error('Aborted')),
+          { once: true }
+        );
+      });
+    }) as typeof fetch;
+
+    const queryPromise = queryFeatureServer(
+      COCT_FEATURE_ENDPOINTS.parcels,
+      {
+        bbox: [18.40, -33.92, 18.42, -33.90],
+        timeoutMs: 8_000,
+        signal: controller.signal,
+      },
+      mockFetcher
+    );
+
+    controller.abort(new Error('caller-cancelled'));
+    await assert.rejects(queryPromise, /caller-cancelled|aborted/i);
+    assert.ok(observedSignal, 'fetcher must receive a composed AbortSignal');
+    assert.strictEqual(observedSignal.aborted, true, 'composed signal must abort when caller aborts');
+  });
+
+  it('falls back cleanly when AbortSignal.any is unavailable', async () => {
+    const originalAny = AbortSignal.any;
+    (AbortSignal as unknown as { any?: typeof AbortSignal.any }).any = undefined;
+
+    try {
+      const controller = new AbortController();
+      let observedSignal: AbortSignal | undefined;
+
+      const mockFetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        observedSignal = init?.signal ?? undefined;
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(init.signal?.reason ?? new Error('Aborted')),
+            { once: true }
+          );
+        });
+      }) as typeof fetch;
+
+      const queryPromise = queryFeatureServer(
+        COCT_FEATURE_ENDPOINTS.parcels,
+        {
+          bbox: [18.40, -33.92, 18.42, -33.90],
+          timeoutMs: 8_000,
+          signal: controller.signal,
+        },
+        mockFetcher
+      );
+
+      controller.abort(new Error('fallback-cancelled'));
+      await assert.rejects(queryPromise, /fallback-cancelled|aborted/i);
+      assert.ok(observedSignal, 'fallback must still attach an AbortSignal');
+      assert.strictEqual(observedSignal.aborted, true);
+    } finally {
+      (AbortSignal as unknown as { any?: typeof AbortSignal.any }).any = originalAny;
+    }
+  });
+});
+
+describe('spatialNeighborCoordinator', () => {
+  it('deduplicates concurrent in-flight requests and serves repeat visits & narrower radii from cache', async () => {
+    let currentTime = 1_000_000;
+    const coordinator = createSpatialNeighborCoordinator({
+      maxEntries: 4,
+      ttlMs: 60_000,
+      now: () => currentTime,
+    });
+
+    let callCount = 0;
+    let resolveUpstream!: (items: ComparableCandidateInput[]) => void;
+    const queryFn = () => {
+      callCount += 1;
+      return new Promise<ComparableCandidateInput[]>((resolve) => {
+        resolveUpstream = resolve;
+      });
+    };
+
+    const p1 = coordinator.query({
+      center: [18.411001, -33.908001],
+      radiusMeters: 5000,
+      queryFn,
+    });
+    const p2 = coordinator.query({
+      center: [18.411002, -33.908002],
+      radiusMeters: 5000,
+      queryFn,
+    });
+
+    assert.strictEqual(callCount, 1, 'concurrent identical requests must share one upstream call');
+    assert.strictEqual(coordinator.getStats().inFlightCount, 1);
+
+    resolveUpstream([SAMPLE_CANDIDATES[1]]);
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.strictEqual(r1.fromCache, false);
+    assert.strictEqual(r2.fromCache, false);
+    assert.strictEqual(r1.neighbors.length, 1);
+    assert.strictEqual(r2.neighbors.length, 1);
+
+    // Repeat visit at same radius hits cache with zero network requests
+    const repeat = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 5000,
+      queryFn,
+    });
+    assert.strictEqual(repeat.fromCache, true);
+    assert.strictEqual(callCount, 1);
+
+    // Narrower radius on same parcel reuses valid cached 5000m response with zero network requests
+    const narrowed = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      queryFn,
+    });
+    assert.strictEqual(narrowed.fromCache, true);
+    assert.strictEqual(narrowed.neighbors.length, 1);
+    assert.strictEqual(callCount, 1);
+
+    // After TTL expires, a new upstream request is issued
+    currentTime += 61_000;
+    const pExpired = coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      queryFn,
+    });
+    assert.strictEqual(callCount, 2, 'expired cache entry must trigger a fresh upstream request');
+    resolveUpstream([SAMPLE_CANDIDATES[2]]);
+    const expiredRes = await pExpired;
+    assert.strictEqual(expiredRes.fromCache, false);
+    assert.strictEqual(expiredRes.neighbors[0].erfNumber, '2050');
+  });
+
+  it('uses reference-counted cancellation so one cancelling subscriber does not abort another', async () => {
+    const coordinator = createSpatialNeighborCoordinator();
+    let upstreamSignal: AbortSignal | null = null;
+    let resolveUpstream!: (items: ComparableCandidateInput[]) => void;
+
+    const queryFn = (_center: [number, number], _radiusM: number, signal: AbortSignal) => {
+      upstreamSignal = signal;
+      return new Promise<ComparableCandidateInput[]>((resolve, reject) => {
+        resolveUpstream = resolve;
+        signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), {
+          once: true,
+        });
+      });
+    };
+
+    const subA = new AbortController();
+    const subB = new AbortController();
+
+    const pA = coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      signal: subA.signal,
+      queryFn,
+    });
+    const pB = coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      signal: subB.signal,
+      queryFn,
+    });
+
+    // Abort subscriber A while subscriber B is still active
+    subA.abort(new Error('subA-unmounted'));
+    await assert.rejects(pA, /subA-unmounted|aborted/i);
+    assert.strictEqual(
+      upstreamSignal?.aborted,
+      false,
+      'upstream must NOT abort while subscriber B is still awaiting'
+    );
+
+    // Subscriber B still receives the resolved result
+    resolveUpstream([SAMPLE_CANDIDATES[1]]);
+    const resB = await pB;
+    assert.strictEqual(resB.neighbors.length, 1);
+
+    // Now test aborting ALL subscribers -> upstream must abort immediately
+    coordinator.reset();
+    let secondUpstreamSignal: AbortSignal | null = null;
+    const subC = new AbortController();
+    const subD = new AbortController();
+
+    const pC = coordinator.query({
+      center: [18.42, -33.91],
+      radiusMeters: 2000,
+      signal: subC.signal,
+      queryFn: (_c, _r, sig) => {
+        secondUpstreamSignal = sig;
+        return new Promise<ComparableCandidateInput[]>((_res, rej) => {
+          sig.addEventListener('abort', () => rej(sig.reason ?? new Error('aborted')), {
+            once: true,
+          });
+        });
+      },
+    });
+    const pD = coordinator.query({
+      center: [18.42, -33.91],
+      radiusMeters: 2000,
+      signal: subD.signal,
+      queryFn: () => Promise.resolve([]),
+    });
+
+    subC.abort();
+    await assert.rejects(pC);
+    assert.strictEqual(secondUpstreamSignal?.aborted, false);
+
+    subD.abort();
+    await assert.rejects(pD);
+    assert.strictEqual(
+      secondUpstreamSignal?.aborted,
+      true,
+      'upstream must abort once all subscribers cancel'
+    );
+    assert.strictEqual(coordinator.getStats().inFlightCount, 0);
+  });
+
+  it('bounds in-memory cache size using LRU eviction', async () => {
+    const coordinator = createSpatialNeighborCoordinator({ maxEntries: 2, ttlMs: 60_000 });
+    let calls = 0;
+    const queryFn = async () => {
+      calls += 1;
+      return [SAMPLE_CANDIDATES[1]];
+    };
+
+    await coordinator.query({ center: [18.41, -33.91], radiusMeters: 2000, queryFn });
+    await coordinator.query({ center: [18.42, -33.92], radiusMeters: 2000, queryFn });
+    assert.strictEqual(coordinator.getStats().cacheSize, 2);
+
+    // Touch first parcel so second becomes LRU
+    await coordinator.query({ center: [18.41, -33.91], radiusMeters: 2000, queryFn });
+    assert.strictEqual(calls, 2);
+
+    // Adding third parcel evicts second parcel
+    await coordinator.query({ center: [18.43, -33.93], radiusMeters: 2000, queryFn });
+    assert.strictEqual(coordinator.getStats().cacheSize, 2);
+    assert.strictEqual(calls, 3);
+
+    // First parcel is still cached; second parcel must re-fetch
+    const firstAgain = await coordinator.query({
+      center: [18.41, -33.91],
+      radiusMeters: 2000,
+      queryFn,
+    });
+    assert.strictEqual(firstAgain.fromCache, true);
+    assert.strictEqual(calls, 3);
+
+    const secondAgain = await coordinator.query({
+      center: [18.42, -33.92],
+      radiusMeters: 2000,
+      queryFn,
+    });
+    assert.strictEqual(secondAgain.fromCache, false);
+    assert.strictEqual(calls, 4);
+  });
+});
+
+describe('useCadastreComparables Phase 1 parallelism and Phase 2 cancellation guards', () => {
+  afterEach(async () => {
+    resetSpatialNeighborCoordinator();
+    forceInMemoryFallback(false);
+    await clearOfflineCadastre();
+  });
+
+  it('runs Phase 1 suburb and Cape Town searches in parallel and skips IndexedDB hydration when cancelled', async () => {
+    forceInMemoryFallback(true);
+    await clearOfflineCadastre();
+
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const requestedQueries: string[] = [];
+    const pendingSearchResolvers: Array<(rows: OfflineParcelMetadata[]) => void> = [];
+    const mockSearcher = ((query: string) => {
+      requestedQueries.push(query);
+      return new Promise<OfflineParcelMetadata[]>((resolve) => {
+        pendingSearchResolvers.push(resolve);
+      });
+    }) as unknown as typeof import('@/services/offlineCadastreService').searchOfflineCadastre;
+
+    let remoteSignalAborted = false;
+    let resolveRemote!: (res: Response) => void;
+    const mockRemoteFetcher = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.addEventListener('abort', () => {
+        remoteSignalAborted = true;
+      });
+      return new Promise<Response>((resolve) => {
+        resolveRemote = resolve;
+      });
+    }) as typeof fetch;
+
+    const Probe: React.FC = () => {
+      useCadastreComparables({
+        subject: GREEN_POINT_SUBJECT,
+        radiusKm: 2,
+        zoningMatchOnly: false,
+        cadastreSearcher: mockSearcher,
+        remoteFetcher: mockRemoteFetcher,
+      });
+      return null;
+    };
+
+    const container = dom.window.document.getElementById('root')!;
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(Probe));
+      });
+
+      // Both suburb and Cape Town searches must be kicked off in parallel before either resolves
+      assert.deepStrictEqual(
+        requestedQueries,
+        ['Green Point', 'Cape Town'],
+        'Phase 1 must run suburb and Cape Town IndexedDB searches in parallel'
+      );
+
+      // Resolve both Phase 1 searches with empty arrays to trigger Phase 2
+      await act(async () => {
+        for (const resolve of pendingSearchResolvers) {
+          resolve([]);
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      // Unmount before Phase 2 resolves -> must abort upstream and skip IndexedDB hydration
+      await act(async () => {
+        root.unmount();
+      });
+
+      assert.strictEqual(remoteSignalAborted, true, 'unmounting must abort in-flight remote fetch');
+
+      // Even if a stale response resolves after cancellation, zero IndexedDB writes may occur
+      resolveRemote({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4121, -33.9078] },
+              properties: {
+                SL_LAND_PRCL_KEY: '99111',
+                PRTY_NMBR: '99111',
+                ZONING: 'GR4',
+                OFC_SBRB_NAME: 'Green Point',
+                Shape__Area: 650,
+              },
+            },
+          ],
+        }),
+      } as Response);
+
+      await new Promise((r) => setTimeout(r, 30));
+      const stats = await getOfflineCadastreStats();
+      assert.strictEqual(
+        stats.recordCount,
+        0,
+        'superseded/cancelled hook must not call hydrateLiveCadastreRecords'
+      );
+    } finally {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
   });

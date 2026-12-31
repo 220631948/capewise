@@ -524,6 +524,7 @@ const findings = {
   overflowRisk: [],
   iconA11y: [],
   stateOpacityContrast: [],
+  stateTextOpacityDimming: [],
   rawControlContrast: [],
   deprecatedTailwindV3: [],
   darkDoubleInvertedBg: [],
@@ -610,6 +611,16 @@ const STATE_ON_SOLID_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-state-(?:success|warning|error|info)-on-solid\b/;
 const STATE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-(?:state-(?:success|warning|error|info)(?!-on-solid)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?(?![-a-zA-Z0-9])/;
+const STATE_TEXT_ALPHA_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|aria-disabled:|selection:)[a-z0-9[\]-]+:)*text-state-(?:success|warning|error|info)(?:-on-solid)?\/(?:[0-9]|[1-8]\d|9[0-9]|\[[^\]]+\])(?![a-zA-Z0-9_/-])/;
+const STATE_CONTAINER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*(?:bg-state-(?:success|warning|error|info)(?:-bg|\/\d{1,3})|text-state-(?:success|warning|error|info)(?!-on-solid))(?![a-zA-Z0-9_/-])/;
+const DIMMED_OPACITY_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*opacity-(?:[0-9]|[1-8]\d|9[0-5])(?![a-zA-Z0-9_/-])/;
+const OPACITY_REVEAL_OR_ANIM_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:group-)?hover:opacity-100|(?:group-)?focus(?:-within|-visible)?:opacity-100|animate-(?:ping|pulse)|cursor-not-allowed)\b/;
+const NON_STATE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*text-(?:fg-[a-z-]+|surface-\d{2,3}|primary-\d{2,3}|white|black)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DECORATIVE_CONTROL_BORDER_RE =
   /(?<![a-zA-Z0-9_:-])border-(?:surface-(?:100|200|300)(?:\/\d{1,3})?|border-default)\b/;
 const LOW_CONTRAST_PLACEHOLDER_RE =
@@ -900,15 +911,23 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const inheritedBg = inheritedState?.polarityBg ?? null;
     const inheritedDarkSurf = inheritedState?.darkSurf ?? null;
     const inheritedLightSurf = inheritedState?.lightSurf ?? null;
+    const inheritedStateContainer = inheritedState?.stateContainer ?? null;
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
     const attrLabel = isPrimaryClassName ? '' : `${attrName} `;
 
+    const isAriaHidden = isAriaHiddenTrue(openingNode, sourceFile);
+    const isDisabledEl = openingNode.attributes.properties.some(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'disabled' && !attr.initializer
+    );
     const hasTextChildren = isPrimaryClassName && jsxChildren.some(childrenNameTheButton);
     const variants = extractClassVariants(classAttr.initializer, sourceFile);
     let directDarkSurfFlagged = false;
     let directWhiteOnLightFlagged = false;
+    let stateDimmingFlagged = false;
     let ownDarkSurf = null;
     let ownLightSurf = null;
+    let ownStateContainer = null;
+    let allVariantsLeaveStateContainer = true;
     let allVariantsHaveOwnBg = true;
     if (isPrimaryClassName) {
       for (const variantText of variants) {
@@ -930,6 +949,41 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
           if (badFgMatch || (hasTextChildren && !hasOnSolidText)) {
             findings.stateOpacityContrast.push(`${rel}:${line} (${solidMatch} + ${badFgMatch ?? 'text children'})`);
             break;
+          }
+        }
+      }
+    }
+
+    for (const variantText of variants) {
+      const variantStateContainer = variantText.match(STATE_CONTAINER_RE)?.[0] ?? null;
+      if (variantStateContainer && !ownStateContainer) {
+        ownStateContainer = variantStateContainer;
+      }
+      const leavesState =
+        !variantStateContainer &&
+        ANY_BG_CLASS_RE.test(variantText) &&
+        NON_STATE_TEXT_RE.test(variantText);
+      if (!leavesState) {
+        allVariantsLeaveStateContainer = false;
+      }
+
+      if (!stateDimmingFlagged && !isAriaHidden && !isDisabledEl && hasTextChildren) {
+        const alphaTextMatch = variantText.match(STATE_TEXT_ALPHA_RE)?.[0];
+        if (alphaTextMatch) {
+          findings.stateTextOpacityDimming.push(
+            `${rel}:${line} (${alphaTextMatch}; use full-opacity text-state-* or text-fg-secondary)`
+          );
+          stateDimmingFlagged = true;
+          continue;
+        }
+        const effectiveStateContainer = variantStateContainer ?? (leavesState ? null : inheritedStateContainer);
+        if (effectiveStateContainer && !OPACITY_REVEAL_OR_ANIM_RE.test(variantText)) {
+          const dimmedOpacityMatch = variantText.match(DIMMED_OPACITY_RE)?.[0];
+          if (dimmedOpacityMatch) {
+            findings.stateTextOpacityDimming.push(
+              `${rel}:${line} (${effectiveStateContainer} + ${dimmedOpacityMatch}; remove opacity dimming on state text)`
+            );
+            stateDimmingFlagged = true;
           }
         }
       }
@@ -1040,7 +1094,6 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const ownBg = getUnconditionalBgSurfacePolarity(classAttr.initializer);
     const hasAnyOwnBg = segments.some((seg) => ANY_BG_CLASS_RE.test(seg));
     const tagName = openingNode.tagName.getText(sourceFile);
-    const isAriaHidden = isAriaHiddenTrue(openingNode, sourceFile);
     if (isPrimaryClassName && isAuthenticatedAppFile && !isAriaHidden) {
       const isTextOrInteractiveControl = ts.isJsxSelfClosingElement(openingNode)
         ? ['input', 'textarea', 'select', 'Input', 'Textarea', 'Select', 'IconButton'].includes(tagName)
@@ -1086,10 +1139,16 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const nextPolarityBg = ownBg ? ownBg : hasAnyOwnBg ? { polarity: 'other', token: null } : inheritedBg;
     const nextDarkSurf = ownDarkSurf ? ownDarkSurf : allVariantsHaveOwnBg ? null : inheritedDarkSurf;
     const nextLightSurf = ownLightSurf ? ownLightSurf : allVariantsHaveOwnBg ? null : inheritedLightSurf;
+    const nextStateContainer = ownStateContainer
+      ? ownStateContainer
+      : allVariantsLeaveStateContainer
+        ? null
+        : inheritedStateContainer;
     return {
       polarityBg: nextPolarityBg,
       darkSurf: nextDarkSurf,
       lightSurf: nextLightSurf,
+      stateContainer: nextStateContainer,
     };
   };
 
@@ -1292,6 +1351,7 @@ gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
+gatesFailed += report('Dimmed semantic state text (remove text-state-*/* slash-alpha and opacity-{0..95} on text in semantic state containers; use full-opacity text-state-* or text-fg-secondary)', findings.stateTextOpacityDimming, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });

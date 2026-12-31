@@ -803,6 +803,58 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
+  test('blocks dimmed semantic state text (text-state-*/* and opacity-{0..95} in state containers) while allowing disabled, decorative, hover-reveal, and non-state surfaces', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'DimmedStateText.tsx'),
+        [
+          'export const BadSlashAlpha = () => <p className="text-state-warning/90">Warning</p>;',
+          'export const BadDarkSlashAlpha = () => <p className="text-state-warning dark:text-state-warning/80">Warning</p>;',
+          'export const BadInheritedOpacity = () => (',
+          '  <div className="bg-state-warning-bg text-state-warning">',
+          '    <p className="opacity-90">Dimmed body copy</p>',
+          '  </div>',
+          ');',
+          'export const BadOwnOpacity = () => <span className="bg-state-error/10 text-state-error opacity-80">Error</span>;',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected dimmed semantic state text to fail');
+      assert.match(failRes.stdout, /Dimmed semantic state text .*:\s*4/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'DimmedStateText.tsx'),
+        [
+          'export const GoodFullOpacity = () => (',
+          '  <div className="bg-state-warning-bg border border-state-warning-border text-state-warning">',
+          '    <strong className="font-semibold">Title</strong>',
+          '    <p className="text-current">Body copy at 100% opacity</p>',
+          '    <span className="text-fg-secondary">Neutral secondary copy</span>',
+          '    <button type="button" className="disabled:opacity-50" disabled>Retry</button>',
+          '    <span className="opacity-60" aria-hidden="true">|</span>',
+          '    <span className="animate-ping bg-state-success opacity-75" />',
+          '    <button type="button" className="opacity-0 group-hover:opacity-100">Dismiss</button>',
+          '  </div>',
+          ');',
+          'export const GoodNonStateSurface = () => (',
+          '  <div className="bg-elevated text-fg-primary">',
+          '    <p className="text-sm opacity-90">Toast description on neutral surface</p>',
+          '  </div>',
+          ');',
+          'export const GoodDecorativeIcon = () => <span className="text-state-success/50" aria-hidden="true" />;',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected full-opacity state text and allowed exclusions to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dimmed semantic state text .*:\s*0/);
+    });
+  });
+
   test('fails on text-surface-400 and dark:text-surface-400 in authenticated workspace text/controls while allowing .public-editorial and decorative icons', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
