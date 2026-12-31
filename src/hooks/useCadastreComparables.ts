@@ -42,7 +42,7 @@
  *   - @/agent-core/tools/arcGisQuery (COCT_FEATURE_ENDPOINTS, queryFeatureServer)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/utils/coordinateGuards (Wgs84Bbox)
- *   - @/utils/haversine (haversineMeters)
+ *   - @/utils/haversine (EARTH_RADIUS_METERS, haversineMeters)
  *
  * DATA FLOW:
  *   Input:
@@ -96,7 +96,7 @@ import {
 } from '@/agent-core/tools/arcGisQuery';
 import { DataConfidenceTier } from '@/types/confidence';
 import type { Wgs84Bbox } from '@/utils/coordinateGuards';
-import { haversineMeters } from '@/utils/haversine';
+import { EARTH_RADIUS_METERS, haversineMeters } from '@/utils/haversine';
 
 export { resetSpatialNeighborCoordinator };
 
@@ -226,7 +226,6 @@ const REMOTE_FALLBACK_MAX_RADIUS_M = 5000;
 export const COCT_SPATIAL_NEIGHBOR_MAX_FEATURES = 100;
 const COCT_SPATIAL_NEIGHBOR_ORDER_BY = 'SL_LAND_PRCL_KEY ASC';
 export const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
-const EARTH_RADIUS_METERS = 6_371_008.8;
 
 export interface SpatialNeighborFetchResult {
   neighbors: ComparableCandidateInput[];
@@ -400,8 +399,8 @@ export function computeRadiusBbox(
 ): Wgs84Bbox {
   const [lng, lat] = center;
   const latDeltaDeg = (radiusMeters / EARTH_RADIUS_METERS) * (180 / Math.PI);
-  const cosLat = Math.max(Math.cos((lat * Math.PI) / 180), 1e-6);
-  const lngDeltaDeg = latDeltaDeg / cosLat;
+  const safeCosLat = Math.max(Math.abs(Math.cos((lat * Math.PI) / 180)), 1e-6);
+  const lngDeltaDeg = latDeltaDeg / safeCosLat;
 
   const minLng = Math.max(-180, lng - lngDeltaDeg);
   const maxLng = Math.min(180, lng + lngDeltaDeg);
@@ -901,24 +900,23 @@ export function useCadastreComparables({
     Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, Math.round(effectiveRemoteRadiusKm * 1000))
   );
 
-  const shouldLoadOfflineOnMount =
-    !disabled && !externalCandidates && lng !== null && lat !== null;
+  const offlinePhaseKey =
+    !disabled && !externalCandidates && lng !== null && lat !== null
+      ? `${lng},${lat}:${suburbQuery}`
+      : null;
 
   // Seed Phase 1 strictly from synced offline records (never static demo fixtures)
   const [offlineCandidates, setOfflineCandidates] = useState<ComparableCandidateInput[]>(() =>
     externalCandidates ? externalCandidates : []
   );
   const [remoteCandidates, setRemoteCandidates] = useState<ComparableCandidateInput[]>([]);
-  const [isLoadingOffline, setIsLoadingOffline] = useState<boolean>(shouldLoadOfflineOnMount);
+  const [isLoadingOffline, setIsLoadingOffline] = useState<boolean>(
+    () => offlinePhaseKey !== null
+  );
   const [offlineLoadedKey, setOfflineLoadedKey] = useState<string | null>(null);
   const [isHydratingRemote, setIsHydratingRemote] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const hasTriggeredRemoteRef = useRef<boolean>(false);
-
-  const offlinePhaseKey =
-    !disabled && !externalCandidates && lng !== null && lat !== null
-      ? `${lng},${lat}:${suburbQuery}`
-      : null;
 
   // Sync externalCandidates if explicitly supplied
   useEffect(() => {
@@ -935,6 +933,7 @@ export function useCadastreComparables({
         setRemoteCandidates([]);
       }
       setOfflineLoadedKey(null);
+      setIsLoadingOffline(false);
       return;
     }
 
