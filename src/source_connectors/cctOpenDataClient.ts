@@ -585,7 +585,7 @@ async function proxiedFetch<T = any>(
   // (production Azure backend or the serving origin). Server-side, a missing base is a
   // deployment misconfiguration, so it fails loudly instead of silently proxying to a
   // developer's machine.
-  const { throwOnError: _throwOnError = false, ...fetchOptions } = options;
+  const { throwOnError: _throwOnError = true, ...fetchOptions } = options;
   const configuredBase = getApiBaseUrl();
   const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
   if (!origin) {
@@ -1219,7 +1219,14 @@ export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureC
       maxAllowableOffset: SUBURB_WARDS_MAX_ALLOWABLE_OFFSET,
     },
   });
-  return data ?? { type: 'FeatureCollection', features: [] };
+  if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new ArcGisConnectorError({
+      kind: 'schema',
+      message: '[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards',
+      endpoint: SUBURB_WARDS_ENDPOINT,
+    });
+  }
+  return data;
 }
 
 // ============================================================

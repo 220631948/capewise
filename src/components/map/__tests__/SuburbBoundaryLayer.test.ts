@@ -180,7 +180,8 @@ const SAMPLE_WARDS_GEOJSON = {
 };
 
 interface MockFeature {
-  properties: { OBJECTID?: number; WARD_NAME?: string };
+  id?: number | string;
+  properties: { OBJECTID?: number; WARD_NAME?: string; WARD_YEAR?: number };
 }
 
 type LayerListener = (e: unknown) => void;
@@ -193,7 +194,7 @@ class MockMapInstance {
   private layers = new Map<string, Record<string, unknown>>();
   private layerListeners = new Map<string, Set<LayerListener>>();
 
-  public sourceConfigs = new Map<string, Record<string, unknown>>();
+  public sourceSpecs = new Map<string, Record<string, unknown>>();
   public layerOnCalls: Array<{ event: string; layerId: string }> = [];
   public layerOffCalls: Array<{ event: string; layerId: string }> = [];
   public queryCalls: Array<{ point: { x: number; y: number }; layers?: string[] }> = [];
@@ -244,10 +245,10 @@ class MockMapInstance {
     }
   }
 
-  addSource(id: string, config?: Record<string, unknown>) {
+  addSource(id: string, spec?: Record<string, unknown>) {
     this.sources.set(id, { setData: () => {} });
-    if (config) {
-      this.sourceConfigs.set(id, config);
+    if (spec) {
+      this.sourceSpecs.set(id, spec);
     }
   }
 
@@ -365,13 +366,17 @@ interface InteractiveHarness {
   map: MockMapInstance;
   raf: RafController;
   getRenderCount: () => number;
-  statuses: Array<{ status: SuburbBoundaryStatus; detail?: { featureCount?: number; message?: string } }>;
+  statusUpdates: Array<{ status: SuburbBoundaryStatus; detail?: { featureCount?: number; message?: string } }>;
   unmount: () => Promise<void>;
+}
+
+interface MountLayerOptions {
+  fetchResponse?: () => Response;
 }
 
 async function withMountedLayer(
   fn: (h: InteractiveHarness) => Promise<void>,
-  options?: { fetchImpl?: typeof fetch }
+  options: MountLayerOptions = {},
 ): Promise<void> {
   clearArcGisMetadataCache();
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -428,13 +433,13 @@ async function withMountedLayer(
   g.cancelAnimationFrame = mockCancelRaf;
   (dom.window as unknown as Record<string, unknown>).requestAnimationFrame = mockRaf;
   (dom.window as unknown as Record<string, unknown>).cancelAnimationFrame = mockCancelRaf;
-  g.fetch =
-    options?.fetchImpl ??
-    (async () =>
-      new Response(JSON.stringify(SAMPLE_WARDS_GEOJSON), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }));
+  g.fetch = async () =>
+    options.fetchResponse
+      ? options.fetchResponse()
+      : new Response(JSON.stringify(SAMPLE_WARDS_GEOJSON), {
+          status: 200,
+          headers: { 'content-type': 'application/geo+json' },
+        });
 
   let createdMap: MockMapInstance | null = null;
   const captureMap = (instance: MockMapInstance) => {
@@ -455,7 +460,10 @@ async function withMountedLayer(
   const onRender = () => {
     renderCount += 1;
   };
-  const statuses: Array<{ status: SuburbBoundaryStatus; detail?: { featureCount?: number; message?: string } }> = [];
+  const statusUpdates: Array<{
+    status: SuburbBoundaryStatus;
+    detail?: { featureCount?: number; message?: string };
+  }> = [];
 
   const unmount = async () => {
     await act(async () => {
@@ -475,7 +483,7 @@ async function withMountedLayer(
             React.createElement(SuburbBoundaryLayer, {
               visible: true,
               onStatusChange: (status, detail) => {
-                statuses.push({ status, detail });
+                statusUpdates.push({ status, detail });
               },
             })
           )
@@ -496,7 +504,7 @@ async function withMountedLayer(
       map: createdMap,
       raf,
       getRenderCount: () => renderCount,
-      statuses,
+      statusUpdates,
       unmount,
     });
   } finally {
@@ -516,18 +524,67 @@ async function withMountedLayer(
 }
 
 describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
+  it('promotes uppercase OBJECTID on the GeoJSON source and reports ready status', async () => {
+    await withMountedLayer(async ({ map, statusUpdates }) => {
+      const sourceSpec = map.sourceSpecs.get(SUBURB_BOUNDARY_LAYER_IDS.source);
+      assert.ok(sourceSpec, 'expected suburb-boundaries-source to be added to map');
+      assert.strictEqual(sourceSpec.promoteId, 'OBJECTID', 'Source must promote uppercase OBJECTID');
+      assert.strictEqual(statusUpdates.at(-1)?.status, 'ready');
+      assert.strictEqual(statusUpdates.at(-1)?.detail?.featureCount, 2);
+    });
+  });
+
+  it('publishes error status instead of empty on HTTP 200 ArcGIS error payloads', async () => {
+    await withMountedLayer(
+      async ({ map, statusUpdates }) => {
+        assert.strictEqual(
+          statusUpdates.at(-1)?.status,
+          'error',
+          'HTTP 200 ArcGIS error payload must transition layer to error status',
+        );
+        assert.match(
+          statusUpdates.at(-1)?.detail?.message ?? '',
+          /Unable to complete operation/,
+        );
+        assert.strictEqual(
+          statusUpdates.some((s) => s.status === 'empty'),
+          false,
+          'HTTP 200 ArcGIS error must never be masked as empty status',
+        );
+        assert.strictEqual(map.getSource(SUBURB_BOUNDARY_LAYER_IDS.source), undefined);
+      },
+      {
+        fetchResponse: () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code: 400,
+                extendedCode: -2147467259,
+                message: 'Unable to complete operation.',
+                details: [],
+              },
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/geo+json' },
+            },
+          ),
+      },
+    );
+  });
+
   it('coalesces a burst of mousemove events to 1 query per rAF frame with zero re-renders and zero listener rebinds', async () => {
     await withMountedLayer(async ({ map, raf, getRenderCount }) => {
       assert.strictEqual(
-        map.sourceConfigs.get(SUBURB_BOUNDARY_LAYER_IDS.source)?.promoteId,
+        map.sourceSpecs.get(SUBURB_BOUNDARY_LAYER_IDS.source)?.promoteId,
         'OBJECTID',
         'GeoJSON Source must promote uppercase OBJECTID'
       );
 
-      // Map each pointer x-coordinate to a ward feature using ArcGIS uppercase OBJECTID.
+      // Map each pointer x-coordinate to a ward feature using uppercase OBJECTID only.
       map.queryResolver = (point) => {
-        if (point.x < 100) return [{ properties: { OBJECTID: 1, WARD_NAME: 'Ward 1' } }];
-        if (point.x < 200) return [{ properties: { OBJECTID: 2, WARD_NAME: 'Ward 2' } }];
+        if (point.x < 100) return [{ id: 1, properties: { OBJECTID: 1, WARD_NAME: 'Ward 1', WARD_YEAR: 2026 } }];
+        if (point.x < 200) return [{ id: 2, properties: { OBJECTID: 2, WARD_NAME: 'Ward 2', WARD_YEAR: 2026 } }];
         return [];
       };
 
@@ -561,7 +618,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
       assert.deepStrictEqual(map.queryCalls[0].point, { x: 40, y: 99 }, 'must query the latest pointer position');
       assert.ok(
         map.featureStateCalls.some((c) => c.target.id === 1 && c.state.hover === true),
-        'Ward 1 (OBJECTID 1) must be marked hover: true'
+        'Ward 1 (OBJECTID 1) must be marked hover: true using promoted OBJECTID'
       );
       assert.deepStrictEqual(map.filterCalls.at(-1), {
         layerId: SUBURB_BOUNDARY_LAYER_IDS.hover,
@@ -615,7 +672,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
 
   it('cancels queued rAF and clears hover state on mouseleave', async () => {
     await withMountedLayer(async ({ map, raf }) => {
-      map.queryResolver = () => [{ properties: { OBJECTID: 1, WARD_NAME: 'Ward 1' } }];
+      map.queryResolver = () => [{ id: 1, properties: { OBJECTID: 1, WARD_NAME: 'Ward 1', WARD_YEAR: 2026 } }];
 
       // First hover Ward 1 and flush the frame.
       map.emitLayerEvent('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, { point: { x: 25, y: 25 } });
@@ -650,7 +707,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
 
   it('cancels queued rAF and removes all 3 listeners on unmount', async () => {
     await withMountedLayer(async ({ map, raf, unmount }) => {
-      map.queryResolver = () => [{ properties: { OBJECTID: 1, WARD_NAME: 'Ward 1' } }];
+      map.queryResolver = () => [{ id: 1, properties: { OBJECTID: 1, WARD_NAME: 'Ward 1', WARD_YEAR: 2026 } }];
 
       map.emitLayerEvent('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, { point: { x: 25, y: 25 } });
       assert.strictEqual(raf.pendingCount(), 1);
@@ -672,7 +729,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
 
   it('guards against removed layers if the fill layer disappears before the rAF callback executes', async () => {
     await withMountedLayer(async ({ map, raf }) => {
-      map.queryResolver = () => [{ properties: { OBJECTID: 1, WARD_NAME: 'Ward 1' } }];
+      map.queryResolver = () => [{ id: 1, properties: { OBJECTID: 1, WARD_NAME: 'Ward 1', WARD_YEAR: 2026 } }];
 
       map.emitLayerEvent('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, { point: { x: 25, y: 25 } });
       map.removeLayer(SUBURB_BOUNDARY_LAYER_IDS.fill);
@@ -691,7 +748,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
 
   it('preserves click selection, scope sync with uppercase OBJECTID, and capewise:suburb-selected CustomEvent dispatch', async () => {
     await withMountedLayer(async ({ map }) => {
-      map.queryResolver = () => [{ properties: { OBJECTID: 2, WARD_NAME: 'Ward 2' } }];
+      map.queryResolver = () => [{ id: 2, properties: { OBJECTID: 2, WARD_NAME: 'Ward 2', WARD_YEAR: 2026 } }];
 
       // Initial scope sync must use uppercase OBJECTID (1 and 2), never 'ward-undefined'.
       assert.ok(
@@ -721,7 +778,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
 
       assert.ok(
         map.featureStateCalls.some((c) => c.target.id === 2 && c.state.selected === true),
-        'click must mark feature state selected: true using uppercase OBJECTID'
+        'click must mark feature state selected: true using promoted OBJECTID'
       );
       assert.deepStrictEqual(receivedDetail, {
         suburbName: 'Ward 2',
@@ -729,37 +786,5 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
         lngLat: { lng: 18.47, lat: -33.92 },
       });
     });
-  });
-
-  it('transitions to error status (not empty) when ArcGIS returns HTTP 200 error payload', async () => {
-    await withMountedLayer(
-      async ({ statuses }) => {
-        const finalStatus = statuses.at(-1);
-        assert.ok(finalStatus, 'expected onStatusChange to be called');
-        assert.strictEqual(
-          finalStatus.status,
-          'error',
-          'HTTP 200 ArcGIS error payload must transition layer status to error, not empty'
-        );
-        assert.match(finalStatus.detail?.message ?? '', /Unable to complete operation/);
-      },
-      {
-        fetchImpl: async () =>
-          new Response(
-            JSON.stringify({
-              error: {
-                code: 400,
-                extendedCode: -2147467259,
-                message: 'Unable to complete operation.',
-                details: [],
-              },
-            }),
-            {
-              status: 200,
-              headers: { 'content-type': 'application/geo+json' },
-            }
-          ),
-      }
-    );
   });
 });

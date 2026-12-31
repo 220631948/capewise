@@ -100,12 +100,13 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(Array.isArray(result), true);
   });
 
-  test('AC-2/AC-3: live query maps ward records with verified provenance', async () => {
+  test('AC-2/AC-3: live query maps ward records with verified provenance and null unavailable fields', async () => {
     mockFetch({
       type: 'FeatureCollection',
       features: [
         {
           type: 'Feature',
+          id: 654,
           geometry: {
             type: 'Polygon',
             coordinates: [[
@@ -113,14 +114,14 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
             ]],
           },
           properties: {
-            OBJECTID: 1,
-            WARD_NAME: 'Sea Point',
-            WARD_CODE: '101',
-            SUB_COUNCIL: 'Sub-Council 16',
+            OBJECTID: 654,
+            WARD_NAME: '5',
+            WARD_YEAR: 2026,
           },
         },
         {
           type: 'Feature',
+          id: 655,
           geometry: {
             type: 'Polygon',
             coordinates: [[
@@ -128,10 +129,9 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
             ]],
           },
           properties: {
-            OBJECTID: 2,
-            WARD_NAME: 'Woodstock',
-            WARD_CODE: '102',
-            SUB_COUNCIL: 'Sub-Council 15',
+            OBJECTID: 655,
+            WARD_NAME: '54',
+            WARD_YEAR: 2026,
           },
         },
       ],
@@ -147,23 +147,35 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(first.provenance, 'cct-odp-suburb-wards');
     assert.equal(typeof first.retrievedAt, 'string');
     assert.equal(isNaN(Date.parse(first.retrievedAt)), false);
-    assert.equal(first.objectId, 1);
-    assert.equal(first.wardName, 'Sea Point');
-    assert.equal(first.wardCode, '101');
-    assert.equal(first.subCouncil, 'Sub-Council 16');
+    assert.equal(first.objectId, 654);
+    assert.equal(first.wardName, '5');
+    assert.equal(first.wardCode, null);
+    assert.equal(first.subCouncil, null);
 
     const second = result[1];
-    assert.equal(second.objectId, 2);
-    assert.equal(second.wardName, 'Woodstock');
-    assert.equal(second.wardCode, '102');
-    assert.equal(second.subCouncil, 'Sub-Council 15');
+    assert.equal(second.objectId, 655);
+    assert.equal(second.wardName, '54');
+    assert.equal(second.wardCode, null);
+    assert.equal(second.subCouncil, null);
   });
 
-  test('AC-4: service unavailable returns graceful fallback (empty array)', async () => {
+  test('AC-4: service unavailable and HTTP 200 ArcGIS error payloads return graceful empty array for queryAllCctSuburbWards', async () => {
     mockFetchServerError();
-    const result = await queryAllCctSuburbWards();
-    assert.equal(Array.isArray(result), true);
-    assert.equal(result.length, 0);
+    const serverErrResult = await queryAllCctSuburbWards();
+    assert.equal(Array.isArray(serverErrResult), true);
+    assert.equal(serverErrResult.length, 0);
+
+    mockFetch({
+      error: {
+        code: 400,
+        extendedCode: -2147467259,
+        message: 'Unable to complete operation.',
+        details: [],
+      },
+    });
+    const arcgisErrResult = await queryAllCctSuburbWards();
+    assert.equal(Array.isArray(arcgisErrResult), true);
+    assert.equal(arcgisErrResult.length, 0);
   });
 
   test('AC-5: queryAllCctSuburbWardsGeoJson returns FeatureCollection', async () => {
@@ -172,13 +184,14 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
       features: [
         {
           type: 'Feature',
+          id: 654,
           geometry: {
             type: 'Polygon',
             coordinates: [[
               [18.4, -33.95], [18.55, -33.95], [18.55, -33.85], [18.4, -33.85], [18.4, -33.95],
             ]],
           },
-          properties: { OBJECTID: 1, WARD_NAME: 'Sea Point' },
+          properties: { OBJECTID: 654, WARD_NAME: '5', WARD_YEAR: 2026 },
         },
       ],
     });
@@ -189,7 +202,8 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(Array.isArray(result.features), true);
     assert.equal(result.features.length, 1);
     assert.equal(result.features[0].type, 'Feature');
-    assert.equal((result.features[0].properties as { WARD_NAME?: string }).WARD_NAME, 'Sea Point');
+    assert.equal((result.features[0].properties as { OBJECTID?: number }).OBJECTID, 654);
+    assert.equal((result.features[0].properties as { WARD_NAME?: string }).WARD_NAME, '5');
   });
 
   test('AC-6: queryAllCctSuburbWardsGeoJson surfaces typed ArcGisConnectorError on HTTP 500 and HTTP 200 ArcGIS error', async () => {

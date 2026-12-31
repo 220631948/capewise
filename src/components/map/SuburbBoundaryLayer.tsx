@@ -140,7 +140,7 @@ const HOVER_LAYER: LayerProps = {
   paint: {
     'line-color': '#f59e0b', // amber-500 hover highlight
     'line-width': 4,
-    'line-opacity': 0,
+    'line-opacity': 0.9,
     'line-dasharray': [4, 2],
   },
   filter: ['==', ['get', 'WARD_NAME'], ''],
@@ -252,7 +252,10 @@ export default function SuburbBoundaryLayer({
         const props = features.length > 0
           ? (features[0].properties as Record<string, unknown> | undefined)
           : null;
-        const wardId = readWardObjectId(props);
+        const rawFeatureId = features[0]?.id;
+        const wardId =
+          readWardObjectId(props) ??
+          (typeof rawFeatureId === 'number' && Number.isFinite(rawFeatureId) ? rawFeatureId : null);
 
         if (wardId !== hoveredWardIdRef.current) {
           if (hoveredWardIdRef.current !== null) {
@@ -332,7 +335,7 @@ export default function SuburbBoundaryLayer({
   // Update feature-state selected when activeSuburbs changes (scope changes from elsewhere)
   useEffect(() => {
     const mapInstance = mapRef.current?.getMap();
-    if (!mapInstance) return;
+    if (!mapInstance || !mapInstance.getSource(SUBURB_BOUNDARY_LAYER_IDS.source)) return;
     geometry.features.forEach((f) => {
       const props = f.properties as Record<string, unknown> | null | undefined;
       const wardName = typeof props?.WARD_NAME === 'string' ? props.WARD_NAME : null;
@@ -396,12 +399,7 @@ export default function SuburbBoundaryLayer({
   if (!visible || geometry.features.length === 0) return null;
 
   return (
-    <Source
-      id={SUBURB_BOUNDARY_LAYER_IDS.source}
-      type="geojson"
-      data={geometry}
-      promoteId="OBJECTID"
-    >
+    <Source id={SUBURB_BOUNDARY_LAYER_IDS.source} type="geojson" data={geometry} promoteId="OBJECTID">
       <Layer {...fillLayer} />
       <Layer {...lineLayer} />
       <Layer {...symbolLayer} />
