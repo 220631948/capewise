@@ -338,7 +338,7 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             mode === 'ECD_CRECHE'
               ? 'bg-primary-fill text-fg-on-primary border-primary-600'
-              : 'bg-muted text-fg-primary border-border-default hover:bg-elevated'
+              : 'bg-muted text-fg-primary border-border-control hover:bg-elevated'
           }`}
         >
           <Baby className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -352,7 +352,7 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             mode === 'PRIMARY_CLINIC'
               ? 'bg-primary-fill text-fg-on-primary border-primary-600'
-              : 'bg-muted text-fg-primary border-border-default hover:bg-elevated'
+              : 'bg-muted text-fg-primary border-border-control hover:bg-elevated'
           }`}
         >
           <Stethoscope className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -392,7 +392,7 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
                   className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                     safeChildCount === preset.value
                       ? 'bg-primary-tint text-fg-primary-tint border-primary-500'
-                      : 'bg-elevated text-fg-secondary border-border-default hover:text-fg-primary'
+                      : 'bg-elevated text-fg-secondary border-border-control hover:text-fg-primary'
                   }`}
                 >
                   {preset.label}
@@ -454,7 +454,7 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
                     className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                       safePractitionerCount === preset.value
                         ? 'bg-primary-tint text-fg-primary-tint border-primary-500'
-                        : 'bg-elevated text-fg-secondary border-border-default hover:text-fg-primary'
+                        : 'bg-elevated text-fg-secondary border-border-control hover:text-fg-primary'
                     }`}
                   >
                     {preset.label}
