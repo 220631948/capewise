@@ -25,7 +25,7 @@ import {
   COCT_LIQUOR_TRADING_HOURS_CATEGORIES,
   evaluateLiquorScreening,
   resolveCoctLiquorTradingHours,
-} from '@/services/permitwise/liquorComplianceService';
+} from '@/services/permitwise/liquorScreeningService';
 import {
   DEFAULT_LIQUOR_PROXIMITY_RADIUS_METERS,
   WCLA_SECTION_34_PARTIAL_DISCLAIMER,

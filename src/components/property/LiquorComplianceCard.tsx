@@ -26,7 +26,7 @@
  *   - LiquorComplianceCardProps
  *
  * DEPENDENCIES:
- *   - @/services/permitwise/liquorComplianceService
+ *   - @/services/permitwise/liquorScreeningService
  *   - @/services/permitwise/liquorProximityService
  *   - lucide-react
  *
@@ -63,7 +63,7 @@ import {
 import type {
   LiquorScreeningResult,
   LiquorScreeningStatus,
-} from '@/services/permitwise/liquorComplianceService';
+} from '@/services/permitwise/liquorScreeningService';
 import {
   DEFAULT_LIQUOR_PROXIMITY_RADIUS_METERS,
   WCLA_SECTION_34_PARTIAL_DISCLAIMER,

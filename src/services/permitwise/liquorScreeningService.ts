@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * FILE: src/services/permitwise/liquorComplianceService.ts
+ * FILE: src/services/permitwise/liquorScreeningService.ts
  * PURPOSE:
  *   Deterministic City of Cape Town DMS 2015 alcohol land-use screening,
  *   Western Cape Liquor Act 4 of 2008 Section 36 zoning prerequisite checks,

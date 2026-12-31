@@ -48,7 +48,7 @@ import { getDmsZoningRules } from './dms2015RulesMatrix';
 import {
   evaluateLiquorScreening,
   type LiquorScreeningResult,
-} from './liquorComplianceService';
+} from './liquorScreeningService';
 import {
   DevelopmentRightsService,
   type HospitalityParkingSchedule,
