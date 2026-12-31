@@ -1137,7 +1137,7 @@ async function queryCctSuburbBillingSeries(
   const layerId = COCT_AGOL_LAYERS[hubKey].layerId;
   const staticServiceUrl = endpoint.replace(/\/\d+$/, '');
 
-  let resolvedEndpoint = endpoint;
+  let resolvedEndpoint: string;
   try {
     const resolvedServiceUrl = await resolveCoctHubServiceUrl(
       hubKey,

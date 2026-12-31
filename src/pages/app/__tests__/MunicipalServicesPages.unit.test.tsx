@@ -391,8 +391,17 @@ describe('Municipal services connectors, registry, and pages', () => {
       'Domestic customers',
     ]);
     assert.strictEqual(electricity.byBillingClass['Commercial customers']?.[0]?.consumptionKwh, null);
+    const expectedElecQueryUrl = new URL(`${hubResolvedElecBase}/0/query`);
     assert.ok(
-      requestedUrls.some((u) => decodeURIComponent(u).includes(hubResolvedElecBase)),
+      requestedUrls.some((u) => {
+        const outer = new URL(u, 'http://localhost');
+        const targetRaw = outer.searchParams.get('url') ?? outer.href;
+        const target = new URL(targetRaw);
+        return (
+          target.origin === expectedElecQueryUrl.origin &&
+          target.pathname === expectedElecQueryUrl.pathname
+        );
+      }),
       'Expected electricity lookup to use Hub-resolved FeatureServer URL',
     );
 
