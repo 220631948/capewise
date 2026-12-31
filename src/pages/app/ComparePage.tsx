@@ -654,14 +654,14 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                   <p className="text-sm font-semibold text-primary-900">
                     Guest Preview — Public Parcel &amp; Suburb Comparison
                   </p>
-                  <p className="text-sm text-surface-700">
+                  <p className="text-sm text-fg-secondary">
                     Compare live City of Cape Town parcels and suburbs, adjust deterministic scenario weights, and copy shareable links. Sign in for AI summaries and underwriting exports.
                   </p>
                 </div>
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   Sign in
@@ -675,12 +675,12 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                 aria-live="polite"
                 className="rounded-lg border border-state-info-border bg-state-info-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <p className="text-sm font-medium text-surface-900">{guestAuthPrompt}</p>
+                <p className="text-sm font-medium text-fg-primary">{guestAuthPrompt}</p>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Link
                     to="/sign-in"
                     state={signInState}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <LogIn className="w-4 h-4" aria-hidden="true" />
                     Sign in to continue
@@ -763,7 +763,7 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                   <Link
                     to="/sign-in"
                     state={signInState}
-                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <LogIn className="w-4 h-4" aria-hidden="true" />
                     Sign in for AI Summary

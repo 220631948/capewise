@@ -813,7 +813,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   Sign in
@@ -821,7 +821,7 @@ const ParcelDetailPageContent = () => {
                 <button
                   type="button"
                   onClick={() => openDossierCheckout('TIER_1_FACTUAL')}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-elevated px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
@@ -829,7 +829,7 @@ const ParcelDetailPageContent = () => {
                 <button
                   type="button"
                   onClick={() => openDossierCheckout('TIER_2_FEASIBILITY')}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-elevated px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier

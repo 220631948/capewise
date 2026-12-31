@@ -601,7 +601,7 @@ export const AppLayout = () => {
                   </div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                    <span className="h-4 w-4 shrink-0 text-fg-secondary">👤</span>
                     <span>Profile &amp; Settings</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">

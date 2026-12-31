@@ -500,7 +500,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
       <div ref={stickyHeaderRef} className="bg-elevated border-b border-border-default shrink-0 sticky top-0 z-status">
         <div className="max-w-6xl mx-auto px-6 py-4 border-b border-border-default flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-surface-400 hover:text-fg-primary shrink-0">
+            <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-fg-secondary hover:text-fg-primary shrink-0">
               <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             </Button>
             <div className="min-w-0">
@@ -875,7 +875,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               {project.linkedSavedMapIds.length === 0 ? (
                 <div className="bg-elevated border-2 border-dashed border-border-default rounded-xl p-6 text-center">
                   <p className="text-surface-500 font-medium mb-1 text-xs">No saved maps linked yet.</p>
-                  <p className="text-surface-400 text-xs">Attach an existing saved map to start building spatial contexts.</p>
+                  <p className="text-fg-secondary text-xs">Attach an existing saved map to start building spatial contexts.</p>
                 </div>
               ) : (
                 <div className="grid gap-3">
@@ -949,7 +949,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
                       <div className="flex items-start justify-between">
                         <h3 id={itemIds.headingId} className="font-semibold text-fg-primary text-xs line-clamp-1">{bk.label}</h3>
-                        <span className="text-[11px] uppercase font-bold text-surface-400 bg-muted px-1.5 py-0.5 rounded">{bk.type}</span>
+                        <span className="text-[11px] uppercase font-bold text-fg-secondary bg-muted px-1.5 py-0.5 rounded">{bk.type}</span>
                       </div>
                       {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
 
@@ -1115,7 +1115,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       <ImageIcon className="h-5 w-5 text-surface-400" aria-hidden="true" />
                     </div>
                     <p className="text-surface-500 font-medium text-xs mb-1">No field photos uploaded yet.</p>
-                    <p className="text-surface-400 text-[11px]">Collect site photos to enrich field evidence records.</p>
+                    <p className="text-fg-secondary text-[11px]">Collect site photos to enrich field evidence records.</p>
                   </div>
                 }
               >
@@ -1140,7 +1140,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
           {/* Right Column: Metadata Sidebar */}
           <div className="w-full md:w-72 shrink-0 space-y-6">
             <Card className="p-4 space-y-4 shadow-xs border-border-default bg-elevated">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">Workspace Metadata</h2>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-fg-secondary mb-2">Workspace Metadata</h2>
               <div className="space-y-3 text-xs">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Status</span>
