@@ -676,7 +676,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-fg-secondary" />}
                       </div>
 
-                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas">
+                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas scroll-pad-sticky-header">
                         {isLoadingPreview ? (
                           <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...

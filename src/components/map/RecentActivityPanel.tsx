@@ -50,9 +50,10 @@
  *   - Do not move storage to Firestore without a migration plan.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { ACTIVITY_EVENT_NAME, type RecentActivity } from './RecentActivityUtils';
 
@@ -65,6 +66,8 @@ interface RecentActivityPanelProps {
 export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRestoreActivity, className, style }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activities, setActivities] = useState<RecentActivity[]>([]);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const { deferDelete } = useDestructiveAction();
 
   const loadActivities = () => {
     try {
@@ -88,12 +91,35 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
 
   const clearHistory = (e: React.MouseEvent) => {
     e.stopPropagation();
-    try {
-      localStorage.removeItem('capewise_recent_activities');
-      setActivities([]);
-    } catch {
-      // Ignore
-    }
+    if (activities.length === 0) return;
+    const snapshot = [...activities];
+    deferDelete({
+      key: 'recent-activity:clear-history',
+      title: 'Interaction history cleared',
+      description: `Removed ${snapshot.length} recent ${snapshot.length === 1 ? 'interaction' : 'interactions'}.`,
+      undoAltText: 'Undo clearing interaction history',
+      onOptimisticHide: () => {
+        setActivities([]);
+      },
+      onFocusAfterHide: () => {
+        closeButtonRef.current?.focus({ preventScroll: true });
+      },
+      onUndo: () => {
+        setActivities(snapshot);
+        try {
+          localStorage.setItem('capewise_recent_activities', JSON.stringify(snapshot));
+        } catch {
+          // Ignore
+        }
+      },
+      onCommit: () => {
+        try {
+          localStorage.removeItem('capewise_recent_activities');
+        } catch {
+          // Ignore
+        }
+      },
+    });
   };
 
   const formatTime = (isoString: string) => {
@@ -165,6 +191,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
             />
           )}
           <IconButton
+            ref={closeButtonRef}
             type="button"
             size="compact"
             icon={X}

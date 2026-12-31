@@ -595,6 +595,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   return (
     <div 
       data-overlay-id="geoprocessing-hud"
+      data-fixed-bottom-bar="true"
       className={cn(
         "fixed z-tool-strip transition-[width] duration-300 shadow-2xl backdrop-blur-md border border-border-default/70 bg-elevated/90 text-fg-primary flex flex-col font-sans",
         isMinimized 

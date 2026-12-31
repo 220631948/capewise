@@ -1062,6 +1062,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && activeControlFlyout === 'none' && (
           <div
             data-overlay-id="mobile-reopen-dock"
+            data-fixed-bottom-bar="true"
             className={cn(
               'fixed left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2 transition-[bottom] duration-200',
               isGuestMapTipVisible
