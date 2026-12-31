@@ -6,6 +6,7 @@ const noBareOutlineNone = require('./no-bare-outline-none.cjs');
 const noRawFixedOverlay = require('./no-raw-fixed-overlay.cjs');
 const noUndersizedCustomControls = require('./no-undersized-custom-controls.cjs');
 const requireAccessibleTable = require('./require-accessible-table.cjs');
+const requireScrollPadding = require('./require-scroll-padding.cjs');
 const requireFormFieldRequired = require('./require-form-field-required.cjs');
 
 module.exports = {
@@ -18,6 +19,7 @@ module.exports = {
     'no-raw-fixed-overlay': noRawFixedOverlay,
     'no-undersized-custom-controls': noUndersizedCustomControls,
     'require-accessible-table': requireAccessibleTable,
+    'require-scroll-padding': requireScrollPadding,
     'require-form-field-required': requireFormFieldRequired,
   },
 };
