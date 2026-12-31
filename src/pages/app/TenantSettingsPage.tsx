@@ -53,6 +53,8 @@
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
+ *   - 2026-12-30: Read erf and source query parameters for BillingPlansTab upgrade context banner
+ *     and infer default highlighted plan from known feature sources when ?plan= is absent.
  *   - 2026-12-26: Added brandingHydratedRef guard against Firestore/branding mount race, added Remove logo control persisting logoUrl: "", gated Custom Report Disclaimer on Enterprise + whiteLabeling, and differentiated Teal Lagoon swatch token (bg-layer-environment).
  *
  * AI AGENT NOTES:
@@ -77,6 +79,7 @@ import { invalidateTenantBrandingCache } from '@/services/branding/clientBrandin
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
   Shield, 
@@ -179,10 +182,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     hasPermission('manage_billing');
 
   const requestedTab = searchParams.get('tab');
+  const upgradeContextErf = searchParams.get('erf')?.trim() || null;
+  const upgradeContextSource = searchParams.get('source')?.trim() || null;
   const rawRequestedPlan = searchParams.get('plan')?.trim().toLowerCase() ?? '';
   const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
     ? rawRequestedPlan
-    : null;
+    : resolveDefaultPlanForUpgradeSource(upgradeContextSource);
   const billingReturnParam = searchParams.get('billing');
   const billingReturnStatus: 'success' | 'cancelled' | null =
     billingReturnParam === 'success' || billingReturnParam === 'cancelled'
@@ -1924,6 +1929,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
                 highlightedPlanId={highlightedPlanId}
+                upgradeContextErf={upgradeContextErf}
+                upgradeContextSource={upgradeContextSource}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);
