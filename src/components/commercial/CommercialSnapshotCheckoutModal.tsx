@@ -108,6 +108,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
   portalContainer?: HTMLElement | null;
+  /** Optional workflow metadata forwarded to the checkout session endpoint. */
+  metadata?: Record<string, unknown>;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -170,6 +172,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
   portalContainer,
+  metadata,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -215,6 +218,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const metadataRef = React.useRef(metadata);
+  metadataRef.current = metadata;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -268,6 +273,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(metadataRef.current ? { metadata: metadataRef.current } : {}),
           }),
         });
 
