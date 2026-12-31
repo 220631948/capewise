@@ -441,9 +441,21 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          if (timeoutObservedSignal?.aborted) {
+            reject(new DOMException('Timeout', 'TimeoutError'));
+            return;
+          }
+          // Keep the Node event loop alive while simulating an in-flight fetch;
+          // AbortSignal.timeout() uses an unref'd timer in Node.js.
+          const keepAlive = setTimeout(() => {
+            reject(new Error('Expected AbortSignal.timeout to fire before safety deadline'));
+          }, 5_000);
           timeoutObservedSignal?.addEventListener(
             'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
+            () => {
+              clearTimeout(keepAlive);
+              reject(new DOMException('Timeout', 'TimeoutError'));
+            },
             { once: true }
           );
         });
@@ -468,6 +480,10 @@ describe('useCadastreComparables pure engine', () => {
         (async (_input: RequestInfo | URL, init?: RequestInit) => {
           fallbackSignal = init?.signal ?? undefined;
           return await new Promise<Response>((_resolve, reject) => {
+            if (fallbackSignal?.aborted) {
+              reject(new DOMException('Aborted fallback', 'AbortError'));
+              return;
+            }
             fallbackSignal?.addEventListener(
               'abort',
               () => reject(new DOMException('Aborted fallback', 'AbortError')),
@@ -1069,6 +1085,10 @@ describe('queryFeatureServer AbortSignal propagation', () => {
       const mockFetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
         observedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          if (init?.signal?.aborted) {
+            reject(init.signal.reason ?? new Error('Aborted'));
+            return;
+          }
           init?.signal?.addEventListener(
             'abort',
             () => reject(init.signal?.reason ?? new Error('Aborted')),
