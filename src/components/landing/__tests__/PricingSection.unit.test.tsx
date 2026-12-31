@@ -205,4 +205,41 @@ describe('PricingSection', () => {
       }
     );
   });
+
+  it('toggles between Monthly and Annual billing (Save 25%) and renders Prepaid Credit Packs', async () => {
+    await withPricingDom(
+      { authOverride: { user: null, role: null } },
+      async ({ container }) => {
+        const annualBtn = container.querySelector('[data-testid="pricing-toggle-annual"]') as HTMLButtonElement | null;
+        assert.ok(annualBtn, 'Annual billing toggle button must render');
+        assert.ok(annualBtn.textContent?.includes('Save 25%'), 'Annual toggle must advertise Save 25%');
+
+        // Prepaid credit packs section renders all 3 canonical packs
+        const packsSection = container.querySelector('[data-testid="pricing-credit-packs"]');
+        assert.ok(packsSection, 'Prepaid credit packs section must render');
+        assert.ok(container.querySelector('[data-testid="credit-pack-card-pack_5"]'));
+        assert.ok(container.querySelector('[data-testid="credit-pack-card-pack_15"]'));
+        assert.ok(container.querySelector('[data-testid="credit-pack-card-pack_50"]'));
+
+        await act(async () => {
+          annualBtn.click();
+        });
+
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        const enterpriseCard = container.querySelector('[data-testid="plan-card-enterprise"]');
+
+        assert.ok(proCard?.textContent?.includes('R2,691'), 'Annual Pro price R2,691 must display');
+        assert.ok(teamCard?.textContent?.includes('R5,940'), 'Annual Team price R5,940 must display');
+        assert.ok(enterpriseCard?.textContent?.includes('R17,910'), 'Annual Enterprise price R17,910 must display');
+
+        const proLink = proCard?.querySelector('a[href]') as HTMLAnchorElement | null;
+        assert.strictEqual(
+          proLink?.getAttribute('href'),
+          '/sign-up?plan=pro&cycle=annual',
+          'Annual Pro CTA must propagate &cycle=annual'
+        );
+      }
+    );
+  });
 });

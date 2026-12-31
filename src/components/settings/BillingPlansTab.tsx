@@ -60,6 +60,7 @@ import {
   ArrowDownRight,
   RotateCcw,
   XCircle,
+  Coins,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
@@ -70,11 +71,16 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import {
+  calculateVatBreakdownZar,
+  getAnnualSavingsZar,
+  getPlanPriceZar,
+  listCreditPacks,
   listPublicPlans,
+  type CreditPackDefinition,
   type PaidPlanTier,
   type SubscriptionPlanDefinition,
 } from '@/services/billing/planCatalog';
-import type { PlanTier } from '@/services/billing/types';
+import type { BillingCycle, CreditPackId, PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
 
 const BILLING_ZAR_OPTIONS = {
@@ -86,6 +92,7 @@ const BILLING_ZAR_OPTIONS = {
 export interface SubscriptionSnapshot {
   tenantId: string;
   planId: PlanTier;
+  billingCycle?: BillingCycle;
   status: 'active' | 'past_due' | 'canceled' | 'incomplete';
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
@@ -93,9 +100,28 @@ export interface SubscriptionSnapshot {
   exportsUsed: number;
   maxUsers: number;
   monthlyPriceZar: number;
+  annualPriceZar?: number;
   cancelAtPeriodEnd: boolean;
   canceledAt?: string | null;
   updatedAt?: string | null;
+}
+
+export interface CreditBalanceSnapshot {
+  tenantId: string;
+  balance: number;
+  reserved: number;
+  lifetimeGranted: number;
+  lifetimeConsumed: number;
+  updatedAt?: string | null;
+}
+
+export interface PortalCapabilities {
+  canUpgrade: boolean;
+  canCancel: boolean;
+  canDowngradeToFree: boolean;
+  canDownloadInvoices: boolean;
+  canUpdatePaymentMethod: boolean;
+  canPurchaseCreditPacks: boolean;
 }
 
 export interface InvoiceRecord {
@@ -118,8 +144,10 @@ export interface BillingPlansTabProps {
   tenantId: string;
   tenantName?: string;
   canManageBilling: boolean;
-  billingReturnStatus?: 'success' | 'cancelled' | null;
+  billingReturnStatus?: 'success' | 'cancelled' | 'card_updated' | null;
   highlightedPlanId?: PaidPlanTier | null;
+  highlightedPackId?: CreditPackId | null;
+  initialBillingCycle?: BillingCycle;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
   onCheckoutRedirect?: (checkoutUrl: string) => void;
@@ -173,6 +201,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   canManageBilling,
   billingReturnStatus,
   highlightedPlanId = null,
+  highlightedPackId = null,
+  initialBillingCycle = 'monthly',
   onSubscriptionChanged,
   getIdTokenOverride,
   onCheckoutRedirect,
@@ -189,14 +219,29 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     currentUsers: 1,
     maxUsers: 2,
   });
+  const [creditBalance, setCreditBalance] = useState<CreditBalanceSnapshot>({
+    tenantId,
+    balance: 0,
+    reserved: 0,
+    lifetimeGranted: 0,
+    lifetimeConsumed: 0,
+    updatedAt: null,
+  });
   const [plans, setPlans] = useState<SubscriptionPlanDefinition[]>(() => listPublicPlans());
+  const [creditPacks, setCreditPacks] = useState<CreditPackDefinition[]>(() => listCreditPacks());
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(initialBillingCycle);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [pspConfigured, setPspConfigured] = useState(true);
+  const [portalCapabilities, setPortalCapabilities] = useState<PortalCapabilities | null>(null);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
+  const [buyingPackId, setBuyingPackId] = useState<CreditPackId | null>(null);
+  const [updatingPaymentMethod, setUpdatingPaymentMethod] = useState(false);
   const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
   const [canceling, setCanceling] = useState(false);
   const [resubscribing, setResubscribing] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [cancelIsDowngradeToFree, setCancelIsDowngradeToFree] = useState(false);
+  const [showPaymentMethodConfirm, setShowPaymentMethodConfirm] = useState(false);
 
   const resolveAuthHeaders = useCallback(async () => {
     if (getIdTokenOverride) {
@@ -260,21 +305,60 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (subPayload.seatUsage) {
         setSeatUsage(subPayload.seatUsage);
       }
+      if (subPayload.creditBalance && typeof subPayload.creditBalance === 'object') {
+        setCreditBalance(subPayload.creditBalance);
+      }
       if (Array.isArray(subPayload.plans) && subPayload.plans.length > 0) {
         setPlans(subPayload.plans);
+      }
+      if (Array.isArray(subPayload.creditPacks) && subPayload.creditPacks.length > 0) {
+        setCreditPacks(subPayload.creditPacks);
       }
       if (typeof subPayload.pspConfigured === 'boolean') {
         setPspConfigured(subPayload.pspConfigured);
       }
 
       if (canManageBilling) {
-        const invRes = await fetch('/api/billing/invoices', { headers });
+        const [invRes, portalRes] = await Promise.all([
+          fetch('/api/billing/invoices', { headers }),
+          fetch('/api/billing/create-customer-portal', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...headers,
+            },
+            body: JSON.stringify({}),
+          }).catch(() => null),
+        ]);
+
         if (invRes.ok) {
           const invPayload = await invRes.json().catch(() => ({}));
           setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
         }
+
+        if (portalRes && portalRes.ok) {
+          const portalPayload = await portalRes.json().catch(() => ({}));
+          if (portalPayload?.capabilities && typeof portalPayload.capabilities === 'object') {
+            setPortalCapabilities({
+              canUpgrade: Boolean(portalPayload.capabilities.canUpgrade),
+              canCancel: Boolean(portalPayload.capabilities.canCancel),
+              canDowngradeToFree: Boolean(
+                portalPayload.capabilities.canDowngradeToFree ?? portalPayload.capabilities.canCancel
+              ),
+              canDownloadInvoices: Boolean(portalPayload.capabilities.canDownloadInvoices),
+              canUpdatePaymentMethod: Boolean(portalPayload.capabilities.canUpdatePaymentMethod),
+              canPurchaseCreditPacks: Boolean(
+                portalPayload.capabilities.canPurchaseCreditPacks ?? true
+              ),
+            });
+          }
+          if (portalPayload?.creditBalance && typeof portalPayload.creditBalance === 'object') {
+            setCreditBalance(portalPayload.creditBalance);
+          }
+        }
       } else {
         setInvoices([]);
+        setPortalCapabilities(null);
       }
     } catch (err: any) {
       setError(err?.message || 'Unable to retrieve billing information.');
@@ -317,6 +401,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         },
         body: JSON.stringify({
           planId,
+          billingCycle,
           returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
           cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
         }),
@@ -383,6 +468,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         },
         body: JSON.stringify({
           planId,
+          billingCycle: subscription?.billingCycle === 'annual' ? 'annual' : billingCycle,
           returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
           cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
         }),
@@ -414,22 +500,120 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     }
   };
 
+  const handleBuyCreditPack = async (pack: CreditPackDefinition) => {
+    setBuyingPackId(pack.id);
+    setCheckoutError(null);
+    setCheckoutErrorCode(null);
+    try {
+      const authHeaders = await resolveAuthHeaders();
+      const origin = window.location.origin;
+      const res = await fetch('/api/billing/create-checkout-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          packId: pack.id,
+          returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutErrorCode('PSP_NOT_CONFIGURED');
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
+          );
+          return;
+        }
+        throw new Error(payload?.error || 'Unable to start credit pack checkout.');
+      }
+
+      if (payload?.checkoutUrl) {
+        if (onCheckoutRedirect) {
+          onCheckoutRedirect(payload.checkoutUrl);
+        } else {
+          window.location.assign(payload.checkoutUrl);
+        }
+      } else {
+        throw new Error('Checkout session did not return a redirect URL.');
+      }
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to start credit pack checkout.');
+    } finally {
+      setBuyingPackId(null);
+    }
+  };
+
+  const handleConfirmPaymentMethodUpdate = async () => {
+    const planId = subscription?.planId;
+    if (!planId || planId === 'free') return;
+
+    setShowPaymentMethodConfirm(false);
+    setUpdatingPaymentMethod(true);
+    setCheckoutError(null);
+    setCheckoutErrorCode(null);
+    try {
+      const authHeaders = await resolveAuthHeaders();
+      const origin = window.location.origin;
+      const res = await fetch('/api/billing/create-checkout-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          planId,
+          billingCycle: subscription?.billingCycle === 'annual' ? 'annual' : 'monthly',
+          paymentMethodUpdate: true,
+          returnUrl: `${origin}/app/settings?tab=billing&billing=card_updated`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutErrorCode('PSP_NOT_CONFIGURED');
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
+          );
+          return;
+        }
+        throw new Error(payload?.error || 'Unable to start payment method replacement checkout.');
+      }
+      if (payload?.checkoutUrl) {
+        if (onCheckoutRedirect) {
+          onCheckoutRedirect(payload.checkoutUrl);
+        } else {
+          window.location.assign(payload.checkoutUrl);
+        }
+      } else {
+        throw new Error('Checkout session did not return a redirect URL.');
+      }
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to start payment method replacement checkout.');
+    } finally {
+      setUpdatingPaymentMethod(false);
+    }
+  };
+
   const handleConfirmCancel = async () => {
     setCanceling(true);
     setCheckoutError(null);
     setCheckoutErrorCode(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Authentication required to cancel subscription.');
-      }
-      const idToken = await currentUser.getIdToken();
+      const authHeaders = await resolveAuthHeaders();
       const res = await fetch('/api/billing/subscription/cancel', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
+          ...authHeaders,
         },
+        body: JSON.stringify({
+          downgradeToFree: cancelIsDowngradeToFree,
+        }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -440,7 +624,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         setSubscription(payload.subscription);
       }
       toast({
-        title: 'Auto-Renewal Canceled',
+        title: cancelIsDowngradeToFree ? 'Downgrade to Free Scheduled' : 'Auto-Renewal Canceled',
         description: payload.message || 'Your plan will remain active until the end of the current period.',
         variant: 'info',
       });
@@ -450,6 +634,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     } finally {
       setCanceling(false);
       setShowCancelConfirm(false);
+      setCancelIsDowngradeToFree(false);
     }
   };
 
@@ -482,6 +667,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
   const activePlanId: PlanTier = subscription?.planId || 'free';
   const activePlan = plans.find((p) => p.id === activePlanId) || plans[0];
+  const activeBillingCycle: BillingCycle = subscription?.billingCycle === 'annual' ? 'annual' : 'monthly';
   const exportQuota = subscription?.exportQuota ?? activePlan.exportQuota;
   const exportsUsed = subscription?.exportsUsed ?? 0;
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
@@ -497,6 +683,15 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const hasUnexpiredGracePeriod = Boolean(
     isCanceled && Number.isFinite(periodEndMs) && periodEndMs > Date.now()
   );
+  const effectivePortalCapabilities: PortalCapabilities = portalCapabilities ?? {
+    canUpgrade: true,
+    canCancel: Boolean(isPaidActive && !subscription?.cancelAtPeriodEnd),
+    canDowngradeToFree: Boolean(isPaidActive && !subscription?.cancelAtPeriodEnd),
+    canDownloadInvoices: true,
+    canUpdatePaymentMethod: Boolean(isPaidActive && !subscription?.cancelAtPeriodEnd),
+    canPurchaseCreditPacks: true,
+  };
+  const activePlanPriceZar = getPlanPriceZar(activePlan.id, activeBillingCycle);
 
   return (
     <div className="space-y-8" data-testid="billing-plans-tab">
@@ -546,7 +741,16 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
           <Check className="w-4 h-4 text-state-success shrink-0" />
           <span>
-            Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once the ITN confirmation settles.
+            Payment submitted via PayFast. Your subscription tier, prepaid credit balance, and quota update automatically once confirmation settles.
+          </span>
+        </div>
+      )}
+
+      {canManageBilling && billingReturnStatus === 'card_updated' && (
+        <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
+          <Check className="w-4 h-4 text-state-success shrink-0" />
+          <span>
+            Replacement PayFast payment method submitted. Your prior recurring mandate will be canceled automatically once the new mandate confirms.
           </span>
         </div>
       )}
@@ -617,9 +821,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </span>
             </div>
             <p className="text-sm font-bold text-surface-900">
-              {activePlan.monthlyPriceZar === 0
+              {activePlanPriceZar === 0
                 ? 'R0 / month'
-                : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`}
+                : `${formatZar(activePlanPriceZar, BILLING_ZAR_OPTIONS)} / ${activeBillingCycle === 'annual' ? 'year' : 'month'} (incl. 15% VAT)`}
             </p>
           </div>
 
@@ -637,12 +841,49 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </span>
             </div>
 
-            {canManageBilling && isPaidActive && !subscription?.cancelAtPeriodEnd && (
+            {canManageBilling && effectivePortalCapabilities.canDownloadInvoices && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setShowCancelConfirm(true)}
+                data-testid="portal-invoices-btn"
+                onClick={() => {
+                  const el = document.querySelector('[data-testid="billing-invoices-section"]');
+                  if (el && typeof el.scrollIntoView === 'function') {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }
+                }}
+                className="text-xs"
+              >
+                <Receipt className="w-3.5 h-3.5 mr-1.5" />
+                Invoices ({invoices.length})
+              </Button>
+            )}
+
+            {canManageBilling && effectivePortalCapabilities.canUpdatePaymentMethod && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowPaymentMethodConfirm(true)}
+                disabled={updatingPaymentMethod}
+                data-testid="update-payment-method-btn"
+                className="text-xs"
+              >
+                <CreditCard className="w-3.5 h-3.5 mr-1.5" />
+                {updatingPaymentMethod ? 'Opening PayFast...' : 'Update Payment Method'}
+              </Button>
+            )}
+
+            {canManageBilling && effectivePortalCapabilities.canCancel && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setCancelIsDowngradeToFree(false);
+                  setShowCancelConfirm(true);
+                }}
                 disabled={canceling}
                 data-testid="cancel-auto-renewal-btn"
                 className="text-xs text-state-error border-state-error-border hover:bg-state-error/15"
@@ -685,8 +926,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           </div>
         )}
 
-        {/* Live Seat & Export Quota Meters */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Live Seat, Export Quota & Prepaid Credit Balance Meters */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-surface-700 flex items-center gap-1.5">
@@ -734,26 +975,104 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               {Math.max(0, exportQuota - exportsUsed)} dossier &amp; CSV exports remaining this billing cycle.
             </p>
           </div>
+
+          <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-surface-700 flex items-center gap-1.5">
+                <Coins className="w-4 h-4 text-primary-600" />
+                Prepaid Dossier Credits
+              </span>
+              <span className="font-mono font-bold text-surface-900" data-testid="billing-credit-balance">
+                {creditBalance.balance} available
+              </span>
+            </div>
+            <div className="h-2 w-full bg-surface-200 rounded-full overflow-hidden">
+              <div
+                className="h-full transition-all duration-300 bg-primary-600"
+                style={{
+                  width: `${
+                    creditBalance.lifetimeGranted > 0
+                      ? Math.min(100, Math.round((creditBalance.balance / creditBalance.lifetimeGranted) * 100))
+                      : creditBalance.balance > 0
+                        ? 100
+                        : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <p className="text-[11px] text-surface-500">
+              {creditBalance.balance > 0
+                ? `Automatically used when monthly quota runs out (${creditBalance.lifetimeConsumed} used to date).`
+                : 'Purchase a prepaid credit pack below for occasional multi-parcel sprints.'}
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* ZAR Monthly Plan Comparison */}
+      {/* ZAR Subscription Plan Comparison with Monthly / Annual Toggle */}
       <div className="space-y-4">
-        <div>
-          <h3 className="text-sm font-bold text-surface-900">Monthly ZAR Subscription Tiers</h3>
-          <p className="text-xs text-surface-500 mt-0.5">
-            All prices are billed monthly in South African Rand (ZAR, VAT inclusive) via PayFast recurring subscriptions.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-surface-900">ZAR Subscription Tiers</h3>
+            <p className="text-xs text-surface-500 mt-0.5">
+              {billingCycle === 'annual'
+                ? 'Billed annually in South African Rand (ZAR, 15% VAT inclusive) — save 25% vs monthly billing.'
+                : 'All prices are billed monthly in South African Rand (ZAR, 15% VAT inclusive) via PayFast.'}
+            </p>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Subscription billing cycle"
+            data-testid="billing-cycle-toggle"
+            className="inline-flex items-center self-start rounded-xl border border-surface-200 bg-surface-100 p-1"
+          >
+            <button
+              type="button"
+              data-testid="billing-toggle-monthly"
+              aria-pressed={billingCycle === 'monthly'}
+              onClick={() => setBillingCycle('monthly')}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                billingCycle === 'monthly'
+                  ? 'bg-primary-600 text-surface-50 shadow-xs'
+                  : 'text-surface-600 hover:text-surface-900'
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              data-testid="billing-toggle-annual"
+              aria-pressed={billingCycle === 'annual'}
+              onClick={() => setBillingCycle('annual')}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                billingCycle === 'annual'
+                  ? 'bg-primary-600 text-surface-50 shadow-xs'
+                  : 'text-surface-600 hover:text-surface-900'
+              }`}
+            >
+              <span>Annual</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-primary-100 text-primary-700">
+                Save 25%
+              </span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
-            const isCurrent = plan.id === activePlanId;
+            const isPaid = plan.id !== 'free';
+            const isCurrent =
+              plan.id === activePlanId && (!isPaid || activeBillingCycle === billingCycle);
+            const isSameTierDifferentCycle =
+              isPaid && plan.id === activePlanId && activeBillingCycle !== billingCycle;
             const isHighlighted = Boolean(
               canManageBilling && highlightedPlanId && plan.id === highlightedPlanId
             );
-            const isPaid = plan.id !== 'free';
             const isLoadingThis = upgradingPlan === plan.id;
+            const displayPriceZar = getPlanPriceZar(plan.id, billingCycle);
+            const annualSavings = getAnnualSavingsZar(plan.id);
+            const vat = calculateVatBreakdownZar(displayPriceZar);
 
             return (
               <div
@@ -793,11 +1112,20 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                     )}
                   </div>
 
-                  <div>
-                    <span className="text-2xl font-extrabold font-mono text-surface-900">
-                      {formatZar(plan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}
-                    </span>
-                    <span className="text-xs text-surface-500"> / mo</span>
+                  <div className="space-y-0.5">
+                    <div>
+                      <span className="text-2xl font-extrabold font-mono text-surface-900">
+                        {formatZar(displayPriceZar, BILLING_ZAR_OPTIONS)}
+                      </span>
+                      <span className="text-xs text-surface-500">
+                        {isPaid ? (billingCycle === 'annual' ? ' / yr' : ' / mo') : ' / mo'}
+                      </span>
+                    </div>
+                    {isPaid && billingCycle === 'annual' && (
+                      <p className="text-[11px] font-mono text-primary-700">
+                        {formatZar(annualSavings.monthlyEquivalentZar, BILLING_ZAR_OPTIONS)}/mo equiv · Save {formatZar(annualSavings.savingsZar, BILLING_ZAR_OPTIONS)}/yr (incl. {formatZar(vat.vatZar, BILLING_ZAR_OPTIONS)} VAT)
+                      </p>
+                    )}
                   </div>
 
                   <p className="text-xs text-surface-600 leading-relaxed">{plan.tagline}</p>
@@ -839,6 +1167,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                                 <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
                                 Updating...
                               </>
+                            ) : isSameTierDifferentCycle ? (
+                              <>
+                                Switch to {billingCycle === 'annual' ? 'Annual' : 'Monthly'}
+                                <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                              </>
                             ) : isDowngrade ? (
                               <>
                                 Downgrade to {plan.name}
@@ -858,11 +1191,49 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                           )}
                         </div>
                       );
-                    })() : (
-                      <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
-                        Included Free Tier
-                      </Button>
-                    )}
+                    })() : (() => {
+                      // Free plan card for paid workspaces: active Downgrade to Free control
+                      const exceedsFreeSeats = seatUsage.currentUsers > plan.maxUsers;
+                      const seatsToFree = Math.max(0, seatUsage.currentUsers - plan.maxUsers);
+                      if (isCanceled) {
+                        return (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="w-full text-xs"
+                            data-testid="plan-action-free"
+                            disabled
+                          >
+                            Downgrade Scheduled
+                          </Button>
+                        );
+                      }
+                      return (
+                        <div className="space-y-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="w-full text-xs font-semibold text-state-error border-state-error-border hover:bg-state-error/10"
+                            disabled={canceling || exceedsFreeSeats || !effectivePortalCapabilities.canDowngradeToFree}
+                            data-testid="plan-action-free"
+                            onClick={() => {
+                              setCancelIsDowngradeToFree(true);
+                              setShowCancelConfirm(true);
+                            }}
+                          >
+                            Downgrade to Free
+                            <ArrowDownRight className="w-3.5 h-3.5 ml-1" />
+                          </Button>
+                          {exceedsFreeSeats && (
+                            <p className="text-[10px] text-state-error leading-snug" data-testid="plan-seat-warning-free">
+                              Free at least {seatsToFree} workspace seat{seatsToFree === 1 ? '' : 's'} to downgrade ({seatUsage.currentUsers} active / {plan.maxUsers} max).
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -870,6 +1241,93 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           })}
         </div>
       </div>
+
+      {/* Prepaid Dossier Credit Packs */}
+      {canManageBilling && effectivePortalCapabilities.canPurchaseCreditPacks && (
+        <div className="space-y-4 pt-4 border-t border-surface-200" data-testid="billing-credit-packs">
+          <div>
+            <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
+              <Coins className="w-4 h-4 text-primary-600" />
+              Prepaid Dossier Credit Packs
+            </h3>
+            <p className="text-xs text-surface-500 mt-0.5">
+              One-off PayFast credit bundles (15% SA VAT inclusive). Credits are spent automatically when your monthly export quota is exhausted.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {creditPacks.map((pack) => {
+              const isHighlightedPack = highlightedPackId === pack.id;
+              const isBuyingThis = buyingPackId === pack.id;
+              const vat = calculateVatBreakdownZar(pack.priceZar);
+              return (
+                <div
+                  key={pack.id}
+                  data-testid={`billing-credit-pack-${pack.id}`}
+                  className={`rounded-2xl border p-5 flex flex-col justify-between space-y-4 transition ${
+                    isHighlightedPack
+                      ? 'border-primary-500 bg-primary-50/50 ring-2 ring-primary-500 shadow-md'
+                      : pack.popular
+                        ? 'border-primary-300 bg-surface-50 shadow-sm'
+                        : 'border-surface-200 bg-surface-50'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-surface-900">{pack.name}</h4>
+                      {pack.popular && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
+                          Best Value
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-2xl font-extrabold font-mono text-surface-900">
+                        {formatZar(pack.priceZar, BILLING_ZAR_OPTIONS)}
+                      </span>
+                      <span className="text-xs text-surface-500"> · {pack.credits} credits</span>
+                      <p className="text-[11px] font-mono text-surface-500 mt-0.5">
+                        {formatZar(pack.pricePerCreditZar, BILLING_ZAR_OPTIONS)}/dossier · incl. {formatZar(vat.vatZar, BILLING_ZAR_OPTIONS)} VAT
+                      </p>
+                    </div>
+                    <p className="text-xs text-surface-600 leading-relaxed">{pack.tagline}</p>
+                    <ul className="space-y-1.5 pt-2 border-t border-surface-200">
+                      {pack.features.map((feat) => (
+                        <li key={feat} className="flex items-start gap-2 text-xs text-surface-700">
+                          <Check className="w-3.5 h-3.5 text-state-success shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={pack.popular ? 'primary' : 'outline'}
+                    className="w-full text-xs font-semibold"
+                    disabled={Boolean(buyingPackId)}
+                    data-testid={`buy-credit-pack-${pack.id}`}
+                    onClick={() => handleBuyCreditPack(pack)}
+                  >
+                    {isBuyingThis ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        Opening PayFast...
+                      </>
+                    ) : (
+                      <>
+                        Buy {pack.credits} Credits ({formatZar(pack.priceZar, BILLING_ZAR_OPTIONS)})
+                        <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* VAT-Ready Invoices & Payment Ledger (Admin / Owner only) */}
       {canManageBilling && (
@@ -970,31 +1428,53 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         onConfirm={handleConfirmPlanChange}
         title={
           pendingPlanChange
-            ? `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name}`
+            ? pendingPlanChange.id === activePlan.id
+              ? `Switch ${pendingPlanChange.name} to ${billingCycle === 'annual' ? 'Annual' : 'Monthly'} Billing`
+              : `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name}`
             : 'Change Subscription Plan'
         }
         description={
           pendingPlanChange
-            ? `Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
+            ? (() => {
+                const targetPrice = getPlanPriceZar(pendingPlanChange.id, billingCycle);
+                const cycleSuffix = billingCycle === 'annual' ? '/yr' : '/mo';
+                const currentSuffix = activeBillingCycle === 'annual' ? '/yr' : '/mo';
+                const vat = calculateVatBreakdownZar(targetPrice);
+                return `Switch from ${activePlan.name} (${formatZar(activePlanPriceZar, BILLING_ZAR_OPTIONS)}${currentSuffix}) to ${pendingPlanChange.name} (${formatZar(targetPrice, BILLING_ZAR_OPTIONS)}${cycleSuffix}, incl. ${formatZar(vat.vatZar, BILLING_ZAR_OPTIONS)} SA VAT). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`;
+              })()
             : ''
         }
         confirmText={
-          pendingPlanChange && pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar
-            ? `Confirm Downgrade to ${pendingPlanChange.name}`
-            : pendingPlanChange
-              ? `Confirm Upgrade to ${pendingPlanChange.name}`
-              : 'Confirm'
+          pendingPlanChange && pendingPlanChange.id === activePlan.id
+            ? `Switch to ${billingCycle === 'annual' ? 'Annual' : 'Monthly'}`
+            : pendingPlanChange && pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar
+              ? `Confirm Downgrade to ${pendingPlanChange.name}`
+              : pendingPlanChange
+                ? `Confirm Upgrade to ${pendingPlanChange.name}`
+                : 'Confirm'
         }
       />
 
       <ConfirmDialog
         open={showCancelConfirm}
-        onOpenChange={setShowCancelConfirm}
+        onOpenChange={(open) => {
+          setShowCancelConfirm(open);
+          if (!open) setCancelIsDowngradeToFree(false);
+        }}
         onConfirm={handleConfirmCancel}
-        title="Cancel Recurring Auto-Renewal"
+        title={cancelIsDowngradeToFree ? 'Downgrade to Free Tier' : 'Cancel Recurring Auto-Renewal'}
         description={buildCancelConfirmationDescription(activePlan.name, subscription?.currentPeriodEnd)}
-        confirmText="Cancel Renewal"
+        confirmText={cancelIsDowngradeToFree ? 'Confirm Downgrade to Free' : 'Cancel Renewal'}
         variant="destructive"
+      />
+
+      <ConfirmDialog
+        open={showPaymentMethodConfirm}
+        onOpenChange={setShowPaymentMethodConfirm}
+        onConfirm={handleConfirmPaymentMethodUpdate}
+        title="Update Payment Method via PayFast"
+        description={`You will be redirected to PayFast to authorize a replacement payment card for your ${activePlan.name} (${activeBillingCycle}) subscription. Once confirmed, your previous PayFast recurring mandate is automatically canceled so you are never double-billed.`}
+        confirmText="Continue to PayFast"
       />
     </div>
   );
