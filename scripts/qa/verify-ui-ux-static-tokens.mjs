@@ -29,9 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Set process.exitCode instead of calling process.exit(0/1) so
- *     non-blocking stdout pipes flush completely before termination under parallel
- *     test load (prevents truncated spawnSync stdout in verify-ui-ux-static-tokens.test.mjs).
+ *   - 2026-12-31: Replaced immediate process.exit(0/1) with process.exitCode so
+ *     Node.js drains buffered stdout completely to pipes under parallel test load.
  *   - 2026-12-31: Added fail-closed AST check rejecting active border-border-default
  *     on <button>, <Button>, <IconButton>, and role="button" elements (and shared
  *     Button/IconButton primitive variant maps) while preserving verified WCAG 2.2
