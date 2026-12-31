@@ -39,6 +39,9 @@
  *     Tool activations, route navigation, panel expansion toggles.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Made quick jumps auth-aware via useOptionalAuth: guests see
+ *     public explorer shortcuts plus badged auth-gated shortcuts with sign-in
+ *     return-path tooltips; signed-in users keep workspace quick jumps.
  *    - 2026-11-29 (unslop pass 8): all nine rail tool and route-jump controls
  *     transition colors rather than transition-all (L17).
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, 48px square touch targets, cleaned dark:bg-surface-100 inversions, active border-l-2/ring tokens, token safety removing raw text-white).
@@ -73,10 +76,10 @@ import {
   Compass,
   Lock,
   Menu,
-  X
+  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { getMapRailQuickJumps } from '@/config/routeManifest';
 
 export type LeftDiscoveryTool = 
@@ -123,13 +126,19 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   const [internalExpanded, setInternalExpanded] = useState(true);
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const isAuthenticated = Boolean(user);
+  const auth = useOptionalAuth();
+  const isAuthenticated = Boolean(auth?.user);
 
   const quickJumpRoutes = useMemo(
     () => getMapRailQuickJumps(isAuthenticated),
     [isAuthenticated],
   );
+
+  const handleLockedQuickJump = (targetPath: string) => {
+    navigate('/sign-in', {
+      state: { from: { pathname: targetPath, search: '', hash: '' } },
+    });
+  };
 
   const activeTool = externalActiveTool ?? internalActiveTool;
   const isExpanded = externalIsExpanded ?? internalExpanded;
@@ -308,14 +317,11 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                 <button
                   key={entry.fullPath}
                   type="button"
-                  onClick={() =>
-                    navigate('/sign-in', {
-                      state: { from: { pathname: entry.canonicalTarget, search: '', hash: '' } },
-                    })
-                  }
+                  onClick={() => handleLockedQuickJump(entry.canonicalTarget)}
                   title={`Sign in to access ${entry.label}`}
                   aria-label={`${entry.label} — sign in required`}
                   data-rail-locked="true"
+                  data-locked-shortcut="true"
                   className={cn(
                     'relative flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
                     'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
@@ -325,7 +331,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                   <Icon className="w-5 h-5" aria-hidden="true" />
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-elevated border border-border-default text-fg-secondary shadow-xs"
+                    className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-elevated border border-border-default text-fg-secondary shadow-xs"
                   >
                     <Lock className="w-2.5 h-2.5" />
                   </span>

@@ -60,23 +60,28 @@ describe('Unified interactive tools shell and public navigation contracts', () =
 
   it('exposes all 5 public /app/* explorers and 4 public tools in PublicLayout without Radix imports', () => {
     const publicLayoutSource = fs.readFileSync(path.join(REPO_ROOT, 'src/layouts/PublicLayout.tsx'), 'utf8');
+    const publicNavCatalogSource = fs.readFileSync(path.join(REPO_ROOT, 'src/config/publicNavCatalog.ts'), 'utf8');
 
     assert.ok(
       !publicLayoutSource.includes('@radix-ui/'),
       'PublicLayout must remain free of @radix-ui imports to preserve landing chunk budget',
     );
+    assert.ok(
+      publicLayoutSource.includes('PUBLIC_EXPLORER_ROUTES') && publicLayoutSource.includes('PUBLIC_TOOL_ROUTES'),
+      'PublicLayout must consume shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from publicNavCatalog',
+    );
 
     for (const explorerPath of FIVE_PUBLIC_EXPLORERS) {
       assert.ok(
-        publicLayoutSource.includes(`'${explorerPath}'`),
-        `PublicLayout must expose public explorer ${explorerPath}`,
+        publicLayoutSource.includes(`'${explorerPath}'`) || publicNavCatalogSource.includes(`'${explorerPath}'`),
+        `PublicLayout (or publicNavCatalog) must expose public explorer ${explorerPath}`,
       );
     }
 
     for (const toolPath of FOUR_PUBLIC_TOOLS) {
       assert.ok(
-        publicLayoutSource.includes(`'${toolPath}'`),
-        `PublicLayout must expose public tool ${toolPath}`,
+        publicLayoutSource.includes(`'${toolPath}'`) || publicNavCatalogSource.includes(`'${toolPath}'`),
+        `PublicLayout (or publicNavCatalog) must expose public tool ${toolPath}`,
       );
     }
 
@@ -100,8 +105,8 @@ describe('Unified interactive tools shell and public navigation contracts', () =
       'LeftDiscoveryRail must derive quick jumps from getMapRailQuickJumps in routeManifest',
     );
     assert.ok(
-      railSource.includes('useAuth()'),
-      'LeftDiscoveryRail must read auth state via useAuth()',
+      railSource.includes('useOptionalAuth()') || railSource.includes('useAuth()'),
+      'LeftDiscoveryRail must read auth state via useOptionalAuth() or useAuth()',
     );
     assert.ok(
       railSource.includes("const isLocked = !isAuthenticated && entry.guard !== 'public'") &&

@@ -122,7 +122,7 @@ test('AnalyticsPage retains SEED DATA — DEMO chart badge, live Suburbs link, a
     assert.ok(html.includes('href="/app/suburbs"'), 'Embedded AI Analyst must link to /app/suburbs');
     assert.ok(
       !html.includes('href="/app/areas"'),
-      'Embedded AI Analyst must not duplicate legacy /app/areas alias link',
+      'Embedded AI Analyst must not render duplicate /app/areas redirect link',
     );
     assert.ok(
       !html.includes('GV2022 dataset'),
