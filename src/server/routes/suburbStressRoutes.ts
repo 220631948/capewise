@@ -4,6 +4,13 @@
  * PURPOSE:
  *   Public rate-limited Express route for Suburb & Infrastructure Stress 360°
  *   (GET /api/suburbs/stress).
+ *
+ * RESPONSIBILITIES:
+ *   - Parse query filters and fetch the live suburb stress snapshot.
+ *   - Cache only verified live valuation roll snapshots (HTTP 200,
+ *     Cache-Control: public, max-age=300).
+ *   - Return non-cacheable HTTP 502/504 responses on upstream outages/timeouts.
+ *   - Log, report, and redact unexpected HTTP 500 failures via sendSafeError.
  * ============================================================
  */
 
@@ -13,6 +20,7 @@ import {
   type SuburbStressQueryOptions,
   type SuburbStressSnapshot,
 } from '../../services/suburbStressService.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface SuburbStressRouteDeps {
   getSnapshot?: (opts: SuburbStressQueryOptions) => Promise<SuburbStressSnapshot>;
@@ -23,6 +31,7 @@ export async function handleSuburbStressRequest(
   res: Response,
   deps: SuburbStressRouteDeps = {},
 ): Promise<Response> {
+  const loadSnapshot = deps.getSnapshot ?? getSuburbStressSnapshot;
   try {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const rawMin = req.query.minSample !== undefined ? Number(req.query.minSample) : undefined;
@@ -32,7 +41,6 @@ export async function handleSuburbStressRequest(
     const includeIndustrial = req.query.includeIndustrial === 'true';
     const includeSuppressed = req.query.includeSuppressed === 'true';
 
-    const loadSnapshot = deps.getSnapshot ?? getSuburbStressSnapshot;
     const snapshot = await loadSnapshot({
       search,
       minSample,
@@ -41,23 +49,27 @@ export async function handleSuburbStressRequest(
       limit,
     });
 
-    if (snapshot.provenance === 'upstream-unavailable') {
-      res.setHeader('Cache-Control', 'no-store');
-      return res.status(503).json({
-        code: 'UPSTREAM_UNAVAILABLE',
-        message: 'Live City of Cape Town valuation roll service is temporarily unavailable.',
-        data: snapshot,
-      });
+    if (snapshot.provenance === 'live-arcgis-valuation-roll') {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).json({ data: snapshot });
     }
 
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    return res.status(200).json({ data: snapshot });
-  } catch {
+    const isTimeout = snapshot.unavailableReason === 'timeout';
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(500).json({
+    return res.status(isTimeout ? 504 : 502).json({
+      code: isTimeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+      message: isTimeout
+        ? 'The municipal valuation roll service timed out.'
+        : 'The municipal valuation roll service is currently unavailable.',
+      data: snapshot,
+    });
+  } catch (err) {
+    res.setHeader('Cache-Control', 'no-store');
+    sendSafeError(res, err, {
       code: 'SUBURB_STRESS_ERROR',
       message: 'Suburb stress benchmarks could not be assembled.',
     });
+    return res;
   }
 }
 

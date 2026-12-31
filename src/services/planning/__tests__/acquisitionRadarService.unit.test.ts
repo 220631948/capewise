@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ACQUISITION_RADAR_DISCLAIMER,
+  applyPublicPreviewCap,
   getAcquisitionRadar,
   getAcquisitionRadarPreview,
   getLiveAcquisitionRadar,
@@ -26,20 +27,23 @@ import {
 } from '../acquisitionRadarService.ts';
 
 describe('acquisitionRadarService', () => {
-  it('fails closed with empty items and upstream-unavailable for public preview and synchronous wrapper', () => {
+  it('fails closed with empty items, zero locked teasers, and upstream-unavailable for public preview and synchronous wrapper', () => {
     const previewRes = getAcquisitionRadarPreview({ suburb: 'WOODSTOCK' });
     assert.deepEqual(previewRes.items, []);
     assert.equal(previewRes.totalMatched, 0);
     assert.equal(previewRes.truncatedForPublic, false);
+    assert.equal(previewRes.lockedCount, 0);
+    assert.deepEqual(previewRes.lockedTeasers, []);
     assert.equal(previewRes.maxPerSuburb, 3);
     assert.equal(previewRes.dataStatus, 'upstream-unavailable');
     assert.equal(previewRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
     assert.equal(Number.isNaN(Date.parse(previewRes.retrievedAt)), false);
-
     const publicRes = getAcquisitionRadar({ suburb: 'WOODSTOCK', authenticated: false });
     assert.deepEqual(publicRes.items, []);
     assert.equal(publicRes.totalMatched, 0);
     assert.equal(publicRes.truncatedForPublic, false);
+    assert.equal(publicRes.lockedCount, 0);
+    assert.deepEqual(publicRes.lockedTeasers, []);
     assert.equal(publicRes.maxPerSuburb, 3);
     assert.equal(publicRes.dataStatus, 'upstream-unavailable');
     assert.equal(publicRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
@@ -48,9 +52,58 @@ describe('acquisitionRadarService', () => {
     assert.deepEqual(authRes.items, []);
     assert.equal(authRes.totalMatched, 0);
     assert.equal(authRes.truncatedForPublic, false);
+    assert.equal(authRes.lockedCount, 0);
+    assert.deepEqual(authRes.lockedTeasers, []);
     assert.equal(authRes.maxPerSuburb, null);
     assert.equal(authRes.dataStatus, 'upstream-unavailable');
     assert.equal(authRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
+  });
+
+  it('caps public preview strictly at 3 signals per suburb via applyPublicPreviewCap and returns sanitized lockedTeasers', () => {
+    const makeItem = (id: string, suburb: string, zoningBand: string) =>
+      scoreRadarItem({
+        id,
+        suburb,
+        label: `${suburb} Precinct ${id}`,
+        zoningBand,
+        gvDeltaPct: 16,
+        pipelineCases12m: 24,
+        substationSpareMva: 10,
+        paperBulkHeadroomRatio: 2.1,
+        udzEligible: true,
+        disposalActive: true,
+        provenance: 'test-fixture',
+      });
+
+    const fourInWoodstock = [
+      makeItem('w1', 'WOODSTOCK', 'MU2'),
+      makeItem('w2', 'WOODSTOCK', 'MU3'),
+      makeItem('w3', 'WOODSTOCK', 'GB5'),
+      makeItem('w4', 'WOODSTOCK', 'GR4'),
+    ];
+
+    const capped = applyPublicPreviewCap(fourInWoodstock, 3);
+    assert.equal(capped.items.length, 3);
+    assert.equal(capped.truncatedForPublic, true);
+    assert.equal(capped.lockedCount, 1);
+    assert.deepEqual(capped.lockedTeasers, [{ suburb: 'WOODSTOCK', zoningBand: 'GR4' }]);
+
+    for (const teaser of capped.lockedTeasers) {
+      assert.deepEqual(Object.keys(teaser).sort(), ['suburb', 'zoningBand']);
+      const raw = teaser as unknown as Record<string, unknown>;
+      assert.equal(raw.label, undefined);
+      assert.equal(raw.radarScore, undefined);
+      assert.equal(raw.pipelineCases12m, undefined);
+      assert.equal(raw.substationSpareMva, undefined);
+      assert.equal(raw.disposalActive, undefined);
+      assert.equal(raw.gvDeltaPct, undefined);
+    }
+
+    const singleInClaremont = applyPublicPreviewCap([makeItem('c1', 'CLAREMONT', 'GB5')], 3);
+    assert.equal(singleInClaremont.items.length, 1);
+    assert.equal(singleInClaremont.truncatedForPublic, false);
+    assert.equal(singleInClaremont.lockedCount, 0);
+    assert.deepEqual(singleInClaremont.lockedTeasers, []);
   });
 
   it('contains zero hardcoded seed rows or 13quad typos', () => {

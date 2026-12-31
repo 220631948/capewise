@@ -46,6 +46,8 @@
  *     joins via Hub item resolution and failover helper.
  *   - 2026-12-31: Separated valuation growth from infrastructure stress; added
  *     UNSCORED StressTier when C3 and arrears inputs are both null.
+ *   - 2026-12-31: Classify both AbortError and TimeoutError from
+ *     AbortSignal.timeout() as unavailableReason 'timeout'.
  *
  * AI AGENT NOTES:
  *   - Never reintroduce hardcoded suburb valuation numbers as fallback data.
