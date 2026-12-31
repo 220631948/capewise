@@ -8,7 +8,7 @@
 #
 # RESPONSIBILITIES:
 #   - Detect dependabot actor + master base branch
-#   - Skip PRs carrying `do-not-merge` or `manual-review` labels
+#   - Skip PRs carrying `do-not-merge`, `manual-review`, or `no-automerge` labels
 #   - Detect semver patch/minor via dependabot/fetch-metadata
 #   - Enable --auto squash merge with explicit --repo (no checkout)
 #
@@ -130,6 +130,11 @@ jobs:
 
           if printf '%s\n' "$LABELS_JSON" | jq -e 'any(.name == "manual-review")' > /dev/null; then
             echo "::warning::Label 'manual-review' present. Skipping auto-merge."
+            exit 0
+          fi
+
+          if printf '%s\n' "$LABELS_JSON" | jq -e 'any(.name == "no-automerge")' > /dev/null; then
+            echo "::warning::Label 'no-automerge' present. Skipping auto-merge."
             exit 0
           fi
 

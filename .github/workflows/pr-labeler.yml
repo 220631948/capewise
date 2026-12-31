@@ -10,8 +10,15 @@
 # RESPONSIBILITIES:
 #   - Apply path-based area:* labels via actions/labeler@v5 on PR events
 #   - Classify open, non-draft PRs targeting master or main:
-#     - Sensitive path match -> add `manual-review`, omit/remove `auto-merge`,
-#       and disable native auto-merge (`gh pr merge --disable-auto`)
+#     - Verified Dependabot PR (`author.is_bot == true` && `author.login == "app/dependabot"`):
+#       - Only Dependabot-managed paths (`package.json`, `package-lock.json`,
+#         `.github/workflows/`, `.github/actions/`) & no blocking labels ->
+#         skip `manual-review` and skip `--disable-auto` so `dependabot-automerge.yml`
+#         remains in charge of patch/minor auto-merge
+#       - Outside allowlist or carrying a blocking label -> fail closed by
+#         disarming auto-merge and preserving or adding `manual-review`
+#     - Non-Dependabot sensitive path match -> add `manual-review`, omit/remove
+#       `auto-merge`, and disable native auto-merge (`gh pr merge --disable-auto`)
 #     - Existing `do-not-merge` / `manual-review` / `no-automerge` ->
 #       preserve blocking label and disable native auto-merge if armed
 #     - Zero sensitive path matches & no blocking labels ->
@@ -54,6 +61,12 @@
 #     fallback) so applying `auto-merge` triggers `pull_request: labeled` on
 #     `auto-merge-jules.yml`; added fail-closed `gh pr merge --disable-auto`
 #     for sensitive-path matches and `manual-review`/`do-not-merge`/`no-automerge` PRs.
+#   - 2026-12-31: carved out a verified Dependabot lane (`author.is_bot == true`
+#     and `author.login == "app/dependabot"`) restricted to Dependabot-managed
+#     paths (`package.json`, `package-lock.json`, `.github/workflows/`,
+#     `.github/actions/`) with no blocking labels so `dependabot-automerge.yml`
+#     can manage patch/minor auto-merge while failing closed on unexpected paths
+#     or explicit blocking labels.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -166,6 +179,36 @@ jobs:
             fi
           }
 
+          is_dependabot_managed_paths_only() {
+            local files="$1"
+            local file_count=0
+            local file
+
+            while IFS= read -r file || [[ -n "$file" ]]; do
+              file="${file%$'\r'}"
+              [[ -z "$file" ]] && continue
+              file_count=$((file_count + 1))
+              case "$file" in
+                */../*|../*|*/..|..)
+                  printf 'Path traversal rejected: %s\n' "$file"
+                  return 1
+                  ;;
+                package.json|package-lock.json|.github/workflows/?*|.github/actions/?*)
+                  ;;
+                *)
+                  printf 'Outside Dependabot-managed path allowlist: %s\n' "$file"
+                  return 1
+                  ;;
+              esac
+            done <<< "$files"
+
+            if [[ $file_count -eq 0 ]]; then
+              printf 'No changed files found (fail-closed)\n'
+              return 1
+            fi
+            return 0
+          }
+
           {
             echo "## PR Risk Classification — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
@@ -175,11 +218,11 @@ jobs:
 
           classify_pr() {
             local pr_num="$1"
-            local pr_json state is_draft base_ref has_dnm has_mr has_nam has_am has_automerge changed_files risk_reason risk_exit disarm_note
+            local pr_json state is_draft base_ref is_verified_dependabot has_dnm has_mr has_nam has_am has_automerge changed_files risk_reason risk_exit dep_paths_reason dep_paths_exit disarm_note
 
             if ! pr_json=$(gh pr view "$pr_num" \
               --repo "$REPO" \
-              --json number,state,isDraft,baseRefName,labels,autoMergeRequest \
+              --json number,state,isDraft,baseRefName,labels,autoMergeRequest,author \
               2>&1); then
               echo "::warning::Failed to fetch PR #$pr_num metadata: $pr_json"
               echo "| #$pr_num | - | ⚠️ error | Skipped (metadata fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
@@ -189,6 +232,7 @@ jobs:
             state=$(printf '%s\n' "$pr_json" | jq -r '.state')
             is_draft=$(printf '%s\n' "$pr_json" | jq -r '.isDraft')
             base_ref=$(printf '%s\n' "$pr_json" | jq -r '.baseRefName')
+            is_verified_dependabot=$(printf '%s\n' "$pr_json" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
 
             if [[ "$state" != "OPEN" ]]; then
               echo "| #$pr_num | \`$base_ref\` | - | ⏭ Skipped (state: $state) |" >> "$GITHUB_STEP_SUMMARY"
@@ -223,6 +267,58 @@ jobs:
               return 0
             fi
 
+            disarm_note=""
+            if [[ "$is_verified_dependabot" == "true" ]]; then
+              dep_paths_exit=0
+              dep_paths_reason=$(is_dependabot_managed_paths_only "$changed_files") || dep_paths_exit=$?
+
+              if [[ $dep_paths_exit -ne 0 ]]; then
+                echo "PR #$pr_num (verified Dependabot) failed managed-path allowlist check: $dep_paths_reason"
+                if [[ "$has_automerge" == "true" ]]; then
+                  if disable_auto_merge "$pr_num"; then
+                    disarm_note="; disabled auto-merge"
+                  else
+                    disarm_note="; auto-merge disable failed (see logs)"
+                  fi
+                fi
+                if [[ "$has_mr" == "false" && "$has_am" == "true" ]]; then
+                  gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" --remove-label "auto-merge" 2>&1
+                  echo "| #$pr_num | \`$base_ref\` | 🔴 high | Dependabot outside allowlist: added \`manual-review\`, removed \`auto-merge\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                elif [[ "$has_mr" == "false" ]]; then
+                  gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" 2>&1
+                  echo "| #$pr_num | \`$base_ref\` | 🔴 high | Dependabot outside allowlist: added \`manual-review\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                elif [[ "$has_am" == "true" ]]; then
+                  gh pr edit "$pr_num" --repo "$REPO" --remove-label "auto-merge" 2>&1
+                  echo "| #$pr_num | \`$base_ref\` | 🔴 high | Dependabot outside allowlist: removed \`auto-merge\` (\`manual-review\` already set)${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "| #$pr_num | \`$base_ref\` | 🔴 high | Dependabot outside allowlist: ✅ Already \`manual-review\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                fi
+                return 0
+              fi
+
+              if [[ "$has_dnm" == "true" || "$has_mr" == "true" || "$has_nam" == "true" ]]; then
+                echo "PR #$pr_num (verified Dependabot) carries a blocking label; failing closed."
+                if [[ "$has_automerge" == "true" ]]; then
+                  if disable_auto_merge "$pr_num"; then
+                    disarm_note="; disabled auto-merge"
+                  else
+                    disarm_note="; auto-merge disable failed (see logs)"
+                  fi
+                fi
+                if [[ "$has_am" == "true" ]]; then
+                  gh pr edit "$pr_num" --repo "$REPO" --remove-label "auto-merge" 2>&1
+                  echo "| #$pr_num | \`$base_ref\` | 🤖 dependabot | ⏭ Preserved blocking label, removed \`auto-merge\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "| #$pr_num | \`$base_ref\` | 🤖 dependabot | ⏭ Preserved existing blocking label${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                fi
+                return 0
+              fi
+
+              echo "PR #$pr_num: verified Dependabot PR on managed paths with no blocking labels; skipping manual-review and leaving auto-merge to dependabot-automerge.yml."
+              echo "| #$pr_num | \`$base_ref\` | 🤖 dependabot | ✅ Verified Dependabot lane (managed by \`dependabot-automerge.yml\`) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
             risk_exit=0
             if [[ -f .github/scripts/check-sensitive-paths.sh ]]; then
               risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
@@ -232,7 +328,6 @@ jobs:
               risk_exit=1
             fi
 
-            disarm_note=""
             if [[ $risk_exit -eq 1 ]]; then
               echo "PR #$pr_num matches sensitive path: $risk_reason"
               if [[ "$has_automerge" == "true" ]]; then
