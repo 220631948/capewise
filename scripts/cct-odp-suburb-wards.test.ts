@@ -291,8 +291,9 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     await searchCCTParcels('Observatory');
 
     assert.equal(capturedQueryUrls.length, 8, 'expected 8 outgoing ArcGIS queries');
-    // 4 distinct endpoints (Property, Zoning, ODP_SPLIT_6/1, ODP_SPLIT_5/6) cached across 8 queries.
-    assert.equal(metadataRequests.length, 4, 'expected exactly 4 cached ?f=json metadata probes across 8 queries');
+    // 3 eager endpoints (Property, Zoning, ODP_SPLIT_5/6) cached across 7 eager queries;
+    // ODP_SPLIT_6/1 uses on-error negotiation to preserve single-call viewport debouncing.
+    assert.equal(metadataRequests.length, 3, 'expected exactly 3 cached ?f=json metadata probes across eager endpoints');
 
     for (const u of capturedQueryUrls) {
       assert.notEqual(u.searchParams.get('outFields'), '*', `wildcard outFields=* forbidden on ${u.href}`);
@@ -505,5 +506,84 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(failResult.passed, false);
     assert.deepEqual(failResult.missingFields, ['WARD_CODE', 'SUB_COUNCIL']);
     assert.match(failResult.errors[0] ?? '', /WARD_CODE, SUB_COUNCIL/);
+  });
+
+  test('AC-12: queryCctStreetAddressNumbers issues 1 proxy call on happy path and recovers via on-error metadata negotiation on schema drift', async () => {
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    const requests: string[] = [];
+    let simulateDrift = false;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const upstream = new URL(new URL(String(input)).searchParams.get('url')!);
+      requests.push(upstream.pathname + upstream.search);
+
+      if (!upstream.pathname.endsWith('/query')) {
+        // Optional LU_ADR_TYPE_KEY dropped upstream.
+        return new Response(
+          JSON.stringify({
+            name: 'StreetAddress',
+            fields: STREET_ADDRESS_OUT_FIELDS.split(',')
+              .filter((f) => f !== 'LU_ADR_TYPE_KEY')
+              .map((name) => ({ name })),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+
+      const outFields = upstream.searchParams.get('outFields') ?? '';
+      if (simulateDrift && outFields.includes('LU_ADR_TYPE_KEY')) {
+        return new Response(
+          JSON.stringify({
+            error: { code: 400, message: 'Unable to complete operation.', details: [] },
+          }),
+          { status: 200, headers: { 'content-type': 'application/geo+json' } },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: { OBJECTID: 101, FULL_ADR: '10 Adderley St', OFC_SBRB_NAME: 'Cape Town' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      // Happy path: single /query call, zero ?f=json calls.
+      const happy = await queryCctStreetAddressNumbers(18.4241, -33.9249, 250);
+      assert.equal(happy.length, 1);
+      assert.equal(requests.length, 1, 'happy path must issue exactly 1 proxy call');
+      assert.match(requests[0], /\/query\?/);
+
+      // Schema drift path: /query returns 400 -> negotiates ?f=json -> retries /query without dropped optional field.
+      requests.length = 0;
+      simulateDrift = true;
+      const recovered = await queryCctStreetAddressNumbers(18.4241, -33.9249, 250);
+      assert.equal(recovered.length, 1);
+      assert.equal(requests.length, 3, 'drift recovery should run failed /query, ?f=json probe, and negotiated /query');
+      assert.ok(!requests[2].includes('LU_ADR_TYPE_KEY'), 'retried query must omit dropped optional column');
+      assert.ok(warnings.length >= 1, 'expected structured arcgis_schema_drift warning');
+
+      // Subsequent query uses warm cached metadata synchronously: back to 1 proxy call.
+      requests.length = 0;
+      const cached = await queryCctStreetAddressNumbers(18.4241, -33.9249, 250);
+      assert.equal(cached.length, 1);
+      assert.equal(requests.length, 1, 'cached metadata must keep subsequent queries at 1 proxy call');
+      assert.ok(!requests[0].includes('LU_ADR_TYPE_KEY'));
+    } finally {
+      console.warn = originalWarn;
+    }
   });
 });
