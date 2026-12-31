@@ -166,7 +166,11 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
         </div>
       </div>
 
-      <Table caption="Cape Town suburb valuation comparison" className="w-full text-left text-sm">
+      <Table
+        caption="Cape Town suburb valuation comparison"
+        wrapperClassName="scroll-pad-frozen-cols"
+        className="w-full text-left text-sm"
+      >
         <thead className="bg-muted/50">
           <tr className="border-b border-border-default">
             <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary sticky left-0 bg-muted/50 z-10">

@@ -284,7 +284,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               <WifiOff className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-semibold">Offline mode detected</p>
-                <p className="mt-0.5 opacity-90">
+                <p className="mt-0.5">
                   Client-side PDF composition remains available offline. Remote organisation logos fall back to a text badge until connectivity returns.
                 </p>
               </div>
@@ -310,7 +310,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                         'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         active
                           ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                          : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70'
+                          : 'border-border-control bg-muted text-fg-secondary hover:bg-muted/70'
                       )}
                     >
                       {size}
@@ -340,7 +340,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                         'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         active
                           ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                          : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70'
+                          : 'border-border-control bg-muted text-fg-secondary hover:bg-muted/70'
                       )}
                     >
                       {orient}
