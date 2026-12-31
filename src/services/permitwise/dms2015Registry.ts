@@ -551,6 +551,60 @@ const INTENT_MAPPINGS: Array<{
     ],
     statutoryUseName: 'House shop',
   },
+  {
+    keywords: [
+      'liquor shop',
+      'bottle store',
+      'liquor store',
+      'liquor outlet',
+      'off-consumption',
+      'off consumption',
+      'wine shop',
+      'off-sales',
+      'off sales',
+    ],
+    statutoryUseName: 'Liquor shop',
+  },
+  {
+    keywords: [
+      'place of entertainment',
+      'nightclub',
+      'night club',
+      'bar',
+      'pub',
+      'lounge',
+      'cocktail bar',
+      'live music venue',
+      'entertainment venue',
+    ],
+    statutoryUseName: 'Place of entertainment',
+  },
+  {
+    keywords: [
+      'tavern',
+      'shebeen',
+      'house tavern',
+      'sports bar',
+    ],
+    statutoryUseName: 'Tavern',
+  },
+  {
+    keywords: [
+      'sale of alcoholic beverages',
+      'alcohol',
+      'alcoholic beverages',
+      'liquor',
+      'liquor licence',
+      'liquor license',
+      'on-consumption',
+      'on consumption',
+      'wine tasting',
+      'taproom',
+      'microbrewery',
+      'micro-brewery',
+    ],
+    statutoryUseName: 'Sale of alcoholic beverages',
+  },
 ];
 
 /**
@@ -719,6 +773,81 @@ export function matchHospitalityIntents(
   }
   const matches: LandUseIntentMatch[] = [];
   for (const useName of HOSPITALITY_STATUTORY_USES) {
+    const match = matchLandUseIntent(useName, zoneCode);
+    if (match) {
+      matches.push({
+        ...match,
+        query: intentQuery,
+      });
+    }
+  }
+  return matches;
+}
+
+export const LIQUOR_LAND_USE_KEYWORDS: readonly string[] = [
+  'liquor',
+  'liquor shop',
+  'liquor store',
+  'liquor licence',
+  'liquor license',
+  'bottle store',
+  'alcohol',
+  'alcoholic beverages',
+  'sale of alcoholic beverages',
+  'on-consumption',
+  'on consumption',
+  'off-consumption',
+  'off consumption',
+  'place of entertainment',
+  'nightclub',
+  'night club',
+  'tavern',
+  'shebeen',
+  'pub',
+  'cocktail bar',
+  'wine shop',
+  'wine tasting',
+  'taproom',
+  'microbrewery',
+  'micro-brewery',
+];
+
+export const LIQUOR_STATUTORY_USES: readonly string[] = [
+  'Liquor shop',
+  'Place of entertainment',
+  'Tavern',
+  'Sale of alcoholic beverages',
+];
+
+/**
+ * Checks whether a natural-language query targets alcohol or liquor land uses.
+ */
+export function isLiquorLandUseQuery(query: string): boolean {
+  if (!query || typeof query !== 'string') return false;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+  return LIQUOR_LAND_USE_KEYWORDS.some((kw) => {
+    if (kw.length <= 3) {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(normalized);
+    }
+    return normalized.includes(kw) || (normalized.length >= 4 && kw.includes(normalized));
+  });
+}
+
+/**
+ * Resolves a liquor or alcohol search query across all four CoCT DMS 2015
+ * alcohol land-use categories for the given base zone.
+ */
+export function matchLiquorIntents(
+  intentQuery: string,
+  zoneCode: string,
+): LandUseIntentMatch[] {
+  if (!isLiquorLandUseQuery(intentQuery)) {
+    return [];
+  }
+  const matches: LandUseIntentMatch[] = [];
+  for (const useName of LIQUOR_STATUTORY_USES) {
     const match = matchLandUseIntent(useName, zoneCode);
     if (match) {
       matches.push({

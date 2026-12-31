@@ -466,7 +466,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-state-success border-t-transparent" />
             <div className="flex flex-col items-center gap-1">
               <span className="text-xs font-semibold text-state-success font-mono animate-pulse">Running CCT-DMS Policy Query...</span>
-              <span className="text-[10px] text-state-success/70">Consulting statutory land use registers and overlay guidelines</span>
+              <span className="text-[10px] text-state-success">Consulting statutory land use registers and overlay guidelines</span>
             </div>
           </div>
         ) : error ? (
@@ -474,7 +474,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             <AlertCircle className="h-4.5 w-4.5 text-state-error shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="font-bold">Analysis Suspended</p>
-              <p className="opacity-90 mt-1">{error}</p>
+              <p className="mt-1">{error}</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -492,7 +492,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
         ) : (
           <div className="flex flex-col items-center justify-center text-center py-6">
             <MessageSquare className="h-8 w-8 text-state-success mb-2" />
-            <p className="text-xs text-state-success/70 font-medium">Ready to explain the statutory DMS development rights.</p>
+            <p className="text-xs text-state-success font-medium">Ready to explain the statutory DMS development rights.</p>
             <Button
               onClick={refetch}
               className="mt-3 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold h-8 text-xs"
