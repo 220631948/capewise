@@ -853,7 +853,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="submit"
             disabled={isLookingUp}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {isLookingUp ? (
               <>
@@ -1146,7 +1146,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
                         ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
-                        : 'border-border-default bg-muted text-fg-secondary hover:border-border-control'
+                        : 'border-border-control bg-muted text-fg-secondary hover:border-border-control'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>

@@ -95,6 +95,7 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { formatZar } from '@/utils/formatters';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
@@ -703,6 +704,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
+  const { deferDelete } = useDestructiveAction();
   const saveSnapshotButtonRef = useRef<HTMLButtonElement>(null);
   const savedSnapshotIds = useMemo(
     () => savedSnapshots.map((snap) => snap.id),
@@ -717,19 +719,50 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   });
 
   const handleRemoveSnapshot = (snapshotId: string) => {
-    focusAfterSnapshotDelete(snapshotId);
-    const updated = savedSnapshots.filter((item) => item.id !== snapshotId);
-    setSavedSnapshots(updated);
-    try {
-      const key = getRatesSnapshotStorageKey(activeErfNumber || undefined);
-      if (updated.length === 0) {
-        window.localStorage?.removeItem(key);
-      } else {
-        window.localStorage?.setItem(key, JSON.stringify(updated));
-      }
-    } catch {
-      // Ignore restricted storage environments cleanly
-    }
+    const removedIndex = savedSnapshots.findIndex((item) => item.id === snapshotId);
+    if (removedIndex === -1) return;
+    const removedSnapshot = savedSnapshots[removedIndex];
+    const storageErf = activeErfNumber || undefined;
+    const storageKey = getRatesSnapshotStorageKey(storageErf);
+
+    deferDelete({
+      key: `rates-snapshot:${storageKey}:${snapshotId}`,
+      title: 'Snapshot removed',
+      description: `Removed ${formatZar(removedSnapshot.marketValueZar, WHOLE_ZAR_OPTIONS)} (${removedSnapshot.category}) snapshot.`,
+      undoAltText: 'Undo removing saved rates snapshot',
+      onOptimisticHide: () => {
+        setSavedSnapshots((prev) => prev.filter((item) => item.id !== snapshotId));
+      },
+      onFocusAfterHide: () => {
+        focusAfterSnapshotDelete(snapshotId);
+      },
+      onUndo: () => {
+        setSavedSnapshots((prev) => {
+          if (prev.some((item) => item.id === removedSnapshot.id)) return prev;
+          const next = [...prev];
+          const insertAt = Math.min(Math.max(0, removedIndex), next.length);
+          next.splice(insertAt, 0, removedSnapshot);
+          try {
+            window.localStorage?.setItem(storageKey, JSON.stringify(next));
+          } catch {
+            // Ignore restricted storage environments cleanly
+          }
+          return next;
+        });
+      },
+      onCommit: () => {
+        try {
+          const persisted = readRatesSnapshots(storageErf).filter((item) => item.id !== snapshotId);
+          if (persisted.length === 0) {
+            window.localStorage?.removeItem(storageKey);
+          } else {
+            window.localStorage?.setItem(storageKey, JSON.stringify(persisted));
+          }
+        } catch {
+          // Ignore restricted storage environments cleanly
+        }
+      },
+    });
   };
 
   const handleLoadSnapshot = (snapshot: RatesSnapshotRecord) => {
@@ -796,14 +829,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   };
 
   const cardShellClass = isEditorial
-    ? 'rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6'
-    : 'rounded-xl border border-surface-200 bg-surface-100/70 text-surface-900 p-4 sm:p-5';
+    ? 'rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6'
+    : 'rounded-xl border border-border-default bg-muted/60 text-fg-primary p-4 sm:p-5';
 
-  const subtleTextClass = isEditorial ? 'text-surface-300' : 'text-surface-600';
-  const headingTextClass = isEditorial ? 'text-surface-50' : 'text-surface-900';
-  const inputSurfaceClass = isEditorial
-    ? 'bg-surface-800 border-surface-700 text-surface-50 placeholder:text-surface-400'
-    : 'bg-surface-50 border-surface-300 text-surface-900 placeholder:text-surface-500';
+  const subtleTextClass = 'text-fg-secondary';
+  const headingTextClass = 'text-fg-primary';
+  const inputSurfaceClass =
+    'bg-canvas border-border-control text-fg-primary placeholder:text-fg-placeholder';
 
   const handoffErf = resolvedParcel?.erfNumber || activeErfNumber;
   const handoffSuburb = resolvedParcel?.suburb || activeSuburb;
@@ -910,7 +942,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             <CoctAddressAutocompleteInput
               id="rates-street-address-input"
               label="Search by Cape Town street address"
-              variant="editorial"
+              variant="default"
               suburbHint={suburbInput}
               onSelectMatch={(match) => {
                 setErfInput(match.erfNumber);
@@ -989,7 +1021,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       key={suburbOption}
                       type="button"
                       onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 bg-surface-900 px-3 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       {suburbOption}
                     </button>
@@ -1188,10 +1220,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   onClick={() => setCategory(opt.id)}
                   className={`flex min-h-[44px] flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     selected
-                      ? 'border-primary-500 bg-primary-500/15 text-primary-500'
-                      : isEditorial
-                      ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
-                      : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
+                      ? 'border-primary-500 bg-primary-500/15 text-primary-600 dark:text-primary-400'
+                      : 'border-border-control bg-canvas text-fg-primary hover:bg-muted'
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
@@ -1291,16 +1321,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           )}
 
           {/* Toggleable STR Commercial Reclassification Delta Panel */}
-          <div
-            className={`mt-4 rounded-lg border p-3.5 ${
-              isEditorial
-                ? 'border-surface-700 bg-surface-800/50'
-                : 'border-surface-200 bg-surface-100/60'
-            }`}
-          >
+          <div className="mt-4 rounded-lg border border-border-default bg-muted/50 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 shrink-0 text-primary-500" aria-hidden="true" />
+                <Building2 className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                 <div>
                   <p className={`text-xs font-bold ${headingTextClass}`}>
                     Short-Term Rental (STR) Commercial Rates Exposure
@@ -1316,10 +1340,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 onClick={() => setShowStrReclassificationDelta((prev) => !prev)}
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   showStrReclassificationDelta
-                    ? 'border-primary-500 bg-primary-500/15 text-primary-500'
-                    : isEditorial
-                    ? 'border-surface-600 bg-surface-800 text-surface-100 hover:bg-surface-700'
-                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
+                    ? 'border-primary-500 bg-primary-500/15 text-primary-600 dark:text-primary-400'
+                    : 'border-border-control bg-elevated text-fg-primary hover:bg-muted'
                 }`}
               >
                 <span>{showStrReclassificationDelta ? 'Hide STR Reclassification Delta' : 'Compare STR Reclassification Delta'}</span>
@@ -1327,16 +1349,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             </div>
 
             {showStrReclassificationDelta && strRatesDelta && (
-              <div className="mt-4 space-y-3 border-t border-surface-700/20 pt-3.5">
+              <div className="mt-4 space-y-3 border-t border-border-subtle pt-3.5">
                 {/* Side-by-side Residential vs Commercial cards */}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div
-                    className={`rounded-lg border p-3.5 ${
-                      isEditorial
-                        ? 'border-surface-700 bg-surface-900/70'
-                        : 'border-surface-200 bg-surface-50'
-                    }`}
-                  >
+                  <div className="rounded-lg border border-border-default bg-elevated p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-[11px] font-bold uppercase tracking-wider ${subtleTextClass}`}>
                         Residential Rating (FY2026/27)
@@ -1379,13 +1395,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </div>
 
                 {/* Delta & Multiplier Summary Bar */}
-                <div
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
-                    isEditorial
-                      ? 'border-primary-500/35 bg-primary-500/10'
-                      : 'border-primary-tint bg-primary-tint'
-                  }`}
-                >
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-tint bg-primary-tint px-3.5 py-2.5 text-xs">
                   <div>
                     <span className={`block text-[11px] font-semibold uppercase tracking-wider ${subtleTextClass}`}>
                       Annual Commercial Reclassification Delta
@@ -1460,11 +1470,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyShareableLink()}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                  isEditorial
-                    ? 'border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700'
-                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
-                }`}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <Link2 className="h-4 w-4" aria-hidden="true" />
                 <span>Copy shareable link</span>
@@ -1474,11 +1480,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={isExportingPdf}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 ${
-                  isEditorial
-                    ? 'border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700'
-                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
-                }`}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 <span>Export CSV</span>
@@ -1488,11 +1490,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 type="button"
                 onClick={handleExportPdf}
                 disabled={isExportingPdf}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 ${
-                  isEditorial
-                    ? 'border-primary-500/50 bg-primary-500/15 text-primary-300 hover:bg-primary-500/25'
-                    : 'border-primary-tint bg-primary-tint text-fg-primary-tint hover:bg-primary-tint-strong'
-                }`}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-tint bg-primary-tint px-3.5 py-2 text-xs font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50"
               >
                 {isExportingPdf ? (
                   <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1511,7 +1509,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       suburb: handoffSuburb,
                     })
                   }
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500 bg-primary-600 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500 bg-primary-fill px-4 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                   <span>
@@ -1523,7 +1521,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               {isEditorial && (
                 <Link
                   to={buildMapParcelPath(handoffErf)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 px-4 py-2 text-xs font-medium text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 py-2 text-xs font-medium text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Live Parcel Map
                 </Link>
@@ -1569,11 +1567,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           {savedSnapshots.length > 0 && (
             <div
               aria-label="Saved rates snapshots comparison"
-              className={`mt-4 rounded-lg border p-3.5 space-y-2.5 ${
-                isEditorial
-                  ? 'border-surface-700 bg-surface-800/60'
-                  : 'border-surface-200 bg-surface-50'
-              }`}
+              className="mt-4 rounded-lg border border-border-default bg-muted/50 p-3.5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className={`text-xs font-bold uppercase tracking-wider ${subtleTextClass}`}>
@@ -1587,11 +1581,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 {savedSnapshots.map((snap) => (
                   <div
                     key={snap.id}
-                    className={`rounded-lg border p-2.5 text-xs flex flex-col justify-between gap-2 ${
-                      isEditorial
-                        ? 'border-surface-700 bg-surface-900/70'
-                        : 'border-surface-200 bg-surface-100/70'
-                    }`}
+                    className="rounded-lg border border-border-default bg-elevated p-2.5 text-xs flex flex-col justify-between gap-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -1611,11 +1601,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                         type="button"
                         onClick={() => handleRemoveSnapshot(snap.id)}
                         aria-label={`Remove saved snapshot ${formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)} ${snap.category}`}
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                          isEditorial
-                            ? 'text-fg-secondary hover:bg-surface-800 hover:text-state-error'
-                            : 'text-surface-500 hover:bg-surface-200 hover:text-state-error'
-                        }`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-state-error transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
