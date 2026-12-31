@@ -97,6 +97,11 @@ import {
 } from '@/components/ui';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import {
+  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+} from '@/lib/chartTheme';
+import {
   BarChart,
   Bar,
   CartesianGrid,
@@ -294,17 +299,11 @@ function ValuationBandsPanel({
               />
               <YAxis domain={[0, 'dataMax']} hide tick={{ fill: 'var(--color-surface-500)' }} />
               <Tooltip
- labelFormatter={(label: number | string) => String(label)}
- formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
- contentStyle={{
- backgroundColor: 'var(--color-surface-900)',
- border: '1px solid var(--border-default)',
- borderRadius: '6px',
- color: 'var(--color-fg-primary)',
- fontSize: '12px',
-                }}
- itemStyle={{ color: 'var(--color-primary-500)' }}
- labelStyle={{ color: 'var(--color-surface-500)', marginBottom: '4px' }}
+                labelFormatter={(label: number | string) => String(label)}
+                formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
+                contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
+                itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                labelStyle={CHART_TOOLTIP_LABEL_STYLE}
               />
               <Bar
  dataKey="count"
@@ -463,17 +462,11 @@ function BuildingPlanApprovalsTrendPanel({
               />
               <YAxis domain={[0, 'dataMax']} hide tick={{ fill: 'var(--color-surface-500)' }} />
               <Tooltip
- labelFormatter={(label: number | string) => String(label)}
- formatter={(value: number) => `${formatNumberZa(value)} approvals`}
- contentStyle={{
- backgroundColor: 'var(--color-surface-900)',
- border: '1px solid var(--border-default)',
- borderRadius: '6px',
- color: 'var(--color-fg-primary)',
- fontSize: '12px',
-                }}
- itemStyle={{ color: 'var(--color-primary-500)' }}
- labelStyle={{ color: 'var(--color-surface-500)', marginBottom: '4px' }}
+                labelFormatter={(label: number | string) => String(label)}
+                formatter={(value: number) => `${formatNumberZa(value)} approvals`}
+                contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
+                itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                labelStyle={CHART_TOOLTIP_LABEL_STYLE}
               />
               <Bar
  dataKey="count"

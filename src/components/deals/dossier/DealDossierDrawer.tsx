@@ -763,7 +763,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                           label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
                           iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                          className="mt-0.5 text-surface-400 hover:text-surface-100 rounded"
                         />
 
                         <div className="flex-1 min-w-0">

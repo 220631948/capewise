@@ -473,13 +473,13 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                       const data = payload[0].payload as ProjectionDataPoint;
                       const val = data.projectedBase || data.historical || 0;
                       return (
-                        <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
-                          <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
-                          <div className="font-mono font-bold text-sm text-state-success">
+                        <div className="bg-elevated text-fg-primary p-3 rounded-xl border border-border-default shadow-2xl text-xs space-y-1">
+                          <div className="font-bold text-fg-secondary">{data.year} ({data.label})</div>
+                          <div className="font-mono font-bold text-sm text-fg-primary">
                             {formatZarCompact(val, ML_VALUATION_COMPACT_OPTIONS)}
                           </div>
                           {data.upperBound && (
-                            <div className="text-[10px] text-surface-400">
+                            <div className="text-[10px] text-fg-secondary">
                               Range: {formatZarCompact(data.lowerBound || 0, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(data.upperBound, ML_VALUATION_COMPACT_OPTIONS)}
                             </div>
                           )}
