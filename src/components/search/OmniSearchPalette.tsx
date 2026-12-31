@@ -49,6 +49,9 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Preserved active route and parcel query via returnTo and state.from
  *     when navigating to /sign-in from the ERF auth notice.
+ *   - 2026-12-30: Added transient router-state handoff (`location.state.initialSearchQuery`)
+ *     so unmatched landing hero queries open the palette prefilled on an unfiltered map
+ *     and clear the state via replace navigation so refreshes do not reopen it.
  *   - 2026-12-28: Added coordinate-pin ParcelRecord display, GPS confidence source, and
  *     zero-safe numeric lng/lat checks for map:center-on-feature handoff.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
@@ -290,6 +293,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const paletteRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   const wasListeningRef = useRef(false);
+  const wasOpenRef = useRef(false);
   const searchInputId = useId();
   const listboxId = `${searchInputId}-listbox`;
   const pagesGroupLabelId = `${searchInputId}-group-pages`;
@@ -342,13 +346,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  // Focus input when palette opens
+  // Focus input when palette opens; clear transient results only when closing
   useEffect(() => {
     if (isOpen) {
+      wasOpenRef.current = true;
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
-    } else {
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
       setQuery('');
       setInstantCadastreResults([]);
       setMatchingSuburbs([]);
@@ -357,6 +363,28 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       setAiError(null);
     }
   }, [isOpen]);
+
+  // Open prefilled when handed an initialSearchQuery via transient router state
+  // (e.g., unmatched landing hero search), then clear the transient state so
+  // browser refreshes or history revisits do not reopen the palette.
+  useEffect(() => {
+    const rawState = location.state as Record<string, unknown> | null;
+    const rawInitialQuery = rawState?.initialSearchQuery;
+    if (typeof rawInitialQuery !== 'string') return;
+    const trimmed = rawInitialQuery.trim();
+    if (!trimmed) return;
+
+    setQuery(trimmed);
+    setFilterMode('all');
+    setIsOpen(true);
+
+    const { initialSearchQuery: _consumed, ...restState } = rawState;
+    const nextState = Object.keys(restState).length > 0 ? restState : null;
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: nextState,
+    });
+  }, [location.state, location.pathname, location.search, location.hash, navigate]);
 
   // Handle layer search filtering — guarded to avoid redundant setState loops
   useEffect(() => {
