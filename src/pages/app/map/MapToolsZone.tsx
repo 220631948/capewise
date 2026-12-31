@@ -85,6 +85,8 @@ const SelectionWorkbench = lazy(() => import("@/components/map/selection/Selecti
 const FeatureAttributeTable = lazy(() => import("@/components/map/selection/FeatureAttributeTable").then(m => ({ default: m.FeatureAttributeTable })));
 const SiteMeasurementHUD = lazy(() => import("@/components/map/SiteMeasurementHUD").then(m => ({ default: m.SiteMeasurementHUD })));
 const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
+const CorridorWayleavePanel = lazy(() => import("@/components/map/corridor/CorridorWayleavePanel").then(m => ({ default: m.CorridorWayleavePanel })));
+import type { CorridorLngLat, CorridorWayleaveScreeningResult } from "@/services/corridor/corridorWayleaveService";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { DrawMode } from "@/components/map/DrawToolbar";
@@ -137,6 +139,18 @@ export interface MapToolsZoneProps {
   topLeftHudSlot?: React.ReactNode;
   /** Map canvas status overlay slot (loading, zoom-gated, empty-state pills). */
   statusOverlaySlot?: React.ReactNode;
+  /** Linear corridor wayleave screener state & callbacks. */
+  isCorridorPanelOpen?: boolean;
+  onToggleCorridorPanel?: () => void;
+  corridorCoordinates?: readonly CorridorLngLat[] | null;
+  corridorHalfWidthMeters?: number;
+  onCorridorHalfWidthChange?: (meters: number) => void;
+  onStartCorridorDraw?: () => void;
+  isCorridorScreening?: boolean;
+  corridorScreeningError?: string | null;
+  corridorResult?: CorridorWayleaveScreeningResult | null;
+  onRescreenCorridor?: () => void;
+  onClearCorridor?: () => void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -182,6 +196,17 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   onShareLinkClick,
   topLeftHudSlot,
   statusOverlaySlot,
+  isCorridorPanelOpen = false,
+  onToggleCorridorPanel,
+  corridorCoordinates = null,
+  corridorHalfWidthMeters = 15,
+  onCorridorHalfWidthChange,
+  onStartCorridorDraw,
+  isCorridorScreening = false,
+  corridorScreeningError = null,
+  corridorResult = null,
+  onRescreenCorridor,
+  onClearCorridor,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
@@ -229,6 +254,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
             onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
             isBufferActive={showBuffer}
             onToggleBuffer={() => setShowBuffer((prev) => !prev)}
+            isCorridorActive={isCorridorPanelOpen}
+            onToggleCorridor={onToggleCorridorPanel}
             isMeasuring={isMeasuringMode}
             onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
             onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
@@ -327,6 +354,24 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
         style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
         className="absolute top-[calc(var(--hud-top-inset)+6.25rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-[right] duration-300 w-[calc(100vw-1rem)] sm:w-auto max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
       >
+        {isCorridorPanelOpen && onToggleCorridorPanel && onCorridorHalfWidthChange && onStartCorridorDraw && onRescreenCorridor && onClearCorridor && (
+          <Suspense fallback={null}>
+            <CorridorWayleavePanel
+              coordinates={corridorCoordinates}
+              halfWidthMeters={corridorHalfWidthMeters}
+              onHalfWidthChange={onCorridorHalfWidthChange}
+              isDrawingLine={drawMode === 'line'}
+              onStartDrawLine={onStartCorridorDraw}
+              isScreening={isCorridorScreening}
+              screeningError={corridorScreeningError}
+              result={corridorResult}
+              onRescreen={onRescreenCorridor}
+              onClear={onClearCorridor}
+              onClose={onToggleCorridorPanel}
+            />
+          </Suspense>
+        )}
+
         {showBuffer && (
           <div className="flex items-center gap-2">
             <button
@@ -338,7 +383,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   ? "Hide Buffer — parametric buffer tools"
                   : "Buffer Tools — show parametric buffer tools"
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-default/70 bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-control bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <Ruler
                 className="h-4 w-4 text-primary-600 dark:text-primary-400"
