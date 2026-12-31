@@ -33,6 +33,8 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Forward validated location.state.from.state via resolvePostAuthNavigation
+ *     on post-auth redirect so guarded parcel context (e.g. selectedErf) survives sign-in.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -75,7 +77,7 @@ import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'luci
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolvePostAuthDestination,
+  resolvePostAuthNavigation,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
@@ -139,7 +141,8 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolvePostAuthDestination(location.state?.from, location.search), { replace: true });
+      const { to, state } = resolvePostAuthNavigation(location.state?.from, location.search);
+      navigate(to, { replace: true, state });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
