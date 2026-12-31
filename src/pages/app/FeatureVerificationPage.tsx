@@ -435,28 +435,28 @@ export const FeatureVerificationPage: React.FC = () => {
             <TabsTrigger
               variant="segmented"
               value="all"
-              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-fg-primary-tint hover:bg-primary-tint data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               All Integrations
             </TabsTrigger>
             <TabsTrigger
               variant="segmented"
               value="rbac"
-              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-fg-primary-tint hover:bg-primary-tint data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Workspace & Security
             </TabsTrigger>
             <TabsTrigger
               variant="segmented"
               value="osint"
-              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-fg-primary-tint hover:bg-primary-tint data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Automated OSINT & Validation
             </TabsTrigger>
             <TabsTrigger
               variant="segmented"
               value="analytics"
-              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-fg-primary-tint hover:bg-primary-tint data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Predictive Models
             </TabsTrigger>
@@ -477,7 +477,7 @@ export const FeatureVerificationPage: React.FC = () => {
               >
                 <div className="flex items-start justify-between">
                   <div className="flex gap-3">
-                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                    <div className="p-3 bg-primary-tint text-fg-primary-tint rounded-xl">
                       <Database className="w-6 h-6" />
                     </div>
                     <div>
@@ -556,7 +556,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                  <div className="p-3 bg-primary-tint text-fg-primary-tint rounded-xl">
                     <Key className="w-6 h-6" />
                   </div>
                   <div>
@@ -581,7 +581,7 @@ export const FeatureVerificationPage: React.FC = () => {
                         <button
                           key={p.bit}
                           onClick={() => toggleBit(p.value)}
-                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
+                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-tint border-primary-tint shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
                           <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
                             BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
@@ -643,7 +643,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                  <div className="p-3 bg-primary-tint text-fg-primary-tint rounded-xl">
                     <UserCheck className="w-6 h-6" />
                   </div>
                   <div>
@@ -703,7 +703,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                  <div className="p-3 bg-primary-tint text-fg-primary-tint rounded-xl">
                     <Compass className="w-6 h-6" />
                   </div>
                   <div>
@@ -801,7 +801,7 @@ export const FeatureVerificationPage: React.FC = () => {
               >
                 <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
                   <div className="flex gap-3">
-                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                    <div className="p-3 bg-primary-tint text-fg-primary-tint rounded-xl">
                       <TrendingUp className="w-6 h-6" />
                     </div>
                     <div>
@@ -915,7 +915,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                  <div className="p-3 bg-primary-tint text-fg-primary-tint rounded-xl">
                     <Layers className="w-6 h-6" />
                   </div>
                   <div>

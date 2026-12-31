@@ -1725,9 +1725,9 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
   return (
     <div id="workspace-active-panel" className="space-y-6">
       {/* Incremental Workspace Permission Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-primary-50/60 border border-primary-100/80 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-primary-tint border border-primary-tint rounded-xl">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary-100 rounded-lg text-primary-600">
+          <div className="p-2 bg-primary-tint-strong rounded-lg text-fg-primary-tint">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
@@ -1904,7 +1904,7 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
         <div id="calendar-schedule-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md md:col-span-2 lg:col-span-1">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <Calendar className="w-6 h-6" />
               </div>
               <Badge variant="secondary">Google Calendar</Badge>
@@ -1951,9 +1951,9 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
           </div>
           <div className="mt-4 pt-3 border-t border-border-default space-y-3">
             {actionSuccess.calendar && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-100">
+              <div className="p-2 bg-primary-tint text-fg-primary-tint text-xs rounded border border-primary-tint">
                 <p className="font-medium mb-1">Assessment scheduled!</p>
-                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
+                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-fg-primary-tint hover:underline">
                   Open Event <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -2020,7 +2020,7 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
         <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <CheckSquare className="w-6 h-6" />
               </div>
               <Badge variant="outline">Google Tasks</Badge>
@@ -2034,7 +2034,7 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
           </div>
           <div className="mt-4 pt-3 border-t border-border-default space-y-3">
             {actionSuccess.tasks && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
+              <div className="p-2 bg-primary-tint text-fg-primary-tint text-xs rounded border border-primary-tint">
                 <p className="font-medium">{actionSuccess.tasks.summary}</p>
               </div>
             )}
@@ -2156,7 +2156,7 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
         <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <ClipboardList className="w-6 h-6" />
               </div>
               <Badge variant="outline">Google Forms</Badge>
@@ -2170,9 +2170,9 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
           </div>
           <div className="mt-4 pt-3 border-t border-border-default space-y-3">
             {actionSuccess.forms && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
+              <div className="p-2 bg-primary-tint text-fg-primary-tint text-xs rounded border border-primary-tint">
                 <p className="font-medium mb-1">Checklist Form Generated!</p>
-                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
+                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-fg-primary-tint hover:underline">
                   Open Form Link <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -2239,21 +2239,21 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
                     const isSlide = att.mimeType.includes('presentation') || att.fileName.endsWith('.pptx');
 
                     return (
-                      <div key={att.id} className="flex items-center justify-between p-1.5 bg-primary-50/40 hover:bg-primary-50 rounded border border-primary-100/50 transition-colors">
+                      <div key={att.id} className="flex items-center justify-between p-1.5 bg-primary-tint hover:bg-primary-tint-strong rounded border border-primary-tint transition-colors">
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           {isSheet ? (
                             <FileSpreadsheet className="w-3.5 h-3.5 text-state-success shrink-0" />
                           ) : isSlide ? (
                             <Presentation className="w-3.5 h-3.5 text-state-warning shrink-0" />
                           ) : (
-                            <FileText className="w-3.5 h-3.5 text-primary-600 shrink-0" />
+                            <FileText className="w-3.5 h-3.5 text-fg-primary-tint shrink-0" />
                           )}
                           <div className="min-w-0">
                             <a 
                               href={att.url} 
                               target="_blank" 
                               rel="noreferrer" 
-                              className="text-[10px] font-medium text-primary-950 hover:underline truncate block max-w-[150px]"
+                              className="text-[10px] font-medium text-fg-primary hover:underline truncate block max-w-[150px]"
                               title={att.fileName}
                             >
                               {att.fileName}
@@ -2324,7 +2324,7 @@ Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
                 onClick={handleUploadDriveAsset} 
                 disabled={loadingAction === 'drive-upload'}
                 variant="outline"
-                className="w-full border-primary-200 hover:bg-primary-50 text-primary-700 text-xs py-1.5 justify-center gap-1"
+                className="w-full border-primary-tint hover:bg-primary-tint text-fg-primary-tint text-xs py-1.5 justify-center gap-1"
               >
                 {loadingAction === 'drive-upload' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                 Upload Appraisal Manifest
