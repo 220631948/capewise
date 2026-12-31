@@ -94,6 +94,7 @@ import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
+import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { getParcelSimulatorIdentityKey } from './permitwise/parcelSimulatorKey';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
@@ -105,7 +106,8 @@ import {
   ArrowRight,
   RefreshCw,
   ShieldCheck,
-  FileText
+  FileText,
+  Calculator
 } from 'lucide-react';
 
 const DepartureDeltaSimulator = lazy(() =>
@@ -151,6 +153,7 @@ export interface ParcelPlanningTabProps {
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
   blockerDebounceMs?: number;
+  onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
 }
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
@@ -159,9 +162,27 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onConstructionYearChange,
   blockerClientDeps,
   blockerDebounceMs,
+  onOpenCommercialCheckout,
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+
+  const handleSignIn = React.useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [navigate, location]);
+
+  const handleSignUp = React.useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [navigate, location]);
+
+  const handleExportDossier = React.useMemo(
+    () => (onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined),
+    [onOpenCommercialCheckout],
+  );
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -279,14 +300,56 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       {/* Compact Signage By-law Eligibility Summary & Expandable Blockers */}
       <SignageEligibilityCompactCard feature={feature} />
 
+      {/* Compact Link to Inclusionary Housing & SHRZ Incentive Calculator */}
+      {(feature.id || feature.erfNumber) && (
+        <div className="rounded-xl border border-border-default bg-elevated px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-fg-primary flex items-center gap-1.5">
+              <Calculator className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              Inclusionary &amp; SHRZ Incentive Calculator
+            </p>
+            <p className="text-xs text-fg-secondary">
+              Compare density bonus, PT1/PT2 parking, DC rebate &amp; Section 13quat(3A)(a) tax relief.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/app/parcel/${encodeURIComponent(String(feature.id || feature.erfNumber))}?tab=inclusionary`
+              )
+            }
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-canvas hover:bg-muted text-xs font-semibold text-fg-primary inline-flex items-center gap-1.5 shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
+          >
+            <span>Open Calculator</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Statutory Development Precedent — official building-plan approval history */}
-      <DevelopmentPrecedentSection feature={feature} />
+      <DevelopmentPrecedentSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Live Submitted BDM & Land Use Pipeline (100m / 250m / 500m context) */}
-      <DevelopmentPipelineSection feature={feature} />
+      <DevelopmentPipelineSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Live Electrical Grid Transmission & Distribution Capacity */}
-      <GridCapacitySection feature={feature} />
+      <GridCapacitySection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
@@ -294,11 +357,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         clientDeps={blockerClientDeps}
         debounceMs={blockerDebounceMs}
-        onSignIn={() =>
-          navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-            state: { from: location },
-          })
-        }
+        onSignIn={handleSignIn}
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
@@ -382,6 +441,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               feature={feature}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
+              onSignIn={handleSignIn}
+              onSignUp={handleSignUp}
+              onExportDossier={handleExportDossier}
             />
           </Suspense>
         </TabsContent>

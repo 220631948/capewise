@@ -170,6 +170,11 @@ const BulkServicesDcEstimator = lazy(() =>
     default: m.BulkServicesDcEstimator,
   }))
 );
+const InclusionaryIncentiveCalculator = lazy(() =>
+  import('@/components/planning/InclusionaryIncentiveCalculator').then((m) => ({
+    default: m.InclusionaryIncentiveCalculator,
+  }))
+);
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
 );
@@ -255,7 +260,31 @@ const ParcelDetailPageContent = () => {
   const isAuthenticated = Boolean(user);
   const signInState = { from: location };
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState('summary');
+  const requestedTab = useMemo(() => {
+    const param = new URLSearchParams(location.search).get('tab');
+    const validTabs = new Set([
+      'summary',
+      'zoning',
+      'str_hospitality',
+      'tax_udz',
+      'bulk_services_dc',
+      'inclusionary',
+      'risk',
+      'market',
+      'future_ml',
+      'context',
+      'provenance',
+      'workspace',
+    ]);
+    return param && validTabs.has(param) ? param : null;
+  }, [location.search]);
+  const [activeTab, setActiveTab] = useState(requestedTab ?? 'summary');
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
@@ -513,6 +542,7 @@ const ParcelDetailPageContent = () => {
     { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
+    { id: 'inclusionary', label: 'Inclusionary Calculator' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
@@ -1439,6 +1469,32 @@ const ParcelDetailPageContent = () => {
                           allotmentArea: parcelData.allotmentArea,
                           zoning: parcelData.zoning,
                           areaSqm: parcelData.properties?.SHAPE_Area,
+                        }
+                      : null
+                  }
+                />
+              </Suspense>
+          </TabsContent>
+          <TabsContent value="inclusionary" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <InclusionaryIncentiveCalculator
+                  parcel={
+                    parcelData
+                      ? {
+                          erfNumber: parcelData.erfNumber,
+                          suburb: parcelData.suburb,
+                          allotmentArea: parcelData.allotmentArea,
+                          zoning: parcelData.zoning,
+                          areaSqm: parcelData.properties?.SHAPE_Area ?? parcelData.areaSqm ?? null,
+                          coordinates:
+                            parcelData.center &&
+                            typeof parcelData.center.lng === 'number' &&
+                            typeof parcelData.center.lat === 'number'
+                              ? [parcelData.center.lng, parcelData.center.lat]
+                              : typeof parcelData.centroidLng === 'number' &&
+                                  typeof parcelData.centroidLat === 'number'
+                                ? [parcelData.centroidLng, parcelData.centroidLat]
+                                : null,
                         }
                       : null
                   }
