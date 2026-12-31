@@ -131,6 +131,9 @@ interface AuthContextType {
   isProvisioningWorkspace?: boolean;
   isAuthReady: boolean;
   googleAccessToken: string | null;
+  grantedGoogleScopes?: readonly string[];
+  hasGoogleScopes?: (scopes: readonly string[]) => boolean;
+  requestGoogleScopes?: (scopes: readonly string[]) => Promise<string | null>;
   signInWithGoogle: (options?: AuthSignInOptions) => Promise<User>;
   signUpWithEmail: (email: string, pass: string, options?: AuthSignInOptions) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
@@ -256,6 +259,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const googleAccessTokenRef = React.useRef<string | null>(null);
   googleAccessTokenRef.current = googleAccessToken;
+  const [grantedGoogleScopes, setGrantedGoogleScopes] = useState<string[]>([]);
+  const grantedGoogleScopesRef = React.useRef<string[]>([]);
+  grantedGoogleScopesRef.current = grantedGoogleScopes;
   const inFlightRefreshRef = React.useRef<Promise<void> | null>(null);
   const lastClaimsRefreshAtRef = React.useRef<number>(0);
 
@@ -322,7 +328,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       .then(([firebaseMod, authMod, firestoreMod]) => {
         if (!isMountedRef.current || unsubscribeRef.current) return;
 
-        const { auth, db, getCachedGoogleAccessToken } = firebaseMod;
+        const { auth, db, getCachedGoogleAccessToken, getGrantedGoogleScopes } = firebaseMod;
         const { onIdTokenChanged } = authMod;
         const { doc, getDoc } = firestoreMod;
 
@@ -432,10 +438,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
             currentToken = getCachedGoogleAccessToken();
           }
+          const nextScopes = currentUser ? getGrantedGoogleScopes() : [];
           const tokenChanged = googleAccessTokenRef.current !== currentToken;
           if (tokenChanged) {
             googleAccessTokenRef.current = currentToken;
             setGoogleAccessToken(currentToken);
+          }
+          if (
+            nextScopes.length !== grantedGoogleScopesRef.current.length ||
+            nextScopes.some((s, idx) => grantedGoogleScopesRef.current[idx] !== s)
+          ) {
+            grantedGoogleScopesRef.current = nextScopes;
+            setGrantedGoogleScopes(nextScopes);
           }
 
           if (!isMountedRef.current) return;
@@ -726,14 +740,51 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     return controller.start();
   }, [user, isAuthReady]);
+  const hasGoogleScopes = useCallback((scopes: readonly string[]) => {
+    if (!googleAccessTokenRef.current) return false;
+    return scopes.every((scope) => grantedGoogleScopesRef.current.includes(scope));
+  }, []);
+
+  const requestGoogleScopes = useCallback(
+    async (scopes: readonly string[]): Promise<string | null> => {
+      if (hasGoogleScopes(scopes)) {
+        return googleAccessTokenRef.current;
+      }
+      await initializeAuthListener();
+      const { auth, requestGoogleWorkspaceScopes } = await loadFirebaseModule();
+      const { accessToken, grantedScopes } = await requestGoogleWorkspaceScopes(scopes, {
+        loginHint: userRef.current?.email ?? null,
+      });
+      if (isMountedRef.current) {
+        googleAccessTokenRef.current = accessToken;
+        grantedGoogleScopesRef.current = grantedScopes;
+        setGoogleAccessToken(accessToken);
+        setGrantedGoogleScopes(grantedScopes);
+      }
+      useAppStore.getState().setAuth(auth.currentUser || userRef.current, accessToken);
+      return accessToken;
+    },
+    [hasGoogleScopes, initializeAuthListener]
+  );
+
   const shouldAutoProvision = true;
   const signInWithGoogle = useCallback(async () => {
     setIsProvisioningWorkspace(true);
     try {
       await initializeAuthListener();
-      const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
+      const {
+        auth,
+        signInWithGoogle: firebaseSignInWithGoogle,
+        getCachedGoogleAccessToken,
+        getGrantedGoogleScopes,
+      } = await loadFirebaseModule();
       const resultUser = await firebaseSignInWithGoogle();
-      setGoogleAccessToken(getCachedGoogleAccessToken());
+      const nextToken = getCachedGoogleAccessToken();
+      const nextScopes = getGrantedGoogleScopes();
+      googleAccessTokenRef.current = nextToken;
+      grantedGoogleScopesRef.current = nextScopes;
+      setGoogleAccessToken(nextToken);
+      setGrantedGoogleScopes(nextScopes);
       if (resultUser && shouldAutoProvision) {
         await provisionPersonalWorkspace(resultUser);
       }
@@ -824,18 +875,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       purgeCapewiseStorage(storages);
     }
-    const { signOutUser } = await loadFirebaseModule();
-    await signOutUser();
-    invalidateTenantBrandingCache();
-    userRef.current = null;
-    claimsRef.current = null;
-    googleAccessTokenRef.current = null;
-    inFlightRefreshRef.current = null;
-    lastClaimsRefreshAtRef.current = 0;
-    setUser(null);
-    setClaims(null);
-    setGoogleAccessToken(null);
-    useAppStore.getState().logout();
+    const tokenToRevoke = googleAccessTokenRef.current;
+    try {
+      const { signOutUser } = await loadFirebaseModule();
+      await signOutUser({ tokenToRevoke });
+    } finally {
+      invalidateTenantBrandingCache();
+      userRef.current = null;
+      claimsRef.current = null;
+      googleAccessTokenRef.current = null;
+      grantedGoogleScopesRef.current = [];
+      inFlightRefreshRef.current = null;
+      lastClaimsRefreshAtRef.current = 0;
+      setUser(null);
+      setClaims(null);
+      setGoogleAccessToken(null);
+      setGrantedGoogleScopes([]);
+      useAppStore.getState().logout();
+    }
   }, []);
 
   const role = useMemo(() => {
@@ -900,6 +957,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     isProvisioningWorkspace,
     isAuthReady,
     googleAccessToken,
+    grantedGoogleScopes,
+    hasGoogleScopes,
+    requestGoogleScopes,
     signInWithGoogle,
     signUpWithEmail,
     signInWithEmail,
@@ -910,7 +970,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, provisionPersonalWorkspace, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, grantedGoogleScopes, hasGoogleScopes, requestGoogleScopes, signInWithGoogle, signUpWithEmail, signInWithEmail, provisionPersonalWorkspace, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>
