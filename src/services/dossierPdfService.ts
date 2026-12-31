@@ -37,6 +37,10 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Structured Provincial Farm footer verificationText with compact
+ *     SG21 provenance label so full verification URL and SHA-256 digest fit
+ *     inside finalizeFooters leftMaxWidth while keeping full
+ *     PROVINCIAL_FARM_CADASTRAL_SOURCE attribution in the body disclaimer banner.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
  *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
  *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
@@ -1350,7 +1354,7 @@ export async function buildProvincialFarmDossierPdf(
 
   // Western Cape Statutory Disclaimer Banner (Zero CoCT DMS 2015 / UDZ leakage)
   engine.drawAlertBanner({
-    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION}`,
+    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION} Cadastral source: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}.`,
     backgroundColor: palette.alertAmberBg,
     borderColor: palette.dividerColor,
     titleColor: palette.alertAmberText,
@@ -1375,11 +1379,11 @@ export async function buildProvincialFarmDossierPdf(
     noticeText:
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationText: `VERIFY: https://capewise.io/verify/${shortCode} | SG21: CSG/WCG | DIGEST: ${digestHex}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
-    verificationSize: 6.2,
+    verificationSize: 5.8,
   });
 
   input.onLayoutAudit?.(engine.getDrawRecords());

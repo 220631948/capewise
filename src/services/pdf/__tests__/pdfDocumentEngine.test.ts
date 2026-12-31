@@ -280,4 +280,58 @@ describe('PdfDocumentEngine — Margin Bounds, Header Gutter & Auto-Pagination',
       assert.ok(fontRegular.widthOfTextAtSize(line, 8) <= 120.01);
     }
   });
+
+  it('renders 100/100 deterministic SHORT CODE: CW-XXXXXXXX values in drawHeaderBar without ellipsis truncation or right-edge overflow', async () => {
+    const contentRight = A4_PAGE_WIDTH - DEFAULT_MARGIN_X;
+
+    for (let i = 0; i < 100; i += 1) {
+      const hex = ((i * 2654435761 + 0x9e3779b9) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+      const expectedText = `SHORT CODE: CW-${hex}`;
+
+      const pdfDoc = await PDFDocument.create();
+      const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const engine = new PdfDocumentEngine({ pdfDoc, fontRegular, fontBold, rgb });
+
+      engine.drawHeaderBar({
+        backgroundColor: rgb(0.05, 0.1, 0.2),
+        titleColor: rgb(1, 1, 1),
+        subtitleColor: rgb(0.8, 0.85, 0.9),
+        title: 'CAPEWISE PROPERTY INTELLIGENCE',
+        subtitle: 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)',
+        titleSize: 14.5,
+        subtitleSize: 8.2,
+        minHeight: 70,
+        bottomGap: 12,
+        metaLines: [
+          { text: expectedText, bold: true, size: 9 },
+          { text: 'DATE: 2026-12-30 UTC', bold: false, size: 7.5 },
+        ],
+      });
+
+      const headerRecords = engine.getDrawRecords().filter((r) => r.zone === 'header');
+      const shortCodeRecord = headerRecords.find((r) => r.text.startsWith('SHORT CODE:'));
+      assert.ok(shortCodeRecord, `Expected SHORT CODE draw record for index ${i}`);
+      assert.equal(
+        shortCodeRecord.text,
+        expectedText,
+        `Index ${i}: expected intact "${expectedText}", got "${shortCodeRecord.text}"`
+      );
+      assert.ok(
+        !shortCodeRecord.text.includes('...'),
+        `Index ${i}: SHORT CODE must not truncate with ellipsis`
+      );
+
+      for (const rec of headerRecords) {
+        assert.ok(
+          rec.x >= DEFAULT_MARGIN_X - 1e-6,
+          `Index ${i}: text "${rec.text}" x=${rec.x} below left margin ${DEFAULT_MARGIN_X}`
+        );
+        assert.ok(
+          rec.x + rec.width <= contentRight + 1e-6,
+          `Index ${i}: text "${rec.text}" right=${rec.x + rec.width} exceeded contentRight ${contentRight}`
+        );
+      }
+    }
+  });
 });

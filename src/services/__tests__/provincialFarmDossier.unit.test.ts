@@ -37,6 +37,11 @@ import {
   buildTaxSection,
 } from '../dossierModel';
 import { buildProvincialFarmDossierPdf } from '../dossierPdfService';
+import {
+  A4_PAGE_WIDTH,
+  DEFAULT_MARGIN_X,
+  type PdfDrawRecord,
+} from '../pdf/pdfDocumentEngine';
 import { buildAndSealProvincialFarmDossier } from '../reports/provincialFarmDossierSeal';
 import { computeArtifactDigest } from '../reports/ReportSealEngine';
 
@@ -352,5 +357,75 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       generatedAt: '2026-09-15T08:00:00Z',
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+  });
+
+  it('renders complete verification URL and full 64-char SHA-256 digest in every page footer without truncation while keeping full cadastral source in the disclaimer banner', async () => {
+    const shortCode = 'CW-8B4F2C9A';
+    const fullDigestHex = 'b1c2d3e4f5061728394a5b6c7d8e9f0ab1c2d3e4f5061728394a5b6c7d8e9f0a';
+    let auditRecords: readonly PdfDrawRecord[] = [];
+
+    const pdfBytes = await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: shortCode,
+      sealDigestHex: fullDigestHex,
+      onLayoutAudit: (records) => {
+        auditRecords = records;
+      },
+    });
+
+    assert.equal(Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    assert.ok(auditRecords.length > 0, 'Expected layout audit records');
+
+    const pageIndices = [...new Set(auditRecords.map((r) => r.pageIndex))].sort((a, b) => a - b);
+    assert.ok(pageIndices.length >= 2, `Expected multi-page Provincial Farm PDF, got ${pageIndices.length} page(s)`);
+
+    const contentRight = A4_PAGE_WIDTH - DEFAULT_MARGIN_X;
+
+    for (const pageIndex of pageIndices) {
+      const footerVerifyRecord = auditRecords.find(
+        (r) => r.zone === 'footer' && r.pageIndex === pageIndex && r.text.includes('VERIFY:')
+      );
+      assert.ok(footerVerifyRecord, `Expected footer verification record on page ${pageIndex + 1}`);
+      assert.ok(
+        footerVerifyRecord.text.includes(`https://capewise.io/verify/${shortCode}`),
+        `Page ${pageIndex + 1}: footer missing full verification URL: "${footerVerifyRecord.text}"`
+      );
+      assert.ok(
+        footerVerifyRecord.text.includes(fullDigestHex),
+        `Page ${pageIndex + 1}: footer clipped cryptographic digest: "${footerVerifyRecord.text}"`
+      );
+      assert.ok(
+        !footerVerifyRecord.text.includes('...'),
+        `Page ${pageIndex + 1}: footer verification line must not truncate with ellipsis: "${footerVerifyRecord.text}"`
+      );
+    }
+
+    // Horizontal bounds invariant across every draw record
+    for (const rec of auditRecords) {
+      assert.ok(
+        rec.x >= DEFAULT_MARGIN_X - 1e-6,
+        `Text "${rec.text}" x=${rec.x} below left margin ${DEFAULT_MARGIN_X}`
+      );
+      assert.ok(
+        rec.x + rec.width <= contentRight + 1e-6,
+        `Text "${rec.text}" right=${rec.x + rec.width} exceeded contentRight ${contentRight}`
+      );
+    }
+
+    // Full PROVINCIAL_FARM_CADASTRAL_SOURCE attribution preserved in body disclaimer banner
+    const bodyText = auditRecords
+      .filter((r) => r.zone === 'body')
+      .map((r) => r.text)
+      .join(' ');
+    assert.ok(
+      bodyText.includes('Chief Surveyor-General SG21 Cadastre'),
+      'Expected full Chief Surveyor-General SG21 Cadastre attribution in body disclaimer banner'
+    );
+    assert.ok(
+      bodyText.includes('Western Cape Provincial Cadastre'),
+      'Expected Western Cape Provincial Cadastre attribution in body disclaimer banner'
+    );
   });
 });

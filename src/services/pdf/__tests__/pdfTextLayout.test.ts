@@ -200,6 +200,35 @@ describe('pdfTextLayout — truncateText', () => {
     });
     assert.equal(checkTruncated, 'OK Status verified');
   });
+
+  it('tolerates IEEE-754 floating-point width deltas (1e-14 to 1e-6 pt) without truncating while still truncating genuine overflow', async () => {
+    const pdfDoc = await PDFDocument.create();
+    const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const sample = 'SHORT CODE: CW-8B4F2C9A';
+    const exactWidth = font.widthOfTextAtSize(sample, 9);
+
+    // Sub-ULP to 1e-6 pt deficits must not trigger ellipsis truncation
+    for (const delta of [1.4210854715202004e-14, 2.842170943040401e-14, 1e-12, 1e-9, 1e-6]) {
+      const maxWidth = exactWidth - delta;
+      assert.ok(exactWidth > maxWidth, `Expected exactWidth > maxWidth for delta=${delta}`);
+      assert.equal(
+        truncateText(sample, font, 9, maxWidth, { minWidth: 0 }),
+        sample,
+        `Expected no truncation when measured width exceeds maxWidth by ${delta} pt`
+      );
+    }
+
+    // Genuine overflow beyond 1e-6 pt must still truncate with ellipsis
+    for (const overflow of [1e-4, 0.05, 2]) {
+      const maxWidth = exactWidth - overflow;
+      const truncated = truncateText(sample, font, 9, maxWidth, { minWidth: 0 });
+      assert.ok(
+        truncated.endsWith('...'),
+        `Expected ellipsis truncation for overflow=${overflow} pt, got "${truncated}"`
+      );
+      assert.ok(font.widthOfTextAtSize(truncated, 9) <= maxWidth + 1e-6);
+    }
+  });
 });
 
 describe('pdfTextLayout — wrapTextLines', () => {
