@@ -87,6 +87,13 @@ import {
 } from '../../services/reports/DossierSealService.ts';
 import type { CanonicalSealPayload } from '../../services/reports/types.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.ts';
+import {
+  evaluateLiquorCompliance,
+  type LiquorLicenceType,
+  type LiquorVenueSubtype,
+} from '../../services/permitwise/LiquorComplianceService.ts';
+import { screenLiquorSensitiveSites } from '../../services/permitwise/LiquorSensitiveSiteScreener.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -304,6 +311,119 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         return res.json({
           success: true,
           jurisdictionMode: 'provincial_farm',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
+      }
+
+      if (raw.reportType === 'liquor_siting_dossier') {
+        const timestamp = new Date().toISOString();
+        const licenceType: LiquorLicenceType =
+          raw.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
+        const allowedSubtypes = new Set<LiquorVenueSubtype>([
+          'restaurant_bar',
+          'hotel_lounge',
+          'place_of_entertainment',
+          'tavern',
+          'liquor_shop',
+          'micro_manufacturer_taproom',
+        ]);
+        const venueSubtype: LiquorVenueSubtype | undefined =
+          typeof raw.venueSubtype === 'string' && allowedSubtypes.has(raw.venueSubtype as LiquorVenueSubtype)
+            ? (raw.venueSubtype as LiquorVenueSubtype)
+            : undefined;
+        const compliance = evaluateLiquorCompliance({
+          zoningCode: raw.zoningCode ?? null,
+          licenceType,
+          venueSubtype,
+          proposedTradingWindow:
+            raw.proposedTradingWindow && typeof raw.proposedTradingWindow === 'object'
+              ? {
+                  closingHour24: clampInt(raw.proposedTradingWindow.closingHour24, 23, 0, 28),
+                  sundayTradingRequested: Boolean(raw.proposedTradingWindow.sundayTradingRequested),
+                }
+              : undefined,
+        });
+        const sensitiveScreening =
+          raw.sensitiveScreening && typeof raw.sensitiveScreening === 'object'
+            ? raw.sensitiveScreening
+            : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
+
+        const authReq = req as {
+          auth?: { identity?: { uid?: string; role?: string } };
+          isTokenEntitled?: boolean;
+        };
+
+        const sealed = await runWithCreditFallback((quota) =>
+          buildAndSealLiquorSitingDossier(
+            {
+              parcelId: String(raw.parcelId || `cct-${erfNumber}`),
+              erfNumber,
+              allotmentArea: suburb,
+              zoningCode: compliance.normalizedZoneCode ?? zoningCode,
+              coordinates: [coordLng, coordLat],
+              compliance,
+              sensitiveScreening,
+              generatedAt: timestamp,
+            },
+            {
+              tenantId,
+              valuationZar,
+              monthlyRatesZar: 0,
+              generatedByUserId: authReq.auth?.identity?.uid,
+              sealStoreDb: writableSealDb,
+              quota,
+            },
+          ),
+        );
+
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
+        }
+
+        const dossierId = `CW-WCLA-${sealed.sealRecord.shortCode}`;
+        const safeErfSlug = (erfNumber || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`;
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            reportType: 'liquor_siting_dossier',
+            licenceType,
+            completenessStatus: sensitiveScreening?.completenessStatus ?? 'UNVERIFIED',
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
+        return res.json({
+          success: true,
+          reportType: 'liquor_siting_dossier',
           dossierId,
           sha256Digest: sealed.sealRecord.id.toUpperCase(),
           pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
