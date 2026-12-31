@@ -51,6 +51,7 @@ export interface ErrorStateProps extends React.HTMLAttributes<HTMLDivElement> {
   error?: string | Error | null;
   onRetry: () => void;
   headingLevel?: HeadingLevel;
+  headingAs?: `h${HeadingLevel}`;
   className?: string;
 }
 
@@ -61,11 +62,16 @@ export function ErrorState({
   error,
   onRetry,
   headingLevel,
+  headingAs,
   ...props
 }: ErrorStateProps) {
   const contextHeadingLevel = useHeadingLevel();
   const resolvedHeadingLevel =
-    headingLevel !== undefined ? clampHeadingLevel(headingLevel) : contextHeadingLevel;
+    headingLevel !== undefined
+      ? clampHeadingLevel(headingLevel)
+      : headingAs !== undefined
+        ? clampHeadingLevel(Number(headingAs.slice(1)))
+        : contextHeadingLevel;
   const HeadingTag = `h${resolvedHeadingLevel}` as `h${HeadingLevel}`;
 
   const displayDescription = description || 
