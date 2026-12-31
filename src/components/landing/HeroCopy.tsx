@@ -3,16 +3,17 @@
  * FILE: src/components/landing/HeroCopy.tsx
  * PURPOSE:
  *   The single source of truth for the landing hero narrative: the locked
- *   headline, the value-proposition subtitle, a lightweight inline parcel/
- *   suburb/street search form, and the two conversion CTAs.
+ *   headline, the value-proposition subtitle, a lightweight inline ERF and
+ *   Cape Town suburb search form, and the two conversion CTAs.
  *   Every claim below is bounded by what the code actually does.
  *
  * RESPONSIBILITIES:
  *   - Render the locked H1 "Cape Town, mapped." with gradient accent span
  *   - Render a value-proposition subtitle that names only verified behaviour
  *   - Render a lightweight inline search form with debounced (>=300ms)
- *     suburb suggestions via GET /api/suburbs?search=... and street-address
+ *     suburb suggestions via GET /api/suburbs?search=..., street-address
  *     suggestions via GET /api/commercial/lookup/address?q=... (for >=3 chars),
+ *     and bounded submit-time /api/suburbs fallback for fast-typed suburbs,
  *     routing submissions to /app/map?erf=..., /app/areas/:areaId, or /app/map?address=...
  *   - Render the primary CTA to the map and the secondary CTA to /sources
  *   - Gate intro animation on prefers-reduced-motion
@@ -38,11 +39,14 @@
  *
  * DATA FLOW:
  *   Input:   user search query; parallel debounced GET /api/suburbs?search=...
- *            and GET /api/commercial/lookup/address?q=... results
+ *            and GET /api/commercial/lookup/address?q=... results (plus bounded
+ *            submit-time /api/suburbs fallback for fast-typed suburbs)
  *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or
  *            /app/map?address=... (with optional addressMatch navigation state)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Merged origin/master submit-time suburb lookup fallback with
+ *     parallel CoCT street-address autocomplete and /app/map?address=... routing.
  *   - 2026-12-30: Added parallel debounced CoCT street-address autocomplete via
  *     GET /api/commercial/lookup/address?q=... (>=3 chars) using Promise.allSettled,
  *     rendered suburb and street options in the WAI-ARIA listbox, and routed
@@ -97,11 +101,13 @@ type HeroSuggestionItem =
 
 const ERF_QUERY_PATTERN = /^(?:erf\s*#?\s*)?(\d{1,7}(?:[-/]\d{1,4})?)$/i;
 const HERO_SEARCH_DEBOUNCE_MS = 300;
+const HERO_SUBMIT_LOOKUP_TIMEOUT_MS = 1500;
 const MIN_ADDRESS_LOOKUP_LENGTH = 3;
 
 /**
  * Classifies a hero search query into its destination route:
  * - Exact/selected suburb match -> /app/areas/:areaId
+ * - Empty query -> /app/map
  * - ERF number (e.g. "104958", "ERF 104958", "104958-1") -> /app/map?erf=...
  * - Street or general address query -> /app/map?address=...
  */
@@ -123,12 +129,25 @@ export function classifyHeroSearchQuery(
   return `/app/map?address=${encodeURIComponent(trimmed)}`;
 }
 
+function findExactSuburbMatch(
+  items: readonly SuburbSuggestion[],
+  queryText: string,
+): string | null {
+  const target = queryText.trim().toLowerCase();
+  if (!target) return null;
+  const matched = items.find((item) => item.suburb.trim().toLowerCase() === target);
+  return matched ? matched.suburb : null;
+}
+
 export const HeroCopy: React.FC = () => {
   const reduceMotion = useReducedMotion();
   const navigate = useNavigate();
   const inputId = useId();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastFetchedQueryRef = useRef<string>("");
+  const submitAbortRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
 
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<HeroSuggestionItem[]>([]);
@@ -136,8 +155,18 @@ export const HeroCopy: React.FC = () => {
   const [activeIndex, setActiveIndex] = useState(-1);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      submitAbortRef.current?.abort();
+      submitAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2 || ERF_QUERY_PATTERN.test(trimmed)) {
+      lastFetchedQueryRef.current = "";
       setSuggestions([]);
       setActiveIndex(-1);
       return;
@@ -181,6 +210,12 @@ export const HeroCopy: React.FC = () => {
         return;
       }
 
+      if (suburbResult.status === "fulfilled") {
+        lastFetchedQueryRef.current = trimmed.toLowerCase();
+      } else {
+        lastFetchedQueryRef.current = "";
+      }
+
       const suburbItems: HeroSuggestionItem[] =
         suburbResult.status === "fulfilled"
           ? suburbResult.value.map((item) => ({
@@ -219,12 +254,16 @@ export const HeroCopy: React.FC = () => {
   }, []);
 
   const handleSelectSuburb = (suburbName: string) => {
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
     setIsOpen(false);
     setQuery(suburbName);
     navigate(classifyHeroSearchQuery(suburbName, suburbName));
   };
 
   const handleSelectAddress = (match: HeroAddressMatch) => {
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
     const targetQuery = (match.address || `Erf ${match.erfNumber}, ${match.suburb}`).trim();
     setIsOpen(false);
     setQuery(targetQuery);
@@ -241,22 +280,30 @@ export const HeroCopy: React.FC = () => {
     }
   };
 
-  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = query.trim();
     if (activeIndex >= 0 && activeIndex < suggestions.length) {
       handleSelectSuggestion(suggestions[activeIndex]);
       return;
     }
+
+    setIsOpen(false);
+
+    if (!trimmed || ERF_QUERY_PATTERN.test(trimmed)) {
+      navigate(classifyHeroSearchQuery(trimmed));
+      return;
+    }
+
     const exactSuburb = suggestions.find(
       (item): item is Extract<HeroSuggestionItem, { kind: "suburb" }> =>
-        item.kind === "suburb" && item.suburb.toLowerCase() === trimmed.toLowerCase(),
+        item.kind === "suburb" && item.suburb.trim().toLowerCase() === trimmed.toLowerCase(),
     );
     if (exactSuburb) {
-      setIsOpen(false);
       navigate(classifyHeroSearchQuery(trimmed, exactSuburb.suburb));
       return;
     }
+
     const exactAddress = suggestions.find(
       (item): item is Extract<HeroSuggestionItem, { kind: "address" }> =>
         item.kind === "address" && item.match.address.trim().toLowerCase() === trimmed.toLowerCase(),
@@ -265,8 +312,46 @@ export const HeroCopy: React.FC = () => {
       handleSelectAddress(exactAddress.match);
       return;
     }
-    setIsOpen(false);
-    navigate(classifyHeroSearchQuery(trimmed, null));
+
+    let matchedSuburb: string | null = null;
+
+    // Bounded submit-time suburb lookup when the user submits before the
+    // 300ms autocomplete debounce resolves (or when suggestions are empty/stale).
+    if (
+      trimmed.length >= 2 &&
+      (suggestions.length === 0 || lastFetchedQueryRef.current !== trimmed.toLowerCase())
+    ) {
+      submitAbortRef.current?.abort();
+      const controller = new AbortController();
+      submitAbortRef.current = controller;
+
+      const timeoutId = window.setTimeout(() => {
+        controller.abort();
+      }, HERO_SUBMIT_LOOKUP_TIMEOUT_MS);
+
+      try {
+        const res = await fetch(
+          `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=6`,
+          { signal: controller.signal },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
+          const items = Array.isArray(data.suburbs) ? data.suburbs.slice(0, 6) : [];
+          matchedSuburb = findExactSuburbMatch(items, trimmed);
+        }
+      } catch {
+        // Timeout, abort, or network error falls through cleanly to /app/map?address=...
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+
+      if (!isMountedRef.current || submitAbortRef.current !== controller) {
+        return;
+      }
+      submitAbortRef.current = null;
+    }
+
+    navigate(classifyHeroSearchQuery(trimmed, matchedSuburb));
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -314,7 +399,7 @@ export const HeroCopy: React.FC = () => {
         sources and the gaps named.
       </motion.p>
 
-      {/* Inline parcel / suburb / street search */}
+      {/* Inline ERF / Cape Town suburb / street address search */}
       <motion.div
         ref={containerRef}
         initial={reduceMotion ? false : { opacity: 0, y: 20 }}
@@ -414,7 +499,7 @@ export const HeroCopy: React.FC = () => {
                           <span className="font-medium whitespace-normal break-words">
                             {item.match.address || `Erf ${item.match.erfNumber}`}
                           </span>
-                          <span className="text-xs text-surface-300 whitespace-normal break-words">
+                          <span className="text-xs text-white/80 whitespace-normal break-words">
                             {[
                               item.match.erfNumber ? `Erf ${item.match.erfNumber}` : null,
                               item.match.suburb || null,
