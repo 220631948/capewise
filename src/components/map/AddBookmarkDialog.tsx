@@ -152,7 +152,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             size="icon"
             onClick={onClose}
             aria-label="Close Save Bookmark Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2"
+            className="rounded-full min-h-[44px] min-w-[44px] text-fg-secondary hover:text-surface-900 -mr-2"
           >
             <X className="h-5 w-5" />
           </Button>
