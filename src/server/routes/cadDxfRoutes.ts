@@ -34,10 +34,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
- *   - 2026-12-31: Remove SR1 zoning coercion, validate zoning via
- *     resolveExactDmsZoningParams, and raise ring vertex limit to 5,000.
- *   - 2026-12-31: Enforce fail-closed zoning validation via resolveExactDmsZoningParams
- *     and separate typed 4xx CadDxfInputError responses from 5xx sendSafeError reporting.
+ *   - 2026-12-31: Enforced fail-closed DMS 2015 zoning validation via
+ *     resolveExactDmsZoningParams (no SR1 fallback), separated typed 4xx
+ *     CadDxfInputError responses from 5xx sendSafeError reporting, raised ring
+ *     vertex limit to 5,000, and added lo19AxisOrientation support.
  * ============================================================
  */
 
@@ -48,6 +48,7 @@ import {
   exportCorridorDxfAlignment,
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
+  type Lo19AxisOrientation,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
 import { resolveExactDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
@@ -81,6 +82,9 @@ const cadDxfRequestSchema = z.object({
   coordinateMode: z
     .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
     .default('local_metric'),
+  lo19AxisOrientation: z
+    .enum(['south_oriented', 'cad_right_handed'])
+    .default('south_oriented'),
   proposedHeightM: z.number().finite().positive().max(250).nullable().optional(),
 });
 
@@ -103,7 +107,7 @@ export function handleCadDxfPreview(
   if (!parsed.success) {
     return res.status(400).json({
       code: 'INVALID_CAD_REQUEST',
-      message: 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and codified DMS 2015 zoningCode.',
+      message: 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and a recognized DMS 2015 zoningCode.',
       issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
@@ -116,6 +120,7 @@ export function handleCadDxfPreview(
       sg26Code: parsed.data.sg26Code ?? null,
       suburb: parsed.data.suburb ?? null,
       coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
       includeMassing: false,
       proposedHeightM: parsed.data.proposedHeightM ?? null,
     });
@@ -144,7 +149,7 @@ export function handleCadDxfMassing(
   if (!parsed.success) {
     return res.status(400).json({
       code: 'INVALID_CAD_REQUEST',
-      message: 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and codified DMS 2015 zoningCode.',
+      message: 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and a recognized DMS 2015 zoningCode.',
       issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
@@ -157,6 +162,7 @@ export function handleCadDxfMassing(
       sg26Code: parsed.data.sg26Code ?? null,
       suburb: parsed.data.suburb ?? null,
       coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
       includeMassing: true,
       proposedHeightM: parsed.data.proposedHeightM ?? null,
     });
