@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Route-level page for /app/services/billing. Suburb-level municipal
  * billing explorer: electricity (kWh) and water (kL) billing time series
- *   (consumption + billed amount ZAR, 2021-01 through 2026-09),
+ *   (consumption + billed amount ZAR),
  * aggregated by suburb from the City of Cape Town Open Data Portal
  * billing datasets via cctOpenDataClient.
  *
@@ -50,7 +50,7 @@
  *   Input:
  *     GET /api/suburbs?search&pageSize -> suburb selector options
  * cctOpenDataClient queryCctSuburbElectricityBilling(suburb) /
- * queryCctSuburbWaterBilling(suburb) -> monthly points 2021-01..2026-09
+ * queryCctSuburbWaterBilling(suburb) -> monthly points aggregated across billing classes
  * queryAllCctSuburbWards() -> ward layer spatial context
  *   Output:
  *     Four time-series panels (electricity kWh, electricity ZAR, water kWh,
@@ -231,6 +231,14 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
     [data, unit],
   );
 
+  const periodBoundsLabel = useMemo(() => {
+    const periods = data.map((d) => d.period).filter((p) => p && p !== '—');
+    if (periods.length === 0) return null;
+    const first = periods[0];
+    const last = periods[periods.length - 1];
+    return first === last ? first : `${first} → ${last}`;
+  }, [data]);
+
   return (
     <section
       className="rounded-xl border border-border-default bg-canvas overflow-hidden flex flex-col"
@@ -241,7 +249,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
             {title}
           </h3>
           <p className="text-xs text-fg-secondary">
-            {measure}, monthly &middot; 2021-01 &rarr; 2026-09
+            {measure}, monthly{periodBoundsLabel ? ` · ${periodBoundsLabel}` : ''}
           </p>
         </div>
         {!available && (
@@ -600,6 +608,13 @@ export const BillingExplorerPage: React.FC = () => {
     );
   };
 
+  const overallPeriodBounds = useMemo(() => {
+    if (combinedRows.length === 0) return null;
+    const first = combinedRows[0].period;
+    const last = combinedRows[combinedRows.length - 1].period;
+    return first === last ? first : `${first} through ${last}`;
+  }, [combinedRows]);
+
   const rightsDisplayLabel =
     layerRights === 'approved'
       ? 'Approved for display'
@@ -626,7 +641,7 @@ export const BillingExplorerPage: React.FC = () => {
               </h1>
               <p className="text-sm text-fg-secondary mt-1">
                 Suburb-level electricity (kWh) and water (kL) billing time series
-                and billed amounts (ZAR), 2021-01 through 2026-09, from the City
+                and billed amounts (ZAR){overallPeriodBounds ? `, ${overallPeriodBounds},` : ''} from the City
                 of Cape Town Open Data Portal.
               </p>
             </div>

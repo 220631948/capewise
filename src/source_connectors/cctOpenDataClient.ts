@@ -854,20 +854,25 @@ export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureC
 // ============================================================
 
 // Suburb-level billing time series sourced from the CoCT Open Data Portal
-// billing datasets ("Suburb Level Electricity Billing 2021 to September 2026",
-// "Suburb Level Water Billing 2021 to September 2026"), aggregated by suburb.
-// Unknown upstream schemas are absorbed via alias coalescing; every field that
-// is absent upstream is rendered as null — no billing values are fabricated.
+// ArcGIS Online tables (Suburb_Level_Electricity_Billing_2021_to_March_2026
+// and Suburb_Level_Water_Billing_2021_to_March_2026), aggregated monthly across
+// Billing_Class rows. Redacted ("*") or null upstream quantities stay null —
+// no billing values are ever fabricated.
 export const SUBURB_ELECTRICITY_BILLING_ENDPOINT =
   CCT_OPEN_DATA_CONFIG.suburbElectricityBillingEndpoint;
 export const SUBURB_WATER_BILLING_ENDPOINT =
   CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint;
 
+const SUBURB_BILLING_OUT_FIELDS = 'Date,Billing_Class,Suburb,Amount,Quantity,ObjectId';
+const SUBURB_BILLING_PAGE_SIZE = 1000;
+const SUBURB_BILLING_MAX_PAGES = 10;
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
+
 export type CctBillingService = 'electricity' | 'water';
 export type CctBillingConsumptionUnit = 'kWh' | 'kL';
 
 export interface CctSuburbBillingPoint {
-  /** Billing period, 'YYYY-MM' (monthly, 2021-01 through 2026-09). */
+  /** Billing period, 'YYYY-MM' (monthly). */
   period: string | null;
   /** Consumption volume in the series unit (kWh for electricity, kL for water). */
   consumption: number | null;
@@ -914,6 +919,59 @@ function billingUnavailable(
   };
 }
 
+function parseBillingPeriod(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const d = new Date(value + SAST_OFFSET_MS);
+    if (Number.isNaN(d.getTime())) return null;
+    const year = d.getUTCFullYear();
+    const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const ymMatch = /^(\d{4})-(\d{2})(?:$|[-T\s])/.exec(trimmed);
+    if (ymMatch) return `${ymMatch[1]}-${ymMatch[2]}`;
+    const numeric = Number(trimmed);
+    if (Number.isFinite(numeric)) {
+      return parseBillingPeriod(numeric);
+    }
+  }
+  return null;
+}
+
+function parseBillingAmountZar(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '*') return null;
+  const cleaned = trimmed
+    .replace(/\bZAR\b/gi, '')
+    .replace(/^R\s*/i, '')
+    .replace(/[\s\u00a0,]+/g, '');
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseBillingQuantity(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '*') return null;
+  const cleaned = trimmed
+    .replace(/\b(?:kWh|kL)\b/gi, '')
+    .replace(/[\s\u00a0,]+/g, '');
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function roundBillingTotal(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
 async function queryCctSuburbBillingSeries(
   suburb: string,
   endpoint: string,
@@ -924,56 +982,85 @@ async function queryCctSuburbBillingSeries(
     return billingUnavailable(suburb, service, 'Suburb name is required.');
   }
   // Single quotes doubled to keep the ArcGIS where-clause safe (VQ-005).
-  const where = `UPPER(SUBURB) = UPPER('${trimmed.replace(/'/g, "''")}')`;
-  const url =
-    `${endpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=120`;
+  const where = `UPPER(Suburb) = UPPER('${trimmed.replace(/'/g, "''")}')`;
+  const orderBy = encodeURIComponent('Date ASC,ObjectId ASC');
 
   try {
-    const data = await proxiedFetch(url, { throwOnError: true });
-    const features = data?.features ?? [];
-    const points: CctSuburbBillingPoint[] = features
-      .map((f: any) => {
-        const p = f?.properties ?? f?.attributes ?? {};
-        const period =
-          p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null;
-        const consumptionValue =
-          service === 'water'
-            ? coerceNumber(
-                p.CONSUMPTION_KL ??
-                  p.WATER_CONSUMPTION_KL ??
-                  p.KL ??
-                  p.TOTAL_KL ??
-                  p.KILOLITRES ??
-                  p.VOLUME_KL ??
-                  p.CONSUMPTION ??
-                  null,
-              )
-            : coerceNumber(
-                p.CONSUMPTION_KWH ??
-                  p.ELECTRICITY_CONSUMPTION_KWH ??
-                  p.KWH ??
-                  p.TOTAL_KWH ??
-                  p.CONSUMPTION ??
-                  null,
-              );
+    const monthlyBuckets = new Map<
+      string,
+      {
+        consumptionSum: number;
+        hasConsumption: boolean;
+        amountSum: number;
+        hasAmount: boolean;
+      }
+    >();
+
+    let resultOffset = 0;
+    for (let page = 0; page < SUBURB_BILLING_MAX_PAGES; page += 1) {
+      const url =
+        `${endpoint}/query?f=json&where=${encodeURIComponent(where)}` +
+        `&outFields=${SUBURB_BILLING_OUT_FIELDS}` +
+        `&returnGeometry=false` +
+        `&orderByFields=${orderBy}` +
+        `&resultRecordCount=${SUBURB_BILLING_PAGE_SIZE}` +
+        `&resultOffset=${resultOffset}`;
+
+      const data = await proxiedFetchOrThrow(url);
+      if (data?.error) {
+        const detail =
+          typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+            ? data.error.message.trim()
+            : `Upstream ${service} billing query returned an error payload.`;
+        throw new Error(detail);
+      }
+
+      const features = Array.isArray(data?.features) ? data.features : [];
+      for (const f of features) {
+        const attrs = f?.attributes ?? f?.properties ?? {};
+        const period = parseBillingPeriod(attrs.Date ?? attrs.DATE ?? null);
+        if (!period) continue;
+
+        const quantity = parseBillingQuantity(attrs.Quantity ?? attrs.QUANTITY ?? null);
+        const amountZar = parseBillingAmountZar(attrs.Amount ?? attrs.AMOUNT ?? null);
+
+        const bucket = monthlyBuckets.get(period) ?? {
+          consumptionSum: 0,
+          hasConsumption: false,
+          amountSum: 0,
+          hasAmount: false,
+        };
+        if (quantity !== null) {
+          bucket.consumptionSum += quantity;
+          bucket.hasConsumption = true;
+        }
+        if (amountZar !== null) {
+          bucket.amountSum += amountZar;
+          bucket.hasAmount = true;
+        }
+        monthlyBuckets.set(period, bucket);
+      }
+
+      if (!data?.exceededTransferLimit || features.length === 0) {
+        break;
+      }
+      resultOffset += features.length;
+    }
+
+    const points: CctSuburbBillingPoint[] = [...monthlyBuckets.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([period, bucket]) => {
+        const consumption = bucket.hasConsumption
+          ? roundBillingTotal(bucket.consumptionSum, 3)
+          : null;
         return {
           period,
-          consumption: consumptionValue,
-          consumptionKwh: service === 'electricity' ? consumptionValue : null,
-          consumptionKl: service === 'water' ? consumptionValue : null,
-          billedAmountZar: coerceNumber(
-            p.BILLED_AMOUNT_ZAR ??
-              p.BILLED_AMOUNT ??
-              p.AMOUNT_ZAR ??
-              p.TOTAL_TARIFF ??
-              null,
-          ),
+          consumption,
+          consumptionKwh: service === 'electricity' ? consumption : null,
+          consumptionKl: service === 'water' ? consumption : null,
+          billedAmountZar: bucket.hasAmount ? roundBillingTotal(bucket.amountSum, 2) : null,
         };
-      })
-      .filter((p: CctSuburbBillingPoint) => p.period != null)
-      .sort((a: CctSuburbBillingPoint, b: CctSuburbBillingPoint) =>
-        String(a.period).localeCompare(String(b.period)),
-      );
+      });
 
     return {
       suburb: trimmed,
@@ -991,20 +1078,24 @@ async function queryCctSuburbBillingSeries(
     };
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
+    const errorMessage =
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message.trim()
+        : 'The City of Cape Town Open Data Portal billing service did not respond. Please try again.';
     return billingUnavailable(
       suburb,
       service,
       `Unable to load ${service} billing series for ${trimmed}.`,
-      'The City of Cape Town Open Data Portal billing service did not respond. Please try again.',
+      errorMessage,
     );
   }
 }
 
 /**
  * Monthly electricity billing series for a suburb (consumption kWh +
- * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
- * (points: [], available: false) when the upstream billing layer is not
- * reachable or returns no records.
+ * billed amount ZAR, aggregated monthly across billing classes). Fails closed
+ * to unavailable (points: [], available: false) when the upstream billing table
+ * is not reachable or returns no records.
  */
 export async function queryCctSuburbElectricityBilling(
   suburb: string,
@@ -1018,9 +1109,9 @@ export async function queryCctSuburbElectricityBilling(
 
 /**
  * Monthly water billing series for a suburb (consumption kL +
- * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
- * (points: [], available: false) when the upstream billing layer is not
- * reachable or returns no records.
+ * billed amount ZAR, aggregated monthly across billing classes). Fails closed
+ * to unavailable (points: [], available: false) when the upstream billing table
+ * is not reachable or returns no records.
  */
 export async function queryCctSuburbWaterBilling(
   suburb: string,
