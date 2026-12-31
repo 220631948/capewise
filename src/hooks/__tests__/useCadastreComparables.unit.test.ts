@@ -441,11 +441,20 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
-          timeoutObservedSignal?.addEventListener(
-            'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
-            { once: true }
-          );
+          // AbortSignal.timeout() uses an unref'd timer in Node.js; mirror a real
+          // in-flight socket by holding a ref'd timer until the abort signal fires.
+          const keepAlive = setTimeout(() => {
+            reject(new Error('Simulated fetch did not receive timeout abort'));
+          }, 5_000);
+          const onAbort = () => {
+            clearTimeout(keepAlive);
+            reject(new DOMException('Timeout', 'TimeoutError'));
+          };
+          if (timeoutObservedSignal?.aborted) {
+            onAbort();
+            return;
+          }
+          timeoutObservedSignal?.addEventListener('abort', onAbort, { once: true });
         });
       }) as typeof fetch
     );
