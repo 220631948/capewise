@@ -207,19 +207,19 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         </h2>
         <div className="grid grid-cols-2 gap-4 bg-surface-50 p-4 rounded-lg border border-surface-200">
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Property Reference</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Property Reference</p>
             <p className="text-sm font-semibold text-surface-800">ERF {erfNumber} ({allotmentArea})</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Zoning Classification</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Zoning Classification</p>
             <p className="text-sm font-semibold text-surface-800">{zoningCode}</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Estimated Area</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Estimated Area</p>
             <p className="text-sm font-semibold text-surface-800">{areaSqm !== null ? `${areaSqm.toFixed(1)} sqm` : UNKNOWN_LABEL}</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
             <p className="text-sm font-mono text-surface-800">{lngLat[0].toFixed(5)}, {lngLat[1].toFixed(5)}</p>
           </div>
         </div>
@@ -644,7 +644,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
       </div>
 
       {/* Caveat & Verification Footer */}
-      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-surface-400">
+      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-fg-secondary">
         {resolvedBranding.customDisclaimer && (
           <p className="leading-tight text-surface-600 font-medium">
             {resolvedBranding.customDisclaimer}
