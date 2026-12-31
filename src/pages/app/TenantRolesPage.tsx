@@ -258,13 +258,13 @@ export const TenantRolesPage: React.FC = () => {
                 </div>
 
                 <div className="pt-4 border-t border-surface-100">
-                  <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-3 font-mono">
+                  <h3 className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary mb-3 font-mono">
                      Assigned Capabilities & Scopes
                   </h3>
                   <div className="flex flex-wrap gap-2">
                      {role.permissions.map(perm => renderPermissionBadge(perm))}
                      {role.permissions.length === 0 && (
-                       <span className="text-xs text-surface-400 italic">No specific privileges mapped to this role.</span>
+                       <span className="text-xs text-fg-secondary italic">No specific privileges mapped to this role.</span>
                      )}
                   </div>
                 </div>
