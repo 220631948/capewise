@@ -247,31 +247,31 @@ export const RatesCalculatorPage: React.FC = () => {
   }, [activeErf, activeSuburb]);
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Rates Calculator</span>
+        <span className="text-fg-secondary">Rates Calculator</span>
       </nav>
 
       <div className="max-w-4xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-600 dark:text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Calculator className="w-4 h-4" />
             Free Public Municipal Tool · 2026/27
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-display font-bold tracking-tight text-fg-primary">
             Cape Town Municipal Rates Calculator
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-2xl">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
             Calculate estimated monthly and annual City of Cape Town property rates under the
             2026/27 post-SAPOA uniform rating factors, including the R 620,000 statutory
             residential exemption threshold.
@@ -296,21 +296,21 @@ export const RatesCalculatorPage: React.FC = () => {
 
         <section
           aria-labelledby="rates-zoning-crosslink-heading"
-          className="rounded-xl border border-surface-700 bg-surface-900 p-5 sm:p-6 space-y-4"
+          className="rounded-xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
         >
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary-400">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
                 <MapPin className="w-3.5 h-3.5" />
                 Zoning &amp; Consent-Use Screening
               </div>
               <h2
                 id="rates-zoning-crosslink-heading"
-                className="text-base sm:text-lg font-bold text-surface-50"
+                className="text-base sm:text-lg font-bold text-fg-primary"
               >
                 Checking a commercial lease, home business, or crèche?
               </h2>
-              <p className="text-xs sm:text-sm text-surface-300 leading-relaxed max-w-2xl">
+              <p className="text-xs sm:text-sm text-fg-secondary leading-relaxed max-w-2xl">
                 Verify whether your planned land use is permitted as of right or needs a City of
                 Cape Town Consent Use application on the live map, or order a sealed R450
                 Feasibility Dossier{activeErf ? ` for Erf ${activeErf}${activeSuburb ? ` (${activeSuburb})` : ''}` : ''}.
@@ -319,7 +319,7 @@ export const RatesCalculatorPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Link
                 to={mapScreenerHref}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-600 bg-surface-800 px-4 py-2 text-xs font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Check Zoning on Live Map
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -330,7 +330,7 @@ export const RatesCalculatorPage: React.FC = () => {
                 variant="default"
                 disabled={!activeErf}
                 onClick={handleOrderFeasibilityDossier}
-                className="min-h-[44px] px-4 text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 disabled:opacity-50 cursor-pointer"
+                className="min-h-[44px] px-4 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary disabled:opacity-50 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
                 Order R450 Feasibility Dossier
@@ -338,7 +338,7 @@ export const RatesCalculatorPage: React.FC = () => {
             </div>
           </div>
           {!activeErf && (
-            <p className="text-xs text-surface-400">
+            <p className="text-xs text-fg-muted">
               Enter an Erf number in the calculator above to unlock direct R450 Feasibility Dossier
               checkout for that parcel.
             </p>
@@ -347,38 +347,38 @@ export const RatesCalculatorPage: React.FC = () => {
 
         <aside
           aria-label="Short-term rental compliance screener"
-          className="rounded-xl border border-primary-500/30 bg-surface-900 p-5 flex flex-wrap items-center justify-between gap-4"
+          className="rounded-xl border border-primary-500/30 bg-elevated p-5 flex flex-wrap items-center justify-between gap-4"
         >
           <div className="space-y-1 max-w-2xl">
-            <h2 className="text-sm font-bold text-surface-50">
+            <h2 className="text-sm font-bold text-fg-primary">
               Hosting on Airbnb or running a short-term rental?
             </h2>
-            <p className="text-xs text-surface-300">
+            <p className="text-xs text-fg-secondary">
               Screen your indicative DMS 2015 zoning pathway and see the FY2026/27
               residential-to-commercial municipal rates shock for your property.
             </p>
           </div>
           <Link
             to={strScreenerHref}
-            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary-600 hover:bg-primary-700 px-4 py-2.5 text-xs font-bold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-4 py-2.5 text-xs font-bold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Open STR Screener
           </Link>
         </aside>
 
-        <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
+        <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>
             Estimates are advisory only and do not replace official City of Cape Town municipal
             valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
-            <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4">
               Terms of Use
             </Link>
-            <Link to="/privacy" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/privacy" className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4">
               Privacy Policy
             </Link>
-            <Link to="/paia" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/paia" className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4">
               PAIA Manual
             </Link>
           </div>

@@ -245,6 +245,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
         if (response.status === 400 && payload.code === 'MISSING_PARCEL_FACTS') {
+          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+            commitResolvedParcel({
+              sg26Code: candidate,
+              erfNumber: fallbackSuggestion.erfNumber.trim(),
+              suburb: fallbackSuggestion.suburb.trim(),
+              zoning: fallbackSuggestion.zoning.trim(),
+              extentM2:
+                typeof fallbackSuggestion.extentM2 === 'number' &&
+                Number.isFinite(fallbackSuggestion.extentM2)
+                  ? fallbackSuggestion.extentM2
+                  : null,
+              address: fallbackSuggestion.address.trim(),
+              guestPreview: null,
+            });
+            return;
+          }
           const message =
             typeof payload.error === 'string'
               ? payload.error
@@ -561,6 +577,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
           return;
         }
 
+        if (enableSg26Lookup && nextSg26 && isValidSg26(nextSg26)) {
+          setIsLookingUpErf(false);
+          setErfInput(nextErf);
+          setSuburbInput(nextSuburb);
+          setSg26Input(nextSg26);
+          await handleSg26Lookup(nextSg26, {
+            sg26Code: nextSg26,
+            erfNumber: nextErf,
+            suburb: nextSuburb,
+            zoning: nextZoning,
+            extentM2: nextExtent ?? undefined,
+            address: nextAddress,
+          });
+          return;
+        }
+
         commitResolvedParcel({
           sg26Code: nextSg26,
           erfNumber: nextErf,
@@ -598,7 +630,15 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         }
       }
     },
-    [erfInput, suburbInput, publicParcel, onMissingZoning, commitResolvedParcel]
+    [
+      erfInput,
+      suburbInput,
+      enableSg26Lookup,
+      handleSg26Lookup,
+      publicParcel,
+      onMissingZoning,
+      commitResolvedParcel,
+    ]
   );
 
   const handleSelectAddressMatch = useCallback(

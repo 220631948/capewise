@@ -15,6 +15,7 @@
  *   - Support optional live parcel zoning lookup via GET /api/commercial/lookup/erf
  *     with 409 suburb disambiguation, 404, and 503 graceful handling
  *   - Sync shareable URL query params (val, rooms, resident, zone, erf, suburb)
+ *   - Export an indicative summary PDF lazily via proformaExportService without window.print()
  *   - Validate valuation on blur and offer checkValuationSanityZar() shorthand fixes
  *   - Lazy-load CommercialSnapshotCheckoutModal pre-selected to TIER_2_FEASIBILITY
  *
@@ -48,6 +49,7 @@
  *     (street-address autocomplete + Erf/suburb fallback), wired PublicParcelContext
  *     with URL-over-storage precedence, and updated /rates links to preserve active
  *     erf, suburb, sg26, and live valuation.
+ *   - 2026-12-30: Added lazy pdf-lib summary PDF export action beside Share Link.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
  * AI AGENT NOTES:
@@ -66,10 +68,12 @@ import {
   Calculator,
   CheckCircle2,
   FileCheck2,
+  FileText,
   Home,
   Info,
   Link2,
   Link as LinkIcon,
+  Loader2,
   Minus,
   Plus,
   ShieldAlert,
@@ -167,8 +171,12 @@ export const StrScreenerPage: React.FC = () => {
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
   const [activeSg26, setActiveSg26] = useState<string>(initialSg26);
+  const [activeExtentM2, setActiveExtentM2] = useState<number | null>(
+    initialResolved.parcel.extentM2
+  );
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
   const urlSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -262,6 +270,7 @@ export const StrScreenerPage: React.FC = () => {
     setActiveErfNumber(parcel.erfNumber);
     setActiveSuburb(parcel.suburb);
     setActiveSg26(parcel.sg26Code ?? '');
+    setActiveExtentM2(parcel.extentM2 ?? null);
     const parsedZone = parseStrZone(parcel.zoning);
     if (parsedZone) {
       setZoneCode(parsedZone);
@@ -272,12 +281,14 @@ export const StrScreenerPage: React.FC = () => {
     setActiveErfNumber(notice.erfNumber ?? '');
     setActiveSuburb(notice.suburb ?? '');
     setActiveSg26(notice.sg26 ?? '');
+    setActiveExtentM2(null);
   }, []);
 
   const handleParcelCleared = useCallback(() => {
     setActiveErfNumber('');
     setActiveSuburb('');
     setActiveSg26('');
+    setActiveExtentM2(null);
   }, []);
 
   const handleValuationChange = (nextRaw: string) => {
@@ -334,6 +345,35 @@ export const StrScreenerPage: React.FC = () => {
     }
   };
 
+  const handleExportPdf = async () => {
+    if (!ratesShock || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const { exportStrScreenerPdf } = await import('@/services/proformaExportService');
+      const filename = await exportStrScreenerPdf({
+        compliance,
+        ratesShock,
+        erfNumber: activeErfNumber || null,
+        suburb: activeSuburb || null,
+        extentM2: activeExtentM2,
+      });
+      toast({
+        title: 'Summary PDF Downloaded',
+        description: `Saved ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description:
+          err instanceof Error ? err.message : 'Unable to build the STR screener summary PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
 
   const pathwayBadgeClasses =
@@ -365,7 +405,7 @@ export const StrScreenerPage: React.FC = () => {
   }, [publicParcel, ratesShock, activeErfNumber, activeSuburb, activeSg26]);
 
   return (
-    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
         className="mb-8 max-w-5xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
@@ -382,11 +422,11 @@ export const StrScreenerPage: React.FC = () => {
 
       <div className="max-w-5xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-600 dark:text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Home className="w-4 h-4" aria-hidden="true" />
             Free Public Cape Town Host Tool · DMS 2015 &amp; FY2026/27 Rates
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
+          <h1 className="text-3xl sm:text-4xl font-display font-bold tracking-tight text-fg-primary">
             Cape Town Short-Term Rental Compliance &amp; Rates Shock Screener
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-3xl">
@@ -401,7 +441,7 @@ export const StrScreenerPage: React.FC = () => {
           idPrefix="str"
           heading="Optional: Look Up Your Parcel's Base Zoning by Street Address or Erf"
           description="Search by Cape Town street address or Erf number to fetch live City of Cape Town base zoning automatically, or skip this step and choose your zone manually below."
-          variant="editorial"
+          variant="default"
           enableErfLookup
           enableSg26Lookup={false}
           erfSubmitLabel="Look Up Zoning"
@@ -427,23 +467,38 @@ export const StrScreenerPage: React.FC = () => {
             aria-labelledby="str-inputs-heading"
             className="lg:col-span-5 rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-6"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="str-inputs-heading"
                 className="text-base font-bold text-fg-primary flex items-center gap-2"
               >
-                <Calculator className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                <Calculator className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                 Property &amp; Letting Inputs
               </h2>
-              <button
-                type="button"
-                onClick={() => void handleCopyShareableLink()}
-                disabled={!ratesShock}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-2 text-xs font-semibold text-fg-secondary hover:border-primary-500 hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                Share Link
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareableLink()}
+                  disabled={!ratesShock}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Share Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf()}
+                  disabled={!ratesShock || isExportingPdf}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-600/15 px-3 py-2 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-600/25 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {isExportingPdf ? 'Building PDF...' : 'Export PDF'}
+                </button>
+              </div>
             </div>
 
             {/* Valuation Roll Input */}
@@ -457,7 +512,7 @@ export const StrScreenerPage: React.FC = () => {
               <div className="relative">
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-surface-300"
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-fg-secondary"
                 >
                   R
                 </span>
@@ -472,10 +527,10 @@ export const StrScreenerPage: React.FC = () => {
                   onBlur={() => setValuationTouched(true)}
                   placeholder="e.g. 5000000"
                   aria-invalid={valuationTouched && (isValuationEmpty || isValuationInvalid)}
-                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 pl-9 pr-4 py-2.5 text-base font-mono text-surface-50 placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas pl-9 pr-4 py-2.5 text-base font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
               </div>
-              <p className="text-xs text-surface-300">
+              <p className="text-xs text-fg-secondary">
                 Enter your City of Cape Town GV2025 valuation roll figure in rands.
               </p>
 
@@ -510,7 +565,7 @@ export const StrScreenerPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleApplySuggestedZar(sanityCheck.suggestedZar!)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 px-3.5 py-2 text-xs font-bold text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-3.5 py-2 text-xs font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Did you mean {formatZar(sanityCheck.suggestedZar, WHOLE_ZAR_OPTIONS)}?
                     </button>
@@ -544,7 +599,7 @@ export const StrScreenerPage: React.FC = () => {
                   aria-label="Decrease guest rooms"
                   onClick={() => setGuestRooms((prev) => Math.max(1, prev - 1))}
                   disabled={guestRooms <= 1}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-muted text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default bg-canvas text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Minus className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -561,14 +616,14 @@ export const StrScreenerPage: React.FC = () => {
                       setGuestRooms(Math.round(next));
                     }
                   }}
-                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3.5 py-2.5 text-center text-base font-mono font-bold text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-center text-base font-mono font-bold text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
                 <button
                   type="button"
                   aria-label="Increase guest rooms"
                   onClick={() => setGuestRooms((prev) => Math.min(50, prev + 1))}
                   disabled={guestRooms >= 50}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-muted text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default bg-canvas text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -591,8 +646,8 @@ export const StrScreenerPage: React.FC = () => {
                   onClick={() => setResidentOperator(true)}
                   className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     residentOperator
-                      ? 'border-primary-500 bg-primary-600/20 text-primary-300'
-                      : 'border-border-control bg-muted text-fg-secondary hover:border-primary-500/60'
+                      ? 'border-primary-500 bg-primary-600/15 text-primary-700 dark:text-primary-300'
+                      : 'border-border-default bg-canvas text-fg-secondary hover:bg-muted'
                   }`}
                 >
                   Yes — Resident Host
@@ -603,8 +658,8 @@ export const StrScreenerPage: React.FC = () => {
                   onClick={() => setResidentOperator(false)}
                   className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     !residentOperator
-                      ? 'border-primary-500 bg-primary-600/20 text-primary-300'
-                      : 'border-border-control bg-muted text-fg-secondary hover:border-primary-500/60'
+                      ? 'border-primary-500 bg-primary-600/15 text-primary-700 dark:text-primary-300'
+                      : 'border-border-default bg-canvas text-fg-secondary hover:bg-muted'
                   }`}
                 >
                   No — Whole-Home / Off-Site
@@ -624,7 +679,7 @@ export const StrScreenerPage: React.FC = () => {
                 id="str-zone-select"
                 value={zoneCode}
                 onChange={(e) => setZoneCode(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3.5 py-2.5 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 {STR_SUPPORTED_ZONES.map((z) => (
                   <option key={z.code} value={z.code}>
@@ -643,14 +698,14 @@ export const StrScreenerPage: React.FC = () => {
             {/* Indicative DMS 2015 Compliance Pathway Card */}
             <section
               aria-labelledby="str-pathway-heading"
-              className="rounded-2xl border border-surface-800 bg-surface-900 p-5 sm:p-6 space-y-4"
+              className="rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs font-mono uppercase tracking-wider text-surface-300">
+                  <p className="text-xs font-mono uppercase tracking-wider text-fg-secondary">
                     Indicative DMS 2015 Pathway · {compliance.zoneCode}
                   </p>
-                  <h2 id="str-pathway-heading" className="text-xl font-extrabold text-surface-50">
+                  <h2 id="str-pathway-heading" className="text-xl font-extrabold text-fg-primary">
                     {compliance.pathwayLabel}
                   </h2>
                 </div>
@@ -669,24 +724,24 @@ export const StrScreenerPage: React.FC = () => {
                 </span>
               </div>
 
-              <p className="text-sm text-surface-200 leading-relaxed">{compliance.summary}</p>
+              <p className="text-sm text-fg-primary leading-relaxed">{compliance.summary}</p>
 
               <div className="flex flex-wrap gap-2 text-xs font-mono">
-                <span className="rounded-lg border border-surface-700 bg-surface-950 px-2.5 py-1 text-surface-200">
+                <span className="rounded-lg border border-border-default bg-canvas px-2.5 py-1 text-fg-secondary">
                   Citation: {compliance.statutoryCitation}
                 </span>
                 {compliance.applicationType && (
-                  <span className="rounded-lg border border-surface-700 bg-surface-950 px-2.5 py-1 text-primary-300">
+                  <span className="rounded-lg border border-border-default bg-canvas px-2.5 py-1 text-primary-600 dark:text-primary-400">
                     Pathway: {compliance.applicationType}
                   </span>
                 )}
               </div>
 
-              <ul className="space-y-2 text-xs text-surface-200 pt-1">
+              <ul className="space-y-2 text-xs text-fg-secondary pt-1">
                 {compliance.conditions.map((condition) => (
                   <li key={condition} className="flex items-start gap-2">
                     <CheckCircle2
-                      className="w-3.5 h-3.5 text-primary-400 shrink-0 mt-0.5"
+                      className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5"
                       aria-hidden="true"
                     />
                     <span>{condition}</span>
@@ -694,8 +749,8 @@ export const StrScreenerPage: React.FC = () => {
                 ))}
               </ul>
 
-              <div className="rounded-xl border border-surface-800 bg-surface-950 p-3 text-xs text-surface-300 flex items-start gap-2">
-                <Info className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="rounded-xl border border-border-default bg-muted/60 p-3 text-xs text-fg-secondary flex items-start gap-2">
+                <Info className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>Advisory notice: {compliance.disclaimer}</span>
               </div>
             </section>
@@ -703,16 +758,16 @@ export const StrScreenerPage: React.FC = () => {
             {/* FY2026/27 Residential-to-Commercial Rates Shock Card */}
             <section
               aria-labelledby="str-rates-shock-heading"
-              className="rounded-2xl border border-surface-800 bg-surface-900 p-5 sm:p-6 space-y-5"
+              className="rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs font-mono uppercase tracking-wider text-surface-300">
+                  <p className="text-xs font-mono uppercase tracking-wider text-fg-secondary">
                     FY2026/27 Post-SAPOA Reclassification Impact
                   </p>
                   <h2
                     id="str-rates-shock-heading"
-                    className="text-xl font-extrabold text-surface-50 flex items-center gap-2"
+                    className="text-xl font-extrabold text-fg-primary flex items-center gap-2"
                   >
                     <TrendingUp className="w-5 h-5 text-state-warning shrink-0" aria-hidden="true" />
                     Residential-to-Commercial Rates Shock
@@ -730,82 +785,82 @@ export const StrScreenerPage: React.FC = () => {
                   {/* Highlighted Shock Summary */}
                   <div className="rounded-xl border border-state-warning/30 bg-state-warning-bg p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <p className="text-xs font-semibold text-surface-200 uppercase tracking-wider">
+                      <p className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                         Annual Rates Shock
                       </p>
                       <p className="text-2xl font-extrabold font-mono text-state-warning mt-1">
                         +{formatZar(ratesShock.annualDeltaZar, WHOLE_ZAR_OPTIONS)}
                       </p>
-                      <p className="text-xs text-surface-300">additional per year</p>
+                      <p className="text-xs text-fg-secondary">additional per year</p>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-surface-200 uppercase tracking-wider">
+                      <p className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                         Monthly Increase
                       </p>
-                      <p className="text-2xl font-extrabold font-mono text-surface-50 mt-1">
+                      <p className="text-2xl font-extrabold font-mono text-fg-primary mt-1">
                         +{formatZar(ratesShock.monthlyDeltaZar, WHOLE_ZAR_OPTIONS)}
                       </p>
-                      <p className="text-xs text-surface-300">additional per month</p>
+                      <p className="text-xs text-fg-secondary">additional per month</p>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-surface-200 uppercase tracking-wider">
+                      <p className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                         Effective Bill Ratio
                       </p>
-                      <p className="text-2xl font-extrabold font-mono text-surface-50 mt-1">
+                      <p className="text-2xl font-extrabold font-mono text-fg-primary mt-1">
                         {ratesShock.effectiveMultiplier !== null
                           ? `${ratesShock.effectiveMultiplier}x`
                           : '—'}
                       </p>
-                      <p className="text-xs text-surface-300">commercial vs residential</p>
+                      <p className="text-xs text-fg-secondary">commercial vs residential</p>
                     </div>
                   </div>
 
                   {/* Side-by-side Breakdown */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="rounded-xl border border-surface-800 bg-surface-950 p-4 space-y-2">
-                      <p className="text-xs font-mono uppercase tracking-wider text-surface-300">
+                    <div className="rounded-xl border border-border-default bg-canvas p-4 space-y-2">
+                      <p className="text-xs font-mono uppercase tracking-wider text-fg-secondary">
                         Residential Tariff ({ratesShock.residential.rateFactor.toFixed(6)})
                       </p>
-                      <p className="text-xl font-extrabold font-mono text-surface-50">
+                      <p className="text-xl font-extrabold font-mono text-fg-primary">
                         {formatZar(ratesShock.residential.annualRatesZar, WHOLE_ZAR_OPTIONS)}
-                        <span className="text-xs font-normal text-surface-300"> / year</span>
+                        <span className="text-xs font-normal text-fg-secondary"> / year</span>
                       </p>
-                      <p className="text-xs font-mono text-surface-200">
+                      <p className="text-xs font-mono text-fg-secondary">
                         {formatZar(ratesShock.residential.monthlyRatesZar, WHOLE_ZAR_OPTIONS)} /
                         month
                       </p>
-                      <p className="text-xs text-surface-300">
+                      <p className="text-xs text-fg-secondary">
                         Residential exemption applied:{' '}
-                        <span className="font-mono text-surface-100">
+                        <span className="font-mono text-fg-primary">
                           {formatZar(ratesShock.residential.exemptValueZar, WHOLE_ZAR_OPTIONS)}
                         </span>
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-surface-800 bg-surface-950 p-4 space-y-2">
-                      <p className="text-xs font-mono uppercase tracking-wider text-surface-300">
+                    <div className="rounded-xl border border-border-default bg-canvas p-4 space-y-2">
+                      <p className="text-xs font-mono uppercase tracking-wider text-fg-secondary">
                         Commercial Tariff ({ratesShock.commercial.rateFactor.toFixed(6)})
                       </p>
-                      <p className="text-xl font-extrabold font-mono text-surface-50">
+                      <p className="text-xl font-extrabold font-mono text-fg-primary">
                         {formatZar(ratesShock.commercial.annualRatesZar, WHOLE_ZAR_OPTIONS)}
-                        <span className="text-xs font-normal text-surface-300"> / year</span>
+                        <span className="text-xs font-normal text-fg-secondary"> / year</span>
                       </p>
-                      <p className="text-xs font-mono text-surface-200">
+                      <p className="text-xs font-mono text-fg-secondary">
                         {formatZar(ratesShock.commercial.monthlyRatesZar, WHOLE_ZAR_OPTIONS)} /
                         month
                       </p>
-                      <p className="text-xs text-surface-300">
+                      <p className="text-xs text-fg-secondary">
                         Residential exemption applied:{' '}
-                        <span className="font-mono text-surface-100">R 0</span>
+                        <span className="font-mono text-fg-primary">R 0</span>
                       </p>
                     </div>
                   </div>
 
                   {/* Residential Exemption Loss Callout */}
-                  <div className="rounded-xl border border-surface-800 bg-surface-950 p-3.5 text-xs text-surface-200 space-y-1.5">
+                  <div className="rounded-xl border border-border-default bg-muted/60 p-3.5 text-xs text-fg-secondary space-y-1.5">
                     {ratesShock.residentialExemptionLostZar > 0 ? (
                       <p>
-                        <strong className="text-surface-50">
+                        <strong className="text-fg-primary">
                           Residential exemption loss:{' '}
                           {formatZar(ratesShock.residentialExemptionLostZar, WHOLE_ZAR_OPTIONS)}
                         </strong>{' '}
@@ -817,7 +872,7 @@ export const StrScreenerPage: React.FC = () => {
                       </p>
                     ) : (
                       <p>
-                        <strong className="text-surface-50">
+                        <strong className="text-fg-primary">
                           Above R 8,000,000 residential exemption cap:
                         </strong>{' '}
                         The R 620,000 statutory residential exemption does not apply above R
@@ -825,7 +880,7 @@ export const StrScreenerPage: React.FC = () => {
                         {ratesShock.baseFactorRatio}x rate-in-rand jump.
                       </p>
                     )}
-                    <ul className="space-y-1 text-surface-300 pt-1">
+                    <ul className="space-y-1 text-fg-secondary pt-1">
                       {ratesShock.disclaimers.map((note) => (
                         <li key={note}>{note}</li>
                       ))}
@@ -833,7 +888,7 @@ export const StrScreenerPage: React.FC = () => {
                   </div>
                 </>
               ) : (
-                <div className="rounded-xl border border-surface-800 bg-surface-950 p-4 text-xs text-surface-300">
+                <div className="rounded-xl border border-border-default bg-muted/60 p-4 text-xs text-fg-secondary">
                   Enter a valid municipal roll valuation on the left to calculate your FY2026/27
                   residential-to-commercial rates shock.
                 </div>
@@ -843,23 +898,23 @@ export const StrScreenerPage: React.FC = () => {
             {/* Advisory Tier 2 Dossier CTA Card */}
             <section
               aria-labelledby="str-dossier-cta-heading"
-              className="rounded-2xl border border-primary-500/40 bg-surface-900 p-5 sm:p-6 space-y-4"
+              className="rounded-2xl border border-primary-500/40 bg-elevated p-5 sm:p-6 space-y-4"
             >
               <div className="space-y-1">
-                <p className="text-xs font-mono uppercase tracking-wider text-primary-400">
+                <p className="text-xs font-mono uppercase tracking-wider text-primary-600 dark:text-primary-400">
                   Self-Serve Parcel Verification · {tier2Spec.shortLabel}
                 </p>
                 <h2
                   id="str-dossier-cta-heading"
-                  className="text-lg sm:text-xl font-extrabold text-surface-50 flex items-center gap-2"
+                  className="text-lg sm:text-xl font-extrabold text-fg-primary flex items-center gap-2"
                 >
-                  <FileCheck2 className="w-5 h-5 text-primary-400 shrink-0" aria-hidden="true" />
+                  <FileCheck2 className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                   {tier2Spec.title}
                 </h2>
               </div>
 
-              <p className="text-sm text-surface-200 leading-relaxed">{tier2Spec.summary}</p>
-              <p className="text-xs text-surface-300">
+              <p className="text-sm text-fg-primary leading-relaxed">{tier2Spec.summary}</p>
+              <p className="text-xs text-fg-secondary">
                 Statutory basis: {tier2Spec.statutoryBasis}. Includes formal parcel extent, DMS
                 2015 bulk &amp; setback screening, Section 42 departure indicators, and a
                 cryptographically sealed PDF report for your town planner or conveyancer.
@@ -869,14 +924,14 @@ export const StrScreenerPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsCheckoutOpen(true)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-700 px-5 py-3 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-3 text-sm font-bold text-fg-on-primary shadow-lg shadow-primary-600/20 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Order {tier2Spec.shortLabel} Feasibility Dossier
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
                 <Link
                   to={fullRatesHref}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-surface-700 bg-surface-950 px-4 py-2.5 text-xs font-semibold text-surface-200 hover:border-primary-500 hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-default bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Full Rates Calculator
                 </Link>
@@ -885,7 +940,7 @@ export const StrScreenerPage: React.FC = () => {
           </div>
         </div>
 
-        <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
+        <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>
             Screening results are indicative advisory estimates only and do not replace formal City
             of Cape Town zoning certificates, town planning advice, or municipal valuation notices.
@@ -893,25 +948,25 @@ export const StrScreenerPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-4">
             <Link
               to={fullRatesHref}
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
             >
               Rates Calculator
             </Link>
             <Link
               to="/terms"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
             >
               Terms of Use
             </Link>
             <Link
               to="/privacy"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
             >
               Privacy Policy
             </Link>
             <Link
               to="/paia"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
             >
               PAIA Manual
             </Link>

@@ -3,16 +3,20 @@
  * FILE: src/components/planning/SecondDwellingScreenerPanel.tsx
  * PURPOSE:
  *   Interactive public City of Cape Town MPBL §35 second-dwelling
- *   screener panel supporting optional SG26 guest parcel prefill,
- *   manual SR1/SR2 erf evaluation, MPBL Item 139 Development Charges
+ *   screener panel supporting optional Erf/Suburb or SG26 guest parcel
+ *   prefill, manual SR1/SR2 erf evaluation, stateful /app/map handoff,
+ *   lazy pdf-lib summary PDF export, MPBL Item 139 Development Charges
  *   advisory, and R450 Tier 2 PermitWise dossier conversion.
  *
  * RESPONSIBILITIES:
  *   - Evaluate SR1 and SR2 inputs via DevelopmentRightsService.evaluateDevelopmentRights
  *   - Display 120m² floor cap (or 50% of existing GFA), 6.0m/8.0m height limits,
  *     5-tier coverage & setback bands, and PT2 zero-bay parking relief
- *   - Support optional guest parcel prefill via GET /api/permitwise/parcels/:sg26/zoning-feasibility
+ *   - Support optional guest parcel prefill via GET /api/commercial/lookup/erf
+ *     (with 409 suburb disambiguation) and GET /api/permitwise/parcels/:sg26/zoning-feasibility
  *     without fabricating missing zoning codes
+ *   - Preserve active erf, suburb, and sg26 context on every /app/map handoff link
+ *   - Export an indicative summary PDF lazily via proformaExportService without window.print()
  *   - Explain SR1/SR2-only eligibility for non-residential or unzoned parcels and invite
  *     visitors to inspect on /app/map or sign in for full matrix evaluation
  *   - Surface MPBL Item 139 Development Charges advisory across 5 engineering sectors
@@ -49,6 +53,7 @@
  *   - 2026-12-30: Replaced SG26-only lookup with unified PublicParcelLookupCard
  *     (address autocomplete + Erf/suburb + SG26), wired PublicParcelContext, and
  *     added parcel params + tab=planning on /app/map links.
+ *   - 2026-12-30: Added lazy summary PDF export beside Copy shareable link.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -68,8 +73,10 @@ import {
   CheckCircle2,
   Copy,
   FileDown,
+  FileText,
   Home,
   Info,
+  Loader2,
   Lock,
   MapPin,
   Maximize2,
@@ -208,8 +215,10 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
   const [lookupMissingZoning, setLookupMissingZoning] = useState(false);
   const [guestPreview, setGuestPreview] = useState<PublicParcelGuestPreview | null>(null);
 
-  // Shareable URL copy feedback
+  // Shareable URL copy & PDF export feedback
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfExportStatus, setPdfExportStatus] = useState<'idle' | 'exported' | 'error'>('idle');
 
   // Tier 2 R450 checkout modal
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -301,6 +310,34 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       setZoningCode(DEFAULT_ZONE);
     }
   }, [zoningCode]);
+
+  const handleExportPdf = async () => {
+    if (isExportingPdf || parsedErfArea <= 0) return;
+    setIsExportingPdf(true);
+    setPdfExportStatus('idle');
+    try {
+      const { exportSecondDwellingPdf } = await import('@/services/proformaExportService');
+      await exportSecondDwellingPdf({
+        zoningCode: lookupMissingZoning ? '' : zoningCode,
+        erfAreaSqm: parsedErfArea,
+        existingGfaSqm: parsedExistingGfa ?? null,
+        parkingZone,
+        erfNumber: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+        sg26: activeSg26 ?? null,
+        evaluation,
+        isEligibleSingleResidential,
+        engineeringSectors: MPBL_ITEM_139_ENGINEERING_SECTORS,
+      });
+      setPdfExportStatus('exported');
+      setTimeout(() => setPdfExportStatus('idle'), 3000);
+    } catch {
+      setPdfExportStatus('error');
+      setTimeout(() => setPdfExportStatus('idle'), 3000);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   const handleManualZoneChange = (nextZone: string) => {
     setLookupMissingZoning(false);
@@ -406,7 +443,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         idPrefix="screener"
         heading="Optional Guest Parcel Prefill (Address, Erf, or SG26)"
         description="Search by Cape Town street address, Erf number, or 21-/26-character SG26 parcel code without signing in to hydrate DMS 2015 zoning, erf extent, and bounded Second dwelling preview."
-        variant="editorial"
+        variant="default"
         enableErfLookup
         enableSg26Lookup
         erfSubmitLabel="Look up Erf"
@@ -481,18 +518,39 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               instant indicative MPBL §35 limits.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleCopyShareLink()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            {copyStatus === 'copied'
-              ? 'Link copied'
-              : copyStatus === 'error'
-                ? 'Copy failed'
-                : 'Copy shareable link'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {copyStatus === 'copied'
+                ? 'Link copied'
+                : copyStatus === 'error'
+                  ? 'Copy failed'
+                  : 'Copy shareable link'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={isExportingPdf || parsedErfArea <= 0}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/50 bg-primary-600/15 px-3.5 py-2 text-xs font-semibold text-primary-400 hover:bg-primary-600/25 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              {isExportingPdf
+                ? 'Building PDF...'
+                : pdfExportStatus === 'exported'
+                  ? 'PDF exported'
+                  : pdfExportStatus === 'error'
+                    ? 'Export failed'
+                    : 'Export PDF'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -771,6 +829,20 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-4">
+            <p className="text-xs text-fg-secondary">
+              Verify parcel boundaries, heritage overlays, and surrounding zoning context on the
+              interactive map.
+            </p>
+            <Link
+              to={mapPlanningHref}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              Inspect parcel on Live Map
+            </Link>
           </div>
         </section>
       ) : (
