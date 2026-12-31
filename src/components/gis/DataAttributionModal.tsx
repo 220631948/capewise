@@ -169,7 +169,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             label="Close attribution dialog"
             onClick={onClose}
             iconClassName="h-5 w-5"
-            className="rounded-lg text-surface-400 hover:bg-muted/60 hover:text-fg-secondary"
+            className="rounded-lg text-fg-secondary hover:bg-muted/60 hover:text-fg-primary"
           />
         </div>
 
