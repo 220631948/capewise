@@ -37,12 +37,13 @@
  *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional caller AbortSignal support to FeatureQueryParams
+ *     and queryFeatureServer, composing caller cancellation with the 8-second
+ *     default timeout via AbortSignal.any (with an AbortController + setTimeout
+ *     fallback).
  *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
  *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
  *     /api/proxy contract, which is not yet documented for agent use.
- *   - 2026-12-30: Added optional caller AbortSignal support to FeatureQueryParams
- *     and queryFeatureServer, composing caller cancellation with the request
- *     timeout via AbortSignal.any (with an AbortController listener fallback).
  *
  * AI AGENT NOTES:
  *   - ArcGIS REST returns [x, y] = [lng, lat] when outSR=4326; never
@@ -111,56 +112,82 @@ export interface FeatureQueryParams {
   signal?: AbortSignal;
 }
 
-function combineAbortSignals(
+function createTimeoutError(timeoutMs: number): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException(
+      `FeatureServer query timed out after ${timeoutMs}ms`,
+      'TimeoutError'
+    );
+  }
+  const err = new Error(`FeatureServer query timed out after ${timeoutMs}ms`);
+  err.name = 'TimeoutError';
+  return err;
+}
+
+function composeFeatureQuerySignal(
   timeoutMs: number,
   callerSignal?: AbortSignal
 ): { signal?: AbortSignal; cleanup: () => void } {
-  const noop = () => {};
-  const hasTimeout =
-    timeoutMs > 0 &&
-    typeof AbortSignal !== 'undefined' &&
-    typeof AbortSignal.timeout === 'function';
+  const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
 
   if (!hasTimeout) {
-    return { signal: callerSignal, cleanup: noop };
+    return { signal: callerSignal, cleanup: () => {} };
   }
 
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
   if (!callerSignal) {
-    return { signal: timeoutSignal, cleanup: noop };
-  }
-
-  if (typeof AbortSignal.any === 'function') {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return { signal: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+    }
+    if (typeof AbortController === 'undefined') {
+      return { cleanup: () => {} };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(createTimeoutError(timeoutMs));
+    }, timeoutMs);
     return {
-      signal: AbortSignal.any([callerSignal, timeoutSignal]),
-      cleanup: noop,
+      signal: controller.signal,
+      cleanup: () => clearTimeout(timer),
     };
   }
 
-  if (typeof AbortController !== 'function') {
-    return { signal: callerSignal, cleanup: noop };
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function' &&
+    typeof AbortSignal.any === 'function'
+  ) {
+    return {
+      signal: AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]),
+      cleanup: () => {},
+    };
+  }
+
+  if (typeof AbortController === 'undefined') {
+    return { signal: callerSignal, cleanup: () => {} };
   }
 
   const controller = new AbortController();
   if (callerSignal.aborted) {
     controller.abort(callerSignal.reason);
-    return { signal: controller.signal, cleanup: noop };
-  }
-  if (timeoutSignal.aborted) {
-    controller.abort(timeoutSignal.reason);
-    return { signal: controller.signal, cleanup: noop };
+    return { signal: controller.signal, cleanup: () => {} };
   }
 
-  const onCallerAbort = () => controller.abort(callerSignal.reason);
-  const onTimeoutAbort = () => controller.abort(timeoutSignal.reason);
+  const onCallerAbort = () => {
+    clearTimeout(timer);
+    controller.abort(callerSignal.reason);
+  };
+  const timer = setTimeout(() => {
+    callerSignal.removeEventListener('abort', onCallerAbort);
+    controller.abort(createTimeoutError(timeoutMs));
+  }, timeoutMs);
+
   callerSignal.addEventListener('abort', onCallerAbort, { once: true });
-  timeoutSignal.addEventListener('abort', onTimeoutAbort, { once: true });
 
   return {
     signal: controller.signal,
     cleanup: () => {
+      clearTimeout(timer);
       callerSignal.removeEventListener('abort', onCallerAbort);
-      timeoutSignal.removeEventListener('abort', onTimeoutAbort);
     },
   };
 }
@@ -204,13 +231,11 @@ export async function queryFeatureServer(
   }
 
   const timeoutMs = params.timeoutMs ?? DEFAULT_FEATURE_QUERY_TIMEOUT_MS;
+  const { signal, cleanup } = composeFeatureQuerySignal(timeoutMs, params.signal);
   const fetchInit: RequestInit = {
     headers: { Accept: 'application/geo+json, application/json' },
+    ...(signal ? { signal } : {}),
   };
-  const { signal, cleanup } = combineAbortSignals(timeoutMs, params.signal);
-  if (signal) {
-    fetchInit.signal = signal;
-  }
 
   try {
     const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
