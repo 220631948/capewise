@@ -37,7 +37,6 @@ import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useAppStore } from '@/store/appStore';
 import { useGisAgentShell } from '@/pages/app/map/useGisAgentShell';
 import { useBufferAnalysis } from '@/pages/app/map/useBufferAnalysis';
-import { DockedHUDToolbar } from '@/components/map/DockedHUDToolbar';
 import { AgentScratchpadLayers } from '@/components/map/AgentScratchpadLayers';
 import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -60,6 +59,10 @@ async function withDom(
   const prevDocument = globalThis.document;
   const prevNavigator = globalThis.navigator;
   const prevHTMLElement = globalThis.HTMLElement;
+  const prevElement = (globalThis as Record<string, unknown>).Element;
+  const prevNode = (globalThis as Record<string, unknown>).Node;
+  const prevDocumentFragment = (globalThis as Record<string, unknown>).DocumentFragment;
+  const prevMutationObserver = (globalThis as Record<string, unknown>).MutationObserver;
   const prevCustomEvent = globalThis.CustomEvent;
   const prevLocalStorage = globalThis.localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -69,8 +72,6 @@ async function withDom(
       matches: false,
       media: '',
       onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
       addEventListener: () => {},
       removeEventListener: () => {},
       dispatchEvent: () => false,
@@ -85,6 +86,10 @@ async function withDom(
     writable: true,
   });
   (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as Record<string, unknown>).DocumentFragment = dom.window.DocumentFragment;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
   (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
   Object.defineProperty(globalThis, 'localStorage', {
     value: dom.window.localStorage,
@@ -117,6 +122,10 @@ async function withDom(
       writable: true,
     });
     (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).Node = prevNode;
+    (globalThis as Record<string, unknown>).DocumentFragment = prevDocumentFragment;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
     (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
     Object.defineProperty(globalThis, 'localStorage', {
       value: prevLocalStorage,
@@ -230,6 +239,7 @@ describe('Scoped Zustand selectors — overlayRegistryStore', () => {
 
   it('DockedHUDToolbar triggers zero re-renders on unrelated overlay mutations', async () => {
     await withDom(async ({ mount }) => {
+      const { DockedHUDToolbar } = await import('@/components/map/DockedHUDToolbar');
       let renderCount = 0;
 
       await mount(
