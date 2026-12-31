@@ -20,10 +20,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Web Worker classification offload verification.
+ *   - 2026-12-31: Switched debounce verification to node:test mock.timers so
+ *     parallel CI CPU contention cannot fire the 120ms timer before the
+ *     immediate post-drag assertion.
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -34,10 +37,6 @@ import {
   type ClassificationWorkerRequest,
   type ClassificationWorkerResponse,
 } from '@/workers/classificationWorker';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 class TrackingWorker {
   public static instances: TrackingWorker[] = [];
@@ -175,109 +174,114 @@ describe('SymbologyPanel Web Worker integration', () => {
 
   it('posts zero worker messages for visual-only controls and debounces classCount drags', async () => {
     const emittedConfigs: LayerSymbologyConfig[] = [];
+    mock.timers.enable({ apis: ['setTimeout'] });
 
-    await withDom(async (dom, mount, unmount) => {
-      await mount(
-        React.createElement(SymbologyPanel, {
-          layerId: 'erf_boundaries',
-          fields,
-          config: initialConfig,
-          sampleValues,
-          onConfigChange: (cfg) => emittedConfigs.push(cfg),
-        })
-      );
+    try {
+      await withDom(async (dom, mount, unmount) => {
+        await mount(
+          React.createElement(SymbologyPanel, {
+            layerId: 'erf_boundaries',
+            fields,
+            config: initialConfig,
+            sampleValues,
+            onConfigChange: (cfg) => emittedConfigs.push(cfg),
+          })
+        );
 
-      const rangeInputs = Array.from(
-        dom.window.document.querySelectorAll('input[type="range"]')
-      ) as HTMLInputElement[];
-      // In Graduated Colours tab: [0] = classCount (2..10), [1] = fillOpacity (0..1), [2] = outlineWidth (0..3)
-      assert.equal(rangeInputs.length, 3, 'expected 3 range sliders in Graduated Colours tab');
-      const [classCountSlider, fillOpacitySlider, outlineWidthSlider] = rangeInputs;
+        const rangeInputs = Array.from(
+          dom.window.document.querySelectorAll('input[type="range"]')
+        ) as HTMLInputElement[];
+        // In Graduated Colours tab: [0] = classCount (2..10), [1] = fillOpacity (0..1), [2] = outlineWidth (0..3)
+        assert.equal(rangeInputs.length, 3, 'expected 3 range sliders in Graduated Colours tab');
+        const [classCountSlider, fillOpacitySlider, outlineWidthSlider] = rangeInputs;
 
-      const reverseCheckbox = dom.window.document.querySelector<HTMLElement>('[role="checkbox"]');
-      const outlineColorInput = dom.window.document.querySelector<HTMLInputElement>('input[type="color"]');
-      assert.ok(reverseCheckbox, 'expected reverseColours checkbox');
-      assert.ok(outlineColorInput, 'expected outlineColour input');
+        const reverseCheckbox = dom.window.document.querySelector<HTMLElement>('[role="checkbox"]');
+        const outlineColorInput = dom.window.document.querySelector<HTMLInputElement>('input[type="color"]');
+        assert.ok(reverseCheckbox, 'expected reverseColours checkbox');
+        assert.ok(outlineColorInput, 'expected outlineColour input');
 
-      // 1. Drag visual-only controls: fillOpacity, outlineWidth, outlineColour, reverseColours
-      await act(async () => {
-        setNativeInputValue(fillOpacitySlider, '0.75');
-        setNativeInputValue(outlineWidthSlider, '2');
-        setNativeInputValue(outlineColorInput, '#112233');
-        reverseCheckbox.click();
+        // 1. Drag visual-only controls: fillOpacity, outlineWidth, outlineColour, reverseColours
+        await act(async () => {
+          setNativeInputValue(fillOpacitySlider, '0.75');
+          setNativeInputValue(outlineWidthSlider, '2');
+          setNativeInputValue(outlineColorInput, '#112233');
+          reverseCheckbox.click();
+        });
+
+        await act(async () => {
+          mock.timers.tick(160);
+        });
+
+        assert.equal(
+          TrackingWorker.instances.length,
+          0,
+          'visual-only controls must not spawn or message the classification worker'
+        );
+        const afterVisual = emittedConfigs[emittedConfigs.length - 1];
+        assert.equal(afterVisual.graduatedColoursConfig?.fillOpacity, 0.75);
+        assert.equal(afterVisual.graduatedColoursConfig?.outlineWidth, 2);
+        assert.equal(afterVisual.graduatedColoursConfig?.outlineColour, '#112233');
+        assert.equal(afterVisual.graduatedColoursConfig?.reverseColours, true);
+
+        // 2. Rapidly drag classCount slider: 6 -> 7 -> 8
+        await act(async () => {
+          setNativeInputValue(classCountSlider, '6');
+          setNativeInputValue(classCountSlider, '7');
+          setNativeInputValue(classCountSlider, '8');
+        });
+
+        // Immediately after drag, worker has not been dispatched yet (debounced)
+        assert.equal(
+          TrackingWorker.instances.reduce((sum, w) => sum + w.posted.length, 0),
+          0,
+          'rapid classCount drags should be debounced'
+        );
+
+        // Advance mocked timers past debounce window (120ms)
+        await act(async () => {
+          mock.timers.tick(160);
+        });
+
+        assert.equal(TrackingWorker.instances.length, 1, 'should spawn one classification worker');
+        const worker = TrackingWorker.instances[0];
+        assert.equal(worker.posted.length, 1, 'debounced drag must dispatch exactly one worker message');
+        assert.equal(worker.posted[0].classCount, 8);
+        assert.equal(worker.posted[0].method, ClassificationMethod.NATURAL_BREAKS);
+
+        // 3. While worker is in flight, drag fillOpacity again (must not be overwritten on commit)
+        await act(async () => {
+          setNativeInputValue(fillOpacitySlider, '0.9');
+        });
+
+        // 4. Worker finishes and posts back breaks for classCount=8
+        await act(async () => {
+          worker.flushLatest();
+        });
+
+        const finalConfig = emittedConfigs[emittedConfigs.length - 1];
+        assert.equal(finalConfig.graduatedColoursConfig?.classCount, 8);
+        assert.equal(
+          finalConfig.graduatedColoursConfig?.fillOpacity,
+          0.9,
+          'visual edit made while worker was in flight must be preserved'
+        );
+        assert.equal(
+          finalConfig.graduatedColoursConfig?.breaks?.length,
+          8,
+          'latest breaks must be persisted to config'
+        );
+        assert.ok(
+          finalConfig.graduatedColoursConfig!.breaks!.every((b) => Number.isFinite(b)),
+          'persisted breaks must be finite'
+        );
+
+        // 5. Unmount must terminate the worker cleanly
+        assert.equal(worker.terminated, false);
+        await unmount();
+        assert.equal(worker.terminated, true, 'SymbologyPanel unmount must terminate worker');
       });
-
-      await act(async () => {
-        await sleep(160);
-      });
-
-      assert.equal(
-        TrackingWorker.instances.length,
-        0,
-        'visual-only controls must not spawn or message the classification worker'
-      );
-      const afterVisual = emittedConfigs[emittedConfigs.length - 1];
-      assert.equal(afterVisual.graduatedColoursConfig?.fillOpacity, 0.75);
-      assert.equal(afterVisual.graduatedColoursConfig?.outlineWidth, 2);
-      assert.equal(afterVisual.graduatedColoursConfig?.outlineColour, '#112233');
-      assert.equal(afterVisual.graduatedColoursConfig?.reverseColours, true);
-
-      // 2. Rapidly drag classCount slider: 6 -> 7 -> 8
-      await act(async () => {
-        setNativeInputValue(classCountSlider, '6');
-        setNativeInputValue(classCountSlider, '7');
-        setNativeInputValue(classCountSlider, '8');
-      });
-
-      // Immediately after drag, worker has not been dispatched yet (debounced)
-      assert.equal(
-        TrackingWorker.instances.reduce((sum, w) => sum + w.posted.length, 0),
-        0,
-        'rapid classCount drags should be debounced'
-      );
-
-      // Wait for debounce window (120ms) to elapse
-      await act(async () => {
-        await sleep(160);
-      });
-
-      assert.equal(TrackingWorker.instances.length, 1, 'should spawn one classification worker');
-      const worker = TrackingWorker.instances[0];
-      assert.equal(worker.posted.length, 1, 'debounced drag must dispatch exactly one worker message');
-      assert.equal(worker.posted[0].classCount, 8);
-      assert.equal(worker.posted[0].method, ClassificationMethod.NATURAL_BREAKS);
-
-      // 3. While worker is in flight, drag fillOpacity again (must not be overwritten on commit)
-      await act(async () => {
-        setNativeInputValue(fillOpacitySlider, '0.9');
-      });
-
-      // 4. Worker finishes and posts back breaks for classCount=8
-      await act(async () => {
-        worker.flushLatest();
-      });
-
-      const finalConfig = emittedConfigs[emittedConfigs.length - 1];
-      assert.equal(finalConfig.graduatedColoursConfig?.classCount, 8);
-      assert.equal(
-        finalConfig.graduatedColoursConfig?.fillOpacity,
-        0.9,
-        'visual edit made while worker was in flight must be preserved'
-      );
-      assert.equal(
-        finalConfig.graduatedColoursConfig?.breaks?.length,
-        8,
-        'latest breaks must be persisted to config'
-      );
-      assert.ok(
-        finalConfig.graduatedColoursConfig!.breaks!.every((b) => Number.isFinite(b)),
-        'persisted breaks must be finite'
-      );
-
-      // 5. Unmount must terminate the worker cleanly
-      assert.equal(worker.terminated, false);
-      await unmount();
-      assert.equal(worker.terminated, true, 'SymbologyPanel unmount must terminate worker');
-    });
+    } finally {
+      mock.timers.reset();
+    }
   });
 });
