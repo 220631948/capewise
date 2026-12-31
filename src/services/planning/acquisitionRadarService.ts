@@ -3,18 +3,21 @@
  * FILE: src/services/planning/acquisitionRadarService.ts
  * PURPOSE:
  *   Cross-ranks Cape Town suburbs and opportunity pockets across GV2022->GV2025
- *   valuation roll deltas, BDM/LUM active pipeline momentum (DATA-031), SARS
- *   Section 13quad Urban Development Zone eligibility, CoCT Property Disposals
- *   (DATA-041), and substation headroom ("Paper Bulk vs Energizable Bulk",
- *   DATA-032). Zero unlicensed Deeds Office ownership claims.
+ *   valuation roll deltas, BDM/LUM active pipeline momentum, SARS Section 13quat
+ *   Urban Development Zone eligibility, CoCT Property Disposals, and substation
+ *   headroom ("Paper Bulk vs Energizable Bulk"). Zero unlicensed Deeds Office
+ *   ownership claims and zero fabricated fallback rows.
  *
  * RESPONSIBILITIES:
- *   - Compute transparent, deterministic opportunity scores (0..100).
- *   - Cap public preview results strictly at top 3 per suburb.
+ *   - Compute transparent, deterministic opportunity scores (0..100) via scoreRadarItem.
+ *   - Fail closed (items: [], totalMatched: 0, dataStatus: 'upstream-unavailable')
+ *     until live cross-layer municipal joins are wired.
  *   - Preserve explicit provenance & non-deeds advisory notices.
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 4.
+ *   - 2026-12-31: Removed hardcoded seed rows and synthetic dataset provenance;
+ *     fail closed with dataStatus: 'upstream-unavailable'; fixed SARS Section 13quat spelling.
  * ============================================================
  */
 
@@ -39,28 +42,13 @@ export interface AcquisitionRadarResult {
   totalMatched: number;
   truncatedForPublic: boolean;
   maxPerSuburb: number | null;
-  dataStatus: 'illustrative-preview';
+  dataStatus: 'upstream-unavailable';
   disclaimer: string;
   retrievedAt: string;
 }
 
 export const ACQUISITION_RADAR_DISCLAIMER =
-  'Illustrative preview rankings — live cross-layer join against City of Cape Town valuation roll, development pipeline, property disposal, and substation capacity records is not yet active on this endpoint. No Deeds Office title or ownership data is implied.';
-
-const RADAR_SEED_ITEMS: ReadonlyArray<Omit<AcquisitionRadarItem, 'radarScore' | 'energizableStatus'>> = [
-  { id: 'rad-woodstock-1', suburb: 'WOODSTOCK', label: 'Salt River / Woodstock Mixed-Use Corridor', zoningBand: 'MU2', gvDeltaPct: 18.1, pipelineCases12m: 42, substationSpareMva: 14.5, paperBulkHeadroomRatio: 2.4, udzEligible: true, disposalActive: true, provenance: 'DATA-031/032/033/041' },
-  { id: 'rad-woodstock-2', suburb: 'WOODSTOCK', label: 'Lower Main Transit Node', zoningBand: 'GB3', gvDeltaPct: 16.4, pipelineCases12m: 31, substationSpareMva: 14.5, paperBulkHeadroomRatio: 1.9, udzEligible: true, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-woodstock-3', suburb: 'WOODSTOCK', label: 'Victoria Road Industrial Fringe', zoningBand: 'MU1', gvDeltaPct: 15.2, pipelineCases12m: 24, substationSpareMva: 8.2, paperBulkHeadroomRatio: 2.1, udzEligible: true, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-woodstock-4', suburb: 'WOODSTOCK', label: 'Albert Road Heritage Buffer Pocket', zoningBand: 'GR4', gvDeltaPct: 14.8, pipelineCases12m: 19, substationSpareMva: 2.1, paperBulkHeadroomRatio: 1.7, udzEligible: true, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-bellville-1', suburb: 'BELLVILLE', label: 'Voortrekker Road UDZ East Precinct', zoningBand: 'GB5', gvDeltaPct: 15.7, pipelineCases12m: 38, substationSpareMva: 18.0, paperBulkHeadroomRatio: 2.6, udzEligible: true, disposalActive: true, provenance: 'DATA-031/032/033/041' },
-  { id: 'rad-bellville-2', suburb: 'BELLVILLE', label: 'Bellville Rail Interchange Node', zoningBand: 'MU3', gvDeltaPct: 14.2, pipelineCases12m: 29, substationSpareMva: 18.0, paperBulkHeadroomRatio: 2.2, udzEligible: true, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-bellville-3', suburb: 'BELLVILLE', label: 'Durban Road Commercial Spine', zoningBand: 'GB2', gvDeltaPct: 13.5, pipelineCases12m: 21, substationSpareMva: 9.4, paperBulkHeadroomRatio: 1.8, udzEligible: false, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-bellville-4', suburb: 'BELLVILLE', label: 'Oakdale Low-Density Consolidation', zoningBand: 'GR2', gvDeltaPct: 11.9, pipelineCases12m: 14, substationSpareMva: 3.0, paperBulkHeadroomRatio: 1.5, udzEligible: false, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-claremont-1', suburb: 'CLAREMONT', label: 'Main Road PT1 Transit Corridor', zoningBand: 'GB5', gvDeltaPct: 14.0, pipelineCases12m: 33, substationSpareMva: 4.5, paperBulkHeadroomRatio: 2.1, udzEligible: false, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-observatory-1', suburb: 'OBSERVATORY', label: 'Lower Main Life-Science Fringe', zoningBand: 'MU2', gvDeltaPct: 16.0, pipelineCases12m: 27, substationSpareMva: 11.0, paperBulkHeadroomRatio: 2.0, udzEligible: true, disposalActive: false, provenance: 'DATA-031/032/033' },
-  { id: 'rad-retreat-1', suburb: 'RETREAT', label: 'Retreat Station Transit Precinct', zoningBand: 'MU1', gvDeltaPct: 17.0, pipelineCases12m: 18, substationSpareMva: 6.4, paperBulkHeadroomRatio: 1.9, udzEligible: false, disposalActive: true, provenance: 'DATA-031/032/033/041' },
-  { id: 'rad-muizenberg-1', suburb: 'MUIZENBERG', label: 'Main Road Mixed-Use Strip', zoningBand: 'GB1', gvDeltaPct: 17.4, pipelineCases12m: 16, substationSpareMva: null, paperBulkHeadroomRatio: 1.6, udzEligible: false, disposalActive: false, provenance: 'DATA-031/033' },
-];
+  'Acquisition Radar is currently unavailable — live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are not yet active. No fallback rankings or Deeds Office title or ownership data is implied.';
 
 export function scoreRadarItem(
   item: Omit<AcquisitionRadarItem, 'radarScore' | 'energizableStatus'>,
@@ -93,43 +81,12 @@ export function getAcquisitionRadar(options: {
   authenticated: boolean;
   limit?: number;
 }): AcquisitionRadarResult {
-  const suburbFilter = (options.suburb ?? '').trim().toUpperCase();
-  const scored = RADAR_SEED_ITEMS.map(scoreRadarItem)
-    .filter((i) => (suburbFilter ? i.suburb.includes(suburbFilter) : true))
-    .sort((a, b) => b.radarScore - a.radarScore);
-
-  if (!options.authenticated) {
-    // Public zero-auth wedge: strictly cap at top 3 hits per suburb
-    const countsBySuburb = new Map<string, number>();
-    const capped: AcquisitionRadarItem[] = [];
-    for (const item of scored) {
-      const seen = countsBySuburb.get(item.suburb) ?? 0;
-      if (seen >= 3) continue;
-      countsBySuburb.set(item.suburb, seen + 1);
-      capped.push(item);
-    }
-    return {
-      items: capped,
-      totalMatched: scored.length,
-      truncatedForPublic: scored.length > capped.length,
-      maxPerSuburb: 3,
-      dataStatus: 'illustrative-preview',
-      disclaimer: ACQUISITION_RADAR_DISCLAIMER,
-      retrievedAt: new Date().toISOString(),
-    };
-  }
-
-  const maxLimit =
-    typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
-      ? Math.min(200, Math.floor(options.limit))
-      : 100;
-
   return {
-    items: scored.slice(0, maxLimit),
-    totalMatched: scored.length,
+    items: [],
+    totalMatched: 0,
     truncatedForPublic: false,
-    maxPerSuburb: null,
-    dataStatus: 'illustrative-preview',
+    maxPerSuburb: options.authenticated ? null : 3,
+    dataStatus: 'upstream-unavailable',
     disclaimer: ACQUISITION_RADAR_DISCLAIMER,
     retrievedAt: new Date().toISOString(),
   };
