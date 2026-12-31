@@ -725,4 +725,59 @@ describe('ImportedLayerTileService', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('encodes MVT source-layer without dynamic JS property writes (CodeQL js/remote-property-injection)', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const ts = await import('typescript');
+
+    const servicePath = path.resolve(
+      process.cwd(),
+      'src/server/tiles/importedLayerTileService.ts',
+    );
+    const sourceText = fs.readFileSync(servicePath, 'utf8');
+    const sf = ts.createSourceFile(servicePath, sourceText, ts.ScriptTarget.Latest, true);
+    const dynamicPropertyWrites: string[] = [];
+
+    function visit(node: import('typescript').Node) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === 'Object' &&
+        node.expression.name.text === 'defineProperty' &&
+        node.arguments.length >= 2 &&
+        !ts.isStringLiteralLike(node.arguments[1])
+      ) {
+        const pos = sf.getLineAndCharacterOfPosition(node.arguments[1].getStart(sf));
+        dynamicPropertyWrites.push(
+          `Object.defineProperty at ${pos.line + 1}:${pos.character + 1}`,
+        );
+      }
+      if (ts.isComputedPropertyName(node) && !ts.isStringLiteralLike(node.expression)) {
+        const pos = sf.getLineAndCharacterOfPosition(node.expression.getStart(sf));
+        dynamicPropertyWrites.push(
+          `ComputedPropertyName at ${pos.line + 1}:${pos.character + 1}`,
+        );
+      }
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isElementAccessExpression(node.left) &&
+        !ts.isStringLiteralLike(node.left.argumentExpression) &&
+        !ts.isNumericLiteral(node.left.argumentExpression)
+      ) {
+        const pos = sf.getLineAndCharacterOfPosition(
+          node.left.argumentExpression.getStart(sf),
+        );
+        dynamicPropertyWrites.push(
+          `ElementAccessWrite at ${pos.line + 1}:${pos.character + 1}`,
+        );
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    visit(sf);
+    assert.deepEqual(dynamicPropertyWrites, []);
+  });
 });

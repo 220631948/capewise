@@ -53,6 +53,9 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Initial implementation mirroring `propertyTileService.ts`
  *     with versioned cache keys and canonical vector-layer registry support.
+ *   - 2026-12-31: Encode single-layer MVT buffers via `vtpbf.GeoJSONWrapper`
+ *     and `vtpbf.fromVectorTileJs` with a static `layers.layer` key so
+ *     `sourceLayer` is never used as a dynamic JS object property name.
  *
  * AI AGENT NOTES:
  *   - Always validate coordinates before any Firestore or cache lookup.
@@ -96,24 +99,41 @@ function sanitizeLogValue(value: unknown): string {
     .slice(0, 128);
 }
 
+interface VtPbfGeoJsonWrapperLike {
+  name: string;
+  version?: number;
+  extent?: number;
+  readonly length: number;
+  feature(index: number): unknown;
+}
+
+interface VtPbfModuleLike {
+  GeoJSONWrapper: new (
+    features: unknown[],
+    options?: { version?: number; extent?: number },
+  ) => VtPbfGeoJsonWrapperLike;
+  fromVectorTileJs: (tile: {
+    layers: Record<string, VtPbfGeoJsonWrapperLike>;
+  }) => Uint8Array;
+}
+
 function encodeSingleLayerPbf(
   sourceLayer: string,
-  tile: Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
+  tile: { features: unknown[] },
 ): Buffer {
   if (!sourceLayer || FORBIDDEN_LAYER_KEYS.has(sourceLayer)) {
     throw new Error('Invalid MVT source layer name');
   }
-  const layersMap = Object.create(null) as Record<
-    string,
-    Parameters<typeof vtpbf.fromGeojsonVt>[0][string]
-  >;
-  Object.defineProperty(layersMap, sourceLayer, {
-    value: tile,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
-  return Buffer.from(vtpbf.fromGeojsonVt(layersMap));
+  const vtPbfModule = vtpbf as unknown as VtPbfModuleLike;
+  const wrapper = new vtPbfModule.GeoJSONWrapper(tile.features, {});
+  wrapper.name = sourceLayer;
+  return Buffer.from(
+    vtPbfModule.fromVectorTileJs({
+      layers: {
+        layer: wrapper,
+      },
+    }),
+  );
 }
 
 export type TileCoordValidationResult =
@@ -887,7 +907,7 @@ export function createImportedLayerTileService(
 
       const pbf = encodeSingleLayerPbf(
         canonical.sourceLayer,
-        tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
+        tile as { features: unknown[] },
       );
       pbfCache.set(pbfKey, pbf);
       return { status: 'ok', pbf, sourceLayer: canonical.sourceLayer };
@@ -962,7 +982,7 @@ export function createImportedLayerTileService(
 
     const pbf = encodeSingleLayerPbf(
       sourceLayer,
-      tile as Parameters<typeof vtpbf.fromGeojsonVt>[0][string],
+      tile as { features: unknown[] },
     );
     pbfCache.set(pbfKey, pbf);
     return { status: 'ok', pbf, sourceLayer };
