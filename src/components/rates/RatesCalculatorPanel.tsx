@@ -1293,7 +1293,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   className={`flex min-h-[44px] flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     selected
                       ? 'border-primary-500 bg-primary-500/15 text-primary-600 dark:text-primary-400'
-                      : 'border-border-default bg-canvas text-fg-primary hover:bg-muted'
+                      : 'border-border-control bg-canvas text-fg-primary hover:bg-muted'
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
@@ -1413,7 +1413,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   showStrReclassificationDelta
                     ? 'border-primary-500 bg-primary-500/15 text-primary-600 dark:text-primary-400'
-                    : 'border-border-default bg-elevated text-fg-primary hover:bg-muted'
+                    : 'border-border-control bg-elevated text-fg-primary hover:bg-muted'
                 }`}
               >
                 <span>{showStrReclassificationDelta ? 'Hide STR Reclassification Delta' : 'Compare STR Reclassification Delta'}</span>
@@ -1542,7 +1542,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyShareableLink()}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <Link2 className="h-4 w-4" aria-hidden="true" />
                 <span>Copy shareable link</span>
@@ -1552,7 +1552,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={isExportingPdf}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 <span>Export CSV</span>
