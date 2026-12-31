@@ -13,11 +13,12 @@
  *     contract (point/line/polygon/table), non-empty responses, and EPSG:4326
  *     spatial sanity (no Null-Island [0,0])
  *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
+ *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
+ *     verify all 5 date-stamped dataset matchers resolve expected FeatureServer roots
  *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
- *   - Validate explicit connector `outFields` projections against live ArcGIS
- *     layer metadata (`?f=json` `fields[]`) so missing/renamed upstream fields
- *     fail before deployment
+ *   - Validate every registered connector `outFields` projection from
+ *     `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS `?f=json` layer metadata
  *   - Emit a structured summary report (table or --json) and exit non-zero
  *     on any contract violation
  *
@@ -28,13 +29,17 @@
  * KEY ELEMENTS:
  *   - mapArcGisMetadataToGeometryType()
  *   - probeCuratedDataset()
+ *   - validateConnectorFieldsAgainstMetadata()
+ *   - probeConnectorFieldProjection()
  *   - probeWcgHealth()
+ *   - probeCoctCatalogDiscovery()
  *   - verifyStoryChapters()
  *   - runVerification()
  *
  * DEPENDENCIES:
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
- *   - ../src/registry/gisEndpoints (WCG_SERVICES)
+ *   - ../src/source_connectors/cctOpenDataClient (CCT_CONNECTOR_FIELD_PROJECTIONS)
+ *   - ../src/registry/gisEndpoints (WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
  *   - ../src/components/landing/SpatialStorySection (STORY_CHAPTERS)
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
@@ -43,8 +48,11 @@
  *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Added explicit connector `outFields` projection validation
- *     against live ArcGIS layer metadata (`CONNECTOR_FIELD_PROJECTIONS`).
+ *   - 2026-12-31: Added live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
+ *     validating all 5 date-stamped dataset matchers in text and `--json` reports.
+ *   - 2026-12-30: Extended to audit every registered connector `outFields`
+ *     projection in `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS
+ *     layer metadata (`?f=json`) and fail when any projected field is missing.
  *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
  *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
  *
@@ -56,20 +64,21 @@
  */
 
 import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
-import { WCG_SERVICES } from '../src/registry/gisEndpoints';
-import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
-import { CCT_OPEN_DATA_CONFIG } from '../src/config/cctOpenDataConfig';
 import {
-  PARCEL_OUT_FIELDS,
-  ZONING_OUT_FIELDS,
-  STREET_ADDRESS_NUMBERS_ENDPOINT,
-  STREET_ADDRESS_OUT_FIELDS,
-  SUBURB_WARDS_ENDPOINT,
-  SUBURB_WARDS_OUT_FIELDS,
-  SUBURB_WARDS_GEOJSON_OUT_FIELDS,
-  VALUATION_SUBURBS_ENDPOINT,
-  VALUATION_SUBURBS_OUT_FIELDS,
+  CCT_CONNECTOR_FIELD_PROJECTIONS,
+  type ConnectorFieldProjectionSpec,
 } from '../src/source_connectors/cctOpenDataClient';
+import {
+  COCT_AGOL_CATALOG_MATCHERS,
+  COCT_AGOL_ORG_BASE,
+  COCT_AGOL_SERVICES,
+  COCT_AGOL_SERVICES_CATALOG_URL,
+  WCG_SERVICES,
+  selectCoctCatalogServices,
+  type CoctCatalogDatasetKey,
+  type CoctCatalogServiceEntry,
+} from '../src/registry/gisEndpoints';
+import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
 
 export interface DatasetProbeResult {
@@ -108,72 +117,60 @@ export interface StoryChapterCheckResult {
   errors: string[];
 }
 
-export interface ConnectorFieldProjection {
+export interface ConnectorProjectionProbeResult {
   id: string;
+  constantName: string;
   endpoint: string;
-  outFields: string;
-}
-
-export interface ConnectorFieldProbeResult {
-  id: string;
-  endpoint: string;
-  httpStatus: number | null;
   requestedFields: string[];
+  availableFields: string[];
   missingFields: string[];
+  metaHttpStatus: number | null;
   passed: boolean;
   errors: string[];
   latencyMs: number;
 }
 
-export const CONNECTOR_FIELD_PROJECTIONS: readonly ConnectorFieldProjection[] = [
-  {
-    id: 'cct-parcels',
-    endpoint: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
-    outFields: PARCEL_OUT_FIELDS,
-  },
-  {
-    id: 'cct-zoning',
-    endpoint: CCT_OPEN_DATA_CONFIG.zoningEndpoint,
-    outFields: ZONING_OUT_FIELDS,
-  },
-  {
-    id: 'cct-street-addresses',
-    endpoint: STREET_ADDRESS_NUMBERS_ENDPOINT,
-    outFields: STREET_ADDRESS_OUT_FIELDS,
-  },
-  {
-    id: 'cct-suburb-wards',
-    endpoint: SUBURB_WARDS_ENDPOINT,
-    outFields: SUBURB_WARDS_OUT_FIELDS,
-  },
-  {
-    id: 'cct-suburb-wards-geojson',
-    endpoint: SUBURB_WARDS_ENDPOINT,
-    outFields: SUBURB_WARDS_GEOJSON_OUT_FIELDS,
-  },
-  {
-    id: 'cct-valuation-suburbs',
-    endpoint: VALUATION_SUBURBS_ENDPOINT,
-    outFields: VALUATION_SUBURBS_OUT_FIELDS,
-  },
-];
+export interface CoctCatalogDatasetDiscoveryResult {
+  key: CoctCatalogDatasetKey;
+  expectedServiceUrl: string;
+  resolvedServiceName: string | null;
+  resolvedServiceUrl: string | null;
+  matchesExpectedRoot: boolean;
+  passed: boolean;
+  errors: string[];
+}
 
+export interface CoctCatalogDiscoveryProbeResult {
+  catalogUrl: string;
+  httpStatus: number | null;
+  servicesCount: number;
+  datasetsTotal: number;
+  datasetsPassed: number;
+  datasets: CoctCatalogDatasetDiscoveryResult[];
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
 export interface DriftVerificationReport {
   timestamp: string;
   summary: {
     datasetsTotal: number;
     datasetsPassed: number;
-    wcgHealthPassed: boolean;
-    storyChaptersTotal: number;
-    storyChaptersPassed: number;
     connectorProjectionsTotal: number;
     connectorProjectionsPassed: number;
+    wcgHealthPassed: boolean;
+    coctCatalogDiscoveryPassed: boolean;
+    coctCatalogDatasetsTotal: number;
+    coctCatalogDatasetsPassed: number;
+    storyChaptersTotal: number;
+    storyChaptersPassed: number;
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
+  coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
+  connectorProjections: ConnectorProjectionProbeResult[];
   storyChapters: StoryChapterCheckResult[];
-  connectorProjections: ConnectorFieldProbeResult[];
 }
 
 export function mapArcGisMetadataToGeometryType(meta: {
@@ -403,147 +400,226 @@ export function verifyStoryChapters(
   });
 }
 
-export function validateOutFieldsAgainstMetadata(
-  outFields: string,
-  metaFields: ReadonlyArray<{ name?: string }> | undefined,
-): { requestedFields: string[]; missingFields: string[] } {
-  const requestedFields = outFields
+export function validateConnectorFieldsAgainstMetadata(
+  spec: ConnectorFieldProjectionSpec,
+  metaRes: { status: number | null; ok: boolean; body: unknown },
+  latencyMs = 0,
+): ConnectorProjectionProbeResult {
+  const requestedFields = spec.outFields
     .split(',')
     .map((f) => f.trim())
-    .filter((f) => f.length > 0 && f !== '*');
+    .filter(Boolean);
+  const errors: string[] = [];
+  let availableFields: string[] = [];
+  let missingFields: string[] = [];
 
-  if (!Array.isArray(metaFields) || metaFields.length === 0) {
-    return { requestedFields, missingFields: [...requestedFields] };
+  if (!metaRes.ok) {
+    errors.push(`Metadata endpoint returned HTTP ${metaRes.status ?? 'ERR'}`);
+  } else if (!metaRes.body || typeof metaRes.body !== 'object') {
+    errors.push('Metadata endpoint returned non-JSON payload');
+  } else {
+    const meta = metaRes.body as {
+      fields?: Array<{ name?: unknown }>;
+      error?: { code?: number; message?: string };
+    };
+    if (meta.error) {
+      errors.push(`Metadata ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`);
+    } else if (!Array.isArray(meta.fields) || meta.fields.length === 0) {
+      errors.push('Metadata response missing fields array');
+    } else {
+      availableFields = meta.fields
+        .map((f) => (typeof f?.name === 'string' ? f.name.trim() : ''))
+        .filter(Boolean);
+      const availableSet = new Set(availableFields.map((f) => f.toLowerCase()));
+      missingFields = requestedFields.filter((f) => !availableSet.has(f.toLowerCase()));
+      if (missingFields.length > 0) {
+        errors.push(
+          `${spec.constantName} references field(s) absent from live schema: ${missingFields.join(', ')}`,
+        );
+      }
+    }
   }
 
-  const availableNames = new Set(
-    metaFields
-      .map((f) => (typeof f?.name === 'string' ? f.name.trim() : ''))
-      .filter((name) => name.length > 0),
-  );
-
-  const missingFields = requestedFields.filter((field) => !availableNames.has(field));
-  return { requestedFields, missingFields };
+  return {
+    id: spec.id,
+    constantName: spec.constantName,
+    endpoint: spec.endpoint,
+    requestedFields,
+    availableFields,
+    missingFields,
+    metaHttpStatus: metaRes.status,
+    passed: errors.length === 0,
+    errors,
+    latencyMs,
+  };
 }
 
-export async function probeConnectorFieldProjections(
-  projections: readonly ConnectorFieldProjection[],
+export async function probeConnectorFieldProjection(
+  spec: ConnectorFieldProjectionSpec,
   timeoutMs: number,
-): Promise<ConnectorFieldProbeResult[]> {
-  // Deduplicate metadata fetches per unique ArcGIS layer endpoint.
-  const uniqueEndpoints = [...new Set(projections.map((p) => p.endpoint))];
-  const metadataByEndpoint = new Map<
-    string,
-    {
-      httpStatus: number | null;
-      body: unknown;
-      error: string | null;
-      latencyMs: number;
+  sharedMetadataCache?: Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>,
+): Promise<ConnectorProjectionProbeResult> {
+  const start = Date.now();
+  const normalizedEndpoint = spec.endpoint.replace(/\/+$/, '');
+  const metaUrl = `${normalizedEndpoint}?f=json`;
+
+  try {
+    let metaPromise = sharedMetadataCache?.get(normalizedEndpoint);
+    if (!metaPromise) {
+      metaPromise = fetchJsonWithTimeout(metaUrl, timeoutMs);
+      sharedMetadataCache?.set(normalizedEndpoint, metaPromise);
     }
-  >();
+    const metaRes = await metaPromise;
+    return validateConnectorFieldsAgainstMetadata(spec, metaRes, Date.now() - start);
+  } catch (err) {
+    return {
+      id: spec.id,
+      constantName: spec.constantName,
+      endpoint: spec.endpoint,
+      requestedFields: spec.outFields.split(',').map((f) => f.trim()).filter(Boolean),
+      availableFields: [],
+      missingFields: [],
+      metaHttpStatus: null,
+      passed: false,
+      errors: [err instanceof Error ? err.message : String(err)],
+      latencyMs: Date.now() - start,
+    };
+  }
+}
 
-  await Promise.all(
-    uniqueEndpoints.map(async (endpoint) => {
-      const start = Date.now();
-      try {
-        const res = await fetchJsonWithTimeout(`${endpoint}?f=json`, timeoutMs);
-        metadataByEndpoint.set(endpoint, {
-          httpStatus: res.status,
-          body: res.body,
-          error: res.ok ? null : `Metadata endpoint returned HTTP ${res.status}`,
-          latencyMs: Date.now() - start,
-        });
-      } catch (err) {
-        metadataByEndpoint.set(endpoint, {
-          httpStatus: null,
-          body: null,
-          error: err instanceof Error ? err.message : String(err),
-          latencyMs: Date.now() - start,
-        });
-      }
-    }),
-  );
+export async function probeCoctCatalogDiscovery(
+  timeoutMs: number,
+): Promise<CoctCatalogDiscoveryProbeResult> {
+  const start = Date.now();
+  const keys = Object.keys(COCT_AGOL_CATALOG_MATCHERS) as CoctCatalogDatasetKey[];
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let servicesCount = 0;
+  let selected = new Map<CoctCatalogDatasetKey, { name: string; url: string }>();
 
-  return projections.map((projection) => {
-    const metaEntry = metadataByEndpoint.get(projection.endpoint);
-    const errors: string[] = [];
-    let requestedFields = projection.outFields
-      .split(',')
-      .map((f) => f.trim())
-      .filter((f) => f.length > 0 && f !== '*');
-    let missingFields: string[] = [];
-
-    if (!metaEntry) {
-      errors.push('Metadata probe result missing');
-    } else if (metaEntry.error) {
-      errors.push(metaEntry.error);
-    } else if (!metaEntry.body || typeof metaEntry.body !== 'object') {
-      errors.push('Metadata endpoint returned non-JSON payload');
+  try {
+    const res = await fetchJsonWithTimeout(COCT_AGOL_SERVICES_CATALOG_URL, timeoutMs);
+    httpStatus = res.status;
+    if (!res.ok) {
+      errors.push(`CoCT AGOL catalog returned HTTP ${res.status}`);
+    } else if (!res.body || typeof res.body !== 'object') {
+      errors.push('CoCT AGOL catalog returned non-JSON payload');
     } else {
-      const meta = metaEntry.body as {
-        fields?: Array<{ name?: string }>;
+      const body = res.body as {
+        services?: unknown;
         error?: { code?: number; message?: string };
       };
-      if (meta.error) {
-        errors.push(`Metadata ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`);
-      } else if (!Array.isArray(meta.fields) || meta.fields.length === 0) {
-        errors.push('Metadata response missing fields array');
+      if (body.error) {
+        errors.push(`CoCT AGOL catalog ArcGIS error ${body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`);
+      } else if (!Array.isArray(body.services)) {
+        errors.push('CoCT AGOL catalog response missing services array');
       } else {
-        const validation = validateOutFieldsAgainstMetadata(projection.outFields, meta.fields);
-        requestedFields = validation.requestedFields;
-        missingFields = validation.missingFields;
-        if (missingFields.length > 0) {
-          errors.push(`Missing upstream fields: ${missingFields.join(', ')}`);
-        }
+        const entries = body.services.filter(
+          (item): item is CoctCatalogServiceEntry =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as { name?: unknown }).name === 'string' &&
+            typeof (item as { type?: unknown }).type === 'string',
+        );
+        servicesCount = entries.length;
+        selected = selectCoctCatalogServices(entries);
+      }
+    }
+  } catch (err) {
+    errors.push(`CoCT AGOL catalog probe error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const datasets: CoctCatalogDatasetDiscoveryResult[] = keys.map((key) => {
+    const expectedServiceUrl = COCT_AGOL_SERVICES[key];
+    const resolved = selected.get(key) ?? null;
+    const datasetErrors: string[] = [];
+
+    if (!resolved) {
+      datasetErrors.push(`Matcher "${key}" resolved zero FeatureServer services`);
+    } else {
+      if (
+        !resolved.url.startsWith(`${COCT_AGOL_ORG_BASE}/`) ||
+        !resolved.url.endsWith('/FeatureServer')
+      ) {
+        datasetErrors.push(`Resolved URL "${resolved.url}" is outside expected CoCT FeatureServer root`);
+      }
+      if (resolved.url !== expectedServiceUrl) {
+        datasetErrors.push(
+          `Resolved FeatureServer "${resolved.url}" does not match expected canonical root "${expectedServiceUrl}"`,
+        );
       }
     }
 
     return {
-      id: projection.id,
-      endpoint: projection.endpoint,
-      httpStatus: metaEntry?.httpStatus ?? null,
-      requestedFields,
-      missingFields,
-      passed: errors.length === 0,
-      errors,
-      latencyMs: metaEntry?.latencyMs ?? 0,
+      key,
+      expectedServiceUrl,
+      resolvedServiceName: resolved?.name ?? null,
+      resolvedServiceUrl: resolved?.url ?? null,
+      matchesExpectedRoot: resolved !== null && resolved.url === expectedServiceUrl,
+      passed: errors.length === 0 && datasetErrors.length === 0,
+      errors: datasetErrors,
     };
   });
+
+  const datasetsPassed = datasets.filter((d) => d.passed).length;
+
+  return {
+    catalogUrl: COCT_AGOL_SERVICES_CATALOG_URL,
+    httpStatus,
+    servicesCount,
+    datasetsTotal: datasets.length,
+    datasetsPassed,
+    datasets,
+    passed: errors.length === 0 && datasetsPassed === datasets.length,
+    errors,
+    latencyMs: Date.now() - start,
+  };
 }
 
 export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
-  const [wcgHealth, datasets, connectorProjections] = await Promise.all([
+  const metadataCache = new Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>();
+  const [wcgHealth, coctCatalogDiscovery, datasets, connectorProjections] = await Promise.all([
     probeWcgHealth(timeoutMs),
+    probeCoctCatalogDiscovery(timeoutMs),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
-    probeConnectorFieldProjections(CONNECTOR_FIELD_PROJECTIONS, timeoutMs),
+    Promise.all(
+      CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
+        probeConnectorFieldProjection(spec, timeoutMs, metadataCache),
+      ),
+    ),
   ]);
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
-  const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
+  const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const allPassed =
     wcgHealth.passed &&
+    coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
-    storyChaptersPassed === storyChapters.length &&
-    connectorProjectionsPassed === connectorProjections.length;
+    connectorProjectionsPassed === connectorProjections.length &&
+    storyChaptersPassed === storyChapters.length;
 
   return {
     timestamp: new Date().toISOString(),
     summary: {
       datasetsTotal: datasets.length,
       datasetsPassed,
-      wcgHealthPassed: wcgHealth.passed,
-      storyChaptersTotal: storyChapters.length,
-      storyChaptersPassed,
       connectorProjectionsTotal: connectorProjections.length,
       connectorProjectionsPassed,
+      wcgHealthPassed: wcgHealth.passed,
+      coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
+      coctCatalogDatasetsTotal: coctCatalogDiscovery.datasetsTotal,
+      coctCatalogDatasetsPassed: coctCatalogDiscovery.datasetsPassed,
+      storyChaptersTotal: storyChapters.length,
+      storyChaptersPassed,
       allPassed,
     },
     wcgHealth,
+    coctCatalogDiscovery,
     datasets,
-    storyChapters,
     connectorProjections,
+    storyChapters,
   };
 }
 
@@ -556,6 +632,23 @@ function formatTextReport(report: DriftVerificationReport): string {
   );
   if (report.wcgHealth.errors.length > 0) {
     lines.push(`  Errors: ${report.wcgHealth.errors.join('; ')}`);
+  }
+
+  lines.push('');
+  lines.push(
+    `CoCT AGOL Catalog Discovery (${report.coctCatalogDiscovery.datasetsPassed}/${report.coctCatalogDiscovery.datasetsTotal} passed | HTTP ${report.coctCatalogDiscovery.httpStatus ?? 'ERR'} | services=${report.coctCatalogDiscovery.servicesCount} | ${report.coctCatalogDiscovery.latencyMs}ms):`,
+  );
+  if (report.coctCatalogDiscovery.errors.length > 0) {
+    lines.push(`  Errors: ${report.coctCatalogDiscovery.errors.join('; ')}`);
+  }
+  for (const ds of report.coctCatalogDiscovery.datasets) {
+    const status = ds.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${ds.key.padEnd(22)} -> ${ds.resolvedServiceName ?? 'n/a'} (matchesRoot=${ds.matchesExpectedRoot})`,
+    );
+    if (ds.errors.length > 0) {
+      lines.push(`         Errors: ${ds.errors.join('; ')}`);
+    }
   }
 
   lines.push('');
@@ -574,6 +667,20 @@ function formatTextReport(report: DriftVerificationReport): string {
 
   lines.push('');
   lines.push(
+    `Connector Field Projections (${report.summary.connectorProjectionsPassed}/${report.summary.connectorProjectionsTotal} passed):`,
+  );
+  for (const proj of report.connectorProjections) {
+    const status = proj.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${proj.constantName.padEnd(32)} | meta=${String(proj.metaHttpStatus ?? 'ERR').padEnd(3)} | fields=${proj.requestedFields.length} | missing=${proj.missingFields.length} (${proj.latencyMs}ms)`,
+    );
+    if (proj.errors.length > 0) {
+      lines.push(`         Errors: ${proj.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
     `Landing Story Chapters (${report.summary.storyChaptersPassed}/${report.summary.storyChaptersTotal} passed):`,
   );
   for (const ch of report.storyChapters) {
@@ -583,20 +690,6 @@ function formatTextReport(report: DriftVerificationReport): string {
     );
     if (ch.errors.length > 0) {
       lines.push(`         Errors: ${ch.errors.join('; ')}`);
-    }
-  }
-
-  lines.push('');
-  lines.push(
-    `Connector Field Projections (${report.summary.connectorProjectionsPassed}/${report.summary.connectorProjectionsTotal} passed):`,
-  );
-  for (const proj of report.connectorProjections) {
-    const status = proj.passed ? 'PASS' : 'FAIL';
-    lines.push(
-      `  [${status}] ${proj.id.padEnd(26)} | meta=${String(proj.httpStatus ?? 'ERR').padEnd(3)} | fields=${proj.requestedFields.length} missing=${proj.missingFields.length} (${proj.latencyMs}ms)`,
-    );
-    if (proj.errors.length > 0) {
-      lines.push(`         Errors: ${proj.errors.join('; ')}`);
     }
   }
 
