@@ -50,10 +50,14 @@ import {
   isValidViewportBBox,
   MIN_VIEWPORT_HYDRATION_ZOOM,
 } from '@/hooks/useViewportCadastreHydration';
-import { useCadastreComparables } from '@/hooks/useCadastreComparables';
+import {
+  useCadastreComparables,
+  resetSpatialNeighborCoordinator,
+} from '@/hooks/useCadastreComparables';
 
 describe('Offline cadastre live sync & truthful provenance', () => {
   afterEach(async () => {
+    resetSpatialNeighborCoordinator();
     resetOfflineCachePolicy();
     forceInMemoryFallback(false);
     await clearOfflineCadastre();
