@@ -30,6 +30,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Industrial and Data-Centre Parcel Scorecard.
+ *   - 2026-12-31: Short-circuited missing/empty Bearer tokens to `{ kind: 'unauthorized' }`
+ *     before calling fetchImpl so guest ParcelPlanningTab views trigger zero HTTP 401s.
  * ============================================================
  */
 
@@ -149,8 +151,13 @@ export async function fetchIndustrialScorecard(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!token || !token.trim()) {
+    return { kind: 'unauthorized' };
+  }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);

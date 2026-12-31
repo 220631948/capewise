@@ -19,7 +19,7 @@
  *   - IndustrialScorecardSection
  *
  * DEPENDENCIES:
- *   - react, lucide-react, @/components/ui/Button
+ *   - react, lucide-react, @/components/ui/Button, @/contexts/AuthContext
  *   - ./IndustrialScorecardCard
  *   - @/services/planning/industrialScorecardClient
  *   - @/types/spatial, @/types/industrialScorecard
@@ -30,18 +30,22 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Industrial and Data-Centre Parcel Scorecard.
+ *   - 2026-12-31: Wired AuthContext token resolution so guest views skip network
+ *     requests and trigger zero HTTP 401s while signed-in sessions auto-refresh.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { IndustrialSitingScorecard } from '@/types/industrialScorecard';
+import { AuthContext } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { IndustrialScorecardCard } from './IndustrialScorecardCard';
 import {
   extractIndustrialParcelIdentity,
   fetchIndustrialScorecard,
+  type IndustrialScorecardClientDeps,
 } from '@/services/planning/industrialScorecardClient';
 
 type SectionState =
@@ -55,9 +59,20 @@ type SectionState =
 
 const SLOW_NETWORK_MS = 6_000;
 
-export const IndustrialScorecardSection: React.FC<{ feature: ErfRecord }> = ({
+export interface IndustrialScorecardSectionProps {
+  feature: ErfRecord;
+  clientDeps?: IndustrialScorecardClientDeps;
+}
+
+export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProps> = ({
   feature,
+  clientDeps,
 }) => {
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
+
   const identity = useMemo(() => extractIndustrialParcelIdentity(feature), [feature]);
   const parcelId = identity.parcelId;
   const sg26 = identity.sg26;
@@ -80,6 +95,11 @@ export const IndustrialScorecardSection: React.FC<{ feature: ErfRecord }> = ({
       return;
     }
 
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
+
     const requestIdentity = {
       parcelId,
       sg26,
@@ -97,7 +117,19 @@ export const IndustrialScorecardSection: React.FC<{ feature: ErfRecord }> = ({
       }
     }, SLOW_NETWORK_MS);
 
-    fetchIndustrialScorecard(requestIdentity, { signal: controller.signal })
+    const getToken =
+      clientDeps?.getToken ??
+      (authUser
+        ? async () => (authUser.getIdToken ? await authUser.getIdToken() : null)
+        : authContext !== undefined
+          ? async () => null
+          : undefined);
+
+    fetchIndustrialScorecard(requestIdentity, {
+      ...clientDeps,
+      getToken,
+      signal: controller.signal,
+    })
       .then((outcome) => {
         clearTimeout(slowTimer);
         if (controller.signal.aborted || runIdRef.current !== runId) return;
@@ -132,7 +164,7 @@ export const IndustrialScorecardSection: React.FC<{ feature: ErfRecord }> = ({
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [parcelId, sg26, lng, lat, zoningCode, areaSqm, reloadTick]);
+  }, [parcelId, sg26, lng, lat, zoningCode, areaSqm, reloadTick, authUid, authLoading, authUser, authContext, clientDeps]);
 
   if (state.kind === 'ready') {
     const hasDegradedUpstream =

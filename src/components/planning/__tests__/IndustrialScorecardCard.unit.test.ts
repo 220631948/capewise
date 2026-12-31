@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { IndustrialScorecardCard } from '../IndustrialScorecardCard';
+import { fetchIndustrialScorecard } from '@/services/planning/industrialScorecardClient';
 import {
   INDUSTRIAL_DMS_STATUTORY_NOTICE,
   NEMA_EIA_ENGINEERING_NOTICE,
@@ -208,5 +209,56 @@ describe('IndustrialScorecardCard', () => {
     assert.ok(html.includes('Eskom direct-supply area'));
     assert.ok(html.includes('Routing timed out'));
     assert.ok(html.includes('Unavailable'));
+  });
+});
+
+describe('fetchIndustrialScorecard auth gating', () => {
+  const sampleIdentity = {
+    parcelId: 'erf-gi2-5000',
+    sg26: 'C01600070002048800000',
+    center: [18.52, -33.89] as [number, number],
+    zoningCode: 'GI2',
+    areaSqm: 5000,
+  };
+
+  it('short-circuits to unauthorized with zero HTTP requests when no Bearer token is available', async () => {
+    let fetchCalls = 0;
+    const mockFetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+    }) as typeof fetch;
+
+    const guestOutcome = await fetchIndustrialScorecard(sampleIdentity, {
+      fetchImpl: mockFetch,
+      getToken: async () => null,
+    });
+    assert.deepEqual(guestOutcome, { kind: 'unauthorized' });
+    assert.equal(fetchCalls, 0);
+
+    const blankTokenOutcome = await fetchIndustrialScorecard(sampleIdentity, {
+      fetchImpl: mockFetch,
+      getToken: async () => '   ',
+    });
+    assert.deepEqual(blankTokenOutcome, { kind: 'unauthorized' });
+    assert.equal(fetchCalls, 0);
+  });
+
+  it('sends Authorization Bearer header and returns scorecard when authenticated', async () => {
+    let capturedAuth: string | null = null;
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      capturedAuth = headers.Authorization ?? null;
+      return new Response(JSON.stringify({ data: FULL_SCORECARD }), { status: 200 });
+    }) as typeof fetch;
+
+    const outcome = await fetchIndustrialScorecard(sampleIdentity, {
+      fetchImpl: mockFetch,
+      getToken: async () => 'test-firebase-id-token',
+    });
+    assert.equal(capturedAuth, 'Bearer test-firebase-id-token');
+    assert.equal(outcome.kind, 'ok');
+    if (outcome.kind === 'ok') {
+      assert.equal(outcome.result.parcelId, FULL_SCORECARD.parcelId);
+    }
   });
 });
