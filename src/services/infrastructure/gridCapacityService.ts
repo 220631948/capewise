@@ -47,8 +47,13 @@ import {
 import type {
   DistributionCapacityZone,
   GridCapacityResult,
+  GridEnergizabilityTier,
+  PublicGridCapacityPreview,
   TransmissionCapacityZone,
 } from '../../types/gridCapacity';
+
+/** Minimum indicative firm/installed capacity threshold (MVA) for ENERGIZABLE tier. */
+export const ENERGIZABLE_MVA_THRESHOLD = 5;
 
 export const ODP_SPLIT_12_HOSTS = [
   'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer',
@@ -367,4 +372,94 @@ export async function queryGridCapacity(
   } finally {
     inFlight.delete(key);
   }
+}
+
+/**
+ * Derives an indicative public energizability tier from a live GridCapacityResult.
+ * Uses the >= 5 MVA threshold aligned with acquisitionRadarService.ts without
+ * exposing raw MVA, breaker, transformer, or fault-current telemetry.
+ */
+export function deriveEnergizabilityTier(result: GridCapacityResult): GridEnergizabilityTier {
+  if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+    return 'UPSTREAM_UNAVAILABLE';
+  }
+  if (
+    result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE' ||
+    (result.distributionZones.length === 0 && result.transmissionZones.length === 0)
+  ) {
+    return 'ESKOM_OR_UNMAPPED';
+  }
+
+  if (result.distributionZones.length > 0) {
+    const hasEnergizableDx = result.distributionZones.some((zone) => {
+      if (zone.spareCapacityFlag !== null && zone.spareCapacityFlag <= 0) {
+        return false;
+      }
+      const capacityMva = zone.firmMva ?? zone.firmNumeric ?? zone.installedMva;
+      return capacityMva !== null && capacityMva >= ENERGIZABLE_MVA_THRESHOLD;
+    });
+    return hasEnergizableDx ? 'ENERGIZABLE' : 'CONSTRAINED';
+  }
+
+  const hasEnergizableTx = result.transmissionZones.some((zone) => {
+    const hasMva = zone.installedMva !== null && zone.installedMva >= ENERGIZABLE_MVA_THRESHOLD;
+    const hasSpareBreakers = zone.spareBreakers !== null && zone.spareBreakers > 0;
+    return hasMva || hasSpareBreakers;
+  });
+  return hasEnergizableTx ? 'ENERGIZABLE' : 'CONSTRAINED';
+}
+
+/**
+ * Redacts a full GridCapacityResult into a bounded PublicGridCapacityPreview.
+ * Strictly omits installedMva, firmMva, firmNumeric, spareBreakers, transformerCount,
+ * existingFault3phKa, futureFault3phKa, and raw zone arrays.
+ */
+export function projectPublicGridCapacityPreview(
+  result: GridCapacityResult,
+): PublicGridCapacityPreview {
+  const energizabilityTier = deriveEnergizabilityTier(result);
+
+  const primaryDx = result.distributionZones.find(
+    (z) => z.mainSubstation !== null || z.voltageLabel !== null || z.voltageKv !== null,
+  ) ?? result.distributionZones[0];
+  const primaryTx = result.transmissionZones.find(
+    (z) => z.substation !== null || z.voltageKv !== null,
+  ) ?? result.transmissionZones[0];
+
+  const primaryMainSubstation =
+    primaryDx?.mainSubstation ?? primaryTx?.substation ?? null;
+
+  const voltageBandLabel =
+    primaryDx?.voltageLabel ??
+    (primaryDx?.voltageKv !== null && primaryDx?.voltageKv !== undefined
+      ? `${primaryDx.voltageKv} kV`
+      : primaryTx?.voltageKv !== null && primaryTx?.voltageKv !== undefined
+        ? `${primaryTx.voltageKv} kV`
+        : null);
+
+  const preview: PublicGridCapacityPreview = {
+    energizabilityTier,
+    evidenceTier: result.evidenceTier,
+    coordinates: [result.coordinates[0], result.coordinates[1]],
+    parcelSg26: result.parcelSg26,
+    primaryMainSubstation,
+    voltageBandLabel,
+    supplyAreaNote: result.supplyAreaNote,
+    statutoryNotice: result.statutoryNotice,
+    provenance: {
+      dataset: result.provenance.dataset,
+      datasetId: result.provenance.datasetId,
+      attribution: result.provenance.attribution,
+      licence: result.provenance.licence,
+      retrievedAt: result.provenance.retrievedAt,
+      sourcesQueried: [...result.provenance.sourcesQueried],
+      ...(result.provenance.partialWarning
+        ? { partialWarning: result.provenance.partialWarning }
+        : {}),
+    },
+    telemetryLocked: true,
+    ...(result.unavailableReason ? { unavailableReason: result.unavailableReason } : {}),
+  };
+
+  return preview;
 }

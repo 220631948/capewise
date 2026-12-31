@@ -158,6 +158,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const GridCapacityScreenerPage = lazy(() =>
+  import('@/pages/GridCapacityScreenerPage').then(m => ({ default: m.GridCapacityScreenerPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -406,6 +409,7 @@ export default function App() {
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />

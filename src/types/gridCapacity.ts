@@ -28,6 +28,8 @@
  *   Output: typed contracts across backend, agent-core, and UI
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added GridEnergizabilityTier and PublicGridCapacityPreview
+ *     bounded preview contracts for the public /grid-capacity screener.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
  *
  * AI AGENT NOTES:
@@ -39,6 +41,12 @@
 export type GridCapacityEvidenceTier =
   | 'TIER_1_OFFICIAL_GRID_CAPACITY'
   | 'NO_MAPPED_CAPACITY_ZONE'
+  | 'UPSTREAM_UNAVAILABLE';
+
+export type GridEnergizabilityTier =
+  | 'ENERGIZABLE'
+  | 'CONSTRAINED'
+  | 'ESKOM_OR_UNMAPPED'
   | 'UPSTREAM_UNAVAILABLE';
 
 export interface TransmissionCapacityZone {
@@ -87,5 +95,24 @@ export interface GridCapacityResult {
   supplyAreaNote: string;
   statutoryNotice: string;
   provenance: GridCapacityProvenance;
+  unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
+}
+
+/**
+ * Bounded, redacted public preview returned by GET /api/public/infrastructure/grid-capacity.
+ * Intentionally omits raw engineering telemetry (installedMva, firmMva, firmNumeric,
+ * spareBreakers, transformerCount, existingFault3phKa, futureFault3phKa).
+ */
+export interface PublicGridCapacityPreview {
+  energizabilityTier: GridEnergizabilityTier;
+  evidenceTier: GridCapacityEvidenceTier;
+  coordinates: [number, number];
+  parcelSg26: string | null;
+  primaryMainSubstation: string | null;
+  voltageBandLabel: string | null;
+  supplyAreaNote: string;
+  statutoryNotice: string;
+  provenance: GridCapacityProvenance;
+  telemetryLocked: true;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
 }
