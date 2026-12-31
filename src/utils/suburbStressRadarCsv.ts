@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial creation for interactive Stress 360° and Acquisition Radar CSV export.
+ *   - 2026-12-31: Fixed SARS Section 13quat UDZ statutory spelling.
  *
  * AI AGENT NOTES:
  *   - Never include Deeds Office ownership or title claims in CSV headers or rows.
@@ -141,7 +142,7 @@ export function buildRadarCsv(
   const dataStatus = meta.dataStatus ?? 'live';
   const disclaimer =
     meta.disclaimer ??
-    'City of Cape Town Open Data Portal (GV2022-GV2025 valuation roll, municipal property disposals, development pipeline) and indicative SARS Section 13quad UDZ zones. No Deeds Office title or ownership data is implied.';
+    'City of Cape Town Open Data Portal (GV2022-GV2025 valuation roll, municipal property disposals, development pipeline) and indicative SARS Section 13quat UDZ zones. No Deeds Office title or ownership data is implied.';
   const filterSummary = meta.filterSummary ?? 'All active filters';
 
   const lines: string[] = [

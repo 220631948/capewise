@@ -4,13 +4,14 @@
  * PURPOSE:
  *   Unit tests for live cross-layer Acquisition & Disposal Radar service:
  *   - Live join across CoCT valuation roll, municipal disposals, building plan
- *     pipeline counts, and indicative SARS Section 13quad UDZ boundaries
+ *     pipeline counts, and indicative SARS Section 13quat UDZ boundaries
  *   - Public top-3-per-suburb cap vs authenticated full ranked set
  *   - Explicit dataStatus ('live' | 'partial' | 'upstream-unavailable') and
  *     per-source provenance
  *   - Substation spare MVA kept null and energizableStatus 'UNVERIFIED' when absent
  *   - Preservation of n >= 200 floor, n < 5 suppression, and industrial quarantine
- *   - Zero hardcoded RADAR_SEED_ITEMS and zero Deeds Office ownership claims
+ *   - Zero hardcoded RADAR_SEED_ITEMS, synthetic DATA-031/032/033/041 provenance,
+ *     misspelled 13quad typos, or Deeds Office ownership claims
  * ============================================================
  */
 
@@ -19,6 +20,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ACQUISITION_RADAR_DISCLAIMER,
   getAcquisitionRadar,
   resetAcquisitionRadarCache,
   scoreRadarItem,
@@ -179,6 +181,19 @@ describe('acquisitionRadarService (live cross-layer join)', () => {
     assert.equal(authRes.maxPerSuburb, null);
     assert.equal(authRes.items.length, 4);
     assert.equal(authRes.truncatedForPublic, false);
+    assert.equal(authRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
+    assert.equal(Number.isNaN(Date.parse(authRes.retrievedAt)), false);
+  });
+
+  it('contains zero hardcoded seed rows, synthetic DATA-031/032/033/041 provenance, or 13quad typos', () => {
+    const serviceSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/services/planning/acquisitionRadarService.ts'),
+      'utf8',
+    );
+    assert.equal(serviceSource.includes('RADAR_SEED_ITEMS'), false);
+    assert.equal(/DATA-03[123]|DATA-041/.test(serviceSource), false);
+    assert.equal(serviceSource.includes('13quad'), false);
+    assert.equal(serviceSource.includes('13quat'), true);
   });
 
   it('preserves n >= 200 floor, n < 5 suppression, and industrial quarantine from suburbStressService', async () => {
@@ -257,17 +272,13 @@ describe('acquisitionRadarService (live cross-layer join)', () => {
     assert.equal(unverified.energizableStatus, 'UNVERIFIED');
   });
 
-  it('contains zero hardcoded RADAR_SEED_ITEMS and discloses zero Deeds Office ownership claims', async () => {
-    const src = fs.readFileSync(
-      path.join(process.cwd(), 'src/services/planning/acquisitionRadarService.ts'),
-      'utf8',
-    );
-    assert.equal(src.includes('const RADAR_SEED_ITEMS'), false);
-
+  it('discloses zero Deeds Office ownership claims and correct SARS Section 13quat UDZ naming in disclaimer', async () => {
     const res = await getAcquisitionRadar(
       { authenticated: false },
       { fetchImpl: createMockCoctFetch() },
     );
     assert.ok(res.disclaimer.includes('No Deeds Office title or ownership data is implied'));
+    assert.ok(res.disclaimer.includes('SARS Section 13quat UDZ'));
+    assert.equal(res.disclaimer.includes('13quad'), false);
   });
 });

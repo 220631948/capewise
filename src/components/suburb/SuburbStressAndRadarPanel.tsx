@@ -44,6 +44,8 @@
  *     and /app/map?allotmentArea=<suburb> row drilldowns, column sorting, stress tier &
  *     UDZ/Disposal/Grid filters, UTF-8 CSV export, independent Retry actions, and auth-aware
  *     live Acquisition Radar fetching.
+ *   - 2026-12-31: Integrated master UNSCORED stress tier support, neutral UNSCORED badges,
+ *     SARS Section 13quat UDZ statutory spelling, and fail-closed unavailable banner text.
  *
  * AI AGENT NOTES:
  *   - All interactive controls must keep min-h-[44px] touch targets and visible focus rings.
@@ -116,6 +118,7 @@ const VALID_STRESS_TIERS: ReadonlySet<StressTierFilter> = new Set([
   'ELEVATED',
   'MODERATE',
   'LOW',
+  'UNSCORED',
   'SUPPRESSED',
   'QUARANTINED',
 ]);
@@ -146,10 +149,11 @@ const VALID_RADAR_SORTS: ReadonlySet<RadarSortKey> = new Set([
 ]);
 
 const TIER_RANK: Record<StressTier, number> = {
-  HIGH: 5,
-  ELEVATED: 4,
-  MODERATE: 3,
-  LOW: 2,
+  HIGH: 6,
+  ELEVATED: 5,
+  MODERATE: 4,
+  LOW: 3,
+  UNSCORED: 2,
   QUARANTINED: 1,
   SUPPRESSED: 0,
 };
@@ -740,6 +744,7 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
               <option value="ELEVATED">Elevated stress</option>
               <option value="MODERATE">Moderate stress</option>
               <option value="LOW">Low stress</option>
+              <option value="UNSCORED">Unscored (pending C3/arrears)</option>
               <option value="SUPPRESSED">Suppressed (n &lt; 5)</option>
               <option value="QUARANTINED">Quarantined industrial</option>
             </select>
@@ -786,7 +791,12 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
       {activeTab === 'radar' && (
         <div className="space-y-2 px-4 py-2.5 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {isAuthenticated ? (
+            {radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live' ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Live cross-layer municipal joins temporarily unavailable</span>
+              </span>
+            ) : isAuthenticated ? (
               <span className="inline-flex items-center gap-1.5 text-fg-primary font-medium">
                 <TrendingUp className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                 <span>
@@ -817,87 +827,91 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
               <span className="tabular-nums">
                 {pluralize(displayedRadarItems.length, 'signal', 'signals')}
               </span>
+              {!(radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live') && (
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  disabled={displayedRadarItems.length === 0}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-primary hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors',
+                    FOCUS_RING,
+                  )}
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Export CSV</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!(radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live') && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search
+                  className="h-3.5 w-3.5 text-fg-secondary pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={effectiveSearch}
+                  onChange={(e) => handleSearchInputChange(e.target.value)}
+                  placeholder="Filter radar precincts..."
+                  aria-label="Filter radar precincts and suburbs"
+                  className={cn(
+                    'min-h-[44px] pl-8 pr-3 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary placeholder:text-fg-secondary w-48 sm:w-56',
+                    FOCUS_RING,
+                  )}
+                />
+              </div>
+
               <button
                 type="button"
-                onClick={handleExportCsv}
-                disabled={displayedRadarItems.length === 0}
+                aria-pressed={radarUdzOnly}
+                onClick={() => setParam('radarUdz', radarUdzOnly ? null : 'true')}
                 className={cn(
-                  'inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-primary hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors',
+                  'min-h-[44px] px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors',
+                  FOCUS_RING,
+                  radarUdzOnly
+                    ? 'bg-state-info-bg text-state-info border-state-info-border'
+                    : 'bg-elevated text-fg-primary border-border-control hover:bg-muted',
+                )}
+              >
+                UDZ Eligible
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={radarDisposalOnly}
+                onClick={() => setParam('radarDisposal', radarDisposalOnly ? null : 'true')}
+                className={cn(
+                  'min-h-[44px] px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors',
+                  FOCUS_RING,
+                  radarDisposalOnly
+                    ? 'bg-state-success-bg text-state-success border-state-success-border'
+                    : 'bg-elevated text-fg-primary border-border-control hover:bg-muted',
+                )}
+              >
+                City Disposal
+              </button>
+
+              <select
+                aria-label="Filter by grid status"
+                value={radarGridFilter}
+                onChange={(e) =>
+                  setParam('radarGrid', e.target.value === 'ALL' ? null : e.target.value)
+                }
+                className={cn(
+                  'min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary cursor-pointer',
                   FOCUS_RING,
                 )}
               >
-                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Export CSV</span>
-              </button>
+                <option value="ALL">All grid statuses</option>
+                <option value="ENERGIZABLE">Energizable</option>
+                <option value="CONSTRAINED">Constrained</option>
+                <option value="UNVERIFIED">Unverified</option>
+              </select>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search
-                className="h-3.5 w-3.5 text-fg-secondary pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={effectiveSearch}
-                onChange={(e) => handleSearchInputChange(e.target.value)}
-                placeholder="Filter radar precincts..."
-                aria-label="Filter radar precincts and suburbs"
-                className={cn(
-                  'min-h-[44px] pl-8 pr-3 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary placeholder:text-fg-secondary w-48 sm:w-56',
-                  FOCUS_RING,
-                )}
-              />
-            </div>
-
-            <button
-              type="button"
-              aria-pressed={radarUdzOnly}
-              onClick={() => setParam('radarUdz', radarUdzOnly ? null : 'true')}
-              className={cn(
-                'min-h-[44px] px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors',
-                FOCUS_RING,
-                radarUdzOnly
-                  ? 'bg-state-info-bg text-state-info border-state-info-border'
-                  : 'bg-elevated text-fg-primary border-border-control hover:bg-muted',
-              )}
-            >
-              UDZ Eligible
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={radarDisposalOnly}
-              onClick={() => setParam('radarDisposal', radarDisposalOnly ? null : 'true')}
-              className={cn(
-                'min-h-[44px] px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors',
-                FOCUS_RING,
-                radarDisposalOnly
-                  ? 'bg-state-success-bg text-state-success border-state-success-border'
-                  : 'bg-elevated text-fg-primary border-border-control hover:bg-muted',
-              )}
-            >
-              City Disposal
-            </button>
-
-            <select
-              aria-label="Filter by grid status"
-              value={radarGridFilter}
-              onChange={(e) =>
-                setParam('radarGrid', e.target.value === 'ALL' ? null : e.target.value)
-              }
-              className={cn(
-                'min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary cursor-pointer',
-                FOCUS_RING,
-              )}
-            >
-              <option value="ALL">All grid statuses</option>
-              <option value="ENERGIZABLE">Energizable</option>
-              <option value="CONSTRAINED">Constrained</option>
-              <option value="UNVERIFIED">Unverified</option>
-            </select>
-          </div>
+          )}
 
           {radarResult?.dataStatus === 'partial' && breakMode === 'live' && (
             <div
@@ -1175,11 +1189,13 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
                         <span
                           className={cn(
                             'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold border tabular-nums',
-                            row.stressTier === 'HIGH'
-                              ? 'bg-state-error-bg text-state-error border-state-error-border'
-                              : row.stressTier === 'ELEVATED' || row.stressTier === 'SUPPRESSED'
-                                ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
-                                : 'bg-muted text-fg-secondary border-border-control',
+                            row.stressTier === 'UNSCORED'
+                              ? 'bg-muted text-fg-secondary border-border-control'
+                              : row.stressTier === 'HIGH'
+                                ? 'bg-state-error-bg text-state-error border-state-error-border'
+                                : row.stressTier === 'ELEVATED' || row.stressTier === 'SUPPRESSED'
+                                  ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
+                                  : 'bg-muted text-fg-secondary border-border-control',
                           )}
                         >
                           {row.stressScore !== null
@@ -1192,7 +1208,7 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
                           to={mapHref}
                           aria-label={`View on map: ${row.suburb}`}
                           className={cn(
-                            'inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors',
+                            'inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors',
                             FOCUS_RING,
                           )}
                         >
@@ -1214,9 +1230,10 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Live City of Cape Town open datasets are temporarily unavailable
-                {radarResult.unavailableReason ? ` (${radarResult.unavailableReason})` : ''}.
-                No fallback rankings are shown.
+                Acquisition Radar is currently unavailable
+                {radarResult.unavailableReason ? ` (${radarResult.unavailableReason})` : ''} —{' '}
+                {radarResult.disclaimer ||
+                  'live City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records could not be joined. No fallback rankings are shown.'}
               </span>
             </div>
             <button
@@ -1408,7 +1425,7 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
                         </SafeRouterLink>
                         {item.udzEligible && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] bg-state-info-bg text-state-info border border-state-info-border whitespace-nowrap">
-                            SARS Section 13quad UDZ
+                            SARS Section 13quat UDZ
                           </span>
                         )}
                         {item.disposalActive && (
@@ -1453,7 +1470,7 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
                         to={mapHref}
                         aria-label={`View on map: ${item.suburb}`}
                         className={cn(
-                          'inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors',
+                          'inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors',
                           FOCUS_RING,
                         )}
                       >
@@ -1505,9 +1522,9 @@ const SuburbStressAndRadarPanelInner: React.FC<SuburbStressAndRadarPanelInnerPro
       {/* Attribution Footer */}
       <div className="px-4 py-2.5 border-t border-border-default text-[10px] text-fg-secondary leading-relaxed">
         {activeTab === 'stress'
-          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. No fabricated fallback figures are shown during upstream outages.'
+          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. C3 service request and municipal arrears stress scoring awaits live joins; suburbs display UNSCORED until those feeds are connected. No fabricated fallback figures are shown during upstream outages.'
           : (radarResult?.disclaimer ??
-            'Live cross-layer screening built from City of Cape Town Open Data Portal valuation roll (GV2022-GV2025), municipal property disposals, and development pipeline records, plus indicative SARS Section 13quad UDZ zones. Substation spare capacity is marked UNVERIFIED when live feeder capacity data is absent. No Deeds Office title or ownership data is implied.')}
+            'Live cross-layer screening built from City of Cape Town Open Data Portal valuation roll (GV2022-GV2025), municipal property disposals, and development pipeline records, plus indicative SARS Section 13quat UDZ zones. Substation spare capacity is marked UNVERIFIED when live feeder capacity data is absent. No Deeds Office title or ownership data is implied.')}
       </div>
 
       {/* Dev-only break-ui toggle (completely tree-shaken in production builds) */}

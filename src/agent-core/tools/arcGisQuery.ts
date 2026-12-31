@@ -37,6 +37,9 @@
  *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added optional orderByFields support to FeatureQueryParams
+ *     and queryFeatureServer, and validated HTTP 200 JSON responses so ArcGIS
+ *     { error } payloads and missing features arrays throw immediately.
  *   - 2026-12-30: Added optional caller AbortSignal support to FeatureQueryParams
  *     and queryFeatureServer, composing caller cancellation with the 8-second
  *     default timeout via AbortSignal.any (with an AbortController + setTimeout
@@ -102,11 +105,20 @@ function toEsriPolygonGeometry(polygonJson: unknown): string {
   return JSON.stringify({ rings, spatialReference: { wkid: 4326 } });
 }
 
+export interface ArcGisFeatureCollection extends FeatureCollection {
+  exceededTransferLimit?: boolean;
+  properties?: {
+    exceededTransferLimit?: boolean;
+    [key: string]: unknown;
+  };
+}
+
 export interface FeatureQueryParams {
   center?: LngLat;
   polygonJson?: unknown;
   bbox?: Wgs84Bbox;
   outFields?: string[];
+  orderByFields?: string;
   maxFeatures?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -196,13 +208,16 @@ export async function queryFeatureServer(
   endpoint: string,
   params: FeatureQueryParams,
   fetcher: typeof fetch
-): Promise<FeatureCollection> {
+): Promise<ArcGisFeatureCollection> {
   const query = new URLSearchParams();
   query.set('where', '1=1');
   query.set('f', 'geojson');
   query.set('outSR', '4326');
   query.set('inSR', '4326');
   query.set('outFields', params.outFields?.join(',') ?? '*');
+  if (params.orderByFields && params.orderByFields.trim()) {
+    query.set('orderByFields', params.orderByFields.trim());
+  }
   query.set(
     'resultRecordCount',
     String(Math.min(params.maxFeatures ?? 50, 200))
@@ -244,7 +259,29 @@ export async function queryFeatureServer(
         `FeatureServer query failed (${response.status}): ${response.statusText}`
       );
     }
-    return (await response.json()) as FeatureCollection;
+    const raw = (await response.json()) as unknown;
+    if (!raw || typeof raw !== 'object') {
+      throw new Error('FeatureServer query returned an invalid JSON payload');
+    }
+    const payload = raw as {
+      error?: { code?: unknown; message?: unknown };
+      features?: unknown;
+    };
+    if (payload.error) {
+      const errCode =
+        payload.error.code !== undefined && payload.error.code !== null
+          ? String(payload.error.code)
+          : 'unknown';
+      const errMsg =
+        typeof payload.error.message === 'string' && payload.error.message.trim()
+          ? payload.error.message.trim()
+          : 'Unknown ArcGIS FeatureServer error';
+      throw new Error(`FeatureServer query error (${errCode}): ${errMsg}`);
+    }
+    if (!Array.isArray(payload.features)) {
+      throw new Error('FeatureServer query response missing features array');
+    }
+    return payload as ArcGisFeatureCollection;
   } finally {
     cleanup();
   }

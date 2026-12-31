@@ -7,9 +7,9 @@
  *      preserving n >= 200 sample floor, n < 5 suppression, and industrial bulk quarantine).
  *   2) CoCT Municipal Property Disposals (COCT_AGOL_LAYERS.propertyDisposals).
  *   3) CoCT Development Pipeline / Building Plan Approvals (COCT_AGOL_LAYERS.buildingPlans).
- *   4) Indicative SARS Section 13quad Urban Development Zone (UDZ) eligibility.
+ *   4) Indicative SARS Section 13quat Urban Development Zone (UDZ) eligibility.
  *   Uses single-flight TTL caching and fails closed during upstream ArcGIS outages.
- *   Zero hardcoded RADAR_SEED_ITEMS and zero unlicensed Deeds Office ownership claims.
+ *   Zero hardcoded seed rows and zero unlicensed Deeds Office ownership claims.
  *
  * RESPONSIBILITIES:
  *   - Join live City of Cape Town open datasets with single-flight 15-minute TTL caching.
@@ -38,10 +38,11 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 4.
- *   - 2026-12-30: Replaced hardcoded RADAR_SEED_ITEMS with live server-side cross-layer
+ *   - 2026-12-30: Replaced hardcoded seed rows with live server-side cross-layer
  *     join across cached CoCT valuation roll, municipal disposals, development pipeline
  *     counts, and indicative UDZ eligibility with single-flight TTL caching and fail-closed
  *     outage handling.
+ *   - 2026-12-31: Adopted SARS Section 13quat UDZ statutory spelling from master.
  *
  * AI AGENT NOTES:
  *   - Never reintroduce hardcoded seed arrays or fabricated municipal figures.
@@ -105,10 +106,10 @@ export interface AcquisitionRadarResult {
 }
 
 export const ACQUISITION_RADAR_DISCLAIMER =
-  'Live cross-layer screening built from City of Cape Town Open Data Portal valuation roll (GV2022-GV2025), municipal property disposals, and development pipeline records, plus indicative SARS Section 13quad UDZ zones. Substation spare capacity is marked UNVERIFIED when live feeder capacity data is absent. No Deeds Office title or ownership data is implied.';
+  'Live cross-layer screening built from City of Cape Town Open Data Portal valuation roll (GV2022-GV2025), municipal property disposals, and development pipeline records, plus indicative SARS Section 13quat UDZ zones. Substation spare capacity is marked UNVERIFIED when live feeder capacity data is absent. No Deeds Office title or ownership data is implied.';
 
 /**
- * Indicative Cape Town suburbs intersecting the gazetted SARS Section 13quad UDZ
+ * Indicative Cape Town suburbs intersecting the gazetted SARS Section 13quat UDZ
  * regeneration nodes (Inner City & Foreshore, Woodstock & Salt River, Voortrekker Road
  * Corridor). Advisory-only; verify against Government Gazette No. 26860.
  */
@@ -394,7 +395,7 @@ async function loadLiveRadarBundle(
     },
     udzEligibility: {
       status: 'indicative',
-      dataset: 'SARS Section 13quad UDZ Indicative Boundaries (Gazette No. 26860)',
+      dataset: 'SARS Section 13quat UDZ Indicative Boundaries (Gazette No. 26860)',
     },
     substationCapacity: {
       status: 'unverified',

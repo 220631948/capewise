@@ -10,17 +10,25 @@
  *   - Independent inline Retry buttons inside stressError and radarError alerts
  *   - Client-side UTF-8 CSV export containing only filtered/sorted rows and provenance
  *   - Auth-aware fetching (/api/planning/acquisition-radar vs /preview)
+ *   - Neutral UNSCORED stress badges, fail-closed upstream-unavailable radar banner,
+ *     and zero occurrences of misspelled 13quad in SuburbStressAndRadarPanel.tsx
  *   - 44px touch targets and visible focus rings on interactive controls
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { JSDOM } from 'jsdom';
 import { buildRadarCsv, buildStressCsv } from '@/utils/suburbStressRadarCsv';
+import {
+  ACQUISITION_RADAR_DISCLAIMER,
+  type AcquisitionRadarItem,
+  type AcquisitionRadarResult,
+} from '@/services/planning/acquisitionRadarService';
 import type { SuburbStressRow, SuburbStressSnapshot } from '@/services/suburbStressService';
-import type { AcquisitionRadarItem, AcquisitionRadarResult } from '@/services/planning/acquisitionRadarService';
 
 registerHooks({
   load(url, context, nextLoad) {
@@ -125,11 +133,11 @@ const MOCK_RADAR_RESULT: AcquisitionRadarResult = {
     valuationRoll: { status: 'live', dataset: 'Valuations_Suburbs_for_2022_and_2025' },
     municipalDisposals: { status: 'live', dataset: 'Property_Disposals_Jan_2025_to_June_2026' },
     developmentPipeline: { status: 'live', dataset: 'Building_Plan_Approvals_2014_to_2025' },
-    udzEligibility: { status: 'indicative', dataset: 'SARS Section 13quad UDZ' },
+    udzEligibility: { status: 'indicative', dataset: 'SARS Section 13quat UDZ' },
     substationCapacity: { status: 'unverified', dataset: 'CoCT Substations', reason: 'live_spare_mva_feed_unavailable' },
   },
   disclaimer:
-    'Live cross-layer screening built from City of Cape Town Open Data Portal valuation roll (GV2022-GV2025), municipal property disposals, and development pipeline records, plus indicative SARS Section 13quad UDZ zones. Substation spare capacity is marked UNVERIFIED when live feeder capacity data is absent. No Deeds Office title or ownership data is implied.',
+    'Live cross-layer screening built from City of Cape Town Open Data Portal valuation roll (GV2022-GV2025), municipal property disposals, and development pipeline records, plus indicative SARS Section 13quat UDZ zones. Substation spare capacity is marked UNVERIFIED when live feeder capacity data is absent. No Deeds Office title or ownership data is implied.',
   retrievedAt: '2026-12-30T00:00:00.000Z',
 };
 
@@ -532,5 +540,116 @@ describe('SuburbStressAndRadarPanel', () => {
         },
       },
     );
+  });
+
+  it('renders neutral UNSCORED badges on Stress 360 and fail-closed unavailable banner on Acquisition Radar', async () => {
+    await withPanelDom(
+      async ({ doc, mount, click }) => {
+        await mount('/app/suburbs');
+
+        // Stress 360 tab (default)
+        const text = doc.body.textContent ?? '';
+        assert.ok(text.includes('CLAREMONT'));
+        assert.ok(text.includes('+25.0%'));
+        assert.ok(text.includes('UNSCORED'));
+        assert.ok(text.includes('C3 service request and municipal arrears stress scoring awaits live joins'));
+
+        const badges = Array.from(doc.querySelectorAll('span')).filter(
+          (el) => el.textContent?.trim() === 'UNSCORED',
+        );
+        assert.equal(badges.length, 1);
+        assert.ok(badges[0].className.includes('bg-muted'));
+        assert.ok(badges[0].className.includes('text-fg-secondary'));
+        assert.equal(badges[0].className.includes('text-state-warning'), false);
+        assert.equal(badges[0].className.includes('text-state-error'), false);
+
+        // Switch to Acquisition Radar tab
+        const radarTab = Array.from(doc.querySelectorAll('button[role="tab"]')).find((btn) =>
+          btn.textContent?.includes('Acquisition Radar'),
+        );
+        assert.ok(radarTab, 'Expected Acquisition Radar tab button');
+        await click(radarTab);
+
+        const statusBanner = doc.querySelector('[role="status"]');
+        assert.ok(statusBanner, 'Expected fail-closed unavailable status banner');
+        assert.ok(statusBanner.textContent?.includes('Acquisition Radar is currently unavailable'));
+        assert.ok(statusBanner.textContent?.includes('SARS Section 13quat UDZ'));
+
+        const radarText = doc.body.textContent ?? '';
+        assert.equal(radarText.includes('Spare MVA'), false);
+        assert.equal(radarText.includes('City Disposal'), false);
+        assert.equal(radarText.includes('Salt River / Woodstock Mixed-Use Corridor'), false);
+        assert.equal(doc.querySelector('table[aria-label="Acquisition and disposal radar opportunities"]'), null);
+      },
+      {
+        fetchHandler: async (url) => {
+          if (url.includes('/api/suburbs/stress')) {
+            return new Response(
+              JSON.stringify({
+                data: {
+                  rows: [
+                    {
+                      suburb: 'CLAREMONT',
+                      propertyCount: 2500,
+                      gv2022MedianZar: 2_000_000,
+                      gv2025MedianZar: 2_500_000,
+                      gvDeltaPct: 25.0,
+                      c3OpenCount: null,
+                      c3Per100Properties: null,
+                      waterUsageIndex: null,
+                      arrearsSharePct: null,
+                      stressScore: null,
+                      stressTier: 'UNSCORED',
+                      suppressed: false,
+                      suppressionReason: null,
+                      industrialQuarantined: false,
+                      provenance: 'live-arcgis-valuation-roll',
+                    },
+                  ],
+                  totalAvailable: 1,
+                  returnedCount: 1,
+                  quarantinedCount: 0,
+                  suppressedCount: 0,
+                  minSampleFloor: 200,
+                  suppressionThreshold: 5,
+                  provenance: 'live-arcgis-valuation-roll',
+                  unavailableReason: null,
+                  retrievedAt: '2026-12-31T00:00:00.000Z',
+                  attribution: 'City of Cape Town Open Data Portal',
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/api/planning/acquisition-radar')) {
+            return new Response(
+              JSON.stringify({
+                data: {
+                  items: [],
+                  totalMatched: 0,
+                  truncatedForPublic: false,
+                  maxPerSuburb: 3,
+                  dataStatus: 'upstream-unavailable',
+                  sources: MOCK_RADAR_RESULT.sources,
+                  disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+                  retrievedAt: '2026-12-31T00:00:00.000Z',
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('{}', { status: 404 });
+        },
+      },
+    );
+  });
+
+  it('contains zero occurrences of misspelled 13quad in SuburbStressAndRadarPanel.tsx', () => {
+    const src = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/suburb/SuburbStressAndRadarPanel.tsx'),
+      'utf8',
+    );
+    assert.equal(src.includes('13quad'), false);
+    assert.equal(src.includes('SARS Section 13quat UDZ'), true);
   });
 });
