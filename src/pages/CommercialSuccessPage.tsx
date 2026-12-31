@@ -550,7 +550,7 @@ export const CommercialSuccessPage: React.FC = () => {
                   onClick={() => void handleDownloadInvoice()}
                   disabled={downloadingInvoice}
                   data-testid="download-tax-invoice-btn"
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl border border-border-default bg-elevated px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl border border-border-control bg-elevated px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {downloadingInvoice ? (
                     <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
