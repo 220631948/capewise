@@ -12,7 +12,11 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import express, { type Request, type Response, type RequestHandler } from 'express';
+import express, {
+  type Request,
+  type Response as ExpressResponse,
+  type RequestHandler,
+} from 'express';
 import http from 'node:http';
 import {
   clearGridCapacityCache,
@@ -107,7 +111,7 @@ function makeMockRes() {
       return this;
     },
   };
-  return { out, res: res as unknown as Response };
+  return { out, res: res as unknown as ExpressResponse };
 }
 
 function assertZeroRawTelemetry(payload: unknown): void {
