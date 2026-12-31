@@ -38,6 +38,9 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired OmniSearchPalette to shared mapLayerStore (activeLayers
+ *     and onToggleLayer) and guarded onSelectResult with extractValidLngLat
+ *     without redundant /app/map navigation when already on the map route.
  *   - 2026-12-30: Migrated workspace navigation drawer from hand-rolled motion.div overlay to shared Radix Sheet primitive (Sheet, SheetContent, SheetTitle, SheetDescription, SheetClose) to restore fixed z-drawer backdrop dimming, click-outside dismissal, focus trapping, aria-modal="true", and native Escape handling; replaced md:hidden CSS hiding with a matchMedia('(min-width: 768px)') auto-close guard on non-map routes.
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
@@ -158,7 +161,8 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
-import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
+import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
 import type { ParcelRecord } from '@/types/domain';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
@@ -197,6 +201,7 @@ export const AppLayout = () => {
   const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const mainScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { activeLayers } = useMapLayerStore();
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
@@ -283,12 +288,8 @@ export const AppLayout = () => {
         setMobileMenuOpen(false);
       }
     };
-    if (typeof mediaQuery.addEventListener === 'function') {
-      mediaQuery.addEventListener('change', handleBreakpointChange);
-      return () => mediaQuery.removeEventListener('change', handleBreakpointChange);
-    }
-    mediaQuery.addListener?.(handleBreakpointChange);
-    return () => mediaQuery.removeListener?.(handleBreakpointChange);
+    mediaQuery.addEventListener('change', handleBreakpointChange);
+    return () => mediaQuery.removeEventListener('change', handleBreakpointChange);
   }, [mobileMenuOpen, isMapRoute]);
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
   // to self-serve billing for billing admins, toast for non-admins, and /sign-up for guests.
@@ -476,10 +477,18 @@ export const AppLayout = () => {
             {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative shrink-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
+                  activeLayers={activeLayers}
+                  onToggleLayer={mapLayerStore.toggleLayer}
                   onSelectResult={(hit) => {
-                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                    const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
-                    if (lng && lat) {
+                    if (isMapRoute) return;
+                    const validCoords = extractValidLngLat(
+                      hit.center ??
+                        (typeof hit.lng === 'number' && typeof hit.lat === 'number'
+                          ? [hit.lng, hit.lat]
+                          : hit.geometry?.coordinates),
+                    );
+                    if (validCoords) {
+                      const [lng, lat] = validCoords;
                       const parcel: ParcelRecord = {
                         ...hit,
                         id: hit.objectID || hit.id,

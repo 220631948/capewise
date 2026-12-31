@@ -37,6 +37,10 @@
  *     updateMemberRole write (super_admin only); navigation to /app/team
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Loaded workspace custom roles alongside CANONICAL_ROLE_CATALOG,
+ *     enabled custom role assignment (persisting standard_user + customRoleId +
+ *     permissions) with effective-permissions preview, added deleted-custom-role
+ *     fallback notice, and added Retry recovery on load failures.
  *   - 2026-12-28: Switched role picker and effective-permission preview to
  *     canonical three-tier roles (CANONICAL_ROLE_CATALOG + normalizeRole),
  *     gated member mutations behind canManageRoles (super_admin only), and
@@ -44,20 +48,25 @@
  *   - Self-demotion warning via ConfirmDialog (no native confirm()).
  *
  * AI AGENT NOTES:
- *   - selectedRole always holds a canonical role ('super_admin' | 'tenant_admin' | 'standard_user')
+ *   - selectedRoleId holds either a canonical role ('super_admin' | 'tenant_admin' | 'standard_user')
+ *     or an active workspace custom role id ('role-*')
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
-import { canManageRoles, normalizeRole, type CanonicalRole } from '@/lib/roles';
+import { canManageRoles, normalizeRole } from '@/lib/roles';
 import {
   ALL_PERMISSIONS,
   CANONICAL_ROLE_CATALOG,
+  getTenantRoles,
   getTenantUsers,
   updateMemberRole,
+  type TenantRole,
+  type UpdateMemberRoleCustomOptions,
 } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -67,13 +76,20 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface TenantUserRolePageProps {
   loadUsers?: (tenantId?: string | null) => Promise<any[]>;
-  saveMemberRole?: (userId: string, newRole: string, crudPermissions?: string[]) => Promise<void>;
+  loadRoles?: (tenantId: string) => Promise<TenantRole[]>;
+  saveMemberRole?: (
+    userId: string,
+    newRole: string,
+    crudPermissions?: string[],
+    customRole?: UpdateMemberRoleCustomOptions
+  ) => Promise<void>;
 }
 
 const PERMISSION_NAME_BY_ID = new Map(ALL_PERMISSIONS.map((perm) => [perm.id, perm.name]));
 
 export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   loadUsers = getTenantUsers,
+  loadRoles = getTenantRoles,
   saveMemberRole = updateMemberRole,
 }) => {
   const { uid } = useParams();
@@ -87,37 +103,87 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
       ? `${canEditMemberRole ? 'Edit' : 'View'} ${user.fullName} Role — CapeWise GIS`
       : `${canEditMemberRole ? 'Edit' : 'View'} Team Member Role — CapeWise GIS`,
   });
-  const [selectedRole, setSelectedRole] = useState<CanonicalRole>('standard_user');
+  const [selectedRoleId, setSelectedRoleId] = useState<string>('standard_user');
+  const [customRoles, setCustomRoles] = useState<TenantRole[]>([]);
+  const [rolesLoading, setRolesLoading] = useState(false);
+  const [rolesError, setRolesError] = useState<string | null>(null);
+  const [deletedCustomRoleNotice, setDeletedCustomRoleNotice] = useState<string | null>(null);
   const [selectedCrud, setSelectedCrud] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSelfDemotionConfirm, setShowSelfDemotionConfirm] = useState(false);
 
-  useEffect(() => {
-    async function loadData() {
-      if (!uid || (!canEditMemberRole && !profile?.tenantId)) {
-        setLoading(false);
-        return;
-      }
-      try {
-        const uLists = await loadUsers(canEditMemberRole ? null : profile?.tenantId);
-        const targetUser = uLists.find(u => u.uid === uid);
-        if (targetUser) {
-          setUser(targetUser);
-          setSelectedRole(normalizeRole(targetUser.role));
-          setSelectedCrud(targetUser.crudPermissions || []);
-        } else {
-          setError('User not found in this organization.');
-        }
-      } catch (err: any) {
-        setError(err.message || 'Failed to load user data');
-      } finally {
-        setLoading(false);
-      }
+  const loadUserData = useCallback(async () => {
+    if (!uid || (!canEditMemberRole && !profile?.tenantId)) {
+      setLoading(false);
+      return;
     }
-    loadData();
-  }, [profile, uid, canEditMemberRole, loadUsers]);
+    setLoading(true);
+    setError(null);
+    try {
+      const uLists = await loadUsers(canEditMemberRole ? null : profile?.tenantId);
+      const targetUser = uLists.find(u => u.uid === uid);
+      if (targetUser) {
+        setUser(targetUser);
+        setSelectedRoleId(normalizeRole(targetUser.role));
+        setSelectedCrud(targetUser.crudPermissions || []);
+      } else {
+        setUser(null);
+        setError('User not found in this organization.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load user data');
+    } finally {
+      setLoading(false);
+    }
+  }, [profile?.tenantId, uid, canEditMemberRole, loadUsers]);
+
+  useEffect(() => {
+    loadUserData();
+  }, [loadUserData]);
+
+  const roleTenantId = user?.tenantId || profile?.tenantId || '';
+
+  const loadWorkspaceRoles = useCallback(async () => {
+    if (!roleTenantId || (loadRoles === getTenantRoles && !auth.currentUser)) return;
+    setRolesLoading(true);
+    setRolesError(null);
+    try {
+      const allRoles = await loadRoles(roleTenantId);
+      const workspaceCustom = allRoles.filter((r) => !r.isSystem);
+      setCustomRoles(workspaceCustom);
+      if (user?.customRoleId) {
+        const matched = workspaceCustom.find((r) => r.id === user.customRoleId);
+        if (matched) {
+          setSelectedRoleId(matched.id);
+          setDeletedCustomRoleNotice(null);
+        } else {
+          setSelectedRoleId('standard_user');
+          setDeletedCustomRoleNotice(
+            `This member's previously assigned custom role (${user.customRoleName || user.customRoleId}) is no longer active. Their role has fallen back to Standard User.`
+          );
+        }
+      } else {
+        setDeletedCustomRoleNotice(null);
+      }
+    } catch (err: unknown) {
+      setRolesError(err instanceof Error ? err.message : 'Failed to load workspace custom roles.');
+    } finally {
+      setRolesLoading(false);
+    }
+  }, [roleTenantId, loadRoles, user?.customRoleId, user?.customRoleName]);
+
+  useEffect(() => {
+    if (user && roleTenantId) {
+      loadWorkspaceRoles();
+    }
+  }, [user, roleTenantId, loadWorkspaceRoles]);
+
+  const selectedCustomRole = useMemo(
+    () => customRoles.find((r) => r.id === selectedRoleId) ?? null,
+    [customRoles, selectedRoleId]
+  );
 
   const handleSave = async (force: boolean = false) => {
     if (!uid) return;
@@ -127,20 +193,35 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
       return;
     }
 
+    const effectiveCanonicalRole = selectedCustomRole ? 'standard_user' : normalizeRole(selectedRoleId);
+
     if (
       !force &&
       user?.uid === profile?.uid &&
       normalizeRole(profile?.role) === 'super_admin' &&
-      normalizeRole(selectedRole) !== 'super_admin'
+      effectiveCanonicalRole !== 'super_admin'
     ) {
-       setShowSelfDemotionConfirm(true);
-       return;
+      setShowSelfDemotionConfirm(true);
+      return;
     }
 
     setSaving(true);
     setError(null);
     try {
-      await saveMemberRole(uid, selectedRole, selectedCrud);
+      if (selectedCustomRole) {
+        const mergedPermissions = Array.from(
+          new Set([...selectedCustomRole.permissions, ...selectedCrud])
+        );
+        await saveMemberRole(uid, 'standard_user', mergedPermissions, {
+          customRoleId: selectedCustomRole.id,
+          customRoleName: selectedCustomRole.name,
+        });
+      } else {
+        await saveMemberRole(uid, effectiveCanonicalRole, selectedCrud, {
+          customRoleId: null,
+          customRoleName: null,
+        });
+      }
       navigate('/app/team');
     } catch (err: any) {
       setError(err.message || 'Failed to update user role');
@@ -155,7 +236,9 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   };
 
   const activeRoleConfig =
-    CANONICAL_ROLE_CATALOG.find(r => r.id === selectedRole) ?? CANONICAL_ROLE_CATALOG[2];
+    selectedCustomRole ??
+    CANONICAL_ROLE_CATALOG.find(r => r.id === selectedRoleId) ??
+    CANONICAL_ROLE_CATALOG[2];
 
   if (loading) {
     return (
@@ -168,11 +251,13 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   if (error && !user) {
     return (
       <div className="p-8 max-w-4xl mx-auto">
-        <div className="bg-state-error-bg text-state-error p-6 rounded-lg text-sm border border-state-error-border">
-          <p className="font-bold text-base mb-2">Error</p>
+        <InlineAlert variant="error" title="Failed to load team member" className="p-6 text-sm">
           <p>{error}</p>
-          <Button className="mt-4" onClick={() => navigate('/app/team')}>Return to Team</Button>
-        </div>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button type="button" onClick={loadUserData}>Retry</Button>
+            <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>Return to Team</Button>
+          </div>
+        </InlineAlert>
       </div>
     );
   }
@@ -205,6 +290,12 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
         </InlineAlert>
       )}
 
+      {deletedCustomRoleNotice && (
+        <InlineAlert variant="warning" title="Custom Role No Longer Active" className="p-4 text-sm">
+          {deletedCustomRoleNotice}
+        </InlineAlert>
+      )}
+
       {error && (
         <InlineAlert variant="error" className="p-4 text-sm">
           {error}
@@ -220,20 +311,20 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
               </h2>
               <p className="text-xs text-surface-500 mt-1">
                 {canEditMemberRole
-                  ? "Select the user's canonical workspace role"
-                  : "Current canonical role assigned to this member"}
+                  ? "Select a canonical or workspace custom role"
+                  : "Current role assigned to this member"}
               </p>
             </div>
             <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
               {CANONICAL_ROLE_CATALOG.map(role => {
-                const isSelected = selectedRole === role.id;
+                const isSelected = selectedRoleId === role.id;
                 return (
                   <button
                     key={role.id}
                     type="button"
                     disabled={!canEditMemberRole}
                     aria-pressed={isSelected}
-                    onClick={() => canEditMemberRole && setSelectedRole(role.id)}
+                    onClick={() => canEditMemberRole && setSelectedRoleId(role.id)}
                     className={`
                       w-full text-left p-3 rounded-lg border transition-all
                       ${isSelected
@@ -250,6 +341,54 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
                   </button>
                 );
               })}
+
+              {customRoles.length > 0 && (
+                <div className="pt-3 mt-3 border-t border-surface-200 space-y-2">
+                  <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-fg-secondary font-mono">
+                    Workspace Custom Roles
+                  </p>
+                  {customRoles.map(role => {
+                    const isSelected = selectedRoleId === role.id;
+                    return (
+                      <button
+                        key={role.id}
+                        type="button"
+                        disabled={!canEditMemberRole}
+                        aria-pressed={isSelected}
+                        onClick={() => canEditMemberRole && setSelectedRoleId(role.id)}
+                        className={`
+                          w-full text-left p-3 rounded-lg border transition-all
+                          ${isSelected
+                            ? 'border-primary-600 bg-primary-tint ring-1 ring-primary-600'
+                            : 'border-surface-200 hover:bg-surface-50 hover:border-surface-300'}
+                          ${!canEditMemberRole ? 'cursor-default opacity-80' : 'cursor-pointer'}
+                        `}
+                      >
+                        <div className="flex justify-between items-center gap-2">
+                          <span className={`text-sm font-bold ${isSelected ? 'text-primary-900' : 'text-surface-900'}`}>{role.name}</span>
+                          {isSelected && <Check className="w-4 h-4 text-primary-600 shrink-0" aria-hidden="true" />}
+                        </div>
+                        <p className={`text-xs mt-1 ${isSelected ? 'text-primary-700' : 'text-surface-500'}`}>{role.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {rolesLoading && (
+                <p className="px-1 pt-2 text-xs text-surface-500">Loading workspace custom roles...</p>
+              )}
+
+              {rolesError && (
+                <InlineAlert variant="error" title="Custom roles unavailable" className="mt-2 p-3 text-xs">
+                  <p>{rolesError}</p>
+                  <div className="mt-2">
+                    <Button type="button" size="sm" variant="outline" onClick={loadWorkspaceRoles}>
+                      Retry
+                    </Button>
+                  </div>
+                </InlineAlert>
+              )}
             </div>
           </div>
         </div>

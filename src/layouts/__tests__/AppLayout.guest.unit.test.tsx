@@ -107,12 +107,6 @@ function setupDom(url = 'http://localhost/app/map', initialDesktop = false): Dom
         },
         media: query,
         onchange: null,
-        addListener: (fn: (event: MediaQueryListEvent) => void) => {
-          if (isDesktopQuery) desktopListeners.add(fn);
-        },
-        removeListener: (fn: (event: MediaQueryListEvent) => void) => {
-          if (isDesktopQuery) desktopListeners.delete(fn);
-        },
         addEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => {
           if (isDesktopQuery) desktopListeners.add(fn);
         },
