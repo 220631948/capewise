@@ -446,7 +446,7 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
   const dmsMatch = matchLandUseIntent(mappedStatutoryUseName, normalizedZone);
   const tradingHours = evaluateCoctTradingHours(normalizedZone, input.licenceType, input.proposedTradingWindow);
 
-  let status: LiquorZoningComplianceStatus = 'REZONING_REQUIRED';
+  let status: LiquorZoningComplianceStatus;
   let wclaSection36: WclaSection36Prerequisite;
   const advisoryNotes: string[] = [];
 
