@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Initial creation.
+ *   - 2026-12-31: Defer ReorderControls import until after JSDOM setup so Radix canUseDOM sees window/document.
  * ============================================================
  */
 import React, { act, useState } from 'react';
@@ -38,7 +39,6 @@ import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ReorderControls } from '../ReorderControls';
 
 async function withDom(fn: (doc: Document, win: JSDOM['window'], container: HTMLElement) => Promise<void>) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -81,6 +81,7 @@ async function withDom(fn: (doc: Document, win: JSDOM['window'], container: HTML
 
 test('ReorderControls renders orientation-specific aria-labels and enforces boundary disabled states', async () => {
   await withDom(async (doc, _win, container) => {
+    const { ReorderControls } = await import('../ReorderControls');
     const root = createRoot(container);
     try {
       await act(async () => {
@@ -140,6 +141,7 @@ test('ReorderControls renders orientation-specific aria-labels and enforces boun
 
 test('ReorderControls reorders list on single click, stops parent propagation, preserves focus, and announces status', async () => {
   await withDom(async (doc, _win, container) => {
+    const { ReorderControls } = await import('../ReorderControls');
     const root = createRoot(container);
     let parentPointerDowns = 0;
 
@@ -226,6 +228,7 @@ test('ReorderControls reorders list on single click, stops parent propagation, p
 
 test('ReorderControls supports compact 24x24px density and menu display mode', async () => {
   await withDom(async (doc, _win, container) => {
+    const { ReorderControls } = await import('../ReorderControls');
     const root = createRoot(container);
     try {
       await act(async () => {
