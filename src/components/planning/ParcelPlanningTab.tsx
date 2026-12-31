@@ -66,6 +66,8 @@
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
+ *   - 2026-12-31: Lifted optional proposedHeightM state across DepartureDeltaSimulator and
+ *     Planning3DMassingView (reset on parcel change) so CAD/DXF exports reflect custom heights.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -156,6 +158,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [proposedHeightM, setProposedHeightM] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    setProposedHeightM(undefined);
+  }, [feature.id, feature.erfNumber]);
 
   // Construction Year state for Section 34 NHRA Screener
   const initialYear = React.useMemo(() => {
@@ -344,7 +351,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <DepartureDeltaSimulator parcel={feature} />
+            <DepartureDeltaSimulator
+              parcel={feature}
+              proposedHeightM={proposedHeightM}
+              onProposedHeightChange={setProposedHeightM}
+            />
           </Suspense>
         </TabsContent>
 
@@ -360,6 +371,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <Suspense fallback={<SubViewLoadingFallback />}>
             <Planning3DMassingView
               feature={feature}
+              proposedHeightM={proposedHeightM}
+              onProposedHeightChange={setProposedHeightM}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
             />

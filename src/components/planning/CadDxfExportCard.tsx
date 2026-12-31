@@ -5,11 +5,13 @@
  *   Quiet, semantic-token Architect CAD / DXF export card mounted in the
  *   Planning drawer. Renders a live inline SVG 2D setback schematic preview,
  *   coordinate-system selector (Local Metric / Lo19 EPSG:2048 / UTM 34S),
- *   public 2D DXF preview download, and authenticated 3D Massing DXF download.
+ *   separate 2D DXF download from cached preview, and authenticated 3D Massing DXF download.
  *
  * RESPONSIBILITIES:
  *   - Extract a valid EPSG:4326 polygon ring from ErfRecord.
- *   - Fetch POST /api/cad/dxf/preview and trigger Blob downloads cleanly.
+ *   - Fetch POST /api/cad/dxf/preview to render schematic preview without unsolicited downloads.
+ *   - Download cached 2D DXF or authenticated 3D Massing DXF with coordinate projection slug in filename.
+ *   - Reset stale preview state and abort/ignore late responses on projection, geometry, or height changes.
  *   - Gate 3D massing DXF download behind authenticated session token.
  *   - Display explicit PPA §41 non-Professional Land Surveyor disclaimer.
  *   - Strictly use semantic design tokens (zero legacy surface-* classes).
@@ -26,11 +28,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Decoupled 2D preview from file download, added projection slug to filenames,
+ *     reset stale preview state on mode/geometry/height changes, and added request abort/guard.
  * ============================================================
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { Download, Lock, Compass, AlertTriangle } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Eye, Lock, Compass, AlertTriangle } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -119,10 +123,10 @@ function triggerDxfDownload(content: string, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string }> = [
-  { id: 'local_metric', label: 'Local (m)' },
-  { id: 'georeferenced_lo19', label: 'Lo19' },
-  { id: 'utm_34s', label: 'UTM 34S' },
+const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string; slug: string }> = [
+  { id: 'local_metric', label: 'Local (m)', slug: 'local-metric' },
+  { id: 'georeferenced_lo19', label: 'Lo19', slug: 'lo19' },
+  { id: 'utm_34s', label: 'UTM 34S', slug: 'utm-34s' },
 ];
 
 export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
@@ -134,10 +138,36 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const previewRequestIdRef = useRef<number>(0);
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
+  const ringKey = useMemo(() => (ring ? JSON.stringify(ring) : ''), [ring]);
   const zoningCode = feature.zoning || 'SR1';
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const activeMode = useMemo(
+    () => MODE_LABELS.find((item) => item.id === mode) ?? MODE_LABELS[0],
+    [mode],
+  );
+
+  // Reset stale preview state and cancel in-flight preview requests when projection, geometry, height, or zoning changes
+  useEffect(() => {
+    previewRequestIdRef.current += 1;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    setPreview(null);
+    setStatus('idle');
+    setErrorMsg(null);
+  }, [mode, ringKey, proposedHeightM, zoningCode]);
+
+  // Abort any in-flight preview request on unmount
+  useEffect(() => {
+    return () => {
+      previewRequestIdRef.current += 1;
+      previewAbortRef.current?.abort();
+      previewAbortRef.current = null;
+    };
+  }, []);
 
   const requestBody = useMemo(
     () => ({
@@ -154,6 +184,11 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
   const handlePreview2D = useCallback(async () => {
     if (!ring) return;
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+    const requestId = ++previewRequestIdRef.current;
+
     setStatus('loading');
     setErrorMsg(null);
     try {
@@ -162,8 +197,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        signal: controller.signal,
       });
       const json = (await res.json()) as { data?: PreviewPayload; message?: string };
+      if (requestId !== previewRequestIdRef.current || controller.signal.aborted) {
+        return;
+      }
       if (!res.ok || !json.data) {
         setStatus('error');
         setErrorMsg(json.message ?? 'DXF preview could not be generated.');
@@ -171,12 +210,23 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       }
       setPreview(json.data);
       setStatus('idle');
-      triggerDxfDownload(json.data.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
-    } catch {
+    } catch (err) {
+      if (
+        requestId !== previewRequestIdRef.current ||
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setStatus('error');
       setErrorMsg('Network error while generating 2D DXF preview.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [requestBody, ring]);
+
+  const handleDownload2D = useCallback(() => {
+    if (!preview?.dxf) return;
+    triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
+  }, [activeMode.slug, erfSlug, preview]);
 
   const handleExport3D = useCallback(async () => {
     if (!ring) return;
@@ -210,12 +260,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       }
       const dxfText = await res.text();
       setStatus('idle');
-      triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-3d-massing.dxf`);
+      triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-${activeMode.slug}-3d-massing.dxf`);
     } catch {
       setStatus('error');
       setErrorMsg('Network error while exporting 3D massing DXF.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [activeMode.slug, erfSlug, requestBody, ring]);
 
   return (
     <section
@@ -273,7 +323,21 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
       {/* Inline 2D Setback Schematic Preview */}
       {preview ? (
-        <div className="rounded-lg border border-border-default bg-canvas p-2 space-y-2">
+        <div
+          data-testid="cad-dxf-preview-panel"
+          className="rounded-lg border border-border-default bg-canvas p-2.5 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border-default pb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-secondary">
+              2D Setback Schematic
+            </span>
+            <span
+              data-testid="cad-dxf-preview-projection"
+              className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-muted text-fg-primary border border-border-control"
+            >
+              {activeMode.label}
+            </span>
+          </div>
           <svg
             viewBox={preview.previewSvgPaths.viewBox}
             className="w-full h-32 block"
@@ -320,6 +384,17 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               </span>
             </div>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={status === 'loading'}
+            onClick={handleDownload2D}
+            className="w-full min-h-[40px] text-[11px] font-semibold cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+            Download 2D DXF
+          </Button>
         </div>
       ) : !ring ? (
         <div className="rounded-lg border border-border-default bg-muted p-3 text-[11px] text-fg-secondary">
@@ -361,7 +436,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           onClick={handlePreview2D}
           className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+          <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
           2D DXF Preview
         </Button>
         <Button
