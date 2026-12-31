@@ -37,6 +37,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Eye, Lock, Compass, AlertTriangle } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
@@ -73,6 +77,9 @@ interface PreviewPayload {
 export interface CadDxfExportCardProps {
   feature: ErfRecord;
   proposedHeightM?: number;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
   className?: string;
 }
 
@@ -145,13 +152,16 @@ const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: s
 export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   feature,
   proposedHeightM,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
   className,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [lo19AxisOrientation, setLo19AxisOrientation] =
     useState<Lo19AxisOrientation>('south_oriented');
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required'>('idle');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required' | 'forbidden'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
   const previewRequestIdRef = useRef<number>(0);
@@ -282,8 +292,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         },
         body: JSON.stringify(requestBody),
       });
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
         setStatus('auth_required');
+        return;
+      }
+      if (res.status === 403) {
+        setStatus('forbidden');
         return;
       }
       if (!res.ok) {
@@ -485,9 +499,30 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       )}
 
       {status === 'auth_required' && (
-        <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-state-warning flex items-center gap-2">
+        <ProgressiveAuthGateCard
+          compact
+          title="3D Massing DXF Export"
+          description="Sign in to download the full 4-layer 3D Massing DXF with parcel boundary, setbacks, and volumetric envelope."
+          teaserMetrics={
+            [
+              { label: 'Layers', value: '4 CAD layers', tone: 'info' },
+              { label: 'Zoning', value: resolvedZoningCode ?? (rawZoning || 'Unverified'), tone: 'neutral' },
+              ...(preview
+                ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
+                : []),
+            ] satisfies ProgressiveAuthGateMetric[]
+          }
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
+          testId="cad-dxf-auth-gate"
+        />
+      )}
+
+      {status === 'forbidden' && (
+        <div className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2">
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Sign in to download the full 4-layer 3D Massing DXF.</span>
+          <span>Your account does not have permission to export the 3D Massing DXF.</span>
         </div>
       )}
 
