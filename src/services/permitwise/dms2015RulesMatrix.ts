@@ -38,5 +38,6 @@ export {
   type RegulatoryStatus,
   type LandUseIntentMatch,
   type DmsSr1EnvelopeBand,
+  type DmsEnvelopeResolutionStatus,
   type DmsResolvedEnvelope,
 } from './dms2015Registry';
