@@ -426,8 +426,8 @@ describe('server.ts tile cache wiring contract', () => {
       'utf8',
     );
     assert.ok(
-      serverSource.includes("app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), layerTileHandler);"),
-      'server.ts must delegate layer vector tiles to layerTileHandler behind requireAuth()',
+      serverSource.includes("app.get('/api/tiles/:layerId/:z/:x/:y.pbf', layerTileLimiter, requireAuth(), layerTileHandler);"),
+      'server.ts must delegate layer vector tiles to layerTileHandler behind layerTileLimiter and requireAuth()',
     );
     assert.ok(
       serverSource.includes('invalidateLayerTileCache(tileCache, [layerId]);'),

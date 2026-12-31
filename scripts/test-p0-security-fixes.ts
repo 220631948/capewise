@@ -109,7 +109,7 @@ test('P0-R2: /api/tiles/:layerId/:z/:x/:y.pbf is guarded by requireAuth()', () =
   assertContains(
     'P0-R2 tile layerId auth',
     serverContent,
-    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(),"
+    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', layerTileLimiter, requireAuth(),"
   );
 });
 
@@ -117,7 +117,7 @@ test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
   assertContains(
     'P0-R2 tile layerId delegates to layerTileHandler',
     serverContent,
-    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), layerTileHandler);"
+    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', layerTileLimiter, requireAuth(), layerTileHandler);"
   );
   const layerTileRouteContent = fs.readFileSync(
     path.resolve(process.cwd(), 'src/server/routes/layerTileRoute.ts'),

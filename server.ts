@@ -891,6 +891,17 @@ const pmtilesDescriptorLimiter = rateLimit({
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
 });
 
+// Authenticated vector-tile rate limiter for /api/tiles/:layerId/:z/:x/:y.pbf.
+// Generous per-minute burst budget for MapLibre viewport panning/zooming while
+// protecting Firestore subcollection reads and geojson-vt index builds.
+const layerTileLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many vector tile requests, please try again later.", code: "RATE_LIMITED" },
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -4861,7 +4872,7 @@ async function startServer() {
     getContoursGeoJson: () => COCT_CONTOURS_SEED_GEOJSON,
   });
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), layerTileHandler);
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', layerTileLimiter, requireAuth(), layerTileHandler);
 
   // Indicative CoCT UDZ GeoJSON layer endpoint (approximate polygons — verify against gazetted demarcation)
   app.get('/api/layers/udz', (_req, res) => {

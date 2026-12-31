@@ -49,6 +49,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import geojsonvt from 'geojson-vt';
 import {
+  validateLayerId,
   validateTileCoords,
   reconstructImportedTileFeature,
   createLayerTileHandler,
@@ -84,6 +85,25 @@ function httpGet(
     req.end();
   });
 }
+
+describe('validateLayerId', () => {
+  it('accepts valid layer identifiers', () => {
+    assert.equal(validateLayerId('contours'), 'contours');
+    assert.equal(validateLayerId('wcg-provincial-cadastre'), 'wcg-provincial-cadastre');
+    assert.equal(validateLayerId('imported_layer_01.v2'), 'imported_layer_01.v2');
+  });
+
+  it('rejects prototype-pollution keys, empty strings, invalid characters, and overly long IDs', () => {
+    assert.equal(validateLayerId('__proto__'), null);
+    assert.equal(validateLayerId('constructor'), null);
+    assert.equal(validateLayerId('prototype'), null);
+    assert.equal(validateLayerId(''), null);
+    assert.equal(validateLayerId('.hidden'), null);
+    assert.equal(validateLayerId('layer/sub'), null);
+    assert.equal(validateLayerId('a'.repeat(129)), null);
+    assert.equal(validateLayerId(undefined), null);
+  });
+});
 
 describe('validateTileCoords', () => {
   it('accepts valid Web Mercator coordinates within zoom 0..20', () => {

@@ -26,11 +26,13 @@
  *
  * ARCHITECTURE ROLE:
  *   Mounted in `server.ts` on `GET /api/tiles/:layerId/:z/:x/:y.pbf`
- *   behind `requireAuth()`, sharing `tileCache` with `createImportRouter`
- *   and provincial cadastre background hydration for immediate invalidation.
+ *   behind `layerTileLimiter` + `requireAuth()`, sharing `tileCache` with
+ *   `createImportRouter` and provincial cadastre background hydration for
+ *   immediate invalidation.
  *
  * KEY ELEMENTS:
  *   - MAX_TILE_ZOOM
+ *   - validateLayerId
  *   - validateTileCoords
  *   - reconstructImportedTileFeature
  *   - LayerTileRouteDeps
@@ -124,6 +126,36 @@ type TileLoadResult =
   | { status: 'empty' };
 
 const NON_NEGATIVE_INT_RE = /^\d+$/;
+const VALID_LAYER_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const FORBIDDEN_LAYER_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Validate a vector-tile `:layerId` parameter.
+ * Rejects empty strings, prototype-pollution keys, path traversal characters,
+ * and overly long identifiers.
+ */
+export function validateLayerId(layerIdRaw: string | undefined): string | null {
+  if (
+    typeof layerIdRaw !== 'string' ||
+    !VALID_LAYER_ID_RE.test(layerIdRaw) ||
+    FORBIDDEN_LAYER_IDS.has(layerIdRaw)
+  ) {
+    return null;
+  }
+  return layerIdRaw;
+}
+
+/**
+ * Encode a single geojson-vt tile into an MVT PBF Buffer without using the
+ * caller-supplied `layerName` as an object property key (avoiding prototype
+ * pollution / remote property injection in both this module and `vt-pbf`).
+ */
+function encodeSingleLayerPbf(layerName: string, tile: unknown): Buffer {
+  const geojsonTile = tile as { features?: unknown[] };
+  const wrapper = new vtpbf.GeoJSONWrapper(geojsonTile.features ?? [], {});
+  wrapper.name = layerName;
+  return Buffer.from(vtpbf.fromVectorTileJs({ layers: { layer: wrapper } }));
+}
 
 /**
  * Validate Web Mercator tile coordinates (`0 <= z <= 20`, `0 <= x < 2^z`, `0 <= y < 2^z`).
@@ -321,7 +353,15 @@ export function createLayerTileHandler(deps: LayerTileRouteDeps): RequestHandler
   };
 
   return async (req, res) => {
-    const { layerId, z: zRaw, x: xRaw, y: yRaw } = req.params as Record<string, string>;
+    const { layerId: layerIdRaw, z: zRaw, x: xRaw, y: yRaw } = req.params as Record<string, string>;
+
+    const layerId = validateLayerId(layerIdRaw);
+    if (!layerId) {
+      return res.status(400).json({
+        error: 'Invalid layer ID',
+        code: 'INVALID_LAYER_ID',
+      });
+    }
 
     const coords = validateTileCoords(zRaw, xRaw, yRaw);
     if (!coords) {
@@ -372,7 +412,7 @@ export function createLayerTileHandler(deps: LayerTileRouteDeps): RequestHandler
         return res.status(204).end();
       }
 
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile as never }));
+      const pbfBuffer = encodeSingleLayerPbf(layerId, tile);
       return res.send(pbfBuffer);
     } catch (err) {
       logger.error('Vector Tile Error:', err);
