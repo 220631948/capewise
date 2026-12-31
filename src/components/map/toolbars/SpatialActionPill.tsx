@@ -75,7 +75,10 @@ import {
   PenTool,
   Filter,
   Table2,
-  Share2
+  Share2,
+  Undo2,
+  Redo2,
+  Copy
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -94,6 +97,18 @@ export interface SpatialActionPillProps {
   drawMode?: string;
   /** Draw mode change handler */
   onDrawModeChange?: (mode: string) => void;
+  /** Whether a drawing edit can be undone */
+  canUndo?: boolean;
+  /** Whether a drawing edit can be redone */
+  canRedo?: boolean;
+  /** Whether a selected drawing can be duplicated */
+  canDuplicate?: boolean;
+  /** Undo last drawing edit */
+  onUndo?: () => void;
+  /** Redo last undone drawing edit */
+  onRedo?: () => void;
+  /** Duplicate currently selected drawing */
+  onDuplicate?: () => void;
   /** Whether parametric buffer panel is open */
   isBufferActive?: boolean;
   /** Toggle parametric buffer panel */
@@ -122,6 +137,12 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onClearSelection,
   drawMode = 'select',
   onDrawModeChange,
+  canUndo = false,
+  canRedo = false,
+  canDuplicate = false,
+  onUndo,
+  onRedo,
+  onDuplicate,
   isBufferActive = false,
   onToggleBuffer,
   isMeasuring = false,
@@ -448,7 +469,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.96 }}
                 transition={{ duration: 0.15 }}
-                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
+                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[240px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
               >
                 <button
                   type="button"
@@ -457,14 +478,17 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     setDrawMenuOpen(false);
                   }}
                   className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    'flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'point'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
                       : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
-                  <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Point Marker</span>
+                  <span className="flex items-center gap-2">
+                    <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
+                    <span>Point Marker</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-fg-muted">Alt+Shift+P</kbd>
                 </button>
                 <button
                   type="button"
@@ -473,14 +497,17 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     setDrawMenuOpen(false);
                   }}
                   className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    'flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'line'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
                       : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
-                  <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Line / Pathway</span>
+                  <span className="flex items-center gap-2">
+                    <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
+                    <span>Line / Pathway</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-fg-muted">Alt+Shift+L</kbd>
                 </button>
                 <button
                   type="button"
@@ -489,14 +516,17 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     setDrawMenuOpen(false);
                   }}
                   className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    'flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'polygon'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
                       : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
-                  <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Polygon Parcel</span>
+                  <span className="flex items-center gap-2">
+                    <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
+                    <span>Polygon Parcel</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-fg-muted">Alt+Shift+G</kbd>
                 </button>
                 <button
                   type="button"
@@ -505,18 +535,107 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     setDrawMenuOpen(false);
                   }}
                   className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    'flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'square' || drawMode === 'rectangle'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
                       : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
-                  <Square className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Rectangle</span>
+                  <span className="flex items-center gap-2">
+                    <Square className="w-4 h-4 shrink-0 text-primary-500" />
+                    <span>Rectangle</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-fg-muted">Alt+Shift+R</kbd>
                 </button>
+                {(onUndo || onRedo || onDuplicate) && (
+                  <>
+                    <div className="my-1 h-px bg-muted" role="separator" />
+                    {onUndo && (
+                      <button
+                        type="button"
+                        disabled={!canUndo}
+                        onClick={() => {
+                          onUndo();
+                          setDrawMenuOpen(false);
+                        }}
+                        className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Undo2 className="w-4 h-4 shrink-0" />
+                          <span>Undo</span>
+                        </span>
+                        <kbd className="font-mono text-[10px] text-fg-muted">Ctrl/Cmd+Z</kbd>
+                      </button>
+                    )}
+                    {onRedo && (
+                      <button
+                        type="button"
+                        disabled={!canRedo}
+                        onClick={() => {
+                          onRedo();
+                          setDrawMenuOpen(false);
+                        }}
+                        className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Redo2 className="w-4 h-4 shrink-0" />
+                          <span>Redo</span>
+                        </span>
+                        <kbd className="font-mono text-[10px] text-fg-muted">Ctrl/Cmd+Shift+Z</kbd>
+                      </button>
+                    )}
+                    {onDuplicate && (
+                      <button
+                        type="button"
+                        disabled={!canDuplicate}
+                        onClick={() => {
+                          onDuplicate();
+                          setDrawMenuOpen(false);
+                        }}
+                        className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Copy className="w-4 h-4 shrink-0" />
+                          <span>Duplicate</span>
+                        </span>
+                        <kbd className="font-mono text-[10px] text-fg-muted">Ctrl/Cmd+D</kbd>
+                      </button>
+                    )}
+                  </>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
+        </div>
+      )}
+
+      {/* Quick Undo / Redo Drawing History Buttons */}
+      {(onUndo || onRedo) && (
+        <div className="flex items-center gap-0.5">
+          {onUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Undo drawing edit (Ctrl/Cmd+Z)"
+              title="Undo drawing edit (Ctrl/Cmd+Z)"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Undo2 className="w-4 h-4 shrink-0" />
+            </button>
+          )}
+          {onRedo && (
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo}
+              aria-label="Redo drawing edit (Ctrl/Cmd+Shift+Z)"
+              title="Redo drawing edit (Ctrl/Cmd+Shift+Z)"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Redo2 className="w-4 h-4 shrink-0" />
+            </button>
+          )}
         </div>
       )}
 

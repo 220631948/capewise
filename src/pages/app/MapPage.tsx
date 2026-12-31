@@ -605,6 +605,12 @@ import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
+import {
+  useDrawingHistory,
+  cloneDrawingValue,
+  offsetDrawingGeometry,
+  type DrawingSnapshot,
+} from './map/useDrawingHistory';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
 import { useGisAgentShell } from './map/useGisAgentShell';
 import {
@@ -839,6 +845,51 @@ export function resolveMapSelectionShortcut(
     default:
       return null;
   }
+}
+
+export type MapDrawingShortcutAction =
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'duplicate' }
+  | { type: 'mode'; mode: Extract<DrawMode, 'point' | 'line' | 'polygon' | 'square'> };
+
+export function resolveMapDrawingShortcut(
+  event: MapSelectionShortcutEvent,
+): MapDrawingShortcutAction | null {
+  if (isEditableKeyboardTarget(event.target ?? null)) {
+    return null;
+  }
+
+  const hasPrimaryModifier = (event.ctrlKey || event.metaKey) && !event.altKey;
+  if (hasPrimaryModifier) {
+    if (event.code === 'KeyZ') {
+      return event.shiftKey ? { type: 'redo' } : { type: 'undo' };
+    }
+    if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyY') {
+      return { type: 'redo' };
+    }
+    if (!event.shiftKey && event.code === 'KeyD') {
+      return { type: 'duplicate' };
+    }
+    return null;
+  }
+
+  if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    switch (event.code) {
+      case 'KeyP':
+        return { type: 'mode', mode: 'point' };
+      case 'KeyL':
+        return { type: 'mode', mode: 'line' };
+      case 'KeyG':
+        return { type: 'mode', mode: 'polygon' };
+      case 'KeyR':
+        return { type: 'mode', mode: 'square' };
+      default:
+        return null;
+    }
+  }
+
+  return null;
 }
 
 export const MapPage = () => {
@@ -1610,6 +1661,15 @@ export const MapPage = () => {
   // and fetch the authoritative unit roster + GV2025 roll valuations from
   // /api/schemes/:schemeId/units for Pro-entitled users.
   const optionalAuth = useOptionalAuth();
+  const drawingHistory = useDrawingHistory();
+  const clearDrawingHistoryStack = drawingHistory.clear;
+  const isReplayingHistoryRef = useRef(false);
+  const activeProjectIdForHistory = activeProject?.id ?? null;
+  const authUidForHistory = optionalAuth?.user?.uid ?? null;
+
+  useEffect(() => {
+    clearDrawingHistoryStack();
+  }, [activeProjectIdForHistory, authUidForHistory, clearDrawingHistoryStack]);
   const {
     isEntitled: sectionalRosterPurchased,
   } = useEntitlement({
@@ -4599,7 +4659,39 @@ export const MapPage = () => {
     }
   }, [spatialSelection, setDrawMode, setDrawToolsActivated, setLassoFeedback]);
 
+  const syncDrawingFeatureInDrawControl = useCallback(
+    (drawing: { id: string; title: string; geometry: any; style: DrawingStyle }) => {
+      const draw = drawRef.current;
+      if (!draw || !drawing.geometry) return;
+      const wasReplaying = isReplayingHistoryRef.current;
+      isReplayingHistoryRef.current = true;
+      try {
+        try {
+          draw.delete(drawing.id);
+        } catch {
+          // Feature may not yet exist on the MapboxDraw canvas.
+        }
+        draw.add({
+          id: drawing.id,
+          type: 'Feature',
+          properties: {
+            user_stroke: drawing.style.strokeColor,
+            user_strokeWidth: drawing.style.strokeWidth,
+            user_fill: drawing.style.fillColor,
+            user_fillOpacity: drawing.style.fillOpacity,
+            user_title: drawing.title,
+          },
+          geometry: cloneDrawingValue(drawing.geometry),
+        });
+      } finally {
+        isReplayingHistoryRef.current = wasReplaying;
+      }
+    },
+    [],
+  );
+
   const onDrawCreate = async (evt: any) => {
+    if (isReplayingHistoryRef.current) return;
     const feature = evt.features[0];
     // Lasso/Box selection mode: treat drawn polygon as selection query, not persisted drawing
     if (spatialSelection.mode === 'lasso' || spatialSelection.mode === 'box') {
@@ -4638,16 +4730,19 @@ export const MapPage = () => {
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
     let newDrawingId: string | null;
+    const newDrawingSnapshot: Omit<DrawingSnapshot, 'id'> = {
+      title: "New Drawing",
+      geometryType: feature.geometry.type,
+      geometry: cloneDrawingValue(feature.geometry),
+      style: cloneDrawingValue(DEFAULT_STYLE),
+      privacy: "private",
+      sourceRefs: [],
+      projectId: activeProject?.id || null,
+      parcelId: null,
+      imageUrl: null,
+    };
     try {
-      newDrawingId = await createDrawing({
-        title: "New Drawing",
-        geometryType: feature.geometry.type,
-        geometry: feature.geometry,
-        style: DEFAULT_STYLE,
-        privacy: "private",
-        sourceRefs: [],
-        projectId: activeProject?.id || null,
-      });
+      newDrawingId = await createDrawing(newDrawingSnapshot);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'Must be logged in.') {
@@ -4662,29 +4757,60 @@ export const MapPage = () => {
       drawRef.current?.delete(feature.id);
       return;
     }
-    // Sync the Draw ID with our DB ID
-    drawRef.current?.delete(feature.id);
-    drawRef.current?.add({
-      ...feature,
-      id: newDrawingId,
-      properties: { 
-        user_stroke: DEFAULT_STYLE.strokeColor,
-        user_strokeWidth: DEFAULT_STYLE.strokeWidth,
-        user_fill: DEFAULT_STYLE.fillColor,
-        user_fillOpacity: DEFAULT_STYLE.fillOpacity,
-        user_title: "New Drawing" 
+    drawingHistory.record({
+      type: 'create',
+      drawing: {
+        id: newDrawingId,
+        ...newDrawingSnapshot,
       },
     });
+    // Sync the Draw ID with our DB ID
+    const wasReplaying = isReplayingHistoryRef.current;
+    isReplayingHistoryRef.current = true;
+    try {
+      drawRef.current?.delete(feature.id);
+      drawRef.current?.add({
+        ...feature,
+        id: newDrawingId,
+        properties: { 
+          user_stroke: DEFAULT_STYLE.strokeColor,
+          user_strokeWidth: DEFAULT_STYLE.strokeWidth,
+          user_fill: DEFAULT_STYLE.fillColor,
+          user_fillOpacity: DEFAULT_STYLE.fillOpacity,
+          user_title: "New Drawing" 
+        },
+      });
+    } finally {
+      isReplayingHistoryRef.current = wasReplaying;
+    }
     setDrawMode("select");
   };
 
   const onDrawUpdate = async (evt: any) => {
+    if (isReplayingHistoryRef.current) return;
     const feature = evt.features[0];
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
     if (feature.id) {
-      await updateDrawing(feature.id as string, {
-        geometry: feature.geometry,
+      const drawingId = feature.id as string;
+      const previousDrawing = drawings.find((d) => d.id === drawingId);
+      const nextGeometry = cloneDrawingValue(feature.geometry);
+      if (previousDrawing?.geometry) {
+        drawingHistory.record({
+          type: 'geometry',
+          drawingId,
+          before: {
+            geometryType: previousDrawing.geometryType,
+            geometry: cloneDrawingValue(previousDrawing.geometry),
+          },
+          after: {
+            geometryType: feature.geometry.type,
+            geometry: nextGeometry,
+          },
+        });
+      }
+      await updateDrawing(drawingId, {
+        geometry: nextGeometry,
         geometryType: feature.geometry.type,
       });
     }
@@ -4733,10 +4859,243 @@ export const MapPage = () => {
     }
   };
 
+  const handleUndoDrawing = useCallback(async () => {
+    if (isReplayingHistoryRef.current) return;
+    const entry = drawingHistory.undo();
+    if (!entry) return;
+
+    isReplayingHistoryRef.current = true;
+    try {
+      if (entry.type === 'create') {
+        await deleteDrawing(entry.drawing.id);
+        try {
+          drawRef.current?.delete(entry.drawing.id);
+        } catch {
+          // Feature may already be absent from canvas.
+        }
+        if (selectedDrawingId === entry.drawing.id) {
+          setSelectedDrawingId(null);
+          setEditingDrawing(null);
+        }
+      } else if (entry.type === 'geometry') {
+        const current = drawings.find((d) => d.id === entry.drawingId);
+        await updateDrawing(entry.drawingId, {
+          geometry: entry.before.geometry,
+          geometryType: entry.before.geometryType,
+        });
+        syncDrawingFeatureInDrawControl({
+          id: entry.drawingId,
+          title: current?.title ?? 'Drawing',
+          geometry: entry.before.geometry,
+          style: current?.style ?? DEFAULT_STYLE,
+        });
+      } else if (entry.type === 'props') {
+        await updateDrawing(entry.drawingId, {
+          title: entry.before.title,
+          style: entry.before.style,
+          projectId: entry.before.projectId,
+          imageUrl: entry.before.imageUrl,
+        });
+        drawRef.current?.setFeatureProperty(entry.drawingId, 'user_title', entry.before.title);
+        Object.entries(entry.before.style).forEach(([k, v]) => {
+          drawRef.current?.setFeatureProperty(entry.drawingId, `user_${k}`, v);
+        });
+        if (selectedDrawingId === entry.drawingId) {
+          setEditingDrawing({
+            title: entry.before.title,
+            style: cloneDrawingValue(entry.before.style),
+            projectId: entry.before.projectId,
+            imageUrl: entry.before.imageUrl,
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Failed to undo drawing change:', err);
+      toast({
+        title: 'Undo failed',
+        description: 'Could not revert the drawing edit. Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      isReplayingHistoryRef.current = false;
+    }
+  }, [
+    drawingHistory,
+    deleteDrawing,
+    drawings,
+    selectedDrawingId,
+    setSelectedDrawingId,
+    setEditingDrawing,
+    updateDrawing,
+    syncDrawingFeatureInDrawControl,
+    toast,
+  ]);
+
+  const handleRedoDrawing = useCallback(async () => {
+    if (isReplayingHistoryRef.current) return;
+    const entry = drawingHistory.redo();
+    if (!entry) return;
+
+    isReplayingHistoryRef.current = true;
+    try {
+      if (entry.type === 'create') {
+        await createDrawing({
+          id: entry.drawing.id,
+          title: entry.drawing.title,
+          geometryType: entry.drawing.geometryType,
+          geometry: entry.drawing.geometry,
+          style: entry.drawing.style,
+          privacy: entry.drawing.privacy,
+          sourceRefs: entry.drawing.sourceRefs,
+          projectId: entry.drawing.projectId,
+          parcelId: entry.drawing.parcelId,
+          imageUrl: entry.drawing.imageUrl,
+        });
+        setActiveLayers((prev) =>
+          prev.includes('user_drawings') ? prev : [...prev, 'user_drawings'],
+        );
+        syncDrawingFeatureInDrawControl(entry.drawing);
+      } else if (entry.type === 'geometry') {
+        const current = drawings.find((d) => d.id === entry.drawingId);
+        await updateDrawing(entry.drawingId, {
+          geometry: entry.after.geometry,
+          geometryType: entry.after.geometryType,
+        });
+        syncDrawingFeatureInDrawControl({
+          id: entry.drawingId,
+          title: current?.title ?? 'Drawing',
+          geometry: entry.after.geometry,
+          style: current?.style ?? DEFAULT_STYLE,
+        });
+      } else if (entry.type === 'props') {
+        await updateDrawing(entry.drawingId, {
+          title: entry.after.title,
+          style: entry.after.style,
+          projectId: entry.after.projectId,
+          imageUrl: entry.after.imageUrl,
+        });
+        drawRef.current?.setFeatureProperty(entry.drawingId, 'user_title', entry.after.title);
+        Object.entries(entry.after.style).forEach(([k, v]) => {
+          drawRef.current?.setFeatureProperty(entry.drawingId, `user_${k}`, v);
+        });
+        if (selectedDrawingId === entry.drawingId) {
+          setEditingDrawing({
+            title: entry.after.title,
+            style: cloneDrawingValue(entry.after.style),
+            projectId: entry.after.projectId,
+            imageUrl: entry.after.imageUrl,
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Failed to redo drawing change:', err);
+      toast({
+        title: 'Redo failed',
+        description: 'Could not reapply the drawing edit. Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      isReplayingHistoryRef.current = false;
+    }
+  }, [
+    drawingHistory,
+    createDrawing,
+    setActiveLayers,
+    syncDrawingFeatureInDrawControl,
+    drawings,
+    updateDrawing,
+    selectedDrawingId,
+    setEditingDrawing,
+    toast,
+  ]);
+
+  const handleDuplicateDrawing = useCallback(async () => {
+    if (!selectedDrawingId) return;
+    const source = drawings.find((d) => d.id === selectedDrawingId);
+    if (!source || !source.geometry) return;
+
+    const duplicatedGeometry = offsetDrawingGeometry(source.geometry);
+    const duplicateSnapshot: Omit<DrawingSnapshot, 'id'> = {
+      title: `${source.title || 'Drawing'} (Copy)`,
+      geometryType: source.geometryType,
+      geometry: duplicatedGeometry,
+      style: cloneDrawingValue(source.style ?? DEFAULT_STYLE),
+      privacy: source.privacy ?? 'private',
+      sourceRefs: [...(source.sourceRefs ?? [])],
+      projectId: source.projectId ?? activeProject?.id ?? null,
+      parcelId: source.parcelId ?? null,
+      imageUrl: source.imageUrl ?? null,
+    };
+
+    try {
+      const duplicateId = await createDrawing(duplicateSnapshot);
+      const snapshotWithId: DrawingSnapshot = {
+        id: duplicateId,
+        ...duplicateSnapshot,
+      };
+      drawingHistory.record({
+        type: 'create',
+        drawing: snapshotWithId,
+      });
+      setActiveLayers((prev) =>
+        prev.includes('user_drawings') ? prev : [...prev, 'user_drawings'],
+      );
+      syncDrawingFeatureInDrawControl(snapshotWithId);
+      setSelectedDrawingId(duplicateId);
+      setEditingDrawing({
+        title: snapshotWithId.title,
+        style: cloneDrawingValue(snapshotWithId.style),
+        projectId: snapshotWithId.projectId,
+        imageUrl: snapshotWithId.imageUrl,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'Must be logged in.') {
+        toast({
+          title: 'Create an account to save your work',
+          description: 'Sign up to duplicate and keep your drawings.',
+          variant: 'default',
+        });
+      } else {
+        console.error('Failed to duplicate drawing:', err);
+        toast({
+          title: 'Duplicate failed',
+          description: 'Could not duplicate the selected drawing.',
+          variant: 'destructive',
+        });
+      }
+    }
+  }, [
+    selectedDrawingId,
+    drawings,
+    activeProject?.id,
+    createDrawing,
+    drawingHistory,
+    setActiveLayers,
+    syncDrawingFeatureInDrawControl,
+    setSelectedDrawingId,
+    setEditingDrawing,
+    toast,
+  ]);
+
   const handleSelectionModeChangeRef = useRef(handleSelectionModeChange);
   handleSelectionModeChangeRef.current = handleSelectionModeChange;
+  const handleModeChangeRef = useRef(handleModeChange);
+  handleModeChangeRef.current = handleModeChange;
+  const handleUndoDrawingRef = useRef(handleUndoDrawing);
+  handleUndoDrawingRef.current = handleUndoDrawing;
+  const handleRedoDrawingRef = useRef(handleRedoDrawing);
+  handleRedoDrawingRef.current = handleRedoDrawing;
+  const handleDuplicateDrawingRef = useRef(handleDuplicateDrawing);
+  handleDuplicateDrawingRef.current = handleDuplicateDrawing;
+  const selectedDrawingIdRef = useRef(selectedDrawingId);
+  selectedDrawingIdRef.current = selectedDrawingId;
+  const canUndoDrawingRef = useRef(drawingHistory.canUndo);
+  canUndoDrawingRef.current = drawingHistory.canUndo;
+  const canRedoDrawingRef = useRef(drawingHistory.canRedo);
+  canRedoDrawingRef.current = drawingHistory.canRedo;
 
-  // Keyboard shortcuts for selection modes (Alt+Shift+1..4) and Escape dismissal when not editing
+  // Keyboard shortcuts for selection modes (Alt+Shift+1..4), drawing actions/modes, and Escape dismissal when not editing
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (isEditableKeyboardTarget(e.target)) return;
@@ -4745,6 +5104,35 @@ export const MapPage = () => {
         e.preventDefault();
         handleSelectionModeChangeRef.current(selectionMode);
         return;
+      }
+      const drawingShortcut = resolveMapDrawingShortcut(e);
+      if (drawingShortcut) {
+        if (drawingShortcut.type === 'undo') {
+          if (canUndoDrawingRef.current) {
+            e.preventDefault();
+            void handleUndoDrawingRef.current();
+          }
+          return;
+        }
+        if (drawingShortcut.type === 'redo') {
+          if (canRedoDrawingRef.current) {
+            e.preventDefault();
+            void handleRedoDrawingRef.current();
+          }
+          return;
+        }
+        if (drawingShortcut.type === 'duplicate') {
+          if (selectedDrawingIdRef.current) {
+            e.preventDefault();
+            void handleDuplicateDrawingRef.current();
+          }
+          return;
+        }
+        if (drawingShortcut.type === 'mode') {
+          e.preventDefault();
+          handleModeChangeRef.current(drawingShortcut.mode);
+          return;
+        }
       }
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'Escape') {
         if (e.defaultPrevented) {
@@ -4788,12 +5176,27 @@ export const MapPage = () => {
   const { execute: handleSaveDrawingProps } = useAsyncAction(
     async () => {
       if (selectedDrawingId && editingDrawing) {
-        await updateDrawing(selectedDrawingId, {
+        const previousDrawing = drawings.find((d) => d.id === selectedDrawingId);
+        const nextProps = {
           title: editingDrawing.title,
-          style: editingDrawing.style,
+          style: cloneDrawingValue(editingDrawing.style),
           projectId: editingDrawing.projectId,
           imageUrl: editingDrawing.imageUrl,
-        });
+        };
+        if (previousDrawing) {
+          drawingHistory.record({
+            type: 'props',
+            drawingId: selectedDrawingId,
+            before: {
+              title: previousDrawing.title,
+              style: cloneDrawingValue(previousDrawing.style ?? DEFAULT_STYLE),
+              projectId: previousDrawing.projectId ?? null,
+              imageUrl: previousDrawing.imageUrl ?? null,
+            },
+            after: nextProps,
+          });
+        }
+        await updateDrawing(selectedDrawingId, nextProps);
         // Update properties in MapboxDraw for immediate visual feedback
         drawRef.current?.setFeatureProperty(
           selectedDrawingId,
@@ -6109,6 +6512,12 @@ export const MapPage = () => {
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
                 setDrawMode={handleModeChange}
+                canUndoDrawing={drawingHistory.canUndo}
+                canRedoDrawing={drawingHistory.canRedo}
+                canDuplicateDrawing={Boolean(selectedDrawingId)}
+                onUndoDrawing={handleUndoDrawing}
+                onRedoDrawing={handleRedoDrawing}
+                onDuplicateDrawing={handleDuplicateDrawing}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}

@@ -153,18 +153,27 @@ export function useDrawings(projectId?: string) {
     }
   }, [userUid, userTenantId, projectId, fetchDrawings]);
 
-  const createDrawing = async (drawing: Omit<Drawing, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & { parcelId?: string | null }) => {
+  const createDrawing = async (
+    drawing: Omit<Drawing, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & {
+      id?: string;
+      parcelId?: string | null;
+    },
+  ) => {
     if (!user) throw new Error("Must be logged in.");
-    const id = crypto.randomUUID();
+    const { id: requestedId, ...drawingFields } = drawing;
+    const id =
+      typeof requestedId === 'string' && requestedId.trim().length > 0
+        ? requestedId
+        : crypto.randomUUID();
      
     const newDrawing = {
-      ...drawing,
-      geometry: drawing.geometry ? JSON.stringify(drawing.geometry) : null,
+      ...drawingFields,
+      geometry: drawingFields.geometry ? JSON.stringify(drawingFields.geometry) : null,
       id,
       ownerUid: user.uid,
       tenantId: user.tenantId || user.uid,
-      projectId: drawing.projectId || null,
-      parcelId: drawing.parcelId || null,
+      projectId: drawingFields.projectId || null,
+      parcelId: drawingFields.parcelId || null,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
