@@ -514,7 +514,8 @@ import { handleGetScreeningMetricsRequest } from './src/services/solar/screening
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
-import { createLiveCoctParcelEvidenceAdapter } from './src/services/permitwise/LiveCoctParcelEvidenceAdapter.ts';
+import { FirestoreSpatialEvidenceLedgerStore } from './src/services/permitwise/SpatialEvidenceLedger.ts';
+import { createPersistedParcelEvidenceAdapter } from './src/services/permitwise/PersistedParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -5679,7 +5680,7 @@ async function startServer() {
   app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
-  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  app.use(createSurveyRouter(requireAuth(), adminRequireRole, { getAuditLogService }));
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
@@ -6900,10 +6901,27 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves live CoCT SG26 parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves parcel evidence via persisted spatial evidence ledger with live
+  // CoCT SG26 hydration, fail-closed provenance, and background TTL refresh.
   // ---------------------------------------------------------------------------
-  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createLiveCoctParcelEvidenceAdapter(),
+  const spatialEvidenceLedger = new FirestoreSpatialEvidenceLedgerStore({
+    getDb: () => getDb() as any,
+  });
+  let permitWiseScreeningOrchestrator!: PermitWiseScreeningOrchestrator;
+  const persistedParcelEvidenceAdapter = createPersistedParcelEvidenceAdapter({
+    ledger: spatialEvidenceLedger,
+    onScheduleRefresh: (sg26) => {
+      void PermitwiseJobService.enqueueParcelEvidenceRefresh(sg26, {
+        parcelRefreshHandler: async (targetSg26) => {
+          await permitWiseScreeningOrchestrator.screenParcel(targetSg26, {
+            forceRefresh: true,
+          });
+        },
+      }).catch(() => {});
+    },
+  });
+  permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: persistedParcelEvidenceAdapter,
   });
 
   // ---------------------------------------------------------------------------

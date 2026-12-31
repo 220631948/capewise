@@ -446,7 +446,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                   : 'bg-state-error-bg text-state-error'
               }`}
             >
-              {evaluation.riskCategory.replace('_', ' ')}
+              {evaluation.riskCategory.replace(/_/g, ' ')}
             </span>
           </div>
         </div>
