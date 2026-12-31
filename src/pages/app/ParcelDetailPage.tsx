@@ -886,6 +886,7 @@ const ParcelDetailPageContent = () => {
           ) : error ? (
             <TabsContent value={activeTab} className="mt-0">
               <ErrorState 
+                headingAs="h2"
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
                 onRetry={retry}
@@ -1142,6 +1143,11 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                    : null
+                }
               />
             </Suspense>
           </TabsContent>
