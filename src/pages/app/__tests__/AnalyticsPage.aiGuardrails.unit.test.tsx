@@ -116,7 +116,7 @@ test('AnalyticsPage retains SEED DATA — DEMO chart badge, live Suburbs/Areas l
     assert.ok(html.includes('SEED DATA — DEMO'), 'Page header must include SEED DATA — DEMO badge for static charts');
     assert.ok(html.includes('Live Spatial Brief'), 'Embedded AI Analyst must advertise live spatial brief');
     assert.ok(html.includes('href="/app/suburbs"'), 'Embedded AI Analyst must link to /app/suburbs');
-    assert.ok(html.includes('href="/app/areas"'), 'Embedded AI Analyst must link to /app/areas');
+    assert.ok(!html.includes('href="/app/areas"'), 'Embedded AI Analyst must not render duplicate /app/areas redirect link');
     assert.ok(
       !html.includes('GV2022 dataset'),
       'Embedded AI Analyst must not claim legacy GV2022 dataset synthesis',
