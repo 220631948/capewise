@@ -87,7 +87,7 @@ export const TermsPage: React.FC = () => {
             <p className="font-semibold text-state-warning">
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
-            <p className="text-xs leading-relaxed text-state-warning/90">
+            <p className="text-xs leading-relaxed text-state-warning">
               CapeWise is currently operating in pre-launch evaluation. Formal corporate registration
               particulars, billing terms, and commercial SLA schedules will be finalised before paid
               subscriptions launch.
