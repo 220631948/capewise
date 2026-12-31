@@ -25,6 +25,8 @@
  * DEPENDENCIES:
  *   - express, zod
  *   - ../../services/cad/dxfEnvelopeExporter
+ *   - ../../services/ZoningEnvelopeMassingService
+ *   - ../http/sendSafeError
  *
  * DATA FLOW:
  *   Input: JSON { ring: [[lng,lat],...], zoningCode, erfNumber?, sg26Code?, suburb?, coordinateMode? }
@@ -32,45 +34,47 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
- *   - 2026-12-31: Enforced strict DMS 2015 zoning validation (no SR1 fallback),
- *     raised ring limit to 5,000 vertices, and added lo19AxisOrientation support.
+ *   - 2026-12-31: Enforced fail-closed DMS 2015 zoning validation via
+ *     resolveExactDmsZoningParams (no SR1 fallback), separated typed 4xx
+ *     CadDxfInputError responses from 5xx sendSafeError reporting, raised ring
+ *     vertex limit to 5,000, and added lo19AxisOrientation support.
  * ============================================================
  */
 
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { z } from 'zod';
 import {
+  CadDxfInputError,
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
   type Lo19AxisOrientation,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
-import {
-  DMS_ZONING_DATABASE,
-  resolveExactDmsZoningParams,
-} from '../../services/ZoningEnvelopeMassingService.ts';
+import { resolveExactDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
+
+const zoningCodeSchema = z
+  .string()
+  .trim()
+  .min(1, 'zoningCode is required.')
+  .max(120)
+  .transform((raw, ctx) => {
+    const resolved = resolveExactDmsZoningParams(raw);
+    if (!resolved) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Unsupported or unmapped DMS 2015 zoning code "${raw}". Provide a codified Cape Town DMS zoning code (e.g. SR1, GR2, GB1).`,
+      });
+      return z.NEVER;
+    }
+    return resolved.code;
+  });
 
 const cadDxfRequestSchema = z.object({
   ring: z
     .array(z.tuple([z.number().finite(), z.number().finite()]))
     .min(3)
     .max(5000),
-  zoningCode: z
-    .string({
-      error: 'A valid DMS 2015 zoningCode is required.',
-    })
-    .trim()
-    .min(1, 'A valid DMS 2015 zoningCode is required.')
-    .max(120)
-    .superRefine((raw, ctx) => {
-      const matched = resolveExactDmsZoningParams(raw);
-      if (!matched || !DMS_ZONING_DATABASE[matched.code]) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `Unrecognized DMS 2015 zoningCode "${raw}". Provide a codified DMS 2015 zone (e.g. SR1, GR2, GB1, MU1, GI1).`,
-        });
-      }
-    })
-    .transform((raw) => resolveExactDmsZoningParams(raw)!.code),
+  zoningCode: zoningCodeSchema,
   erfNumber: z.string().trim().max(64).nullable().optional(),
   sg26Code: z.string().trim().max(32).nullable().optional(),
   suburb: z.string().trim().max(80).nullable().optional(),
@@ -93,7 +97,11 @@ function sanitizeFileSlug(raw?: string | null): string {
   return (cleaned || 'parcel').slice(0, 40);
 }
 
-export function handleCadDxfPreview(req: Request, res: Response): Response {
+export function handleCadDxfPreview(
+  req: Request,
+  res: Response,
+  exporter: typeof exportParcelDxfEnvelope = exportParcelDxfEnvelope,
+): Response {
   const parsed = cadDxfRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -104,7 +112,7 @@ export function handleCadDxfPreview(req: Request, res: Response): Response {
   }
 
   try {
-    const result = exportParcelDxfEnvelope({
+    const result = exporter({
       ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
       zoningCode: parsed.data.zoningCode,
       erfNumber: parsed.data.erfNumber ?? null,
@@ -117,15 +125,25 @@ export function handleCadDxfPreview(req: Request, res: Response): Response {
     });
     return res.status(200).json({ data: result });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'DXF preview could not be generated.';
-    return res.status(400).json({
-      code: 'CAD_GEOMETRY_ERROR',
-      message,
+    if (err instanceof CadDxfInputError) {
+      return res.status(400).json({
+        code: err.code,
+        message: err.message,
+      });
+    }
+    sendSafeError(res, err, {
+      code: 'CAD_DXF_PREVIEW_ERROR',
+      message: 'DXF preview could not be generated.',
     });
+    return res;
   }
 }
 
-export function handleCadDxfMassing(req: Request, res: Response): Response {
+export function handleCadDxfMassing(
+  req: Request,
+  res: Response,
+  exporter: typeof exportParcelDxfEnvelope = exportParcelDxfEnvelope,
+): Response {
   const parsed = cadDxfRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -136,7 +154,7 @@ export function handleCadDxfMassing(req: Request, res: Response): Response {
   }
 
   try {
-    const result = exportParcelDxfEnvelope({
+    const result = exporter({
       ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
       zoningCode: parsed.data.zoningCode,
       erfNumber: parsed.data.erfNumber ?? null,
@@ -156,11 +174,17 @@ export function handleCadDxfMassing(req: Request, res: Response): Response {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(200).send(result.dxf);
   } catch (err) {
-    const message = err instanceof Error ? err.message : '3D DXF massing export failed.';
-    return res.status(400).json({
-      code: 'CAD_GEOMETRY_ERROR',
-      message,
+    if (err instanceof CadDxfInputError) {
+      return res.status(400).json({
+        code: err.code,
+        message: err.message,
+      });
+    }
+    sendSafeError(res, err, {
+      code: 'CAD_DXF_MASSING_ERROR',
+      message: '3D DXF massing export failed.',
     });
+    return res;
   }
 }
 
