@@ -3,8 +3,8 @@
  * FILE: src/components/landing/HeroCopy.tsx
  * PURPOSE:
  *   The single source of truth for the landing hero narrative: the locked
- *   headline, the value-proposition subtitle, a lightweight inline parcel/
- *   suburb/street search form, and the two conversion CTAs.
+ *   headline, the value-proposition subtitle, a lightweight inline ERF and
+ *   Cape Town suburb search form, and the two conversion CTAs.
  *   Every claim below is bounded by what the code actually does.
  *
  * RESPONSIBILITIES:

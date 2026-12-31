@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "lastUpdated": "2026-12-30",
-  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..033 across solar, CoCT ODP, WCG, and EO layers",
+  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..041 across solar, CoCT ODP, WCG, and EO layers (2024 Household Survey microdata explicitly excluded)",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -274,6 +274,110 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-12-27 (PR #1090, renumbered DATA-033 on 2026-12-30 to avoid DATA-031 collision with BDM/LUM pipeline). Backs the GV2025 suburb valuation bands on /app/services/valuations and public GET /api/suburbs."
+    },
+    "DATA-034": {
+      "id": "DATA-034",
+      "provider": "City of Cape Town",
+      "dataset": "Suburb-Level Water Billing (2021 to March 2026)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use (aggregated suburb level; zero personal owner records).",
+      "redistribution": "Viewing, rendering, and analytical aggregation permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 1). Industrial bulk suburbs are quarantined from residential denominators."
+    },
+    "DATA-035": {
+      "id": "DATA-035",
+      "provider": "City of Cape Town",
+      "dataset": "Suburb-Level Electricity Billing (2021 to September 2026)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use (aggregated suburb level).",
+      "redistribution": "Viewing, rendering, and analytical aggregation permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 1). Industrial bulk denominators quarantined."
+    },
+    "DATA-036": {
+      "id": "DATA-036",
+      "provider": "City of Cape Town",
+      "dataset": "City of Cape Town Prepaid Electricity Sites",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use.",
+      "redistribution": "Viewing and analytical use permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 1)."
+    },
+    "DATA-037": {
+      "id": "DATA-037",
+      "provider": "City of Cape Town",
+      "dataset": "Suburb-Level Municipal Arrears Ageing (2025 to September 2026)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use (aggregated suburb level; zero personal debtor PII).",
+      "redistribution": "Viewing and aggregate benchmarking permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 1)."
+    },
+    "DATA-038": {
+      "id": "DATA-038",
+      "provider": "City of Cape Town",
+      "dataset": "Service Requests / C3 Notifications (2023 to May 2026)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use.",
+      "redistribution": "Aggregate suburb-level counts and velocity permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 1). Small samples (n < 5) suppressed under Hanover Park rule."
+    },
+    "DATA-039": {
+      "id": "DATA-039",
+      "provider": "City of Cape Town",
+      "dataset": "Valuation Suburbs Historical (2012, 2015, 2018, 2022)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use.",
+      "redistribution": "Viewing and analytical benchmarking permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 1)."
+    },
+    "DATA-040": {
+      "id": "DATA-040",
+      "provider": "City of Cape Town",
+      "dataset": "Fire Stations (ODP_SPLIT_5 / FeatureServer / 7)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use.",
+      "redistribution": "Viewing and proximity lookup permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 2B)."
+    },
+    "DATA-041": {
+      "id": "DATA-041",
+      "provider": "City of Cape Town",
+      "dataset": "Property Disposals (January 2025 to June 2026)",
+      "commercialRights": "Published under City of Cape Town Open Data Policy 27781 v3 and Open Data Terms of Use.",
+      "redistribution": "Viewing and analytical ranking permitted with attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 4 Acquisition & Disposal Radar). 2024 Household Survey microdata explicitly excluded from this registry."
     }
   },
   "gateRules": {

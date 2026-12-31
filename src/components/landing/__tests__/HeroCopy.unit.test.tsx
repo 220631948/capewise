@@ -547,4 +547,38 @@ describe('HeroCopy inline search form', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('routes ERF queries directly to /app/map?erf=... without calling lookup APIs', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ suburbs: [], results: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        let currentRoute = '/';
+        await render(createHeroApp((route) => { currentRoute = route; }));
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeInputValue(input, 'ERF 104958', dom);
+        });
+
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.strictEqual(fetchCalls, 0);
+        assert.strictEqual(currentRoute, '/app/map?erf=104958');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
