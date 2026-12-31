@@ -10,7 +10,7 @@
   "scripts": {
     "sync:maplibre-worker": "node scripts/sync-maplibre-worker.mjs",
     "dev": "node scripts/sync-maplibre-worker.mjs && tsx server.ts",
-    "build": "npm run qa:dms-schedule && node scripts/sync-maplibre-worker.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --define:import.meta.env=process.env --outfile=dist/server.cjs",
+    "build": "npm run qa:dms-schedule && node scripts/sync-maplibre-worker.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --external:sharp --sourcemap --define:import.meta.env=process.env --outfile=dist/server.cjs",
     "start": "NODE_ENV=production node dist/server.cjs",
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
@@ -156,6 +156,7 @@
     "react-to-print": "^3.3.0",
     "recharts": "^3.11.3",
     "shapefile": "^0.6.6",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.23.16",
