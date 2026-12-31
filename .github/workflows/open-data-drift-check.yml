@@ -1,0 +1,154 @@
+# ============================================================
+# FILE: .github/workflows/open-data-drift-check.yml
+# PURPOSE:
+#   Daily scheduled and manually dispatchable drift-verification workflow
+#   probing CapeWise's curated Open Data catalog, Western Cape Government
+#   health endpoint, landing-page story chapters, and connector `outFields`
+#   projections against live upstream ArcGIS metadata.
+#
+# RESPONSIBILITIES:
+#   - Run `npm run smoke:open-data -- --json` on a daily schedule (05:00 UTC)
+#     and via `workflow_dispatch` with an optional `timeout_ms` override
+#   - Publish a concise pass/fail Markdown summary to `$GITHUB_STEP_SUMMARY`
+#   - Upload the structured JSON report artifact even when probes fail
+#   - Preserve the non-zero exit code on drift or contract failure without
+#     blocking PR merge gates in `ci.yml`
+#
+# ARCHITECTURE ROLE:
+#   Non-PR scheduled drift monitor complementing offline PR gates in
+#   `.github/workflows/ci.yml` (isolated so transient municipal ArcGIS
+#   outages never cause false PR merge blocks).
+#
+# KEY ELEMENTS:
+#   - jobs.verify-open-data (least-privilege scheduled + manual probe)
+#
+# DEPENDENCIES:
+#   - ./.github/actions/setup-node-npm (Node 24 LTS + npm ci)
+#   - scripts/verify-open-data-catalog.ts (via `npm run smoke:open-data`)
+#
+# DATA FLOW:
+#   Input:  Live municipal ArcGIS REST endpoints + optional `timeout_ms` input
+#   Output: `open-data-drift-report/report.json` artifact, `$GITHUB_STEP_SUMMARY`
+#           table, and exit code 0 iff all contract checks pass
+#
+# CHANGE NOTES:
+#   - 2026-12-31: Initial least-privilege scheduled and manual workflow wiring
+#     `scripts/verify-open-data-catalog.ts` (`npm run smoke:open-data`).
+#
+# AI AGENT NOTES:
+#   - Keep `workflow_dispatch` inputs routed through step `env:` (never raw
+#     `${{ inputs.* }}` inside `run:`) to satisfy zizmor template-injection rules.
+#   - Keep all external actions pinned to 40-char commit SHAs (`hash-pin`).
+# ============================================================
+name: Open Data Drift Check
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+    inputs:
+      timeout_ms:
+        description: 'Per-request timeout in milliseconds (default: 20000)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-open-data:
+    name: Verify Open Data Catalog & Connector Fields
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Run open-data drift verification
+        shell: bash
+        env:
+          INPUT_TIMEOUT_MS: ${{ inputs.timeout_ms }}
+          REPORT_PATH: open-data-drift-report/report.json
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "${REPORT_PATH}")"
+
+          ARGS=(--json)
+          if [ -n "${INPUT_TIMEOUT_MS:-}" ]; then
+            ARGS+=("--timeout=${INPUT_TIMEOUT_MS}")
+          fi
+
+          set +e
+          npm run --silent smoke:open-data -- "${ARGS[@]}" > "${REPORT_PATH}"
+          VERIFY_EXIT=$?
+          set -e
+
+          VERIFY_EXIT="${VERIFY_EXIT}" node -e '
+            const fs = require("node:fs");
+            const reportPath = process.env.REPORT_PATH;
+            const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+            const exitCode = Number(process.env.VERIFY_EXIT || "0");
+            const lines = ["## Open Data Drift Check", ""];
+            try {
+              const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+              const s = report.summary || {};
+              const overall = s.allPassed ? "PASS" : "FAIL";
+              lines.push(`**Overall:** ${overall} (exit code \`${exitCode}\`)`);
+              if (report.timestamp) lines.push(`**Timestamp:** \`${report.timestamp}\``);
+              lines.push("");
+              lines.push("| Check | Passed | Total | Status |");
+              lines.push("| --- | ---: | ---: | --- |");
+              lines.push(`| Curated datasets | ${s.datasetsPassed ?? 0} | ${s.datasetsTotal ?? 0} | ${s.datasetsPassed === s.datasetsTotal ? "PASS" : "FAIL"} |`);
+              lines.push(`| WCG health probe | ${s.wcgHealthPassed ? 1 : 0} | 1 | ${s.wcgHealthPassed ? "PASS" : "FAIL"} |`);
+              lines.push(`| Story chapters | ${s.storyChaptersPassed ?? 0} | ${s.storyChaptersTotal ?? 0} | ${s.storyChaptersPassed === s.storyChaptersTotal ? "PASS" : "FAIL"} |`);
+              lines.push(`| Connector field projections | ${s.connectorProjectionsPassed ?? 0} | ${s.connectorProjectionsTotal ?? 0} | ${s.connectorProjectionsPassed === s.connectorProjectionsTotal ? "PASS" : "FAIL"} |`);
+
+              const failures = [];
+              if (report.wcgHealth && !report.wcgHealth.passed) {
+                failures.push(`- **wcg-health**: ${(report.wcgHealth.errors || []).join("; ") || "failed"}`);
+              }
+              for (const d of report.datasets || []) {
+                if (!d.passed) failures.push(`- **dataset:${d.id}**: ${(d.errors || []).join("; ") || "failed"}`);
+              }
+              for (const c of report.storyChapters || []) {
+                if (!c.passed) failures.push(`- **story:${c.chapterId}**: ${(c.errors || []).join("; ") || "failed"}`);
+              }
+              for (const p of report.connectorProjections || []) {
+                if (!p.passed) failures.push(`- **connector:${p.id}**: ${(p.errors || []).join("; ") || "failed"}`);
+              }
+              if (failures.length > 0) {
+                lines.push("", "### Failures", "", ...failures);
+              }
+            } catch (err) {
+              lines.push(`**Overall:** FAIL (exit code \`${exitCode}\`)`);
+              lines.push("", `Failed to parse JSON report at \`${reportPath}\`: ${err.message}`);
+            }
+            const md = lines.join("\n") + "\n";
+            process.stdout.write(md);
+            if (summaryPath) {
+              fs.appendFileSync(summaryPath, md, "utf8");
+            }
+          '
+
+          exit "${VERIFY_EXIT}"
+
+      - name: Upload open-data drift report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: open-data-drift-report
+          path: open-data-drift-report/report.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -43,13 +43,16 @@
  *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired into `package.json` as `smoke:open-data` and scheduled
+ *     daily via `.github/workflows/open-data-drift-check.yml`.
  *   - 2026-12-30: Added explicit connector `outFields` projection validation
  *     against live ArcGIS layer metadata (`CONNECTOR_FIELD_PROJECTIONS`).
  *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
  *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
  *
  * AI AGENT NOTES:
- *   - Run manually via `npx tsx scripts/verify-open-data-catalog.ts`
+ *   - Run manually via `npm run smoke:open-data` (supports `-- --json` and
+ *     `-- --timeout=<ms>`)
  *   - Do NOT rename to `*.test.ts` — live network probes must stay out of
  *     blocking offline PR unit test suites.
  * ============================================================

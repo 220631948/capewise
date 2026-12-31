@@ -32,6 +32,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run security:gate` — `bash scripts/quality/security-gate.sh` (local/CI secret scan with `.gitleaks.toml` and `--redact`; mirrors `security-compliance` using the pinned Gitleaks CLI)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
+- `npm run smoke:open-data` — `tsx scripts/verify-open-data-catalog.ts` (live ArcGIS open-data catalog, WCG health, story chapters, and connector `outFields` drift check; scheduled daily in `.github/workflows/open-data-drift-check.yml`, excluded from offline `npm run gates`)
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
