@@ -555,7 +555,8 @@ describe('Municipal services connectors, registry, and pages', () => {
     const expectedRecoveryLinks = [
       { href: '/app/services/billing', text: 'Municipal Billing' },
       { href: '/app/services/valuations', text: 'Valuation Services' },
-      { href: '/sources', text: 'Data Catalog' },
+      { href: '/app/suburbs', text: 'Suburbs & Areas' },
+      { href: '/sources', text: 'Source Catalog' },
     ];
     for (const expected of expectedRecoveryLinks) {
       const match = recoveryLinks.find(
