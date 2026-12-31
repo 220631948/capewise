@@ -542,14 +542,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               ) : effectiveIsEntitled ? (
                 isSubscriptionEntitled && subscriptionPlanId === 'free' ? (
                   <div
-                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
                     data-testid="free-pilot-entitlement-banner"
                   >
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">Free Pilot Export Quota Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
                             ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} Free Pilot exports remaining this monthly cycle`
                             : 'Free Pilot monthly dossier export quota active'}
@@ -562,14 +562,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 ) : isSubscriptionEntitled ? (
                   <div
-                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
                     data-testid="subscription-entitlement-banner"
                   >
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">{formattedPlanLabel} Workspace Subscription Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
                             ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} monthly workspace exports remaining`
                             : `Included with your ${formattedPlanLabel} workspace plan`}
@@ -581,12 +581,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </span>
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                  <div className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">24-Hour Parcel Access Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
                         </span>
                       </div>
