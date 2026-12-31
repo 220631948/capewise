@@ -291,6 +291,10 @@
   --color-inverse: var(--bg-inverse);
   --color-primary-fill: var(--bg-primary);
   --color-primary-fill-hover: var(--bg-primary-hover);
+  --background-color-primary-tint: var(--bg-primary-tint);
+  --background-color-primary-tint-strong: var(--bg-primary-tint-strong);
+  --border-color-primary-tint: var(--border-primary-tint);
+  --color-fg-primary-tint: var(--fg-primary-tint);
   --color-fg-primary: var(--fg-primary);
   --color-fg-secondary: var(--fg-secondary);
   --color-fg-inverse: var(--fg-inverse);
@@ -483,6 +487,10 @@
   --bg-inverse: #0F172A;
   --bg-primary: #004E73;
   --bg-primary-hover: #0369A1;
+  --bg-primary-tint: #f0f7ff;
+  --bg-primary-tint-strong: #e0f2fe;
+  --border-primary-tint: #bae6fd;
+  --fg-primary-tint: #0c4a6e;
   --fg-primary: #0F172A;
   --fg-secondary: #475569;
   --fg-inverse: #F8FAFC;
@@ -702,6 +710,10 @@
   --bg-inverse: #1E293B;
   --bg-primary: #56B7E4;
   --bg-primary-hover: #38BDF8;
+  --bg-primary-tint: rgba(56, 189, 248, 0.12);
+  --bg-primary-tint-strong: rgba(56, 189, 248, 0.20);
+  --border-primary-tint: rgba(56, 189, 248, 0.30);
+  --fg-primary-tint: #bae6fd;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
   --fg-inverse: #F8FAFC;
@@ -1065,6 +1077,10 @@ body {
   --bg-inverse: #1E293B;
   --bg-primary: #56B7E4;
   --bg-primary-hover: #38BDF8;
+  --bg-primary-tint: rgba(56, 189, 248, 0.12);
+  --bg-primary-tint-strong: rgba(56, 189, 248, 0.20);
+  --border-primary-tint: rgba(56, 189, 248, 0.30);
+  --fg-primary-tint: #bae6fd;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
   --fg-inverse: #F8FAFC;
@@ -1080,6 +1096,10 @@ body {
   --color-inverse: #1E293B;
   --color-primary-fill: #56B7E4;
   --color-primary-fill-hover: #38BDF8;
+  --background-color-primary-tint: rgba(56, 189, 248, 0.12);
+  --background-color-primary-tint-strong: rgba(56, 189, 248, 0.20);
+  --border-color-primary-tint: rgba(56, 189, 248, 0.30);
+  --color-fg-primary-tint: #bae6fd;
   --color-fg-primary: #F8FAFC;
   --color-fg-secondary: #CBD5E1;
   --color-fg-inverse: #F8FAFC;

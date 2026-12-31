@@ -317,7 +317,7 @@ export const ScreenTab: React.FC = () => {
                     onClick={() => setSelectedSuburbId(row.suburbId)}
                     className={`text-left p-4 rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isSelected
-                        ? 'bg-primary-50/40 border-primary-500 ring-1 ring-primary-500 shadow-sm'
+                        ? 'bg-primary-tint border-primary-500 ring-1 ring-primary-500 shadow-sm'
                         : 'bg-surface-50 border-surface-200 hover:border-primary-400 hover:bg-surface-100'
                     }`}
                   >
