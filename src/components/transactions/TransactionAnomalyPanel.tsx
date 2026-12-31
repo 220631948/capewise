@@ -66,7 +66,7 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
   return (
     <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
-        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
+        <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5">
           <ActivitySquare className="h-3 w-3" /> Transaction Screening
         </span>
         <ConfidenceScoreBadge 
@@ -111,8 +111,8 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
       </div>
 
       <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-between items-center">
-         <span className="text-caption text-surface-400">Score: {anomaly.score}/100</span>
-         <span className="text-caption text-surface-400">{new Date(anomaly.evaluatedAt).toLocaleString()}</span>
+         <span className="text-caption text-fg-secondary">Score: {anomaly.score}/100</span>
+         <span className="text-caption text-fg-secondary">{new Date(anomaly.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );
