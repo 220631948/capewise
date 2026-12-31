@@ -41,6 +41,9 @@
  *   - 2026-12-29: Replaced URL substring checks in createProviderMockFetch with
  *     parsed URL hostname allowlist matching to satisfy CodeQL
  *     js/incomplete-url-substring-sanitization.
+ *   - 2026-12-30: Added MCP parity tests verifying dossierHooks wiring and
+ *     hook provenanceTrail coverage across get_property_dossier, gemini_area_summary,
+ *     and property_dossier resource entrypoints.
  *
  * AI AGENT NOTES:
  *   - Always restore globalThis.fetch and clear dataGovernor cache after each test.
@@ -54,13 +57,19 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   createCapewiseMcpServerWithDeps,
   type CapewiseMcpServerDeps,
+  type McpActorContext,
 } from '@/mcp/capewiseMcpServer';
 import { dataGovernor } from '@/services/DataGovernor';
+import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import type { DossierEnrichmentHooks } from '@/services/PropertySpatialContextService';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
-async function connectTestMcpClient(deps?: CapewiseMcpServerDeps) {
-  const server = createCapewiseMcpServerWithDeps(null, deps);
+async function connectTestMcpClient(
+  deps?: CapewiseMcpServerDeps,
+  actorContext: McpActorContext | null = null,
+) {
+  const server = createCapewiseMcpServerWithDeps(actorContext, deps);
   const client = new Client({ name: 'test-mcp-client', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([
@@ -343,6 +352,139 @@ describe('MCP get_property_dossier — coordinate-only cadastre resolution and p
         arguments: { coordinates: [0, 0] },
       });
       assert.strictEqual(res.isError, true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('wires non-null dossierHooks and LIVE provenance across get_property_dossier, gemini_area_summary, and property_dossier resource', async () => {
+    globalThis.fetch = createProviderMockFetch({ precipitationMm: 0 });
+    const sampleParcel = CADASTRE_PARCELS_STORE[0];
+    assert.ok(sampleParcel, 'CADASTRE_PARCELS_STORE must contain at least one parcel');
+
+    const stubHooks: DossierEnrichmentHooks = {
+      resolveNearestFireStation: async () => ({
+        status: 'available',
+        name: 'Roeland Street Fire Station',
+        distanceMeters: 840,
+        coordinates: [18.4285, -33.929],
+        source: 'City of Cape Town Open Data Portal',
+        dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+        retrievedAt: '2026-12-30T10:00:00.000Z',
+        unavailableReason: null,
+      }),
+      resolveSeasonalSpectralDelta: async () => ({
+        status: 'measured',
+        recentNdvi: 0.51,
+        recentNdwi: -0.09,
+        recentNbr: 0.34,
+        recentSceneDate: '2026-12-22',
+        priorNdvi: 0.43,
+        priorNdwi: -0.07,
+        priorNbr: 0.28,
+        priorSceneDate: '2026-06-22',
+        ndviDelta: 0.08,
+        ndwiDelta: -0.02,
+        nbrDelta: 0.06,
+        attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+        unavailableReason: null,
+      }),
+    };
+
+    const assertHookEnrichmentAndProvenance = (dossier: {
+      environmentalContext: {
+        nearestFireStation?: { status?: string; name?: string | null } | null;
+        seasonalSpectralDelta?: { status?: string; ndviDelta?: number | null } | null;
+      };
+      provenanceTrail: Array<{
+        layer: string;
+        license: string;
+        lifecycleState: string;
+        confidence: string;
+        retrievedAt: string;
+      }>;
+    }) => {
+      assert.ok(dossier.environmentalContext.nearestFireStation, 'nearestFireStation must be non-null');
+      assert.strictEqual(dossier.environmentalContext.nearestFireStation.status, 'available');
+      assert.strictEqual(
+        dossier.environmentalContext.nearestFireStation.name,
+        'Roeland Street Fire Station',
+      );
+      assert.ok(
+        dossier.environmentalContext.seasonalSpectralDelta,
+        'seasonalSpectralDelta must be non-null',
+      );
+      assert.strictEqual(dossier.environmentalContext.seasonalSpectralDelta.status, 'measured');
+      assert.strictEqual(dossier.environmentalContext.seasonalSpectralDelta.ndviDelta, 0.08);
+
+      const fireProv = dossier.provenanceTrail.find(
+        (p) => p.layer === 'Nearest Fire Station Proximity',
+      );
+      assert.ok(fireProv, 'Nearest Fire Station provenance must be present');
+      assert.strictEqual(fireProv.lifecycleState, 'LIVE');
+      assert.strictEqual(fireProv.confidence, 'CONFIRMED');
+      assert.strictEqual(fireProv.license, 'OGL-CCT Open Government Licence');
+      assert.strictEqual(fireProv.retrievedAt, '2026-12-30T10:00:00.000Z');
+
+      const spectralProv = dossier.provenanceTrail.find(
+        (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (COG)',
+      );
+      assert.ok(spectralProv, 'Seasonal Spectral Delta provenance must be present');
+      assert.strictEqual(spectralProv.lifecycleState, 'LIVE');
+      assert.strictEqual(spectralProv.confidence, 'CONFIRMED');
+      assert.strictEqual(spectralProv.license, 'Copernicus Open Access / CC BY 4.0');
+    };
+
+    const { client, close } = await connectTestMcpClient(
+      {
+        queryParcelsByCoords: async () => ({ type: 'FeatureCollection', features: [] }),
+        queryZoningByCoords: async () => ({ type: 'FeatureCollection', features: [] }),
+        dossierHooks: stubHooks,
+      },
+      {
+        userId: 'mcp-test-user',
+        tenantId: 'mcp-test-tenant',
+        role: 'standard_user',
+        isSuperAdmin: false,
+        sessionId: 'mcp-test-session',
+      },
+    );
+
+    try {
+      // 1. get_property_dossier tool
+      const dossierRes = await client.callTool({
+        name: 'get_property_dossier',
+        arguments: { coordinates: [18.4241, -33.9249] },
+      });
+      assert.strictEqual(dossierRes.isError, undefined);
+      const dossierPayload = JSON.parse(
+        (dossierRes.content as Array<{ type: string; text: string }>)[0].text,
+      );
+      assertHookEnrichmentAndProvenance(dossierPayload.dossier);
+
+      // 2. gemini_area_summary tool
+      const summaryRes = await client.callTool({
+        name: 'gemini_area_summary',
+        arguments: {
+          center: [18.4241, -33.9249],
+          erfNumber: sampleParcel.erfNumber,
+        },
+      });
+      assert.strictEqual(summaryRes.isError, undefined);
+      const summaryPayload = JSON.parse(
+        (summaryRes.content as Array<{ type: string; text: string }>)[0].text,
+      );
+      assert.ok(summaryPayload.dossier, 'gemini_area_summary must include assembled dossier');
+      assertHookEnrichmentAndProvenance(summaryPayload.dossier);
+
+      // 3. property_dossier resource
+      const resourceRes = await client.readResource({
+        uri: `capewise://dossiers/${encodeURIComponent(sampleParcel.erfNumber)}`,
+      });
+      const firstContent = resourceRes.contents[0] as { text?: string };
+      assert.ok(firstContent.text, 'property_dossier resource must return JSON text');
+      const resourcePayload = JSON.parse(firstContent.text);
+      assertHookEnrichmentAndProvenance(resourcePayload.dossier);
     } finally {
       await close();
     }

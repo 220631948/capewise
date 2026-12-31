@@ -52,6 +52,9 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Wired shared server dossier enrichment hooks (nearestFireStation + parallel
+ *     Sentinel-2 COG seasonalSpectralDelta) across get_property_dossier, gemini_area_summary,
+ *     and property_dossier resource via CapewiseMcpServerDeps.dossierHooks.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -82,7 +85,11 @@ import {
   searchCCTParcels,
   type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import {
+  PropertySpatialContextService,
+  type DossierEnrichmentHooks,
+} from '../services/PropertySpatialContextService.ts';
+import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -226,6 +233,7 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  dossierHooks?: DossierEnrichmentHooks;
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -535,6 +543,7 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const dossierHooks = deps?.dossierHooks ?? createServerDossierEnrichmentHooks();
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -794,14 +803,17 @@ export function createCapewiseMcpServerWithDeps(
         null;
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: erf,
+            coordinates: coords,
+            address: addr,
+            suburb,
+            zoningCode: zoning,
+            marketValuationZar: valuation,
+          },
+          dossierHooks,
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1172,14 +1184,17 @@ export function createCapewiseMcpServerWithDeps(
 
             let dossierSummary: unknown = null;
             try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
-                coordinates: [lon, lat],
-                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
-                suburb: localParcel?.suburb || 'Cape Town',
-                zoningCode: localParcel?.zoningCode || 'SR1',
-                marketValuationZar: localParcel?.valuationZar || 1450000,
-              });
+              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+                {
+                  erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
+                  coordinates: [lon, lat],
+                  address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
+                  suburb: localParcel?.suburb || 'Cape Town',
+                  zoningCode: localParcel?.zoningCode || 'SR1',
+                  marketValuationZar: localParcel?.valuationZar || 1450000,
+                },
+                dossierHooks,
+              );
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
               dossierSummary = null;
@@ -1573,14 +1588,17 @@ export function createCapewiseMcpServerWithDeps(
 
       const coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: localParcel.erfNumber,
-          coordinates: coords,
-          address: localParcel.address,
-          suburb: localParcel.suburb,
-          zoningCode: localParcel.zoningCode,
-          marketValuationZar: localParcel.valuationZar,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: localParcel.erfNumber,
+            coordinates: coords,
+            address: localParcel.address,
+            suburb: localParcel.suburb,
+            zoningCode: localParcel.zoningCode,
+            marketValuationZar: localParcel.valuationZar,
+          },
+          dossierHooks,
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
