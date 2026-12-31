@@ -22,6 +22,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express, { type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createAcquisitionRadarRouter } from './acquisitionRadarRoutes.ts';
 
 const VALID_BEARER = 'valid-radar-session-credential';
@@ -37,9 +38,10 @@ const mockRequireAuth: RequestHandler = (req, res, next) => {
 
 async function withServer(
   run: (baseUrl: string) => Promise<void>,
+  limiter?: RequestHandler,
 ): Promise<void> {
   const app = express();
-  app.use(createAcquisitionRadarRouter(mockRequireAuth));
+  app.use(createAcquisitionRadarRouter(mockRequireAuth, limiter));
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -152,5 +154,33 @@ describe('acquisitionRadarRoutes', () => {
         { suburb: 'BELLVILLE', zoningBand: 'GR2' },
       ]);
     });
+  });
+
+  it('enforces rate limiting by default and returns HTTP 429 before auth when limit is exceeded', async () => {
+    await withServer(async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/planning/acquisition-radar`);
+      assert.equal(res.status, 200);
+      assert.ok(res.headers.get('ratelimit-limit'), 'default limiter should expose RateLimit-Limit header');
+    });
+
+    const tightLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { code: 'RATE_LIMITED', error: 'Too many requests' },
+    });
+
+    await withServer(async (baseUrl) => {
+      const first = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+        headers: { Authorization: `Bearer ${VALID_BEARER}` },
+      });
+      assert.equal(first.status, 200);
+
+      const second = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+        headers: { Authorization: 'Bearer expired-invalid-credential' },
+      });
+      assert.equal(second.status, 429);
+    }, tightLimiter);
   });
 });

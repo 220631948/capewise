@@ -11,6 +11,8 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Converted GET /api/planning/acquisition-radar to dual-mode with
  *     optional auth resolution and strict Cache-Control / Vary: Authorization headers.
+ *   - 2026-12-31: Enforced default express-rate-limit middleware fallback on both
+ *     Acquisition Radar routes so authorization is always rate-limited (CodeQL CWE-770).
  * ============================================================
  */
 
@@ -21,6 +23,7 @@ import {
   type NextFunction,
   type RequestHandler,
 } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { getAcquisitionRadar } from '../../services/planning/acquisitionRadarService.ts';
 
 function hasAuthorizationHeader(req: Request): boolean {
@@ -82,12 +85,22 @@ export function createAcquisitionRadarRouter(
 ): Router {
   const router = Router();
   const optionalAuth = createOptionalRadarAuthMiddleware(requireAuthMiddleware);
+  const radarLimiter =
+    previewLimiter ??
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: {
+        code: 'RATE_LIMITED',
+        error: 'Too many Acquisition Radar requests. Please wait a minute and try again.',
+      },
+    });
 
-  const previewHandlers: RequestHandler[] = previewLimiter
-    ? [previewLimiter, (req, res) => { handleAcquisitionRadarPreview(req, res); }]
-    : [(req, res) => { handleAcquisitionRadarPreview(req, res); }];
-
-  router.get('/api/planning/acquisition-radar/preview', ...previewHandlers);
+  router.get('/api/planning/acquisition-radar/preview', radarLimiter, (req, res) => {
+    handleAcquisitionRadarPreview(req, res);
+  });
 
   const dualModeHandler: RequestHandler = (req, res) => {
     if (res.locals.acquisitionRadarAuthenticated === true) {
@@ -97,11 +110,7 @@ export function createAcquisitionRadarRouter(
     handleAcquisitionRadarPreview(req, res);
   };
 
-  if (previewLimiter) {
-    router.get('/api/planning/acquisition-radar', previewLimiter, optionalAuth, dualModeHandler);
-  } else {
-    router.get('/api/planning/acquisition-radar', optionalAuth, dualModeHandler);
-  }
+  router.get('/api/planning/acquisition-radar', radarLimiter, optionalAuth, dualModeHandler);
 
   return router;
 }
