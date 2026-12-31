@@ -18,6 +18,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { StrScreenerPage } from '@/pages/StrScreenerPage';
+import {
+  computeStrRatesShock,
+  screenStrCompliance,
+} from '@/services/permitwise/strComplianceScreener';
+import { buildStrScreenerPdf } from '@/services/proformaExportService';
 import { STATUTORY_DISCLAIMER } from '@/services/permitwise/dms2015RulesMatrix';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 
@@ -461,8 +466,43 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
     }
   });
 
-  it('enforces lazy checkout import, zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
+  it('generates STR summary PDF via lazy pdf-lib without window.print() and renders Export PDF beside Share Link', async () => {
+    const html = renderToStaticMarkup(
+      React.createElement(MemoryRouter, null, React.createElement(StrScreenerPage))
+    );
+    assert.ok(html.includes('Share Link'), 'Must render Share Link button');
+    assert.ok(html.includes('Export PDF'), 'Must render Export PDF button beside Share Link');
+
+    const compliance = screenStrCompliance({
+      zoneCode: 'SR1',
+      guestRooms: 4,
+      residentOperator: true,
+    });
+    const ratesShock = computeStrRatesShock(5_000_000);
+
+    const pdfBytes = await buildStrScreenerPdf({
+      compliance,
+      ratesShock,
+      erfNumber: '1234',
+      suburb: 'Sea Point',
+      extentM2: 650,
+      generatedAt: '2026-12-30T10:00:00.000Z',
+    });
+
+    assert.ok(pdfBytes instanceof Uint8Array);
+    assert.ok(pdfBytes.byteLength > 1000, 'Generated STR summary PDF must be non-empty');
+    assert.strictEqual(
+      Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'),
+      '%PDF-',
+      'Output must start with valid %PDF- header'
+    );
+  });
+
+  it('enforces lazy checkout import, lazy PDF export, zero window.print(), zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
     const pageSrc = readFileSync(join(REPO_ROOT, 'src/pages/StrScreenerPage.tsx'), 'utf8');
+    const codeOnly = pageSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
     assert.ok(
       pageSrc.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
       'StrScreenerPage must lazy-load CommercialSnapshotCheckoutModal'
@@ -470,6 +510,16 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
     assert.ok(
       !pageSrc.includes("from '@/components/commercial/CommercialSnapshotCheckoutModal'"),
       'StrScreenerPage must not statically import CommercialSnapshotCheckoutModal'
+    );
+    assert.doesNotMatch(
+      codeOnly,
+      /window\.print\s*\(/,
+      'StrScreenerPage must not invoke window.print()'
+    );
+    assert.doesNotMatch(
+      codeOnly,
+      /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"]pdf-lib['"]/m,
+      'StrScreenerPage must not statically runtime-import pdf-lib'
     );
     assert.ok(!pageSrc.includes('R450') && !pageSrc.includes('R 450'), 'Must not hardcode R450');
     assert.ok(!pageSrc.includes('§'), 'Must not render raw section symbols');

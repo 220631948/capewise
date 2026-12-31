@@ -182,7 +182,7 @@ export const RatesCalculatorPage: React.FC = () => {
   }, [activeErf, activeSuburb]);
 
   return (
-    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
         className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
@@ -199,11 +199,11 @@ export const RatesCalculatorPage: React.FC = () => {
 
       <div className="max-w-4xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-600 dark:text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Calculator className="w-4 h-4" />
             Free Public Municipal Tool · 2026/27
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
+          <h1 className="text-3xl sm:text-4xl font-display font-bold tracking-tight text-fg-primary">
             Cape Town Municipal Rates Calculator
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
@@ -231,7 +231,7 @@ export const RatesCalculatorPage: React.FC = () => {
         >
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary-400">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
                 <MapPin className="w-3.5 h-3.5" />
                 Zoning &amp; Consent-Use Screening
               </div>
@@ -250,7 +250,7 @@ export const RatesCalculatorPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Link
                 to={mapScreenerHref}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Check Zoning on Live Map
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -269,7 +269,7 @@ export const RatesCalculatorPage: React.FC = () => {
             </div>
           </div>
           {!activeErf && (
-            <p className="text-xs text-fg-secondary">
+            <p className="text-xs text-fg-muted">
               Enter an Erf number in the calculator above to unlock direct R450 Feasibility Dossier
               checkout for that parcel.
             </p>
@@ -303,13 +303,13 @@ export const RatesCalculatorPage: React.FC = () => {
             valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
-            <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4">
               Terms of Use
             </Link>
-            <Link to="/privacy" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/privacy" className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4">
               Privacy Policy
             </Link>
-            <Link to="/paia" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/paia" className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4">
               PAIA Manual
             </Link>
           </div>
