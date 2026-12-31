@@ -44,6 +44,9 @@
  *     to coordinateTransformService with explicit axis orientation, closed 3D
  *     massing floor/roof caps, and fail-closed DMS 2015 zoning validation
  *     throwing typed CadDxfInputError.
+ *   - 2026-12-31: Restored dedicated AutoCAD R12 (AC1009) helper emitters for
+ *     exportCorridorDxfAlignment so corridor DXF exports remain compatible after
+ *     the R2000 parcel DXF refactor.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -1170,6 +1173,141 @@ function emitOpenPolyline(layer: string, pts: readonly [number, number][], eleva
   return lines;
 }
 
+function emitClosedPolyline(layer: string, pts: readonly [number, number][], elevation = 0): string[] {
+  const open = pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]
+    ? pts.slice(0, -1)
+    : pts;
+  const zStr = fmtCoord(elevation);
+  const lines = [
+    '0', 'POLYLINE',
+    '8', layer,
+    '66', '1',
+    '10', '0.0000',
+    '20', '0.0000',
+    '30', zStr,
+    '70', '1',
+  ];
+  for (const [x, y] of open) {
+    lines.push(
+      '0', 'VERTEX',
+      '8', layer,
+      '10', fmtCoord(x),
+      '20', fmtCoord(y),
+      '30', zStr,
+    );
+  }
+  lines.push('0', 'SEQEND', '8', layer);
+  return lines;
+}
+
+function emitR12Text(layer: string, x: number, y: number, height: number, text: string): string[] {
+  return [
+    '0', 'TEXT',
+    '8', layer,
+    '10', fmtCoord(x),
+    '20', fmtCoord(y),
+    '30', '0.0000',
+    '40', fmtCoord(height),
+    '1', sanitizeDxfText(text),
+  ];
+}
+
+function buildR12DxfComments(
+  mode: DxfCoordinateMode,
+  originWgs84: [number, number],
+  retrievedAt: string,
+): string[] {
+  const comments: string[] = [
+    '999', 'CapeWise Trench Corridor Alignment DXF (AutoCAD R12 / AC1009)',
+    '999', 'UNITS: Metric (metres); $MEASUREMENT=1 (AutoCAD R12 has no $INSUNITS - confirm metres on import)',
+  ];
+  if (mode === 'georeferenced_lo19') {
+    comments.push(
+      '999',
+      'CRS: EPSG:2048 Hartebeesthoek94 Lo19 South-Oriented (Metres) - X=+Y (Westing), Y=+X (Southing)',
+    );
+  } else if (mode === 'utm_34s') {
+    comments.push(
+      '999',
+      'CRS: EPSG:32734 WGS84 / UTM zone 34S (Metres, right-handed Easting, Northing)',
+    );
+  } else {
+    const [originEasting, originNorthing] = wgs84ToLo19Metric(
+      originWgs84[0],
+      originWgs84[1],
+      'cad_right_handed',
+    );
+    comments.push(
+      '999',
+      `CRS: Local Metric Origin [0, 0] (Metres, right-handed Easting=-Y, Northing=-X) shifted from EPSG:2048 Lo19 centroid (${originEasting.toFixed(2)}E, ${originNorthing.toFixed(2)}N)`,
+    );
+  }
+  comments.push('999', `GeneratedAt: ${sanitizeDxfText(retrievedAt)}`);
+  return comments;
+}
+
+function buildR12DxfHeader(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+): string[] {
+  return [
+    '0', 'SECTION',
+    '2', 'HEADER',
+    '9', '$ACADVER', '1', 'AC1009',
+    '9', '$MEASUREMENT', '70', '1',
+    '9', '$EXTMIN', '10', fmtCoord(minX), '20', fmtCoord(minY), '30', '0.0000',
+    '9', '$EXTMAX', '10', fmtCoord(maxX), '20', fmtCoord(maxY), '30', fmtCoord(maxZ),
+    '0', 'ENDSEC',
+  ];
+}
+
+function buildR12DxfTables(
+  layers: ReadonlyArray<{ name: string; color: number; lineType?: string }>,
+): string[] {
+  const lines = [
+    '0', 'SECTION',
+    '2', 'TABLES',
+    '0', 'TABLE',
+    '2', 'LTYPE',
+    '70', '2',
+    '0', 'LTYPE',
+    '2', 'CONTINUOUS',
+    '70', '0',
+    '3', 'Solid line',
+    '72', '65',
+    '73', '0',
+    '40', '0.0',
+    '0', 'LTYPE',
+    '2', 'DASHED',
+    '70', '0',
+    '3', 'Dashed setback line',
+    '72', '65',
+    '73', '2',
+    '40', '1.5',
+    '49', '1.0',
+    '49', '-0.5',
+    '0', 'ENDTAB',
+    '0', 'TABLE',
+    '2', 'LAYER',
+    '70', String(layers.length),
+  ];
+
+  for (const layer of layers) {
+    lines.push(
+      '0', 'LAYER',
+      '2', layer.name,
+      '70', '0',
+      '62', String(layer.color),
+      '6', layer.lineType ?? 'CONTINUOUS',
+    );
+  }
+  lines.push('0', 'ENDTAB', '0', 'ENDSEC');
+  return lines;
+}
+
 function emitCircle(layer: string, x: number, y: number, radius: number): string[] {
   return [
     '0', 'CIRCLE',
@@ -1290,10 +1428,12 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     lineCoords.reduce((acc, pt) => acc + pt[1], 0) / lineCoords.length,
   ];
 
-  const projectedLine = projectRing(lineCoords, mode, originWgs84);
-  const projectedReserves = reserveRingsWgs84.map((r) => projectRing(r, mode, originWgs84));
+  const projectedLine = projectRing(lineCoords, mode, originWgs84, 'south_oriented');
+  const projectedReserves = reserveRingsWgs84.map((r) =>
+    projectRing(r, mode, originWgs84, 'south_oriented'),
+  );
   const projectedMarkers = validConflictMarkers.map((m) => {
-    const [projected] = projectRing([m.coordinates], mode, originWgs84);
+    const [projected] = projectRing([m.coordinates], mode, originWgs84, 'south_oriented');
     return { ...m, projected };
   });
 
@@ -1331,7 +1471,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       marker.distanceMeters !== null ? ` (${Math.round(marker.distanceMeters)}m)` : '';
     entities.push(
       ...emitCircle(DXF_LAYER_CONFLICT_MARKERS, mx, my, markerRadius),
-      ...emitText(
+      ...emitR12Text(
         DXF_LAYER_CONFLICT_MARKERS,
         mx + markerRadius * 1.4,
         my + markerRadius * 0.5,
@@ -1357,21 +1497,21 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       : '';
 
   entities.push(
-    ...emitText(
+    ...emitR12Text(
       DXF_LAYER_DISCLAIMER,
       minX,
       labelY,
       textHeight,
       `CORRIDOR: ${corridorName} | Length ${trenchLengthMeters.toFixed(1)}m (${trenchLengthKm.toFixed(3)} km) | Half-Width ${input.halfWidthMeters.toFixed(1)}m${densityLabel}`,
     ),
-    ...emitText(
+    ...emitR12Text(
       DXF_LAYER_DISCLAIMER,
       minX,
       labelY - textHeight * 1.6,
       textHeight * 0.82,
       `CRS: ${crsLabel} | Conflicts Flagged: ${projectedMarkers.length} | Generated: ${retrievedAt.slice(0, 10)}`,
     ),
-    ...emitText(
+    ...emitR12Text(
       DXF_LAYER_DISCLAIMER,
       minX,
       labelY - textHeight * 3.2,
@@ -1381,9 +1521,9 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   );
 
   const dxfLines = [
-    ...buildDxfComments(mode, originWgs84, retrievedAt),
-    ...buildDxfHeader(minX, labelY - textHeight * 5.0, maxX, maxY, 0),
-    ...buildDxfTables(layerDefs),
+    ...buildR12DxfComments(mode, originWgs84, retrievedAt),
+    ...buildR12DxfHeader(minX, labelY - textHeight * 5.0, maxX, maxY, 0),
+    ...buildR12DxfTables(layerDefs),
     '0', 'SECTION',
     '2', 'ENTITIES',
     ...entities,
