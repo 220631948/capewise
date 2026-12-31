@@ -544,14 +544,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               ) : effectiveIsEntitled ? (
                 isSubscriptionEntitled && subscriptionPlanId === 'free' ? (
                   <div
-                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
                     data-testid="free-pilot-entitlement-banner"
                   >
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">Free Pilot Export Quota Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
                             ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} Free Pilot exports remaining this monthly cycle`
                             : 'Free Pilot monthly dossier export quota active'}
@@ -564,14 +564,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 ) : isSubscriptionEntitled ? (
                   <div
-                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
                     data-testid="subscription-entitlement-banner"
                   >
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">{formattedPlanLabel} Workspace Subscription Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
                             ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} monthly workspace exports remaining`
                             : `Included with your ${formattedPlanLabel} workspace plan`}
@@ -583,12 +583,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </span>
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                  <div className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">24-Hour Parcel Access Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
                         </span>
                       </div>
@@ -721,25 +721,25 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.statutoryEnvelope ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Permissible Height</span>
+                      <span className="text-[10px] text-fg-secondary block">Permissible Height</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleHeightM}m
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Floor Factor</span>
+                      <span className="text-[10px] text-fg-secondary block">Floor Factor</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.floorFactor}
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Max Permissible GFA</span>
+                      <span className="text-[10px] text-fg-secondary block">Max Permissible GFA</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleGfaM2.toLocaleString()} m²
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Max Coverage Footprint</span>
+                      <span className="text-[10px] text-fg-secondary block">Max Coverage Footprint</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.maxCoverageFootprintM2.toLocaleString()} m²
                       </span>
@@ -801,7 +801,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.promulgatedModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-caption text-surface-400 block mt-0.5">
+                    <span className="text-caption text-fg-secondary block mt-0.5">
                       {dossier.municipalRates.promulgatedModel.description}
                     </span>
                   </div>
@@ -815,7 +815,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.interimUniformModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-caption text-surface-400 block mt-0.5">
+                    <span className="text-caption text-fg-secondary block mt-0.5">
                       {dossier.municipalRates.interimUniformModel.description}
                     </span>
                   </div>
@@ -948,10 +948,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[10px] text-surface-500 leading-tight">
                   {dossier.legalAndProvenance.statutoryDisclaimer}
                 </p>
-                <p className="text-caption text-surface-400 font-mono">
+                <p className="text-caption text-fg-secondary font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
-                <div className="pt-2 border-t border-border-default text-caption text-surface-400 leading-tight">
+                <div className="pt-2 border-t border-border-default text-caption text-fg-secondary leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
                   </span>
