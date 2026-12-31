@@ -31,6 +31,8 @@
  *   - 2026-12-31: Split pure 2D preview from 2D DXF download, add projection slug to
  *     filenames, reset stale preview state with request abort/guard on mode/Lo19/geometry/
  *     height/zoning changes, add Lo19 axis orientation selector, and enforce strict DMS zoning.
+ *   - 2026-12-31: Fixed stale `zoningCode` reference in progressive auth gate
+ *     teaser metrics to use `resolvedZoningCode`.
  * ============================================================
  */
 
@@ -506,7 +508,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           teaserMetrics={
             [
               { label: 'Layers', value: '4 CAD layers', tone: 'info' },
-              { label: 'Zoning', value: resolvedZoningCode ?? (rawZoning || 'Unverified'), tone: 'neutral' },
+              { label: 'Zoning', value: resolvedZoningCode ?? 'Zoning required', tone: 'neutral' },
               ...(preview
                 ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
                 : []),
