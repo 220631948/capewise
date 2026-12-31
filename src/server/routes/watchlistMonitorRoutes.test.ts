@@ -811,4 +811,73 @@ describe('Watchlist monitoring Express routes', () => {
       `Expected building_plans and zoning queries to run concurrently (maxInFlight >= 2), got ${maxInFlight}`,
     );
   });
+
+  it('records upstreamErrors when Zoning FeatureServer returns an HTTP 200 ArcGIS error payload', async () => {
+    const { store, matchLogs } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-err',
+          ownerUid: 'alice',
+          name: 'Camps Bay Zoning Error',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['zoning'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const http200ArcGisErrorFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/Zoning/FeatureServer/0/query')) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 500,
+              message: 'Error performing query operation',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/geo+json' },
+      });
+    }) as typeof fetch;
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      fetchImpl: http200ArcGisErrorFetch,
+      now: () => new Date('2026-12-31T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer alice',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-err' }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        checkedWatchlists: number;
+        createdMatchLogs: number;
+        results: Array<{ watchlistId: string; upstreamErrors: string[] }>;
+      };
+      assert.equal(body.checkedWatchlists, 1);
+      assert.equal(body.createdMatchLogs, 0);
+      assert.equal(matchLogs.length, 0);
+      assert.deepEqual(
+        body.results[0]?.upstreamErrors,
+        ['zoning:upstream_error'],
+        'HTTP 200 ArcGIS error payload must populate upstreamErrors instead of silently returning zero changes',
+      );
+    });
+  });
 });
