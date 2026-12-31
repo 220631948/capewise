@@ -12,6 +12,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import {
+  CadDxfInputError,
   DXF_LAYER_BOUNDARY,
   DXF_LAYER_DISCLAIMER,
   DXF_LAYER_MASSING,
@@ -368,6 +369,63 @@ describe('exportParcelDxfEnvelope', () => {
       /at least 3 vertices/,
     );
   });
+
+  it('throws typed CadDxfInputError for geometry and zero-area rejections', () => {
+    assert.throws(
+      () =>
+        exportParcelDxfEnvelope({
+          ring: [
+            [0, 0],
+            [0.00001, 0],
+            [0.00001, 0.00001],
+          ],
+          zoningCode: 'SR1',
+        }),
+      (err: unknown) => err instanceof CadDxfInputError && err.code === 'CAD_GEOMETRY_ERROR',
+    );
+    assert.throws(
+      () =>
+        exportParcelDxfEnvelope({
+          ring: [
+            [18.4718, -34.0578],
+            [18.4718, -34.0578],
+            [18.4718, -34.0578],
+            [18.4718, -34.0578],
+          ],
+          zoningCode: 'SR1',
+        }),
+      (err: unknown) =>
+        err instanceof CadDxfInputError &&
+        err.code === 'CAD_GEOMETRY_ERROR' &&
+        /positive geodesic area/i.test(err.message),
+    );
+  });
+
+  it('rejects unmapped and empty zoning codes with CadDxfInputError instead of falling back to SR1', () => {
+    for (const badCode of ['INVALID_ZONE_XYZ', 'Transport 1 (TR1)', 'AG', '', '   ']) {
+      assert.throws(
+        () =>
+          exportParcelDxfEnvelope({
+            ring: RETREAT_ERF_RING,
+            zoningCode: badCode,
+          }),
+        (err: unknown) =>
+          err instanceof CadDxfInputError && err.code === 'UNSUPPORTED_ZONING_CODE',
+        `Expected CadDxfInputError for zoningCode "${badCode}"`,
+      );
+    }
+  });
+
+  it('accepts valid codified zoning labels and emits canonical zoningCode', () => {
+    const out = exportParcelDxfEnvelope({
+      ring: RETREAT_ERF_RING,
+      zoningCode: 'Single Residential 1 (SR1)',
+      coordinateMode: 'local_metric',
+      includeMassing: false,
+    });
+    assert.equal(out.summary.zoningCode, 'SR1');
+    assert.equal(out.summary.streetSetbackM, 3.5);
+  });
 });
 
 describe('cadDxfRoutes handlers', () => {
@@ -408,6 +466,147 @@ describe('cadDxfRoutes handlers', () => {
     const dxf = String(mock.getBody());
     assert.ok(dxf.includes(DXF_LAYER_MASSING));
     assert.ok(dxf.includes('3DFACE'));
+  });
+
+  it('rejects missing zoningCode with HTTP 400 on both preview and massing routes', () => {
+    for (const handler of [handleCadDxfPreview, handleCadDxfMassing]) {
+      const mock = createMockRes();
+      const req = {
+        body: {
+          ring: RETREAT_ERF_RING,
+          coordinateMode: 'local_metric',
+        },
+      } as unknown as Request;
+
+      handler(req, mock.res);
+      assert.equal(mock.getStatus(), 400);
+      const payload = mock.getBody() as {
+        code: string;
+        message: string;
+        issues: Array<{ path: string; message: string }>;
+      };
+      assert.equal(payload.code, 'INVALID_CAD_REQUEST');
+      assert.ok(payload.issues.some((i) => i.path === 'zoningCode'));
+    }
+  });
+
+  it('rejects unmapped zoning codes (INVALID_ZONE_XYZ, Transport 1 (TR1), AG) with HTTP 400', () => {
+    for (const zoningCode of ['INVALID_ZONE_XYZ', 'Transport 1 (TR1)', 'AG']) {
+      for (const handler of [handleCadDxfPreview, handleCadDxfMassing]) {
+        const mock = createMockRes();
+        const req = {
+          body: {
+            ring: RETREAT_ERF_RING,
+            zoningCode,
+            coordinateMode: 'local_metric',
+          },
+        } as unknown as Request;
+
+        handler(req, mock.res);
+        assert.equal(mock.getStatus(), 400, `Expected 400 for ${zoningCode}`);
+        const payload = mock.getBody() as {
+          code: string;
+          message: string;
+          issues: Array<{ path: string; message: string }>;
+        };
+        assert.equal(payload.code, 'INVALID_CAD_REQUEST');
+        assert.ok(
+          payload.issues.some((i) => i.path === 'zoningCode' && /Unsupported or unmapped/i.test(i.message)),
+        );
+      }
+    }
+  });
+
+  it('accepts valid codified zoning labels such as Single Residential 1 (SR1)', () => {
+    const mock = createMockRes();
+    const req = {
+      body: {
+        ring: RETREAT_ERF_RING,
+        zoningCode: 'Single Residential 1 (SR1)',
+        coordinateMode: 'local_metric',
+      },
+    } as unknown as Request;
+
+    handleCadDxfPreview(req, mock.res);
+    assert.equal(mock.getStatus(), 200);
+    const payload = mock.getBody() as { data: { summary: { zoningCode: string } } };
+    assert.equal(payload.data.summary.zoningCode, 'SR1');
+  });
+
+  it('returns HTTP 400 with typed code and message for CadDxfInputError geometry rejections', () => {
+    for (const handler of [handleCadDxfPreview, handleCadDxfMassing]) {
+      const mock = createMockRes();
+      const req = {
+        body: {
+          ring: [
+            [0, 0],
+            [0.00001, 0],
+            [0.00001, 0.00001],
+          ],
+          zoningCode: 'SR1',
+          coordinateMode: 'local_metric',
+        },
+      } as unknown as Request;
+
+      handler(req, mock.res);
+      assert.equal(mock.getStatus(), 400);
+      const payload = mock.getBody() as { code: string; message: string };
+      assert.equal(payload.code, 'CAD_GEOMETRY_ERROR');
+      assert.match(payload.message, /Null-Island|invalid/i);
+    }
+  });
+
+  it('returns HTTP 500 via sendSafeError for unexpected runtime errors and redacts details in production', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const origConsoleError = console.error;
+    const loggedCalls: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      loggedCalls.push(args);
+    };
+
+    try {
+      process.env.NODE_ENV = 'production';
+      const boom = () => {
+        throw new Error('sensitive internal stack detail: pg://10.0.0.5');
+      };
+
+      const previewMock = createMockRes();
+      handleCadDxfPreview(
+        {
+          body: { ring: RETREAT_ERF_RING, zoningCode: 'SR1', coordinateMode: 'local_metric' },
+        } as unknown as Request,
+        previewMock.res,
+        boom,
+      );
+      assert.equal(previewMock.getStatus(), 500);
+      const previewPayload = previewMock.getBody() as { code: string; error: string };
+      assert.equal(previewPayload.code, 'CAD_DXF_PREVIEW_ERROR');
+      assert.equal(previewPayload.error, 'DXF preview could not be generated.');
+      assert.ok(!previewPayload.error.includes('sensitive internal'));
+
+      const massingMock = createMockRes();
+      handleCadDxfMassing(
+        {
+          body: { ring: RETREAT_ERF_RING, zoningCode: 'GB1', coordinateMode: 'utm_34s' },
+        } as unknown as Request,
+        massingMock.res,
+        boom,
+      );
+      assert.equal(massingMock.getStatus(), 500);
+      const massingPayload = massingMock.getBody() as { code: string; error: string };
+      assert.equal(massingPayload.code, 'CAD_DXF_MASSING_ERROR');
+      assert.equal(massingPayload.error, '3D DXF massing export failed.');
+      assert.ok(!massingPayload.error.includes('sensitive internal'));
+
+      assert.equal(loggedCalls.length, 2);
+    } finally {
+      console.error = origConsoleError;
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = prevNodeEnv;
+      }
+    }
   });
 
   it('rejects missing or unknown zoningCode with HTTP 400 on both preview and massing routes', () => {
