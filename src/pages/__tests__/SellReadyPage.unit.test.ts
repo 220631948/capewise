@@ -18,7 +18,6 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { SellReadyPage } from '@/pages/SellReadyPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
@@ -26,6 +25,43 @@ import {
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..', '..', '..');
+
+type SellReadyModule = typeof import('@/pages/SellReadyPage');
+let cachedSellReadyModule: SellReadyModule | null = null;
+
+/**
+ * Defer importing SellReadyPage until a DOM is attached for initial module
+ * evaluation so @radix-ui/utils caches canUseDOM === true while keeping SSR
+ * tests running without global window/document.
+ */
+async function loadSellReadyModule(): Promise<SellReadyModule> {
+  if (cachedSellReadyModule) return cachedSellReadyModule;
+
+  const g = globalThis as Record<string, unknown>;
+  const needsBootstrapDom = typeof g.window === 'undefined' || typeof g.document === 'undefined';
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+  let bootstrapDom: JSDOM | null = null;
+
+  if (needsBootstrapDom) {
+    bootstrapDom = new JSDOM('<!doctype html><html><body></body></html>', {
+      url: 'http://localhost/sell-ready',
+    });
+    g.window = bootstrapDom.window;
+    g.document = bootstrapDom.window.document;
+  }
+
+  try {
+    cachedSellReadyModule = await import('@/pages/SellReadyPage');
+    return cachedSellReadyModule;
+  } finally {
+    if (bootstrapDom) {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      bootstrapDom.window.close();
+    }
+  }
+}
 
 function setupJsdom(url: string) {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -36,6 +72,10 @@ function setupJsdom(url: string) {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLFormElement: g.HTMLFormElement,
+    HTMLInputElement: g.HTMLInputElement,
+    HTMLButtonElement: g.HTMLButtonElement,
+    DocumentFragment: g.DocumentFragment,
     SVGElement: g.SVGElement,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
@@ -54,6 +94,10 @@ function setupJsdom(url: string) {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
@@ -83,7 +127,8 @@ function setupJsdom(url: string) {
 }
 
 describe('SellReadyPage Unit & Interactive Suite', () => {
-  it('renders guest /sell-ready screen via SSR with Section 118 buffer, provisional utility notice, 5 CoCs, POPIA notice, and Team plan catalog values', () => {
+  it('renders guest /sell-ready screen via SSR with Section 118 buffer, provisional utility notice, 5 CoCs, POPIA notice, and Team plan catalog values', async () => {
+    const { SellReadyPage } = await loadSellReadyModule();
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(SellReadyPage))
     );
@@ -106,7 +151,8 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('/#pricing'));
   });
 
-  it('prefills valuation, advance window, CoC toggles, Erf, and suburb from URL query parameters', () => {
+  it('prefills valuation, advance window, CoC toggles, Erf, and suburb from URL query parameters', async () => {
+    const { SellReadyPage } = await loadSellReadyModule();
     const html = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -127,7 +173,10 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
 
   it('jsdom: updates buffer, CoCs, and URL search params immediately on interaction and launches lazy checkout modal', async () => {
     const { dom, restore } = setupJsdom('http://localhost/sell-ready?erf=8810&suburb=Claremont');
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { SellReadyPage }] = await Promise.all([
+      import('react-dom/client'),
+      loadSellReadyModule(),
+    ]);
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
