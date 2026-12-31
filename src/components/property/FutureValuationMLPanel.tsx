@@ -474,8 +474,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                       const val = data.projectedBase || data.historical || 0;
                       return (
                         <div className="bg-elevated text-fg-primary p-3 rounded-xl border border-border-default shadow-2xl text-xs space-y-1">
-                          <div className="font-bold text-primary-600 dark:text-primary-400">{data.year} ({data.label})</div>
-                          <div className="font-mono font-bold text-sm text-state-success">
+                          <div className="font-bold text-fg-secondary">{data.year} ({data.label})</div>
+                          <div className="font-mono font-bold text-sm text-fg-primary">
                             {formatZarCompact(val, ML_VALUATION_COMPACT_OPTIONS)}
                           </div>
                           {data.upperBound && (
