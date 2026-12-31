@@ -284,7 +284,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               <WifiOff className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-semibold">Offline mode detected</p>
-                <p className="mt-0.5 opacity-90">
+                <p className="mt-0.5">
                   Client-side PDF composition remains available offline. Remote organisation logos fall back to a text badge until connectivity returns.
                 </p>
               </div>
