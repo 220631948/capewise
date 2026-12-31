@@ -46,6 +46,9 @@
  *     MapLibre/Mapbox vector sources, validated valuation bands
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional structured zoningClassificationStatus,
+ *     zoningClassification, and zoningGateReason fields to ValuationMatrixResult
+ *     for fail-closed CoCT DMS zoning gating.
  *   - 2026-09-15: Migrated HeatmapMode to spatial contract.
  *   - 2026-09-11: Added CmaFilterOptions, CmaCandidate, and CmaAnalysisResult contracts.
  *   - 2026-08-27: Initial spatial contract extraction from
@@ -277,6 +280,18 @@ export interface ValuationMatrixResult {
   isCommercial: boolean;
   band: MunicipalValuationBand;
   freshnessTimestamp: string;
+  zoningClassificationStatus?: 'resolved' | 'gated';
+  zoningClassification?:
+    | 'residential'
+    | 'commercial'
+    | 'industrial'
+    | 'agricultural'
+    | 'community'
+    | 'open_space'
+    | 'transport'
+    | 'utility'
+    | 'unclassified';
+  zoningGateReason?: string | null;
 }
 
 export interface ComparablePropertySale {

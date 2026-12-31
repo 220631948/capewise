@@ -52,6 +52,9 @@
  *     and structured agent rates summary cards.
  *   - 2026-12-30: Unified agricultural gating, RangeError validation, 32mm
  *     meter support, and full disclaimer/utility assertions in Tier-0 evidence.
+ *   - 2026-12-30: Enforced fail-closed CoCT DMS zoning gating via classifyCoctZoning()
+ *     for both explicit categories and zoningCode inference (AG/RU, CO1/CO2, OS,
+ *     TR, UT, and unrecognized codes).
  *
  * AI AGENT NOTES:
  *   - Never import @turf/* here; keep Turf-free for lazy chunk boundaries.
@@ -70,6 +73,7 @@ import type {
 } from '../types';
 import {
   checkValuationSanityZar,
+  classifyCoctZoning,
   classifyCoctZoningToCategory,
   coctFY2025,
   computeCoctRates,
@@ -136,15 +140,13 @@ function normalizeZoningCode(
 ): string | null {
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-    return trimmed;
+    return trimmed || null;
   }
   if (raw && typeof raw === 'object') {
     const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
     if (typeof candidate === 'string') {
       const trimmed = candidate.trim();
-      if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-      return trimmed;
+      return trimmed || null;
     }
   }
   return null;
@@ -248,7 +250,12 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
             : String(input.category);
         if (normalizedCategory === 'agricultural') {
           throw new Error(
-            'Agricultural rating category is gated pending tariff verification.'
+            'Agricultural rating category is gated pending tariff verification. Agricultural tariffs require manual verification against the MPRA 1:0.25 cap and local municipal roll.'
+          );
+        }
+        if (normalizedCategory === 'community' || normalizedCategory === 'pbo') {
+          throw new Error(
+            'Community rating category is gated pending statutory verification: places of worship are exempt under MPRA s17(1)(i) and Public Benefit Organisations (PBOs) face a 1:0.25 cap under MPRA s19(1)(b). Please confirm the statutory rating category.'
           );
         }
         if (!VALID_CATEGORIES.has(normalizedCategory as CoctRatesCategory)) {
@@ -259,7 +266,24 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         category = normalizedCategory as CoctRatesCategory;
         categorySource = 'explicit';
       } else if (zoningCode) {
-        category = classifyCoctZoningToCategory(zoningCode);
+        const zoningClassification = classifyCoctZoning(zoningCode);
+        if (zoningClassification.status === 'gated' || !zoningClassification.category) {
+          if (zoningClassification.classification === 'agricultural') {
+            throw new Error(
+              `Agricultural rating category is gated pending tariff verification (zoning ${zoningCode}). Agricultural tariffs require manual verification against the MPRA 1:0.25 cap and local municipal roll.`
+            );
+          }
+          if (zoningClassification.classification === 'community') {
+            throw new Error(
+              `Community zone "${zoningCode}" is gated pending statutory verification: places of worship are exempt under MPRA s17(1)(i) and Public Benefit Organisations (PBOs) face a 1:0.25 cap under MPRA s19(1)(b). Please confirm the statutory rating category.`
+            );
+          }
+          throw new Error(
+            zoningClassification.gateReason ??
+              `Zoning code "${zoningCode}" is gated pending statutory verification. Please confirm an explicit rating category (residential, commercial, or industrial).`
+          );
+        }
+        category = zoningClassification.category;
         categorySource = 'zoning_inferred';
       }
 

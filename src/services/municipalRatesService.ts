@@ -26,13 +26,16 @@
  * KEY ELEMENTS:
  *   - COCT_POST_SAPOA_2026_27_FACTORS
  *   - COCT_TEMPORAL_VALUATION_BANDS, COCT_VALUATION_BANDS, COCT_FY2025_STANDARD_FACTORS
+ *   - COCT_DMS_ZONING_CLASSIFICATION_TABLE, classifyCoctZoning(), classifyCoctZoningToCategory()
  *   - computeValuationMatrix(), coctFY2025(), coctMonthlyRates()
  *   - checkValuationSanityZar(), computeCoctRates(), computeMunicipalRatesSafe(),
  *     computeStrRatesReclassificationDelta()
- *   - CoctRatesCategory, UtilityScheduleStatus, ComputeCoctRatesInput,
- *     ComputeCoctRatesResult, MunicipalRatesSafeCategory, ComputeMunicipalRatesSafeInput,
- *     ComputeMunicipalRatesSafeResult, ValuationSanityCheck, CoctWaterMeterSizeMm,
- *     StrRatesReclassificationDelta
+ *   - CoctRatesCategory, CoctRatesInputCategory, CoctGatedZoningCategory,
+ *     CoctZoningClassificationCategory, CoctZoningClassificationStatus,
+ *     CoctZoningClassification, CoctDmsZoningRule, UtilityScheduleStatus,
+ *     ComputeCoctRatesInput, ComputeCoctRatesResult, MunicipalRatesSafeCategory,
+ *     ComputeMunicipalRatesSafeInput, ComputeMunicipalRatesSafeResult,
+ *     ValuationSanityCheck, CoctWaterMeterSizeMm, StrRatesReclassificationDelta
  *
  * DEPENDENCIES:
  *   - ../types/spatial (MunicipalValuationBand, ValuationMatrixResult)
@@ -47,6 +50,11 @@
  *     ValuationMatrixResult, ValuationSanityCheck, ComputeCoctRatesResult, or StrRatesReclassificationDelta
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced permissive residential fallback in classifyCoctZoningToCategory()
+ *     with canonical fail-closed COCT_DMS_ZONING_CLASSIFICATION_TABLE and classifyCoctZoning(),
+ *     mapping SR/GR -> residential, GB/MU/LB -> commercial, GI/IN/RI -> industrial, and
+ *     gating AG/RU, CO1/CO2, OS, TR, UT, and unrecognized codes. Surfaced structured
+ *     classification status on ValuationMatrixResult in computeValuationMatrix().
  *   - 2026-12-29: Added computeStrRatesReclassificationDelta() delegating strictly to
  *     computeCoctRates (FY2026/27 post-SAPOA) and coctFY2025 (FY2025 baseline) with zero
  *     duplicated tariff constants.
@@ -74,6 +82,38 @@ import {
 
 export type { CoctWaterMeterSizeMm };
 export type CoctRatesCategory = 'residential' | 'commercial' | 'industrial';
+export type CoctGatedZoningCategory =
+  | 'agricultural'
+  | 'community'
+  | 'open_space'
+  | 'transport'
+  | 'utility'
+  | 'unclassified';
+export type CoctZoningClassificationCategory =
+  | CoctRatesCategory
+  | CoctGatedZoningCategory;
+export type CoctZoningClassificationStatus = 'resolved' | 'gated';
+export type CoctRatesInputCategory = CoctRatesCategory | 'agricultural' | 'community';
+
+export interface CoctDmsZoningRule {
+  prefixes: readonly string[];
+  keywords: readonly string[];
+  status: CoctZoningClassificationStatus;
+  category: CoctRatesCategory | null;
+  classification: Exclude<CoctZoningClassificationCategory, 'unclassified'>;
+  gateReason: string | null;
+  statutoryBasis: string | null;
+}
+
+export interface CoctZoningClassification {
+  status: CoctZoningClassificationStatus;
+  category: CoctRatesCategory | null;
+  classification: CoctZoningClassificationCategory;
+  codeToken: string | null;
+  gateReason: string | null;
+  statutoryBasis: string | null;
+}
+
 export type UtilityScheduleStatus =
   | 'EXCLUDED'
   | 'VERIFIED'
@@ -352,37 +392,182 @@ export const COCT_FY2025_STANDARD_FACTORS = {
 };
 
 /**
- * Classifies a City of Cape Town DMS zoning code or description into a
- * CoctRatesCategory using the canonical token-prefix and keyword rules.
- * Token-prefix matching avoids 'IN' substring false-positives in
- * e.g. 'Single Residential'.
+ * Canonical City of Cape Town Development Management Scheme (DMS) zoning
+ * classification table. Gated non-standard zones are evaluated before resolved
+ * urban zones so hybrid or ambiguous strings fail closed rather than billing
+ * residential or commercial rates silently.
  */
-export function classifyCoctZoningToCategory(zoning?: string | null): CoctRatesCategory {
-  if (!zoning) return 'residential';
-  const zoningUpper = String(zoning).toUpperCase().trim();
-  const zoningLower = String(zoning).toLowerCase();
-  const codeToken = zoningUpper.split(/[\s-]+/)[0] || '';
+export const COCT_DMS_ZONING_CLASSIFICATION_TABLE: readonly CoctDmsZoningRule[] = [
+  {
+    prefixes: ['AG', 'RU'],
+    keywords: ['agricultural', 'agriculture', 'rural', 'farm', 'smallholding'],
+    status: 'gated',
+    category: null,
+    classification: 'agricultural',
+    gateReason:
+      'Agricultural and rural parcels are gated pending manual verification against the MPRA 1:0.25 cap and local municipal roll.',
+    statutoryBasis: 'MPRA s19(1)(b) (1:0.25 agricultural ratio cap)',
+  },
+  {
+    prefixes: ['CO'],
+    keywords: ['community', 'place of worship', 'places of worship', 'public benefit', 'pbo'],
+    status: 'gated',
+    category: null,
+    classification: 'community',
+    gateReason:
+      'Community zones (CO1/CO2) are gated pending statutory rating-category verification: places of worship are exempt under MPRA s17(1)(i) and Public Benefit Organisations (PBOs) face a 1:0.25 cap under MPRA s19(1)(b). Please confirm the statutory rating category.',
+    statutoryBasis:
+      'MPRA s17(1)(i) (Place of Worship exemption) & MPRA s19(1)(b) (PBO 1:0.25 cap)',
+  },
+  {
+    prefixes: ['OS'],
+    keywords: ['open space'],
+    status: 'gated',
+    category: null,
+    classification: 'open_space',
+    gateReason:
+      'Open Space zones (OS) are gated and cannot be billed at residential or commercial rates automatically. Please confirm an explicit statutory rating category.',
+    statutoryBasis: 'CoCT MPRA Rates Policy (open space / special rating categories)',
+  },
+  {
+    prefixes: ['TR'],
+    keywords: ['transport'],
+    status: 'gated',
+    category: null,
+    classification: 'transport',
+    gateReason:
+      'Transport zones (TR) are gated and cannot be billed at residential or commercial rates automatically. Please confirm an explicit statutory rating category.',
+    statutoryBasis: 'MPRA s17(1)(a) (public service infrastructure) & CoCT Rates Policy',
+  },
+  {
+    prefixes: ['UT'],
+    keywords: ['utility'],
+    status: 'gated',
+    category: null,
+    classification: 'utility',
+    gateReason:
+      'Utility zones (UT) are gated and cannot be billed at residential or commercial rates automatically. Please confirm an explicit statutory rating category.',
+    statutoryBasis: 'MPRA s17(1)(a) (public service infrastructure) & CoCT Rates Policy',
+  },
+  {
+    prefixes: ['GI', 'IN', 'RI'],
+    keywords: ['industrial', 'risk industry'],
+    status: 'resolved',
+    category: 'industrial',
+    classification: 'industrial',
+    gateReason: null,
+    statutoryBasis: null,
+  },
+  {
+    prefixes: ['GB', 'MU', 'LB'],
+    keywords: ['business', 'commercial', 'mixed use', 'mixed-use', 'mixed'],
+    status: 'resolved',
+    category: 'commercial',
+    classification: 'commercial',
+    gateReason: null,
+    statutoryBasis: null,
+  },
+  {
+    prefixes: ['SR', 'GR'],
+    keywords: ['residential'],
+    status: 'resolved',
+    category: 'residential',
+    classification: 'residential',
+    gateReason: null,
+    statutoryBasis: null,
+  },
+] as const;
 
-  if (
-    zoningLower.includes('industrial') ||
-    codeToken.startsWith('GI') ||
-    codeToken.startsWith('IN')
-  ) {
-    return 'industrial';
+function matchesDmsCodeToken(token: string, prefix: string): boolean {
+  if (token === prefix) return true;
+  return token.startsWith(prefix) && /^\d/.test(token.slice(prefix.length));
+}
+
+function matchesZoningKeyword(zoningLower: string, keyword: string): boolean {
+  if (keyword === 'farm') {
+    return /\bfarm(?:s|ing|land|house)?\b/.test(zoningLower);
+  }
+  if (keyword === 'smallholding') {
+    return /\bsmall\s?holdings?\b/.test(zoningLower);
+  }
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`).test(zoningLower);
+}
+
+/**
+ * Fail-closed CoCT DMS zoning classifier returning a structured classification
+ * result. Maps SR/GR -> residential, GB/MU/LB -> commercial, GI/IN/RI -> industrial,
+ * and gates AG/RU, CO1/CO2, OS, TR, UT, and unrecognized codes.
+ */
+export function classifyCoctZoning(zoning?: string | null): CoctZoningClassification {
+  const raw = typeof zoning === 'string' ? zoning.trim() : '';
+  if (!raw) {
+    return {
+      status: 'gated',
+      category: null,
+      classification: 'unclassified',
+      codeToken: null,
+      gateReason:
+        'Unrecognized or missing CoCT DMS zoning code. Please confirm an explicit statutory rating category (residential, commercial, or industrial).',
+      statutoryBasis: null,
+    };
   }
 
-  if (
-    zoningLower.includes('business') ||
-    zoningLower.includes('mixed') ||
-    zoningLower.includes('commercial') ||
-    codeToken.startsWith('GB') ||
-    codeToken.startsWith('MU') ||
-    codeToken.startsWith('CO')
-  ) {
-    return 'commercial';
+  const zoningUpper = raw.toUpperCase();
+  const zoningLower = raw.toLowerCase();
+  const tokens = zoningUpper.split(/[\s\-_/(),]+/).filter(Boolean);
+  const leadingToken = tokens[0] ?? null;
+
+  // Pass 1: exact DMS code token match (e.g. SR1, GR4, GB7, LB1, RI, AG, RU, CO1, OS1, TR1, UT)
+  for (const rule of COCT_DMS_ZONING_CLASSIFICATION_TABLE) {
+    const matchedToken = tokens.find((tok) =>
+      rule.prefixes.some((prefix) => matchesDmsCodeToken(tok, prefix))
+    );
+    if (matchedToken) {
+      return {
+        status: rule.status,
+        category: rule.category,
+        classification: rule.classification,
+        codeToken: matchedToken,
+        gateReason: rule.gateReason,
+        statutoryBasis: rule.statutoryBasis,
+      };
+    }
   }
 
-  return 'residential';
+  // Pass 2: natural-language DMS zone description keyword match
+  for (const rule of COCT_DMS_ZONING_CLASSIFICATION_TABLE) {
+    if (rule.keywords.some((kw) => matchesZoningKeyword(zoningLower, kw))) {
+      return {
+        status: rule.status,
+        category: rule.category,
+        classification: rule.classification,
+        codeToken: leadingToken,
+        gateReason: rule.gateReason,
+        statutoryBasis: rule.statutoryBasis,
+      };
+    }
+  }
+
+  return {
+    status: 'gated',
+    category: null,
+    classification: 'unclassified',
+    codeToken: leadingToken,
+    gateReason: `Unrecognized CoCT DMS zoning code "${raw}". Please confirm an explicit statutory rating category (residential, commercial, or industrial).`,
+    statutoryBasis: null,
+  };
+}
+
+/**
+ * Classifies a City of Cape Town DMS zoning code or description into a
+ * verified urban CoctRatesCategory, or returns null when the zone is gated
+ * (AG, RU, CO1/CO2, OS, TR, UT, or unrecognized).
+ */
+export function classifyCoctZoningToCategory(
+  zoning?: string | null
+): CoctRatesCategory | null {
+  return classifyCoctZoning(zoning).category;
 }
 
 /**
@@ -395,7 +580,10 @@ export function computeValuationMatrix(
 ): ValuationMatrixResult {
   const rawValuation = Number(valuation);
   const cleanValue = isNaN(rawValuation) ? 0 : Math.max(0, rawValuation);
-  const isCommercial = classifyCoctZoningToCategory(zoning) !== 'residential';
+  const zoningResult = classifyCoctZoning(zoning);
+  const isGated = zoningResult.status === 'gated';
+  const isCommercial =
+    zoningResult.status === 'resolved' && zoningResult.category !== 'residential';
 
   // Resolve fiscal year based on CoCT's July 1st fiscal shift cycle
   let fiscalYear = '2025'; // Standard fallback/default cycle
@@ -429,16 +617,21 @@ export function computeValuationMatrix(
   const band = bands.find(b => cleanValue >= b.minValZar && cleanValue <= b.maxValZar) ||
                bands[bands.length - 1];
 
-  // Compute rates according to CoCT property rates guidelines (first R300k exempt for standard residential)
-  const exemptValue = isCommercial ? 0 : 300000;
-  const taxableValue = Math.max(0, cleanValue - exemptValue);
-  const factor = Number(isCommercial ? band.commercialRateFactor : band.residentialRateFactor) || 0;
+  // Compute rates according to CoCT property rates guidelines (first R300k exempt for standard residential).
+  // Fail closed with zero property rates when the zoning code is gated pending statutory verification.
+  const exemptValue = isGated || isCommercial ? 0 : 300000;
+  const taxableValue = isGated ? 0 : Math.max(0, cleanValue - exemptValue);
+  const factor = isGated
+    ? 0
+    : Number(isCommercial ? band.commercialRateFactor : band.residentialRateFactor) || 0;
 
   const annualRates = taxableValue * factor;
   // Apply dynamic indigent support or standard threshold rebate
   const baseMonthlyRatesTemp = annualRates / 12;
   const rebatePercent = Number(band.rebatePercent) || 0;
-  const monthlyPropertyRates = Math.max(0, baseMonthlyRatesTemp * (1 - rebatePercent / 100));
+  const monthlyPropertyRates = isGated
+    ? 0
+    : Math.max(0, baseMonthlyRatesTemp * (1 - rebatePercent / 100));
 
   // Dynamic utilities flat allocations based on calculated municipal tier
   const monthlyWaterBase = Number(band.fixedWaterTariffZar) || 0;
@@ -459,7 +652,10 @@ export function computeValuationMatrix(
     totalMonthlyUtilityEstimateZar: Math.round(totalEstimate),
     isCommercial,
     band,
-    freshnessTimestamp: new Date().toISOString()
+    freshnessTimestamp: new Date().toISOString(),
+    zoningClassificationStatus: zoningResult.status,
+    zoningClassification: zoningResult.classification,
+    zoningGateReason: zoningResult.gateReason,
   };
 }
 

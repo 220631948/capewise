@@ -57,6 +57,9 @@
  *   - 2026-12-29: Added municipal_rates_estimate intent with extractRatesInputs()
  *     and routed rates queries to coct_municipal_rates while keeping parcel
  *     metadata lookups on valuation_lookup (cct_valuations).
+ *   - 2026-12-30: Extended extractRatesCategory() to detect agricultural/farm/
+ *     smallholding and community/PBO keywords so non-spatial queries trigger
+ *     fail-closed CoCT rates gating.
  *   - 2026-12-30: Added deterministic underwriting intents (valuation_estimate,
  *     site_assembly, parcel_comparison), precedence checks, query extractors
  *     (target zoning, ZAR values, parcel area, MCDA weights), and multi-step
@@ -77,7 +80,7 @@ import type {
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
 import type {
-  CoctRatesCategory,
+  CoctRatesInputCategory,
   CoctWaterMeterSizeMm,
 } from '../../services/municipalRatesService';
 
@@ -503,6 +506,10 @@ const VALID_RATES_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100
 const RATES_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
+const RATES_AGRICULTURAL_PATTERN =
+  /\b(?:agricultur(?:al|e)|farm(?:s|ing|land|house)?|small\s?holdings?|rural)\b/i;
+const RATES_COMMUNITY_PATTERN =
+  /\b(?:community|places?\s+of\s+worship|church(?:es)?|mosques?|synagogues?|temples?|public\s+benefit|pbo)\b/i;
 const RATES_INDUSTRIAL_KEYWORDS = ['industrial', 'warehouse', 'factory', 'manufacturing'];
 const RATES_COMMERCIAL_KEYWORDS = [
   'commercial',
@@ -550,7 +557,13 @@ function extractRatesMarketValueZar(query: string): number | undefined {
   return undefined;
 }
 
-function extractRatesCategory(query: string): CoctRatesCategory | undefined {
+function extractRatesCategory(query: string): CoctRatesInputCategory | undefined {
+  if (RATES_AGRICULTURAL_PATTERN.test(query)) {
+    return 'agricultural';
+  }
+  if (RATES_COMMUNITY_PATTERN.test(query)) {
+    return 'community';
+  }
   const norm = query.toLowerCase();
   if (RATES_INDUSTRIAL_KEYWORDS.some((k) => norm.includes(k))) {
     return 'industrial';
@@ -575,7 +588,7 @@ function extractRatesMeterSizeMm(query: string): CoctWaterMeterSizeMm | undefine
 
 export function extractRatesInputs(query: string): {
   marketValueZar?: number;
-  category?: CoctRatesCategory;
+  category?: CoctRatesInputCategory;
   compareFy2025: boolean;
   includeFixedUtilities: boolean;
   meterSizeMm?: CoctWaterMeterSizeMm;
