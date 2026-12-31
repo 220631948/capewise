@@ -329,6 +329,12 @@
               "citation": "CoCT MPBL Item 26(c)"
             }
           ]
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 26(c)",
+          "description": "On- or off-consumption alcohol sales subject to municipal consent and WCLA licence."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1216,6 +1222,11 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 57(c)"
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 57(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1316,6 +1327,11 @@
           "useName": "Transport use",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 58(c)"
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 58(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1405,6 +1421,11 @@
         },
         {
           "useName": "Adult entertainment",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Tavern",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
         }
@@ -1502,6 +1523,11 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 60(c)"
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 60(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1597,6 +1623,11 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 61(c)"
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 61(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1644,11 +1675,6 @@
           "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
-          "useName": "Sale of alcoholic beverages",
-          "sectionReference": "CoCT MPBL Item 67(a)",
-          "description": "Sale of alcoholic beverages ancillary to permitted restaurant or business premises in Mixed Use 1."
-        },
-        {
           "useName": "Clinic",
           "sectionReference": "CoCT MPBL Item 67(a)"
         },
@@ -1660,6 +1686,14 @@
       "additionalUses": [
         {
           "useName": "Home occupation",
+          "sectionReference": "CoCT MPBL Item 67(b)"
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "conditions": [
+            "Incidental to a lawful Restaurant or Business premises",
+            "Subject to Western Cape Liquor Act licence and municipal trading hours"
+          ],
           "sectionReference": "CoCT MPBL Item 67(b)"
         }
       ],
@@ -1787,6 +1821,11 @@
           "useName": "Transport use",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 70(c)"
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 70(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1876,6 +1915,11 @@
         },
         {
           "useName": "Helipad",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 71(c)"
+        },
+        {
+          "useName": "Tavern",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 71(c)"
         }
