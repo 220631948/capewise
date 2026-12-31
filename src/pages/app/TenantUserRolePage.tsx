@@ -331,7 +331,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
                         <tr key={dataset.id} className="hover:bg-surface-50/50">
                           <td className="py-3.5 px-4 text-xs font-semibold text-surface-800">
                             {dataset.label}
-                            <code className="text-caption font-mono text-surface-400 block mt-0.5 font-normal">
+                            <code className="text-caption font-mono text-fg-secondary block mt-0.5 font-normal">
                               registry:{dataset.id}
                             </code>
                           </td>

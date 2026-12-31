@@ -676,4 +676,63 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('renders a parcel and feature upgrade context banner with Return to parcel link when upgradeContextErf is provided', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        highlightedPlanId: 'pro',
+        upgradeContextErf: '1029',
+        upgradeContextSource: 'sectional-units',
+      },
+      mockFetch,
+      async ({ container }) => {
+        const banner = container.querySelector('[data-testid="billing-upgrade-context-banner"]');
+        assert.ok(banner, 'Upgrade context banner must render when upgradeContextErf is set');
+        assert.match(banner.textContent || '', /Sectional Units Roster/);
+        assert.match(banner.textContent || '', /Erf 1029/);
+
+        const returnLink = container.querySelector(
+          '[data-testid="billing-return-to-parcel-link"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(returnLink, 'Return to parcel link must render inside upgrade context banner');
+        assert.equal(returnLink.getAttribute('href'), '/app/map?erf=1029');
+
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        assert.equal(proCard?.getAttribute('data-highlighted'), 'true');
+      }
+    );
+  });
 });
