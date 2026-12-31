@@ -32,36 +32,51 @@
  *     addMemberToTenant write; navigation to /app/team
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added role-loading state with try/catch/finally error recovery
+ *     and Retry button, hid super_admin for non-Super-Admin callers, and
+ *     surfaced the server-confirmed role name in the invite success banner.
  *   - Only profile role 'owner' or 'admin' may invite
  *
  * AI AGENT NOTES:
  *   - TenantRole shape comes from @/lib/tenancy
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ArrowLeft, Mail, Info, CreditCard, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useProfile } from '@/contexts/useProfile';
-import { canManageTeamMembers } from '@/lib/roles';
+import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import {
   addMemberToTenant,
   getTenantRoles,
   SeatLimitReachedError,
+  type AddMemberInviteResult,
   type TenantRole,
 } from '@/lib/tenancy';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const TenantAddUserPage: React.FC = () => {
+export interface TenantAddUserPageProps {
+  loadRoles?: (tenantId: string) => Promise<TenantRole[]>;
+  inviteMember?: (tenantId: string, email: string, role: string) => Promise<AddMemberInviteResult>;
+}
+
+export const TenantAddUserPage: React.FC<TenantAddUserPageProps> = ({
+  loadRoles = getTenantRoles,
+  inviteMember = addMemberToTenant,
+}) => {
   useRouteMeta({ title: 'Invite Team Member — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile } = useProfile();
-  
+  const isSuperAdmin = normalizeRole(profile?.role) === 'super_admin';
+
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('standard_user');
   const [roles, setRoles] = useState<TenantRole[]>([]);
+  const [rolesLoading, setRolesLoading] = useState(true);
+  const [rolesError, setRolesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [seatLimitError, setSeatLimitError] = useState<{
@@ -72,15 +87,31 @@ export const TenantAddUserPage: React.FC = () => {
   } | null>(null);
   const [inviteSentMessage, setInviteSentMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadRoles() {
-      if (profile?.tenantId) {
-        const r = await getTenantRoles(profile.tenantId);
-        setRoles(r);
-      }
+  const fetchRoles = useCallback(async () => {
+    if (!profile?.tenantId) {
+      setRolesLoading(false);
+      return;
     }
-    loadRoles();
-  }, [profile]);
+    setRolesLoading(true);
+    setRolesError(null);
+    try {
+      const r = await loadRoles(profile.tenantId);
+      setRoles(r);
+    } catch (err: unknown) {
+      setRolesError(err instanceof Error ? err.message : 'Failed to load workspace roles.');
+    } finally {
+      setRolesLoading(false);
+    }
+  }, [profile?.tenantId, loadRoles]);
+
+  useEffect(() => {
+    fetchRoles();
+  }, [fetchRoles]);
+
+  const selectableRoles = useMemo(
+    () => roles.filter((role) => isSuperAdmin || role.id !== 'super_admin'),
+    [roles, isSuperAdmin]
+  );
 
   const handleInvite = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -97,9 +128,15 @@ export const TenantAddUserPage: React.FC = () => {
     setInviteSentMessage(null);
     try {
       if (profile?.tenantId) {
-        const result = await addMemberToTenant(profile.tenantId, inviteEmail, inviteRole);
+        const result = await inviteMember(profile.tenantId, inviteEmail, inviteRole);
+        const confirmedRoleName =
+          result.customRoleName ||
+          result.roleName ||
+          selectableRoles.find((r) => r.id === inviteRole)?.name ||
+          result.role ||
+          'Standard User';
         setInviteSentMessage(
-          `Invitation sent to ${inviteEmail.trim()} (code ${result.inviteCode}). An onboarding email with a single-use claim link has been dispatched.`
+          `Invitation sent to ${inviteEmail.trim()} as ${confirmedRoleName} (code ${result.inviteCode}). An onboarding email with a single-use claim link has been dispatched.`
         );
         setInviteEmail('');
       }
@@ -201,39 +238,55 @@ export const TenantAddUserPage: React.FC = () => {
 
             <div>
               <label className="block text-sm font-medium text-surface-700 mb-2">Initial Role</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {roles.map(role => (
-                  <label
-                    key={role.id}
-                    className={`
-                      relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
-                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-tint' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
-                    `}
-                  >
-                    <input
-                      type="radio"
-                      name="role"
-                      value={role.id}
-                      className="sr-only"
-                      checked={inviteRole === role.id}
-                      onChange={() => setInviteRole(role.id)}
-                    />
-                    <div className="flex flex-col">
-                      <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>
-                        {role.name}
-                      </span>
-                      <span className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>
-                        {role.description}
-                      </span>
-                      {role.permissions && role.permissions.length > 0 && (
-                        <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-fg-secondary">
-                          {role.permissions.length} Permissions
-                        </div>
-                      )}
-                    </div>
-                  </label>
-                ))}
-              </div>
+              {rolesLoading ? (
+                <div className="flex items-center gap-3 rounded-lg border border-surface-200 bg-surface-50 p-4 text-xs text-surface-500">
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-600"></div>
+                  <span>Loading workspace roles...</span>
+                </div>
+              ) : rolesError ? (
+                <InlineAlert variant="error" title="Unable to load roles" className="p-4 text-sm">
+                  <p>{rolesError}</p>
+                  <div className="mt-2">
+                    <Button type="button" size="sm" variant="outline" onClick={fetchRoles}>
+                      Retry
+                    </Button>
+                  </div>
+                </InlineAlert>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {selectableRoles.map(role => (
+                    <label
+                      key={role.id}
+                      className={`
+                        relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
+                        ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-tint' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
+                      `}
+                    >
+                      <input
+                        type="radio"
+                        name="role"
+                        value={role.id}
+                        className="sr-only"
+                        checked={inviteRole === role.id}
+                        onChange={() => setInviteRole(role.id)}
+                      />
+                      <div className="flex flex-col">
+                        <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>
+                          {role.name}
+                        </span>
+                        <span className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>
+                          {role.description}
+                        </span>
+                        {role.permissions && role.permissions.length > 0 && (
+                          <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-fg-secondary">
+                            {role.permissions.length} Permissions
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -241,7 +294,7 @@ export const TenantAddUserPage: React.FC = () => {
             <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading || !inviteEmail}>
+            <Button type="submit" disabled={loading || rolesLoading || Boolean(rolesError) || !inviteEmail}>
               {loading ? 'Inviting...' : 'Send Invite'}
             </Button>
           </div>
