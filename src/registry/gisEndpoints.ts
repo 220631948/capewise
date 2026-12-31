@@ -42,6 +42,10 @@
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
+ *   - 2026-12-31: Added per-attempt AbortController/timeout budgets to
+ *     fetchWithCoctFailover so primary host hangs trip the 5-minute circuit
+ *     breaker and retry the mirror cleanly while external caller aborts still
+ *     propagate immediately.
  *
  * AI AGENT NOTES:
  *   - Update upstream GIS migrations here first; do not duplicate raw
@@ -111,19 +115,77 @@ export function getCoctFailoverMirrorUrl(url: string): string | null {
   return null;
 }
 
+function toAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
+  }
+  const message =
+    typeof reason === 'string' && reason.length > 0
+      ? reason
+      : 'The operation was aborted.';
+  const err = new Error(message);
+  err.name = 'AbortError';
+  return err;
+}
+
 /**
  * Fetches a CoCT ArcGIS URL with automatic 5-minute esapqa <-> citymaps failover
- * on 5xx responses or network timeouts.
+ * on 5xx responses, network errors, or per-attempt timeouts.
+ *
+ * External caller cancellation via `init.signal` aborts the active attempt
+ * immediately without tripping the circuit breaker or retrying the mirror.
  */
 export async function fetchWithCoctFailover(
   url: string,
   init?: RequestInit,
   fetchImpl: typeof fetch = fetch,
   nowMs = Date.now(),
+  perAttemptTimeoutMs?: number,
 ): Promise<Response> {
+  const externalSignal = init?.signal ?? undefined;
+  const hasPerAttemptTimeout =
+    typeof perAttemptTimeoutMs === 'number' &&
+    Number.isFinite(perAttemptTimeoutMs) &&
+    perAttemptTimeoutMs > 0;
+
+  const runAttempt = async (targetUrl: string): Promise<Response> => {
+    if (externalSignal?.aborted) {
+      throw toAbortError(externalSignal.reason);
+    }
+
+    const attemptController = new AbortController();
+    const onExternalAbort = (): void => {
+      attemptController.abort(externalSignal?.reason);
+    };
+    if (externalSignal) {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (hasPerAttemptTimeout) {
+      timer = setTimeout(() => {
+        attemptController.abort();
+      }, perAttemptTimeoutMs);
+    }
+
+    try {
+      const attemptInit: RequestInit = init
+        ? { ...init, signal: attemptController.signal }
+        : { signal: attemptController.signal };
+      return await fetchImpl(targetUrl, attemptInit);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  };
+
   const mirror = getCoctFailoverMirrorUrl(url);
   if (!mirror) {
-    return fetchImpl(url, init);
+    return runAttempt(url);
   }
   const primary =
     nowMs < esapqaCircuitOpenUntilMs && url.startsWith(COCT_AGSEXT_THEME_BASE)
@@ -132,20 +194,25 @@ export async function fetchWithCoctFailover(
   const secondary = primary === url ? mirror : url;
 
   try {
-    const res = await fetchImpl(primary, init);
+    const res = await runAttempt(primary);
     if (res.status >= 500 && res.status <= 599) {
+      if (externalSignal?.aborted) {
+        throw toAbortError(externalSignal.reason);
+      }
       if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
         tripCoctEsapqaFailover(nowMs);
       }
-      return fetchImpl(secondary, init);
+      return await runAttempt(secondary);
     }
     return res;
   } catch (err) {
-    if (init?.signal?.aborted) throw err;
+    if (externalSignal?.aborted) {
+      throw err instanceof Error ? err : toAbortError(externalSignal.reason);
+    }
     if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
       tripCoctEsapqaFailover(nowMs);
     }
-    return fetchImpl(secondary, init);
+    return await runAttempt(secondary);
   }
 }
 

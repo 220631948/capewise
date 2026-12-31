@@ -30,7 +30,10 @@ import {
   getActiveCoctThemeBase,
   resetCoctFailoverState,
 } from '../../registry/gisEndpoints.ts';
-import { findNearestFireStation } from '../../services/infrastructure/nearestFireStationService.ts';
+import {
+  findNearestFireStation,
+  resetFireStationCache,
+} from '../../services/infrastructure/nearestFireStationService.ts';
 
 describe('MCP v2 zero-invention truth & guardrails', () => {
   it('completely removes hardcoded [18.472, -34.058] fallback from capewiseMcpServer.ts', () => {
@@ -130,6 +133,177 @@ describe('nearestFireStationService', () => {
     assert.equal(res.status, 'available');
     assert.equal(res.name, 'Roeland Street Fire Station');
     assert.ok((res.distanceMeters ?? 99_999) < 1000);
+  });
+
+  it('coalesces concurrent cold-cache lookups into one upstream fetch and computes per-caller Haversine distances', async () => {
+    resetFireStationCache();
+    resetCoctFailoverState();
+    const prevFetch = globalThis.fetch;
+    let fetchCalls = 0;
+
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              geometry: { type: 'Point', coordinates: [18.428, -33.922] },
+              properties: { FIRE_STN_NAME: 'Roeland Street Fire Station' },
+            },
+            {
+              geometry: { type: 'Point', coordinates: [18.48, -33.98] },
+              properties: { FIRE_STN_NAME: 'Claremont Fire Station' },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    try {
+      const t0 = 1_700_000_000_000;
+      const [cbd, southernSuburbs] = await Promise.all([
+        findNearestFireStation([18.4241, -33.9249], { nowMs: t0, timeoutMs: 200 }),
+        findNearestFireStation([18.478, -33.979], { nowMs: t0, timeoutMs: 200 }),
+      ]);
+
+      assert.equal(fetchCalls, 1, 'concurrent cold-cache calls must coalesce into one upstream fetch');
+      assert.equal(cbd.status, 'available');
+      assert.equal(cbd.name, 'Roeland Street Fire Station');
+      assert.ok((cbd.distanceMeters ?? 99_999) < 1000);
+
+      assert.equal(southernSuburbs.status, 'available');
+      assert.equal(southernSuburbs.name, 'Claremont Fire Station');
+      assert.ok((southernSuburbs.distanceMeters ?? 99_999) < 500);
+
+      // Custom deps.fetchImpl calls must bypass module-level cache and in-flight coalescing
+      let customCalls = 0;
+      const customFetch: typeof fetch = async () => {
+        customCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                geometry: { type: 'Point', coordinates: [18.428, -33.922] },
+                properties: { FIRE_STN_NAME: 'Roeland Street Fire Station' },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      };
+      await Promise.all([
+        findNearestFireStation([18.4241, -33.9249], { fetchImpl: customFetch, nowMs: t0, timeoutMs: 200 }),
+        findNearestFireStation([18.4241, -33.9249], { fetchImpl: customFetch, nowMs: t0, timeoutMs: 200 }),
+      ]);
+      assert.equal(customCalls, 2, 'calls with custom deps.fetchImpl must not coalesce');
+    } finally {
+      globalThis.fetch = prevFetch;
+      resetFireStationCache();
+      resetCoctFailoverState();
+    }
+  });
+
+  it('fails over to citymaps on primary hang and fails closed with timeout without caching when both hosts hang', async () => {
+    resetFireStationCache();
+    resetCoctFailoverState();
+    const prevFetch = globalThis.fetch;
+
+    try {
+      const t0 = 1_700_000_000_000;
+
+      // Primary hangs, mirror succeeds
+      const failoverUrls: string[] = [];
+      const failoverRes = await findNearestFireStation([18.4241, -33.9249], {
+        nowMs: t0,
+        timeoutMs: 30,
+        fetchImpl: async (input, init) => {
+          const url = String(input);
+          failoverUrls.push(url);
+          if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+            return await new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener(
+                'abort',
+                () => {
+                  const err = new Error('The operation was aborted.');
+                  err.name = 'AbortError';
+                  reject(err);
+                },
+                { once: true },
+              );
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              features: [
+                {
+                  geometry: { type: 'Point', coordinates: [18.428, -33.922] },
+                  properties: { FIRE_STN_NAME: 'Roeland Street Fire Station' },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      });
+      assert.equal(failoverRes.status, 'available');
+      assert.equal(failoverRes.name, 'Roeland Street Fire Station');
+      assert.equal(failoverUrls.length, 2);
+      assert.ok(failoverUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+
+      // Both hosts hang -> unavailableReason: 'timeout' and not cached
+      resetCoctFailoverState();
+      let hangCalls = 0;
+      globalThis.fetch = (async (_input, init) => {
+        hangCalls += 1;
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              const err = new Error('The operation was aborted.');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+        });
+      }) as typeof fetch;
+
+      const timedOut = await findNearestFireStation([18.4241, -33.9249], {
+        nowMs: t0,
+        timeoutMs: 25,
+      });
+      assert.equal(timedOut.status, 'unavailable');
+      assert.equal(timedOut.unavailableReason, 'timeout');
+      assert.equal(hangCalls, 2);
+
+      // Verify failure was not cached: next call retries and succeeds
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            features: [
+              {
+                geometry: { type: 'Point', coordinates: [18.428, -33.922] },
+                properties: { FIRE_STN_NAME: 'Roeland Street Fire Station' },
+              },
+            ],
+          }),
+          { status: 200 },
+        )) as typeof fetch;
+
+      const recovered = await findNearestFireStation([18.4241, -33.9249], {
+        nowMs: t0 + 1_000,
+        timeoutMs: 50,
+      });
+      assert.equal(recovered.status, 'available');
+      assert.equal(recovered.name, 'Roeland Street Fire Station');
+    } finally {
+      globalThis.fetch = prevFetch;
+      resetFireStationCache();
+      resetCoctFailoverState();
+    }
   });
 });
 
