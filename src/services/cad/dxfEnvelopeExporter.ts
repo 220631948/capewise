@@ -22,13 +22,14 @@
  *   and unit tests. Zero native CAD binaries or server-only imports.
  *
  * KEY ELEMENTS:
+ *   - CadDxfInputError: typed 4xx input/geometry/zoning validation error
  *   - exportParcelDxfEnvelope(input): DxfExportResult
  *   - DxfCoordinateMode: 'local_metric' | 'georeferenced_lo19' | 'utm_34s'
  *   - buildPreviewSvgPaths(): normalized 2D SVG schematic paths
  *
  * DEPENDENCIES:
  *   - @turf/area, @turf/buffer, @turf/helpers (modular, never barrel)
- *   - ../ZoningEnvelopeMassingService (getDmsZoningParams, calculateStatutoryBulk)
+ *   - ../ZoningEnvelopeMassingService (resolveExactDmsZoningParams, calculateStatutoryBulk)
  *   - ../earthObservation/utmProjection (wgs84ToUtm)
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *
@@ -38,6 +39,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Enforce fail-closed DMS zoning lookup via resolveExactDmsZoningParams
+ *     and throw typed CadDxfInputError for input/geometry/zoning validation errors.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -52,13 +55,24 @@ import turfBuffer from '@turf/buffer';
 import { polygon as turfPolygon } from '@turf/helpers';
 import {
   calculateStatutoryBulk,
-  getDmsZoningParams,
+  resolveExactDmsZoningParams,
 } from '../ZoningEnvelopeMassingService.ts';
 import { wgs84ToUtm } from '../earthObservation/utmProjection.ts';
 import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards.ts';
+
+export class CadDxfInputError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = 'CAD_GEOMETRY_ERROR') {
+    super(message);
+    this.name = 'CadDxfInputError';
+    this.code = code;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
 
 export type DxfCoordinateMode =
   | 'local_metric'
@@ -143,7 +157,10 @@ function fmtCoord(value: number): string {
  */
 export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
   if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-    throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
+    throw new CadDxfInputError(
+      `Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`,
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   const lon0Deg = 19.0;
   const phi = (lat * Math.PI) / 180;
@@ -182,15 +199,24 @@ export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
   if (!Array.isArray(rawRing) || rawRing.length < 3) {
-    throw new Error('Parcel polygon ring must contain at least 3 vertices.');
+    throw new CadDxfInputError(
+      'Parcel polygon ring must contain at least 3 vertices.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   const ring: [number, number][] = rawRing.map((pt) => {
     if (!Array.isArray(pt) || pt.length < 2) {
-      throw new Error('Each polygon vertex must be a [longitude, latitude] tuple.');
+      throw new CadDxfInputError(
+        'Each polygon vertex must be a [longitude, latitude] tuple.',
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new Error(`Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`);
+      throw new CadDxfInputError(
+        `Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     return [lng, lat];
   });
@@ -201,7 +227,10 @@ function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] 
     ring.push([first[0], first[1]]);
   }
   if (ring.length < 4) {
-    throw new Error('Closed parcel polygon ring must contain at least 4 coordinates.');
+    throw new CadDxfInputError(
+      'Closed parcel polygon ring must contain at least 4 coordinates.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   return ring;
 }
@@ -358,11 +387,23 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const polyFeature = turfPolygon([closedRing]);
   const parcelAreaM2 = Number(turfArea(polyFeature).toFixed(2));
   if (!Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-    throw new Error('Parcel polygon must have a positive geodesic area.');
+    throw new CadDxfInputError(
+      'Parcel polygon must have a positive geodesic area.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
 
-  const zoningCode = input.zoningCode.trim().toUpperCase() || 'SR1';
-  const dmsParams = getDmsZoningParams(zoningCode);
+  const rawZoningCode = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
+  const dmsParams = resolveExactDmsZoningParams(rawZoningCode);
+  if (!dmsParams) {
+    throw new CadDxfInputError(
+      rawZoningCode
+        ? `Unsupported or unmapped DMS zoning code "${rawZoningCode}". Provide a codified Cape Town DMS zoning code (e.g. SR1, GR2, GB1).`
+        : 'A valid codified Cape Town DMS zoning code is required.',
+      'UNSUPPORTED_ZONING_CODE',
+    );
+  }
+  const zoningCode = dmsParams.code;
   const bulk = calculateStatutoryBulk({ parcelAreaM2, zoningCode });
 
   const streetSetbackM = Math.max(0, dmsParams.setbacks.streetMeters);
