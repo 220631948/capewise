@@ -421,7 +421,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 className={`min-h-[44px] rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   ownershipType === 'private'
                     ? 'bg-primary-fill text-fg-on-primary border-primary-600'
-                    : 'bg-canvas text-fg-primary border-border-default hover:bg-muted'
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
                 }`}
               >
                 Private (&gt;2,000 m²)
@@ -433,7 +433,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 className={`min-h-[44px] rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   ownershipType === 'public'
                     ? 'bg-primary-fill text-fg-on-primary border-primary-600'
-                    : 'bg-canvas text-fg-primary border-border-default hover:bg-muted'
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
                 }`}
               >
                 Public (&gt;1,000 m²)
@@ -747,7 +747,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                   type="button"
                   disabled={!isAuthenticated || exportingTier !== null}
                   onClick={() => handleExportPack('PLAIN')}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-border-default bg-canvas px-4 py-2 text-sm font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-border-control bg-canvas px-4 py-2 text-sm font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {exportingTier === 'PLAIN' ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
