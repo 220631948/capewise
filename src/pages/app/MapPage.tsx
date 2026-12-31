@@ -379,6 +379,10 @@ import {
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+import type {
+  CorridorLngLat,
+  CorridorWayleaveScreeningResult,
+} from "@/services/corridor/corridorWayleaveService";
 import {
   createMapRefBridge,
   clampPitch,
@@ -428,7 +432,9 @@ import {
   resolvePreferredLayers,
 } from "@/utils/mapPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { mapLayerStore } from "@/store/mapLayerStore";
 import { useMapHoverStore } from "@/store/mapHoverStore";
+import { needsLiveParcelLookup } from "@/lib/mapNavigationState";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
@@ -901,6 +907,84 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+
+  // Linear corridor trenching & wayleave conflict screener state (lazy service load)
+  const [isCorridorPanelOpen, setIsCorridorPanelOpen] = useState(false);
+  const [corridorCoordinates, setCorridorCoordinates] = useState<CorridorLngLat[] | null>(null);
+  const [corridorHalfWidthMeters, setCorridorHalfWidthMeters] = useState<number>(15);
+  const [isCorridorScreening, setIsCorridorScreening] = useState(false);
+  const [corridorScreeningError, setCorridorScreeningError] = useState<string | null>(null);
+  const [corridorResult, setCorridorResult] = useState<CorridorWayleaveScreeningResult | null>(null);
+  const corridorRunIdRef = useRef(0);
+
+  const runCorridorScreening = useCallback(
+    async (coords: readonly CorridorLngLat[], halfWidthM: number) => {
+      const runId = ++corridorRunIdRef.current;
+      setIsCorridorScreening(true);
+      setCorridorScreeningError(null);
+      try {
+        const { screenCorridorWayleave } = await import(
+          '@/services/corridor/corridorWayleaveService'
+        );
+        const screened = await screenCorridorWayleave({
+          coordinates: coords,
+          halfWidthMeters: halfWidthM,
+        });
+        if (corridorRunIdRef.current !== runId) return;
+        setCorridorResult(screened);
+      } catch (err) {
+        if (corridorRunIdRef.current !== runId) return;
+        setCorridorResult(null);
+        setCorridorScreeningError(
+          err instanceof Error ? err.message : 'Unable to screen corridor geometry.'
+        );
+      } finally {
+        if (corridorRunIdRef.current === runId) {
+          setIsCorridorScreening(false);
+        }
+      }
+    },
+    []
+  );
+
+  const handleCorridorHalfWidthChange = useCallback(
+    (meters: number) => {
+      setCorridorHalfWidthMeters(meters);
+      if (corridorCoordinates && corridorCoordinates.length >= 2) {
+        void runCorridorScreening(corridorCoordinates, meters);
+      }
+    },
+    [corridorCoordinates, runCorridorScreening]
+  );
+
+  const handleClearCorridor = useCallback(() => {
+    corridorRunIdRef.current += 1;
+    setCorridorCoordinates(null);
+    setCorridorResult(null);
+    setCorridorScreeningError(null);
+    setIsCorridorScreening(false);
+  }, []);
+
+  const corridorConflictsGeoJson = useMemo(() => {
+    if (!corridorResult || corridorResult.conflictMarkers.length === 0) return null;
+    return {
+      type: 'FeatureCollection' as const,
+      features: corridorResult.conflictMarkers.map((marker, idx) => ({
+        type: 'Feature' as const,
+        id: `corridor-conflict-${marker.layerKey}-${idx}`,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: marker.coordinates,
+        },
+        properties: {
+          layerKey: marker.layerKey,
+          layerLabel: marker.layerLabel,
+          label: marker.label,
+          distanceMeters: marker.distanceMeters,
+        },
+      })),
+    };
+  }, [corridorResult]);
 
   // Stable layer toggle — declared here (before first use at the
   // map:add-custom-source listener) to satisfy exhaustive-deps TDZ.
@@ -3196,7 +3280,7 @@ export const MapPage = () => {
           }));
         }
       }
-      if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
+      if (!urlOverrides.hasLayers && !mapLayerStore.getState().hasUserMutated && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
         const allDesiredLayers = resolvePreferredLayers(
           layerPrefs?.defaultViews,
           profile?.preferredLayers,
@@ -3553,6 +3637,9 @@ export const MapPage = () => {
   const compareItemsRef = useRef(compareItems);
   compareItemsRef.current = compareItems;
   const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
+  const fetchParcelAtCoordinatesRef = useRef<
+    (lng: number, lat: number, fallbackParcel?: ParcelRecord | null) => Promise<void>
+  >(async () => {});
 
   const restoreRequestIdRef = useRef(0);
 
@@ -4073,19 +4160,29 @@ export const MapPage = () => {
       const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
       if (handledFocusErfIdRef.current !== erfKey) {
         handledFocusErfIdRef.current = erfKey;
-        setSelectedErf(focusedParcel);
-        if (intent.targetCoordinates) {
-          moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
+        const validCoords = extractValidLngLat(
+          intent.targetCoordinates ??
+            focusedParcel.center ??
+            (focusedParcel.geometry?.type === 'Point' ? focusedParcel.geometry.coordinates : null),
+        );
+        if (needsLiveParcelLookup(focusedParcel) && validCoords) {
+          moveCamera(validCoords, intent.targetZoom ?? 17);
+          void fetchParcelAtCoordinatesRef.current(validCoords[0], validCoords[1], focusedParcel);
         } else {
-          zoomToErfPolygonRef.current(focusedParcel);
-          if (!mapRef.current) {
-            const parcelCenter = extractValidLngLat(focusedParcel.center);
-            if (parcelCenter) {
-              moveCamera(parcelCenter, intent.targetZoom ?? 18);
+          setSelectedErf(focusedParcel);
+          if (intent.targetCoordinates) {
+            moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
+          } else {
+            zoomToErfPolygonRef.current(focusedParcel);
+            if (!mapRef.current) {
+              const parcelCenter = extractValidLngLat(focusedParcel.center);
+              if (parcelCenter) {
+                moveCamera(parcelCenter, intent.targetZoom ?? 18);
+              }
             }
           }
+          setDrawerOpen(true);
         }
-        setDrawerOpen(true);
       }
     } else if (resolved.savedMapId && savedMaps.length > 0) {
       if (handledSavedMapIdRef.current !== resolved.savedMapId) {
@@ -4200,13 +4297,22 @@ export const MapPage = () => {
   useEffect(() => {
     const handleOmniSelect = (e: CustomEvent<any>) => {
       if (e.detail) {
-        const record = e.detail;
-        setSelectedErf(record);
-        zoomToErfPolygonRef.current(record);
-        setDrawerOpen(true);
+        const record = e.detail as ParcelRecord;
         setShowGisAgent(false);
         setShowMarketChat(false);
         setIsToolsOpen(false);
+        const validCoords = extractValidLngLat(
+          record.center ??
+            (record.geometry?.type === 'Point' ? record.geometry.coordinates : null),
+        );
+        if (needsLiveParcelLookup(record) && validCoords) {
+          zoomToErfPolygonRef.current(record);
+          void fetchParcelAtCoordinatesRef.current(validCoords[0], validCoords[1], record);
+        } else {
+          setSelectedErf(record);
+          zoomToErfPolygonRef.current(record);
+          setDrawerOpen(true);
+        }
       }
     };
 
@@ -4460,7 +4566,7 @@ export const MapPage = () => {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
   }, [reportAppMapError, setActiveLayers, setOamHealth]);
-  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
+  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number, fallbackParcel?: ParcelRecord | null) => {
     if (isFetchingFeatureRef.current) return;
     await executeMapParcelLookup({
       lng,
@@ -4472,12 +4578,14 @@ export const MapPage = () => {
       setParcelLookupError,
       setSelectedErf,
       setDrawerOpen,
+      fallbackParcel,
       onSuccess: () => {
         // Parcel selection supersedes the Cmd+K command palette (INV-05).
         window.dispatchEvent(new CustomEvent('omni:close'));
       },
     });
   }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
+  fetchParcelAtCoordinatesRef.current = fetchParcelAtCoordinates;
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
@@ -4582,6 +4690,18 @@ export const MapPage = () => {
 
   const onDrawCreate = async (evt: any) => {
     const feature = evt.features[0];
+    // Linear corridor wayleave screener: capture drawn LineString even for guest sessions
+    if (isCorridorPanelOpen && feature?.geometry?.type === 'LineString') {
+      const rawCoords = Array.isArray(feature.geometry.coordinates)
+        ? (feature.geometry.coordinates as CorridorLngLat[])
+        : [];
+      setCorridorCoordinates(rawCoords);
+      void runCorridorScreening(rawCoords, corridorHalfWidthMeters);
+      drawRef.current?.delete(feature.id);
+      setDrawMode('select');
+      drawRef.current?.changeMode('simple_select');
+      return;
+    }
     // Lasso/Box selection mode: treat drawn polygon as selection query, not persisted drawing
     if (spatialSelection.mode === 'lasso' || spatialSelection.mode === 'box') {
       try {
@@ -4661,6 +4781,13 @@ export const MapPage = () => {
 
   const onDrawUpdate = async (evt: any) => {
     const feature = evt.features[0];
+    if (isCorridorPanelOpen && feature?.geometry?.type === 'LineString') {
+      const rawCoords = Array.isArray(feature.geometry.coordinates)
+        ? (feature.geometry.coordinates as CorridorLngLat[])
+        : [];
+      setCorridorCoordinates(rawCoords);
+      void runCorridorScreening(rawCoords, corridorHalfWidthMeters);
+    }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
     if (feature.id) {
@@ -4674,6 +4801,13 @@ export const MapPage = () => {
   const onSelectionChange = (evt: any) => {
     const feature = evt.features[0];
     if (feature) {
+      if (isCorridorPanelOpen && feature.geometry?.type === 'LineString') {
+        const rawCoords = Array.isArray(feature.geometry.coordinates)
+          ? (feature.geometry.coordinates as CorridorLngLat[])
+          : [];
+        setCorridorCoordinates(rawCoords);
+        void runCorridorScreening(rawCoords, corridorHalfWidthMeters);
+      }
       checkProximityToCriticalUtilities(feature);
       setSelectedDrawingId(feature.id as string);
       calculateLiveMeasurement(feature);
@@ -6130,6 +6264,24 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                isCorridorPanelOpen={isCorridorPanelOpen}
+                onToggleCorridorPanel={() => setIsCorridorPanelOpen((prev) => !prev)}
+                corridorCoordinates={corridorCoordinates}
+                corridorHalfWidthMeters={corridorHalfWidthMeters}
+                onCorridorHalfWidthChange={handleCorridorHalfWidthChange}
+                onStartCorridorDraw={() => {
+                  setIsCorridorPanelOpen(true);
+                  handleModeChange('line');
+                }}
+                isCorridorScreening={isCorridorScreening}
+                corridorScreeningError={corridorScreeningError}
+                corridorResult={corridorResult}
+                onRescreenCorridor={() => {
+                  if (corridorCoordinates && corridorCoordinates.length >= 2) {
+                    void runCorridorScreening(corridorCoordinates, corridorHalfWidthMeters);
+                  }
+                }}
+                onClearCorridor={handleClearCorridor}
                 topLeftHudSlot={
                   <MapTopLeftHud
                     viewState={viewState}
@@ -7355,7 +7507,68 @@ export const MapPage = () => {
               )}
 
               {/* Selected ERF highlight */}
-                            {/* Buffer Layer */}
+                            {/* Linear Corridor Trenching & Wayleave Conflict Overlay */}
+              {corridorResult && (
+                <>
+                  <Source
+                    id="corridor-buffer-source"
+                    type="geojson"
+                    data={corridorResult.geometry.bufferFeature}
+                  >
+                    <Layer
+                      id="corridor-buffer-fill"
+                      type="fill"
+                      paint={{
+                        "fill-color": "#0e98d9",
+                        "fill-opacity": 0.16,
+                      }}
+                    />
+                    <Layer
+                      id="corridor-buffer-outline"
+                      type="line"
+                      paint={{
+                        "line-color": "#0e98d9",
+                        "line-width": 2,
+                        "line-dasharray": [3, 2],
+                      }}
+                    />
+                  </Source>
+                  <Source
+                    id="corridor-centerline-source"
+                    type="geojson"
+                    data={corridorResult.geometry.lineFeature}
+                  >
+                    <Layer
+                      id="corridor-centerline-line"
+                      type="line"
+                      paint={{
+                        "line-color": "#0284c7",
+                        "line-width": 3,
+                      }}
+                    />
+                  </Source>
+                </>
+              )}
+              {corridorConflictsGeoJson && (
+                <Source
+                  id="corridor-conflicts-source"
+                  type="geojson"
+                  data={corridorConflictsGeoJson}
+                >
+                  <Layer
+                    id="corridor-conflicts-circle"
+                    type="circle"
+                    paint={{
+                      "circle-radius": 6,
+                      "circle-color": "#ef4444",
+                      "circle-stroke-color": "#ffffff",
+                      "circle-stroke-width": 2,
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* Buffer Layer */}
               {showBuffer && bufferFeature && (
                 <Source
                   id="buffer-source"
