@@ -14,6 +14,7 @@
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
 import {
   isSubscriptionEntitledForPeriod,
+  type BillingCycle,
   type ExportQuotaReservation,
   type PlanTier,
   type SubscriptionRecord,
@@ -701,7 +702,8 @@ export class SubscriptionStore {
 
   async updateSubscriptionPlan(
     tenantId: string,
-    planId: PaidPlanTier
+    planId: PaidPlanTier,
+    billingCycle?: BillingCycle
   ): Promise<SubscriptionRecord | null> {
     const plan = PLAN_CATALOG[planId];
     const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
@@ -718,17 +720,21 @@ export class SubscriptionStore {
       }
 
       const existing = subSnap.data() as SubscriptionRecord;
+      const effectiveCycle: BillingCycle = billingCycle ?? existing.billingCycle ?? 'monthly';
       const nowIso = new Date().toISOString();
       const updated: SubscriptionRecord = {
         ...existing,
         planId: plan.id,
+        billingCycle: effectiveCycle,
         status: 'active',
         exportQuota: plan.exportQuota,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
+        annualPriceZar: plan.annualPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
+        pendingBillingCycle: null,
         previousGatewaySubscriptionToken: null,
         updatedAt: nowIso,
       };
@@ -754,12 +760,14 @@ export class SubscriptionStore {
   async recordPendingPlanReplacement(
     tenantId: string,
     pendingPlanId: PaidPlanTier,
-    previousGatewaySubscriptionToken?: string | null
+    previousGatewaySubscriptionToken?: string | null,
+    pendingBillingCycle?: BillingCycle | null
   ): Promise<void> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
     await docRef.set(
       {
         pendingPlanId,
+        ...(pendingBillingCycle !== undefined ? { pendingBillingCycle } : {}),
         previousGatewaySubscriptionToken: previousGatewaySubscriptionToken ?? null,
         updatedAt: new Date().toISOString(),
       },

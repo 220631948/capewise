@@ -78,6 +78,7 @@ import {
   wrapTextLines,
 } from '../../services/pdf/pdfTextLayout.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
 import {
   dossierSealService,
   DossierSealTenantError,
@@ -111,6 +112,13 @@ export interface PlanningDossierDependencies {
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
+    let activeCreditReservation: {
+      db: any;
+      tenantId: string;
+      operationId: string;
+      actorId?: string;
+    } | null = null;
+
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -139,11 +147,89 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         (req as any).auth?.identity?.role === 'super_admin' ||
         Boolean((req as any).auth?.identity?.isSuperAdmin);
       const isTokenEntitled = Boolean((req as any).isTokenEntitled);
+      const actorId = (req as any).auth?.identity?.uid
+        ? String((req as any).auth.identity.uid)
+        : undefined;
+      const writableSealDb = hasWritableSealStoreDb(db) ? db : null;
+
+      // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
+      if (
+        db &&
+        !isSuperAdmin &&
+        !isTokenEntitled &&
+        (req as any).entitlementSource === 'credit_pack' &&
+        typeof db.runTransaction === 'function'
+      ) {
+        const creditStore = new CreditBalanceStore({ db });
+        const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+        const reserveRes = await creditStore.reserveCredit({
+          tenantId,
+          operationId,
+          units: 1,
+          actorId,
+          correlationId: operationId,
+        });
+        if (!reserveRes.reserved) {
+          return res.status(402).json({
+            error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
+            code: 'QUOTA_EXHAUSTED',
+            creditBalance: reserveRes.remainingBalance,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+        activeCreditReservation = {
+          db,
+          tenantId,
+          operationId,
+          actorId,
+        };
+      }
+
       const quotaOptions =
-        db && !isSuperAdmin && !isTokenEntitled && typeof db.runTransaction === 'function'
+        db && !isSuperAdmin && !isTokenEntitled && !activeCreditReservation && typeof db.runTransaction === 'function'
           ? { subscriptionStore: new SubscriptionStore({ db }) }
           : null;
-      const writableSealDb = hasWritableSealStoreDb(db) ? db : null;
+
+      const runWithCreditFallback = async <T>(
+        runSeal: (quota: typeof quotaOptions) => Promise<T>,
+      ): Promise<T> => {
+        try {
+          return await runSeal(quotaOptions);
+        } catch (err) {
+          if (
+            err instanceof ExportQuotaExhaustedError &&
+            db &&
+            !isSuperAdmin &&
+            !isTokenEntitled &&
+            !activeCreditReservation &&
+            typeof db.runTransaction === 'function'
+          ) {
+            // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+            const creditStore = new CreditBalanceStore({ db });
+            const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+            const reserveRes = await creditStore.reserveCredit({
+              tenantId,
+              operationId: fallbackOpId,
+              units: 1,
+              actorId,
+              correlationId: fallbackOpId,
+            });
+            if (!reserveRes.reserved) {
+              (err as ExportQuotaExhaustedError & { creditBalance?: number }).creditBalance =
+                reserveRes.remainingBalance;
+              throw err;
+            }
+            activeCreditReservation = {
+              db,
+              tenantId,
+              operationId: fallbackOpId,
+              actorId,
+            };
+            return await runSeal(null);
+          }
+          throw err;
+        }
+      };
 
       const isProvincialFarmRequest =
         raw.jurisdictionMode === 'provincial_farm' ||
@@ -167,22 +253,34 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           jurisdictionMode: 'provincial_farm',
         };
 
-        const sealed = await buildAndSealProvincialFarmDossier(
-          {
-            properties: farmProperties,
-            coordinates: [coordLng, coordLat],
-            ndvi: raw.ndvi ?? null,
-            wildfire: raw.wildfire ?? null,
-            generatedAt: timestamp,
-          },
-          {
-            tenantId,
-            generatedByUserId: (req as any).auth?.identity?.uid,
-            sealStoreDb: writableSealDb,
-            quota: quotaOptions,
-          },
+        const sealed = await runWithCreditFallback((quota) =>
+          buildAndSealProvincialFarmDossier(
+            {
+              properties: farmProperties,
+              coordinates: [coordLng, coordLat],
+              ndvi: raw.ndvi ?? null,
+              wildfire: raw.wildfire ?? null,
+              generatedAt: timestamp,
+            },
+            {
+              tenantId,
+              generatedByUserId: (req as any).auth?.identity?.uid,
+              sealStoreDb: writableSealDb,
+              quota,
+            },
+          ),
         );
 
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
+        }
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -288,15 +386,16 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       // Fetch Tenant White-Label Branding with Enterprise tier enforcement
       const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
 
-      const sealed = await dossierSealService.sealDossier({
-        payload: canonicalPayload,
-        parcelId: String(raw.parcelId || erfNumber),
-        reportType: 'due_diligence_dossier',
-        generatedByUserId: (req as any).auth?.identity?.uid,
-        expiresAt: null,
-        sealStoreDb: writableSealDb,
-        quota: quotaOptions,
-        renderPdf: async ({ sealId, shortCode }) => {
+      const sealed = await runWithCreditFallback((quota) =>
+        dossierSealService.sealDossier({
+          payload: canonicalPayload,
+          parcelId: String(raw.parcelId || erfNumber),
+          reportType: 'due_diligence_dossier',
+          generatedByUserId: (req as any).auth?.identity?.uid,
+          expiresAt: null,
+          sealStoreDb: writableSealDb,
+          quota,
+          renderPdf: async ({ sealId, shortCode }) => {
           // Generate Certified PDF Document via pdf-lib with pre-computed sealId & shortCode
           const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
           const pdfDoc = await PDFDocument.create();
@@ -468,7 +567,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
           return pdfDoc.save();
         },
-      });
+        }),
+      );
 
       const { pdfBytes, sealRecord } = sealed;
       const sha256Digest = sealRecord.id;
@@ -495,6 +595,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
 
+      if (activeCreditReservation) {
+        const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+        await creditStore.consumeReservation({
+          tenantId: activeCreditReservation.tenantId,
+          operationId: activeCreditReservation.operationId,
+          actorId: activeCreditReservation.actorId,
+          correlationId: activeCreditReservation.operationId,
+        });
+        activeCreditReservation = null;
+      }
+
       res.json({
         success: true,
         dossierId,
@@ -517,13 +628,29 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      if (activeCreditReservation) {
+        try {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.reverseReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            reason: 'DOSSIER_GENERATION_FAILED',
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+        } catch (revErr) {
+          console.error('[Billing] Failed to reverse reserved credit after dossier generation error:', revErr);
+        }
+      }
       if (err instanceof ExportQuotaExhaustedError) {
+        const creditBalance = (err as ExportQuotaExhaustedError & { creditBalance?: number }).creditBalance;
         return res.status(402).json({
           error: err.message,
           code: err.code,
           planId: err.planId,
           exportsUsed: err.effectiveExportsUsed,
           exportQuota: err.exportQuota,
+          ...(creditBalance !== undefined ? { creditBalance } : {}),
           currentPeriodEnd: err.currentPeriodEnd,
           upgradeUrl: '/app/settings?tab=billing',
         });
