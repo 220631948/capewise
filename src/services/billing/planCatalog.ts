@@ -27,6 +27,8 @@
  *   Output: Authoritative plan definition or VAT breakdown in ZAR
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Declared explicit cad3dDxfMassing entitlement on paid tiers (pro, team, enterprise)
+ *     while keeping Pilot (free) restricted to 2D CAD setback previews.
  *   - 2026-12-21: Initial canonical ZAR plan catalog aligned with local SA property SaaS tiers.
  * ============================================================
  */
@@ -44,6 +46,8 @@ export interface SubscriptionPlanDefinition {
   billingCycle: 'none' | 'monthly';
   maxUsers: number;
   exportQuota: number;
+  /** Whether this tier includes 4-layer 3D Massing DXF exports under the monthly export quota. */
+  cad3dDxfMassing: boolean;
   popular?: boolean;
   features: readonly string[];
 }
@@ -60,9 +64,11 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'none',
     maxUsers: 2,
     exportQuota: 5,
+    cad3dDxfMassing: false,
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
+      '2D CAD setback DXF previews',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
     ],
@@ -76,9 +82,10 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 5,
     exportQuota: 50,
+    cad3dDxfMassing: true,
     features: [
       'Up to 5 workspace seats',
-      '50 monthly parcel dossier & CSV exports',
+      '50 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
       'Saved maps, watchlists & spatial buffers',
       'VAT-ready monthly payment receipts',
     ],
@@ -92,10 +99,11 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 15,
     exportQuota: 200,
+    cad3dDxfMassing: true,
     popular: true,
     features: [
       'Up to 15 workspace seats',
-      '200 monthly parcel dossier & CSV exports',
+      '200 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
       'Team role permissions & audit log trail',
       'Priority support & VAT-ready invoicing',
     ],
@@ -109,9 +117,10 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 50,
     exportQuota: 1000,
+    cad3dDxfMassing: true,
     features: [
       'Up to 50 workspace seats',
-      '1,000 monthly parcel dossier & CSV exports',
+      '1,000 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
       'Custom workspace branding & API access',
       'Dedicated onboarding & VAT invoicing',
     ],
@@ -125,6 +134,11 @@ export function getPlanDefinition(planId: unknown): SubscriptionPlanDefinition |
 
 export function isPaidPlanTier(planId: unknown): planId is PaidPlanTier {
   return isPlanTier(planId) && planId !== 'free';
+}
+
+export function planIncludes3dDxfMassing(planId: unknown): boolean {
+  const plan = getPlanDefinition(planId);
+  return plan ? plan.cad3dDxfMassing : false;
 }
 
 export function listPublicPlans(): SubscriptionPlanDefinition[] {

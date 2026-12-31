@@ -10,38 +10,57 @@
  *   - POST /api/cad/dxf/preview (public, rate-limited): strictly 2D DXF
  *     (01_ERF_BOUNDARY, 02_DMS_SETBACKS, 04_CONSTRAINTS_DISCLAIMER) + summary
  *     JSON + normalized inline SVG schematic paths.
- *   - POST /api/cad/dxf/massing (authenticated): full 4-layer 3D massing DXF
- *     returned as application/dxf attachment.
+ *   - POST /api/cad/dxf/massing (dual-gated): full 4-layer 3D massing DXF
+ *     returned as application/dxf attachment when authorized by either:
+ *       Path A: Active paid workspace subscription (pro/team/enterprise) with
+ *               remaining monthly exportQuota via createRequireEntitlement,
+ *               incrementing workspace export usage on success.
+ *       Path B: Valid parcel-bound 24-hour HMAC Site Pack entitlement token
+ *               (X-Entitlement-Token header or body.entitlementToken) verified
+ *               via PaymentGatewayService.verifyEntitlementToken and
+ *               doesEntitlementTokenMatchRequest.
  *   - Validate request body with Zod and reject invalid/Null-Island vertices.
  *
  * ARCHITECTURE ROLE:
  *   Thin Express router over src/services/cad/dxfEnvelopeExporter.ts.
  *
  * KEY ELEMENTS:
- *   - createCadDxfRouter(requireAuthMiddleware, limiter)
+ *   - createCadDxfRouter(requireAuthMiddleware, limiter, entitlementDeps)
  *   - handleCadDxfPreview()
  *   - handleCadDxfMassing()
  *
  * DEPENDENCIES:
  *   - express, zod
  *   - ../../services/cad/dxfEnvelopeExporter
+ *   - ../requireEntitlement
+ *   - ../../services/commercial/PaymentGatewayService
+ *   - ../../services/billing/planCatalog
  *
  * DATA FLOW:
- *   Input: JSON { ring: [[lng,lat],...], zoningCode, erfNumber?, sg26Code?, suburb?, coordinateMode? }
+ *   Input: JSON { ring: [[lng,lat],...], zoningCode, erfNumber?, sg26Code?, suburb?, coordinateMode?, entitlementToken?, buyerEmail? }
  *   Output: JSON preview or application/dxf binary/text attachment
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Enforced dual-path paid subscription + Site Pack HMAC entitlement gating on POST /api/cad/dxf/massing.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
  * ============================================================
  */
 
-import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { Router, type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { z } from 'zod';
 import {
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
 import { getDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
+import { createRequireEntitlement } from '../requireEntitlement.ts';
+import {
+  doesEntitlementTokenMatchRequest,
+  type TokenVerificationResult,
+} from '../../services/commercial/PaymentGatewayService.ts';
+import { planIncludes3dDxfMassing } from '../../services/billing/planCatalog.ts';
+import type { SubscriptionRecord } from '../../services/billing/types.ts';
+import type { RecordExportUsageResult } from '../../services/billing/SubscriptionStore.ts';
 
 function normalizeZoningCodeInput(raw: string): string {
   const trimmed = raw.trim();
@@ -63,7 +82,43 @@ const cadDxfRequestSchema = z.object({
     .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
     .default('local_metric'),
   proposedHeightM: z.number().finite().positive().max(250).nullable().optional(),
+  entitlementToken: z.string().trim().max(2048).nullable().optional(),
+  buyerEmail: z.string().trim().email().max(254).nullable().optional(),
 });
+
+export interface CadDxfEntitlementDeps {
+  getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  recordExportUsage?: (tenantId: string) => Promise<RecordExportUsageResult>;
+  verifyEntitlementToken?: (token: string) => TokenVerificationResult | null;
+  resolveOptionalAuth?: (req: Request) => Promise<void>;
+  massingLimiter?: RequestHandler;
+}
+
+interface CadMassingAuthContext {
+  source: 'subscription' | 'site_pack_token';
+  tenantId?: string;
+  isSuperAdmin?: boolean;
+}
+
+type CadMassingRequest = Request & {
+  auth?: {
+    identity?: {
+      uid?: string | null;
+      email?: string | null;
+      tenantId?: string | null;
+      role?: string | null;
+      isSuperAdmin?: boolean;
+    };
+    decodedToken?: {
+      uid?: string;
+      email?: string;
+    };
+    token?: {
+      plan?: string;
+    };
+  };
+  cadMassingAuth?: CadMassingAuthContext;
+};
 
 function sanitizeFileSlug(raw?: string | null): string {
   const normalized = (raw ?? 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
@@ -73,6 +128,42 @@ function sanitizeFileSlug(raw?: string | null): string {
   while (end > start && normalized[end - 1] === '-') end -= 1;
   const cleaned = normalized.slice(start, end);
   return (cleaned || 'parcel').slice(0, 40);
+}
+
+function extractHeaderString(req: Request, name: string): string {
+  const raw = req.headers?.[name];
+  if (typeof raw === 'string') return raw.trim();
+  if (Array.isArray(raw) && typeof raw[0] === 'string') return raw[0].trim();
+  return '';
+}
+
+function extractEntitlementToken(req: Request): string {
+  const headerToken =
+    extractHeaderString(req, 'x-entitlement-token') ||
+    extractHeaderString(req, 'x-capewise-entitlement-token');
+  if (headerToken) return headerToken;
+  const bodyToken = (req.body as { entitlementToken?: unknown } | undefined)?.entitlementToken;
+  return typeof bodyToken === 'string' ? bodyToken.trim() : '';
+}
+
+function extractBuyerEmail(req: CadMassingRequest): string | undefined {
+  const bodyEmail = (req.body as { buyerEmail?: unknown } | undefined)?.buyerEmail;
+  if (typeof bodyEmail === 'string' && bodyEmail.trim()) return bodyEmail.trim();
+  const headerEmail = extractHeaderString(req, 'x-buyer-email');
+  if (headerEmail) return headerEmail;
+  const authEmail = req.auth?.identity?.email || req.auth?.decodedToken?.email;
+  return typeof authEmail === 'string' && authEmail.trim() ? authEmail.trim() : undefined;
+}
+
+function extractRequestedSg26(req: Request): string | undefined {
+  const body = req.body as { sg26Code?: unknown; sg26?: unknown } | undefined;
+  const candidate =
+    typeof body?.sg26Code === 'string' && body.sg26Code.trim()
+      ? body.sg26Code.trim()
+      : typeof body?.sg26 === 'string' && body.sg26.trim()
+        ? body.sg26.trim()
+        : '';
+  return candidate || undefined;
 }
 
 export function handleCadDxfPreview(req: Request, res: Response): Response {
@@ -144,9 +235,190 @@ export function handleCadDxfMassing(req: Request, res: Response): Response {
   }
 }
 
+export function createCadDxfMassingEntitlementMiddleware(
+  requireAuthMiddleware: RequestHandler,
+  entitlementDeps?: CadDxfEntitlementDeps,
+): RequestHandler {
+  const subscriptionEntitlementMiddleware = entitlementDeps?.getSubscription
+    ? createRequireEntitlement(
+        { getSubscription: entitlementDeps.getSubscription },
+        'cad-3d-massing',
+        { requiredTier: 'pro', enforceQuota: true },
+      )
+    : null;
+
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const cadReq = req as CadMassingRequest;
+    const sitePackToken = extractEntitlementToken(req);
+
+    // Path B: One-off Site Pack 24-hour HMAC entitlement token
+    if (sitePackToken) {
+      if (!entitlementDeps?.verifyEntitlementToken) {
+        res.status(503).json({
+          code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+          error: 'Entitlement token verification is not configured on this server.',
+        });
+        return;
+      }
+
+      if (entitlementDeps.resolveOptionalAuth && extractHeaderString(req, 'authorization')) {
+        try {
+          await entitlementDeps.resolveOptionalAuth(req);
+        } catch {
+          // Guest or expired Bearer header must not crash token verification; uid stays unset.
+        }
+      }
+
+      const verifyRes = entitlementDeps.verifyEntitlementToken(sitePackToken);
+      if (!verifyRes) {
+        res.status(503).json({
+          code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+          error: 'Entitlement token verification is not configured on this server.',
+        });
+        return;
+      }
+
+      if (!verifyRes.valid) {
+        const isExpired = verifyRes.reason === 'TOKEN_EXPIRED';
+        res.status(401).json({
+          code: isExpired ? 'TOKEN_EXPIRED' : 'INVALID_ENTITLEMENT_TOKEN',
+          error: isExpired
+            ? 'Your 24-hour Site Pack entitlement token has expired. Purchase a new Site Pack or upgrade to Pro.'
+            : 'Invalid or malformed Site Pack entitlement token.',
+        });
+        return;
+      }
+
+      const reqUid =
+        (typeof cadReq.auth?.identity?.uid === 'string' && cadReq.auth.identity.uid.trim()) ||
+        (typeof cadReq.auth?.decodedToken?.uid === 'string' && cadReq.auth.decodedToken.uid.trim()) ||
+        undefined;
+      const reqEmail = extractBuyerEmail(cadReq);
+      const reqSg26 = extractRequestedSg26(req);
+
+      const matches = doesEntitlementTokenMatchRequest(verifyRes, {
+        uid: reqUid,
+        buyerEmail: reqEmail,
+        sg26: reqSg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      if (!matches) {
+        res.status(403).json({
+          code: 'ENTITLEMENT_TOKEN_MISMATCH',
+          error: 'This Site Pack entitlement token is bound to a different parcel or requester.',
+        });
+        return;
+      }
+
+      cadReq.cadMassingAuth = { source: 'site_pack_token' };
+      next();
+      return;
+    }
+
+    // Path A: Paid workspace subscription (authenticate, verify tier & quota)
+    let authPassed = false;
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const done = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (err) reject(err);
+        else resolve();
+      };
+      try {
+        const maybePromise = requireAuthMiddleware(req, res, (err?: unknown) => {
+          if (!err) authPassed = true;
+          done(err);
+        });
+        Promise.resolve(maybePromise)
+          .then(() => {
+            if (!authPassed) done();
+          })
+          .catch(done);
+      } catch (err) {
+        done(err);
+      }
+    }).catch((err) => {
+      next(err);
+    });
+
+    if (!authPassed || res.headersSent || res.writableEnded) {
+      return;
+    }
+
+    const identity = cadReq.auth?.identity;
+    const isSuperAdmin = Boolean(identity?.isSuperAdmin || identity?.role === 'super_admin');
+    if (isSuperAdmin) {
+      cadReq.cadMassingAuth = {
+        source: 'subscription',
+        tenantId: identity?.tenantId ?? undefined,
+        isSuperAdmin: true,
+      };
+      next();
+      return;
+    }
+
+    if (!subscriptionEntitlementMiddleware || !entitlementDeps?.getSubscription) {
+      res.status(503).json({
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+        error: 'Subscription entitlement verification is temporarily unavailable.',
+      });
+      return;
+    }
+
+    let entitlementPassed = false;
+    await new Promise<void>((resolve, reject) => {
+      Promise.resolve(
+        subscriptionEntitlementMiddleware(req, res, (err?: unknown) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          entitlementPassed = true;
+          resolve();
+        }),
+      )
+        .then(() => {
+          if (!entitlementPassed) resolve();
+        })
+        .catch(reject);
+    }).catch((err) => {
+      next(err);
+    });
+
+    if (!entitlementPassed || res.headersSent || res.writableEnded) {
+      return;
+    }
+
+    // Defense-in-depth: confirm plan catalog explicitly grants 3D DXF massing
+    const tenantId = typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '';
+    if (tenantId) {
+      const sub = await entitlementDeps.getSubscription(tenantId);
+      if (!sub || !planIncludes3dDxfMassing(sub.planId)) {
+        res.status(402).json({
+          code: 'TIER_UPGRADE_REQUIRED',
+          error: '4-layer 3D Massing DXF exports require a Pro, Team, or Enterprise plan, or a one-off Site Pack.',
+          currentTier: sub?.planId ?? 'free',
+          requiredTier: 'pro',
+        });
+        return;
+      }
+    }
+
+    cadReq.cadMassingAuth = {
+      source: 'subscription',
+      tenantId: tenantId || undefined,
+      isSuperAdmin: false,
+    };
+    next();
+  };
+}
+
 export function createCadDxfRouter(
   requireAuthMiddleware: RequestHandler,
   previewLimiter?: RequestHandler,
+  entitlementDeps?: CadDxfEntitlementDeps,
 ): Router {
   const router = Router();
   if (previewLimiter) {
@@ -158,8 +430,87 @@ export function createCadDxfRouter(
       handleCadDxfPreview(req, res);
     });
   }
-  router.post('/api/cad/dxf/massing', requireAuthMiddleware, (req, res) => {
-    handleCadDxfMassing(req, res);
-  });
+
+  const massingEntitlement = createCadDxfMassingEntitlementMiddleware(
+    requireAuthMiddleware,
+    entitlementDeps,
+  );
+
+  const massingHandler: RequestHandler = async (req, res) => {
+    const parsed = cadDxfRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'INVALID_CAD_REQUEST',
+        message: 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and zoningCode.',
+        issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+      return;
+    }
+
+    let result;
+    try {
+      result = exportParcelDxfEnvelope({
+        ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
+        zoningCode: parsed.data.zoningCode,
+        erfNumber: parsed.data.erfNumber ?? null,
+        sg26Code: parsed.data.sg26Code ?? null,
+        suburb: parsed.data.suburb ?? null,
+        coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+        includeMassing: true,
+        proposedHeightM: parsed.data.proposedHeightM ?? null,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '3D DXF massing export failed.';
+      res.status(400).json({
+        code: 'CAD_GEOMETRY_ERROR',
+        message,
+      });
+      return;
+    }
+
+    const cadAuth = (req as CadMassingRequest).cadMassingAuth;
+    if (
+      cadAuth?.source === 'subscription' &&
+      !cadAuth.isSuperAdmin &&
+      cadAuth.tenantId &&
+      entitlementDeps?.recordExportUsage
+    ) {
+      try {
+        const usage = await entitlementDeps.recordExportUsage(cadAuth.tenantId);
+        if (!usage.allowed) {
+          res.status(402).json({
+            code: 'QUOTA_EXHAUSTED',
+            error: `Monthly export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your plan or purchase a one-off Site Pack.`,
+            exportsUsed: usage.exportsUsed,
+            exportQuota: usage.exportQuota,
+            currentPeriodEnd: usage.currentPeriodEnd,
+          });
+          return;
+        }
+      } catch {
+        res.status(500).json({
+          code: 'USAGE_RECORDING_FAILED',
+          error: 'Could not record workspace export usage. Please try again.',
+        });
+        return;
+      }
+    }
+
+    const slug = sanitizeFileSlug(parsed.data.erfNumber ?? parsed.data.sg26Code);
+    res.setHeader('Content-Type', 'application/dxf; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="capewise-erf-${slug}-massing.dxf"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(result.dxf);
+  };
+
+  if (entitlementDeps?.massingLimiter) {
+    router.post('/api/cad/dxf/massing', entitlementDeps.massingLimiter, massingEntitlement, massingHandler);
+  } else {
+    router.post('/api/cad/dxf/massing', massingEntitlement, massingHandler);
+  }
+
   return router;
 }

@@ -10,34 +10,67 @@
  * RESPONSIBILITIES:
  *   - Extract a valid EPSG:4326 polygon ring from ErfRecord.
  *   - Fetch POST /api/cad/dxf/preview and trigger Blob downloads cleanly.
- *   - Gate 3D massing DXF download behind authenticated session token.
- *   - Display explicit PPA §41 non-Professional Land Surveyor disclaimer.
+ *   - Gate 3D massing DXF download behind paid subscription or parcel-bound Site Pack token.
+ *   - Handle HTTP 401 (auth_required) and HTTP 402 (TIER_UPGRADE_REQUIRED, QUOTA_EXHAUSTED,
+ *     SUBSCRIPTION_REQUIRED) with actionable sign-in, Pro/Team upgrade, and R199/R450 Site Pack
+ *     checkout actions via lazy-loaded CommercialSnapshotCheckoutModal.
+ *   - Automatically trigger the 4-layer 3D DXF download after Site Pack checkout completes.
+ *   - Display explicit Planning Profession Act Section 41 non-Professional Land Surveyor disclaimer.
  *   - Strictly use semantic design tokens (zero legacy surface-* classes).
  *
  * ARCHITECTURE ROLE:
  *   Presentational + fetch card consumed by Planning3DMassingView.tsx.
  *
  * DEPENDENCIES:
- *   - react, lucide-react
+ *   - react, react-router, lucide-react
  *   - @/types/spatial (ErfRecord)
  *   - @/components/ui/Button
+ *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
+ *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, DossierProfile)
  *   - @/utils/apiConfig (getApiBaseUrl)
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced static auth_required warning with actionable Sign In, Pro/Team upgrade,
+ *     and R199/R450 Site Pack checkout CTAs with automatic 3D DXF download on completion.
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
  * ============================================================
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { Download, Lock, Compass, AlertTriangle } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { Download, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
+import {
+  DOSSIER_TIERS,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
 
 type CoordinateMode = 'local_metric' | 'georeferenced_lo19' | 'utm_34s';
+
+type MassingGateReason =
+  | 'AUTH_REQUIRED'
+  | 'TIER_UPGRADE_REQUIRED'
+  | 'QUOTA_EXHAUSTED'
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'SUBSCRIPTION_INACTIVE';
+
+interface MassingGateState {
+  reason: MassingGateReason;
+  message: string;
+  exportsUsed?: number;
+  exportQuota?: number;
+}
 
 interface PreviewPayload {
   dxf: string;
@@ -107,6 +140,16 @@ function extractParcelRing(feature: ErfRecord): {
   };
 }
 
+function extractSg26Code(feature: ErfRecord): string | null {
+  const props = feature.properties as Record<string, unknown> | undefined;
+  const raw =
+    (feature as ErfRecord & { sg26Code?: string }).sg26Code ??
+    props?.SG26_CODE ??
+    props?.sg26Code ??
+    props?.sg26;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
 function triggerDxfDownload(content: string, filename: string): void {
   const blob = new Blob([content], { type: 'application/dxf;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -132,11 +175,15 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required'>('idle');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required' | 'upgrade_required'>('idle');
+  const [gateState, setGateState] = useState<MassingGateState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
   const zoningCode = feature.zoning || 'SR1';
+  const sg26Code = useMemo(() => extractSg26Code(feature), [feature]);
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
 
   const requestBody = useMemo(
@@ -144,18 +191,19 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       ring,
       zoningCode,
       erfNumber: feature.erfNumber ?? null,
-      sg26Code: (feature.properties as Record<string, unknown> | undefined)?.SG26_CODE as string ?? null,
+      sg26Code,
       suburb: feature.suburb ?? null,
       coordinateMode: mode,
       proposedHeightM: proposedHeightM ?? null,
     }),
-    [feature, mode, proposedHeightM, ring, zoningCode],
+    [feature.erfNumber, feature.suburb, mode, proposedHeightM, ring, sg26Code, zoningCode],
   );
 
   const handlePreview2D = useCallback(async () => {
     if (!ring) return;
     setStatus('loading');
     setErrorMsg(null);
+    setGateState(null);
     try {
       const base = getApiBaseUrl();
       const res = await fetch(`${base}/api/cad/dxf/preview`, {
@@ -178,44 +226,153 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     }
   }, [erfSlug, requestBody, ring]);
 
-  const handleExport3D = useCallback(async () => {
-    if (!ring) return;
-    setErrorMsg(null);
-    const currentUser = auth?.currentUser;
-    if (!currentUser) {
-      setStatus('auth_required');
-      return;
-    }
-    setStatus('loading');
-    try {
-      const token = await currentUser.getIdToken();
-      const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/massing`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(requestBody),
-      });
-      if (res.status === 401 || res.status === 403) {
+  const executeExport3D = useCallback(
+    async (sitePackOverride?: { entitlementToken: string; buyerEmail?: string }) => {
+      if (!ring) return;
+      setErrorMsg(null);
+      setGateState(null);
+
+      const currentUser = auth?.currentUser;
+      if (!currentUser && !sitePackOverride?.entitlementToken) {
         setStatus('auth_required');
+        setGateState({
+          reason: 'AUTH_REQUIRED',
+          message:
+            'Sign in with a Pro or Team plan, or unlock this parcel with a one-off Site Pack to download the 4-layer 3D Massing DXF.',
+        });
         return;
       }
-      if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { message?: string };
+
+      setStatus('loading');
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (currentUser) {
+          const idToken = await currentUser.getIdToken();
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+        if (sitePackOverride?.entitlementToken) {
+          headers['X-Entitlement-Token'] = sitePackOverride.entitlementToken;
+        }
+        if (sitePackOverride?.buyerEmail) {
+          headers['X-Buyer-Email'] = sitePackOverride.buyerEmail;
+        }
+
+        const base = getApiBaseUrl();
+        const res = await fetch(`${base}/api/cad/dxf/massing`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ...requestBody,
+            ...(sitePackOverride?.buyerEmail ? { buyerEmail: sitePackOverride.buyerEmail } : {}),
+          }),
+        });
+
+        if (res.status === 401) {
+          const json = (await res.json().catch(() => ({}))) as { code?: string; error?: string; message?: string };
+          setStatus('auth_required');
+          setGateState({
+            reason: 'AUTH_REQUIRED',
+            message:
+              json.error ||
+              json.message ||
+              'Sign in with a Pro or Team plan, or unlock this parcel with a one-off Site Pack.',
+          });
+          return;
+        }
+
+        if (res.status === 402) {
+          const json = (await res.json().catch(() => ({}))) as {
+            code?: string;
+            error?: string;
+            message?: string;
+            exportsUsed?: number;
+            exportQuota?: number;
+          };
+          const code = json.code;
+          const reason: MassingGateReason =
+            code === 'QUOTA_EXHAUSTED'
+              ? 'QUOTA_EXHAUSTED'
+              : code === 'SUBSCRIPTION_REQUIRED'
+                ? 'SUBSCRIPTION_REQUIRED'
+                : code === 'SUBSCRIPTION_INACTIVE'
+                  ? 'SUBSCRIPTION_INACTIVE'
+                  : 'TIER_UPGRADE_REQUIRED';
+          const defaultMessage =
+            reason === 'QUOTA_EXHAUSTED'
+              ? `Monthly export quota (${json.exportQuota ?? 0}) reached. Upgrade your plan or unlock this single parcel with a Site Pack.`
+              : reason === 'SUBSCRIPTION_REQUIRED' || reason === 'SUBSCRIPTION_INACTIVE'
+                ? 'An active Pro or Team plan is required for 4-layer 3D Massing DXF exports, or unlock this parcel with a one-off Site Pack.'
+                : 'Your Pilot (Free) plan includes 2D setback previews. Upgrade to Pro or Team, or unlock this parcel with a one-off Site Pack.';
+          setStatus('upgrade_required');
+          setGateState({
+            reason,
+            message: json.error || json.message || defaultMessage,
+            exportsUsed: json.exportsUsed,
+            exportQuota: json.exportQuota,
+          });
+          return;
+        }
+
+        if (res.status === 403) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+          setStatus('error');
+          setErrorMsg(
+            json.error ||
+              json.message ||
+              'Access denied for this parcel. Verify your Site Pack token matches this erf.',
+          );
+          return;
+        }
+
+        if (!res.ok) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+          setStatus('error');
+          setErrorMsg(json.error || json.message || '3D massing DXF export failed.');
+          return;
+        }
+
+        const dxfText = await res.text();
+        setStatus('idle');
+        setGateState(null);
+        triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-3d-massing.dxf`);
+      } catch {
         setStatus('error');
-        setErrorMsg(json.message ?? '3D massing DXF export failed.');
-        return;
+        setErrorMsg('Network error while exporting 3D massing DXF.');
       }
-      const dxfText = await res.text();
-      setStatus('idle');
-      triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-3d-massing.dxf`);
-    } catch {
-      setStatus('error');
-      setErrorMsg('Network error while exporting 3D massing DXF.');
-    }
-  }, [erfSlug, requestBody, ring]);
+    },
+    [erfSlug, requestBody, ring],
+  );
+
+  const handleExport3D = useCallback(() => {
+    void executeExport3D();
+  }, [executeExport3D]);
+
+  const openSitePackCheckout = useCallback((profile: DossierProfile) => {
+    setCheckoutProfile(profile);
+    setCheckoutOpen(true);
+  }, []);
+
+  const handleSitePackComplete = useCallback(
+    (result: {
+      sealId: string;
+      shortCode: string;
+      entitlementToken: string;
+      downloadUrl: string;
+      buyerEmail?: string;
+    }) => {
+      setCheckoutOpen(false);
+      void executeExport3D({
+        entitlementToken: result.entitlementToken,
+        buyerEmail: result.buyerEmail ?? auth?.currentUser?.email ?? undefined,
+      });
+    },
+    [executeExport3D],
+  );
+
+  const tier1Price = DOSSIER_TIERS.TIER_1_FACTUAL.priceZar;
+  const tier2Price = DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar;
 
   return (
     <section
@@ -259,7 +416,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               onClick={() => setMode(item.id)}
               aria-pressed={active}
               className={cn(
-                'min-h-[32px] rounded-md text-[11px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+                'min-h-[32px] rounded-md text-[11px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
                 active
                   ? 'bg-primary-fill text-fg-on-primary'
                   : 'text-fg-secondary hover:text-fg-primary',
@@ -334,10 +491,73 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         </div>
       )}
 
-      {status === 'auth_required' && (
-        <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-state-warning flex items-center gap-2">
-          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Sign in to download the full 4-layer 3D Massing DXF.</span>
+      {(status === 'auth_required' || status === 'upgrade_required') && gateState && (
+        <div
+          role="region"
+          aria-label="Unlock 3D Massing DXF"
+          data-testid="cad-dxf-gate-panel"
+          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 space-y-2.5 text-[11px]"
+        >
+          <div className="flex items-start gap-2 text-state-warning">
+            <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="leading-relaxed">{gateState.message}</p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {status === 'auth_required' ? (
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="min-h-[36px] text-[11px] font-semibold"
+              >
+                <Link to="/sign-in">
+                  <LogIn className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                  Sign In
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="min-h-[36px] text-[11px] font-semibold"
+              >
+                <Link to="/pricing">
+                  <Sparkles className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                  Upgrade to Pro / Team
+                </Link>
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              onClick={() => openSitePackCheckout('TIER_1_FACTUAL')}
+              className="min-h-[36px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
+            >
+              <ShoppingBag className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+              Site Pack R{tier1Price}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => openSitePackCheckout('TIER_2_FEASIBILITY')}
+              className="min-h-[36px] text-[11px] font-semibold cursor-pointer"
+            >
+              Full Feasibility R{tier2Price}
+            </Button>
+            {status === 'auth_required' && (
+              <Button
+                asChild
+                size="sm"
+                variant="ghost"
+                className="min-h-[36px] text-[11px] font-semibold text-fg-primary"
+              >
+                <Link to="/pricing">View Pro &amp; Team Plans</Link>
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
@@ -381,6 +601,20 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       <p className="text-[10px] leading-relaxed text-fg-secondary border-t border-border-default pt-2">
         Advisory only (Planning Profession Act Section 41): derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor.
       </p>
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            erfNumber={feature.erfNumber ?? ''}
+            suburb={feature.suburb ?? ''}
+            user={auth?.currentUser ? { email: auth.currentUser.email } : null}
+            initialProfile={checkoutProfile}
+            onComplete={handleSitePackComplete}
+          />
+        </Suspense>
+      )}
     </section>
   );
 };
