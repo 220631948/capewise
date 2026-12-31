@@ -36,6 +36,9 @@
  *     Comparison columns UI; compare-tray mutations; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added responsive flex-wrap layout on the header title and action
+ *     group so Back, Export Dossier, Copy Link, and Clear All stay within 390px
+ *     viewports without horizontal clipping.
  *   - 2026-12-28: Embedded inline CompareTargetSearch combobox in the empty
  *     state (above secondary Explore Map button) and Add Item slot card (with
  *     secondary Pick from Map link) so analysts can add parcels and suburbs
@@ -570,12 +573,12 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
     <div className="flex flex-col h-full bg-surface-50 overflow-hidden">
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 min-w-0">
+              <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700 shrink-0">
                 <ArrowLeft className="w-4 h-4 mr-2" /> Back
               </Button>
-              <div>
+              <div className="min-w-0">
                 <h1 ref={compareHeadingRef} tabIndex={-1} className="text-xl font-bold text-surface-900 tracking-tight focus:outline-none">Compare Targets</h1>
                 <p className="text-xs text-surface-600">
                   Comparing {compareItems.length} of {MAX_COMPARE_ITEMS} items
@@ -583,7 +586,7 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
               </div>
             </div>
             {compareItems.length > 0 && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 max-w-full">
                 <Button
                   variant="outline"
                   size="sm"

@@ -77,6 +77,9 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized modal and table styling to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
+ *   - 2026-12-30: Raised mobile non-fullscreen height to h-[85vh] (preserving sm:h-[52vh] sm:max-h-[560px]),
+ *     scoped frozen selection/index/Erf columns to md:sticky across header and body cells, and constrained
+ *     the column visibility menu within the viewport width on narrow screens.
  *   - 2026-11-28 (CAPE-007): Presentation changed from centred full-screen modal to a
  *     full-width bottom drawer docked inside the map viewport (absolute, z-controls,
  *     fixed height + internal scroll, Escape still closes). Name kept for import
@@ -321,7 +324,7 @@ function SortableHeadTh({
       className={cn(
         'h-auto py-3 px-3 bg-surface-900 select-none',
         widthClass,
-        isFrozen && 'sticky left-[88px] border-r border-surface-700 shadow-[2px_0_6px_rgba(0,0,0,0.25)]'
+        isFrozen && 'md:sticky md:left-[88px] border-r border-surface-700 md:shadow-[2px_0_6px_rgba(0,0,0,0.25)]'
       )}
       buttonClassName={cn('gap-1', sortable && 'hover:text-white')}
       leadingSlot={
@@ -817,11 +820,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       aria-labelledby="cadastre-spreadsheet-title"
       className={cn(
         'absolute inset-x-0 bottom-0 z-[var(--z-controls,20)] flex flex-col overflow-hidden rounded-t-2xl border-t border-surface-200 dark:border-surface-300 shadow-[0_-12px_40px_rgba(0,0,0,0.28)] transition-[height] duration-300',
-        isFullScreen ? 'h-[calc(100%-4rem)]' : 'h-[52vh] max-h-[560px]'
+        isFullScreen ? 'h-[calc(100%-4rem)]' : 'h-[85vh] sm:h-[52vh] sm:max-h-[560px]'
       )}
     >
       <div className="flex flex-1 min-h-0 flex-col bg-canvas">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-border-default bg-elevated shrink-0">
+        <div className="relative flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-4 border-b border-border-default bg-elevated shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-600 dark:text-primary-400 shrink-0"><FileSpreadsheet className="h-5 w-5" aria-hidden /></div>
             <div className="min-w-0">
@@ -850,10 +853,13 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <button type="button" onClick={handleExportGeoJson} aria-label="Quick export parcels as GeoJSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] border border-border-default cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><TableIcon className="h-3.5 w-3.5" aria-hidden /> GeoJSON</button>
             <button type="button" onClick={handleExportPdf} aria-label="Quick export parcels as PDF dossier" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] border border-border-default cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden /> PDF</button>
             <button type="button" onClick={handleExportJson} aria-label="Quick export dataset as JSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] border border-border-default cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> JSON</button>
-            <div className="relative">
+            <div className="sm:relative">
               <button type="button" onClick={()=>setShowColumnMenu(v=>!v)} aria-label="Toggle column visibility" aria-expanded={showColumnMenu} className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-muted hover:bg-canvas text-fg-secondary hover:text-fg-primary border border-border-default cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Columns3 className="h-4 w-4" aria-hidden /></button>
               {showColumnMenu && (
-                <div className="absolute right-0 top-11 z-[var(--z-dock,40)] w-72 rounded-2xl border border-border-default bg-elevated p-3 shadow-2xl">
+                <div
+                  data-testid="cadastre-column-menu"
+                  className="absolute inset-x-3 top-full mt-1 sm:inset-x-auto sm:right-0 sm:top-11 sm:mt-0 z-[var(--z-dock,40)] w-auto sm:w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-border-default bg-elevated p-3 shadow-2xl"
+                >
                   <p className="mb-2 text-xs font-bold uppercase tracking-widest text-fg-secondary">Columns — drag to reorder (grip), toggle visibility</p>
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                     <SortableContext items={columnOrder} strategy={verticalListSortingStrategy}>
@@ -977,12 +983,12 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               <Table disableWrapper caption="Cadastral parcel attributes" className="w-full text-left border-collapse text-xs">
                 <thead ref={tableHeaderRef} className="sticky top-0 z-[var(--z-tool-strip,30)] bg-muted text-fg-secondary border-b border-border-default text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
                   <tr>
-                    <TableHead ref={selectColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-muted text-inherit border-r border-border-default">
+                    <TableHead ref={selectColRef} className="h-auto py-3 px-2 w-8 text-center md:sticky md:left-0 md:z-[var(--z-tool-strip,30)] bg-muted text-inherit border-r border-border-default">
                       <button type="button" onClick={handleToggleSelectAll} className="text-fg-secondary hover:text-fg-primary p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
                         {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
                       </button>
                     </TableHead>
-                    <TableHead ref={indexColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-muted text-inherit border-r border-border-default shadow-[2px_0_4px_rgba(0,0,0,0.08)]">#</TableHead>
+                    <TableHead ref={indexColRef} className="h-auto py-3 px-2 w-8 text-center md:sticky md:left-[44px] md:z-[var(--z-tool-strip,30)] bg-muted text-inherit border-r border-border-default md:shadow-[2px_0_4px_rgba(0,0,0,0.08)]">#</TableHead>
                     <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>
                       {orderedVisibleColumns.map((colKey, idx) => {
                         const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
@@ -1043,7 +1049,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                       const isFocused = focusedRowIdx===index;
                       return (
                         <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-muted border-l-2 border-border-control' : 'bg-elevated hover:bg-muted/70')}>
-                          <td className="py-2.5 px-2 text-center sticky left-0 z-[var(--z-status,10)] bg-inherit border-r border-border-default">
+                          <td className="py-2.5 px-2 text-center md:sticky md:left-0 md:z-[var(--z-status,10)] bg-inherit border-r border-border-default">
                             <button
                               type="button"
                               aria-pressed={isChecked}
@@ -1054,8 +1060,8 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                               {isChecked ? <CheckSquare className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" /> : <Square className="h-4 w-4" aria-hidden="true" />}
                             </button>
                           </td>
-                          <td className="py-2.5 px-2 text-center font-mono text-fg-secondary text-[11px] sticky left-[44px] z-[var(--z-status,10)] bg-inherit border-r border-border-default">{index+1}</td>
-                          {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-fg-primary sticky left-[88px] z-[var(--z-status,10)] bg-inherit border-r border-border-default shadow-[2px_0_4px_rgba(0,0,0,0.08)]"><span className="bg-muted px-2 py-0.5 rounded border border-border-default">{parcel.erfNumber}</span></td>}
+                          <td className="py-2.5 px-2 text-center font-mono text-fg-secondary text-[11px] md:sticky md:left-[44px] md:z-[var(--z-status,10)] bg-inherit border-r border-border-default">{index+1}</td>
+                          {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-fg-primary md:sticky md:left-[88px] md:z-[var(--z-status,10)] bg-inherit border-r border-border-default md:shadow-[2px_0_4px_rgba(0,0,0,0.08)]"><span className="bg-muted px-2 py-0.5 rounded border border-border-default">{parcel.erfNumber}</span></td>}
                           {orderedVisibleColumns.includes('address') && <td className="py-2.5 px-3"><div className="font-medium text-fg-primary truncate max-w-[220px]">{parcel.address}</div><div className="text-[11px] text-fg-secondary font-mono truncate max-w-[220px]">{parcel.suburb}, {parcel.municipality}</div></td>}
                           {orderedVisibleColumns.includes('allotmentArea') && <td className="py-2.5 px-3 font-mono text-xs text-fg-secondary">{parcel.allotmentArea}</td>}
                           {orderedVisibleColumns.includes('zoning') && <td className="py-2.5 px-3 font-mono"><span className={cn('px-2 py-0.5 rounded text-[11px] font-bold border', isRes && 'bg-zoning-residential/10 text-zoning-residential border-zoning-residential/30', isBus && 'bg-zoning-commercial/10 text-zoning-commercial border-zoning-commercial/30', isOS && 'bg-zoning-open-space/10 text-zoning-open-space border-zoning-open-space/30', !isRes && !isBus && !isOS && 'bg-muted text-fg-secondary border-border-default')}>{parcel.zoningCode}</span><span className="text-[11px] text-fg-secondary font-sans ml-2 truncate max-w-[140px] inline-block align-middle">{parcel.zoningDescription}</span></td>}
