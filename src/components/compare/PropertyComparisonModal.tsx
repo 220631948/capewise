@@ -60,6 +60,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import {
   normalizeParcelToDossierEntry,
@@ -99,9 +100,12 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
     hydrationStatus,
     removeFromCompare,
     clearCompare,
+    restoreCompareItems,
   } = useCompareState();
+  const { deferDelete } = useDestructiveAction();
   const navigate = useNavigate();
   const closeButtonRef = React.useRef<HTMLButtonElement>(null);
+  const clearedAllRef = React.useRef(false);
   const compareItemIds = React.useMemo(() => compareItems.map((item) => item.id), [compareItems]);
   const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
     itemKeys: compareItemIds,
@@ -117,8 +121,36 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
   };
 
   const handleClearAll = () => {
-    clearCompare();
-    onOpenChange(false);
+    if (compareItems.length === 0) return;
+    const snapshot = compareItems.map((item) => ({ ...item }));
+    deferDelete({
+      key: 'compare:clear-all',
+      title: 'Compare list cleared',
+      description: `Removed ${snapshot.length} comparison ${snapshot.length === 1 ? 'item' : 'items'}.`,
+      undoAltText: 'Undo clearing comparison items',
+      onOptimisticHide: () => {
+        clearedAllRef.current = true;
+        clearCompare();
+        onOpenChange(false);
+      },
+      onFocusAfterHide: () => {
+        const focusMain = () => {
+          const fallback = document.getElementById('main-content');
+          if (fallback?.isConnected) {
+            fallback.focus({ preventScroll: true });
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(focusMain);
+        } else {
+          focusMain();
+        }
+      },
+      onUndo: () => {
+        restoreCompareItems(snapshot);
+      },
+      onCommit: () => {},
+    });
   };
 
   return (
@@ -126,6 +158,16 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
       <DialogContent
         size="6xl"
         hideCloseButton
+        onCloseAutoFocus={(event) => {
+          if (clearedAllRef.current) {
+            clearedAllRef.current = false;
+            event.preventDefault();
+            const fallback = document.getElementById('main-content');
+            if (fallback?.isConnected) {
+              fallback.focus({ preventScroll: true });
+            }
+          }
+        }}
         className="bg-surface-50 border-surface-200 rounded-3xl shadow-elevation-3 flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
       >
         {/* Header */}
