@@ -31,6 +31,9 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired buildAuthRouteUrl and state.from into desktop Sign In, Get Started,
+ *     and mobile Sign In links on non-root/non-auth public routes, omitting returnTo on bare /,
+ *     and preserving existing location.search/location.state on auth routes.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
  *     grouped mobile drawer section, and grouped footer columns.
@@ -77,6 +80,7 @@ import {
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
 } from '@/config/publicNavCatalog';
+import { buildAuthRouteUrl, isExcludedReturnPath } from '@/utils/returnPath';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -155,6 +159,24 @@ export const PublicLayout: React.FC = () => {
     },
     deps: [user, mobileNavOpen],
   });
+
+  const isAuthRoute = isExcludedReturnPath(location.pathname);
+  const isBareLandingRoute = location.pathname === '/';
+  const signInLinkTo = isAuthRoute
+    ? `/sign-in${location.search}`
+    : isBareLandingRoute
+      ? '/sign-in'
+      : buildAuthRouteUrl('/sign-in', { returnTo: location });
+  const signUpLinkTo = isAuthRoute
+    ? `/sign-up${location.search}`
+    : isBareLandingRoute
+      ? '/sign-up'
+      : buildAuthRouteUrl('/sign-up', { returnTo: location });
+  const authLinkState = isAuthRoute
+    ? location.state
+    : isBareLandingRoute
+      ? undefined
+      : { from: location };
 
   const hudInsetStyle =
     headerChromeHeight !== null
@@ -273,10 +295,10 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to="/sign-in">Sign In</Link>
+                  <Link to={signInLinkTo} state={authLinkState}>Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to="/sign-up">Get Started</Link>
+                  <Link to={signUpLinkTo} state={authLinkState}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -350,7 +372,8 @@ export const PublicLayout: React.FC = () => {
               <div className="mt-2 pt-2 border-t border-border-subtle flex flex-col gap-1">
                 {!user ? (
                   <Link
-                    to="/sign-in"
+                    to={signInLinkTo}
+                    state={authLinkState}
                     onClick={() => setMobileNavOpen(false)}
                     className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
