@@ -319,9 +319,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
     if (!resolvedUse) return null;
 
-    let useCategory: SocialUseParkingCategory | null = null;
-    let defaultUnits = 1;
-    let scaleMetric: 'children' | 'consulting_rooms' = 'consulting_rooms';
+    let useCategory: SocialUseParkingCategory;
+    let defaultUnits: number;
+    let scaleMetric: 'children' | 'consulting_rooms';
 
     if (resolvedUse === 'clinic') {
       useCategory = 'CLINIC';

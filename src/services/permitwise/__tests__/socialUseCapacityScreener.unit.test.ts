@@ -93,6 +93,15 @@ describe('PermitWise Social Use Intent Aliases & Tier Classification', () => {
       consulting_rooms: 6,
     });
   });
+
+  test('extractScaleFromQuery handles adversarial repeated-digit input without polynomial backtracking', () => {
+    const adversarial = `${'0'.repeat(40_000)}x`;
+    const startedAt = performance.now();
+    const result = extractScaleFromQuery(adversarial);
+    const elapsedMs = performance.now() - startedAt;
+    assert.strictEqual(result, undefined);
+    assert.ok(elapsedMs < 100, `Expected linear-time evaluation (<100ms), got ${elapsedMs.toFixed(2)}ms`);
+  });
 });
 
 describe('ConsentPrerequisiteService Cross-Tier Social Use Evaluation', () => {

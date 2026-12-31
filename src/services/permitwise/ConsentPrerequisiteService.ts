@@ -188,17 +188,19 @@ function formatSchemeReference(
   };
 }
 
+const MAX_SCALE_QUERY_LENGTH = 512;
+
 /**
  * Extracts numeric scale metrics from natural language intent search queries.
  */
 export function extractScaleFromQuery(query?: string): Record<string, number> | undefined {
   if (!query || typeof query !== 'string') return undefined;
-  const q = query.trim().toLowerCase();
+  const q = query.trim().slice(0, MAX_SCALE_QUERY_LENGTH).toLowerCase();
   const scale: Record<string, number> = {};
 
   // 0. Consulting rooms / medical practitioners (must precede generic guest_rooms check)
   const consultingMatch = q.match(
-    /(\d+)\s*(?:medical\s*)?(?:consulting\s*rooms?|practitioners?|doctors?|clinicians?|treatment\s*rooms?)/i
+    /\b(\d{1,6})\s{0,4}(?:medical\s{0,4})?(?:consulting\s{0,4}rooms?|practitioners?|doctors?|clinicians?|treatment\s{0,4}rooms?)\b/i
   );
   if (consultingMatch) {
     const val = parseInt(consultingMatch[1], 10);
@@ -209,7 +211,7 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
 
   // 1. Guest rooms / rooms / bedrooms
   const roomMatch = !consultingMatch
-    ? q.match(/(\d+)\s*(?:guest\s*rooms?|rooms?|guest\s*bedrooms?|bedrooms?)/i)
+    ? q.match(/\b(\d{1,6})\s{0,4}(?:guest\s{0,4}rooms?|rooms?|guest\s{0,4}bedrooms?|bedrooms?)\b/i)
     : null;
   if (roomMatch) {
     const val = parseInt(roomMatch[1], 10);
@@ -219,7 +221,9 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 2. Floor area (sqm, m2, m², square meters)
-  const areaMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:m²|sqm|sq\s*m|m2|square\s*meters?|square\s*metres?)/i);
+  const areaMatch = q.match(
+    /\b(\d{1,7}(?:\.\d{1,4})?)\s{0,4}(?:m²|sqm|sq\s{0,4}m|m2|square\s{0,4}meters?|square\s{0,4}metres?)/i
+  );
   if (areaMatch) {
     const val = parseFloat(areaMatch[1]);
     if (Number.isFinite(val) && val >= 0) {
@@ -228,7 +232,7 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 3. Children / kids / learners
-  const childMatch = q.match(/(\d+)\s*(?:children|child|kids?|learners?|toddlers?)/i);
+  const childMatch = q.match(/\b(\d{1,6})\s{0,4}(?:children|child|kids?|learners?|toddlers?)\b/i);
   if (childMatch) {
     const val = parseInt(childMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
@@ -237,7 +241,9 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 4. Occupants / paying guests
-  const occMatch = q.match(/(\d+)\s*(?:occupants?|paying\s*guests?|guests?|persons?|people)/i);
+  const occMatch = q.match(
+    /\b(\d{1,6})\s{0,4}(?:occupants?|paying\s{0,4}guests?|guests?|persons?|people)\b/i
+  );
   if (occMatch && !roomMatch && !consultingMatch) {
     const val = parseInt(occMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
