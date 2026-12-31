@@ -36,6 +36,9 @@ export interface Planning3DMassingViewProps {
   proposedGfaM2?: number;
   onNavigateToDepartures?: () => void;
   onNavigateToDossier?: () => void;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
 }
 
 export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
@@ -44,6 +47,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   proposedGfaM2,
   onNavigateToDepartures,
   onNavigateToDossier,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
 }) => {
   const parcelAreaM2 = useMemo(() => {
     const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
@@ -187,7 +193,13 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Architect 4-layer CAD / DXF Export */}
-      <CadDxfExportCard feature={feature} proposedHeightM={proposedHeightM} />
+      <CadDxfExportCard
+        feature={feature}
+        proposedHeightM={proposedHeightM}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+      />
 
       {/* Action Row */}
       <div className="flex items-center gap-2 pt-2">
