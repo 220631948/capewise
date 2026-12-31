@@ -3,13 +3,21 @@
  * FILE: src/services/planning/__tests__/acquisitionRadarService.unit.test.ts
  * PURPOSE:
  *   Unit tests for Acquisition & Disposal Radar ("Paper Bulk vs Energizable Bulk")
- *   public top-3 per suburb cap, authenticated full list, scoring, and disclaimers.
+ *   fail-closed upstream-unavailable contract, deterministic scoring helper, and
+ *   non-deeds / SARS Section 13quat UDZ disclaimers.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Updated assertions for fail-closed upstream-unavailable response
+ *     with zero hardcoded seed rows or synthetic dataset provenance.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  ACQUISITION_RADAR_DISCLAIMER,
   getAcquisitionRadar,
   getAcquisitionRadarPreview,
   getLiveAcquisitionRadar,
@@ -18,20 +26,41 @@ import {
 } from '../acquisitionRadarService.ts';
 
 describe('acquisitionRadarService', () => {
-  it('caps public preview strictly at 3 signals per suburb and tags all static seeds as demo-seed', () => {
-    const publicRes = getAcquisitionRadarPreview({ suburb: 'WOODSTOCK' });
-    assert.equal(publicRes.maxPerSuburb, 3);
-    assert.equal(publicRes.items.length, 3);
-    assert.equal(publicRes.totalMatched, 4);
-    assert.equal(publicRes.truncatedForPublic, true);
-    assert.equal(publicRes.dataStatus, 'illustrative-preview');
+  it('fails closed with empty items and upstream-unavailable for public preview and synchronous wrapper', () => {
+    const previewRes = getAcquisitionRadarPreview({ suburb: 'WOODSTOCK' });
+    assert.deepEqual(previewRes.items, []);
+    assert.equal(previewRes.totalMatched, 0);
+    assert.equal(previewRes.truncatedForPublic, false);
+    assert.equal(previewRes.maxPerSuburb, 3);
+    assert.equal(previewRes.dataStatus, 'upstream-unavailable');
+    assert.equal(previewRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
+    assert.equal(Number.isNaN(Date.parse(previewRes.retrievedAt)), false);
 
-    const allPreview = getAcquisitionRadar({ authenticated: false });
-    assert.ok(allPreview.items.length > 0);
-    for (const item of allPreview.items) {
-      assert.equal(item.provenance, 'demo-seed');
-      assert.ok(!item.provenance.includes('DATA-'));
-    }
+    const publicRes = getAcquisitionRadar({ suburb: 'WOODSTOCK', authenticated: false });
+    assert.deepEqual(publicRes.items, []);
+    assert.equal(publicRes.totalMatched, 0);
+    assert.equal(publicRes.truncatedForPublic, false);
+    assert.equal(publicRes.maxPerSuburb, 3);
+    assert.equal(publicRes.dataStatus, 'upstream-unavailable');
+    assert.equal(publicRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
+
+    const authRes = getAcquisitionRadar({ suburb: 'WOODSTOCK', authenticated: true, limit: 50 });
+    assert.deepEqual(authRes.items, []);
+    assert.equal(authRes.totalMatched, 0);
+    assert.equal(authRes.truncatedForPublic, false);
+    assert.equal(authRes.maxPerSuburb, null);
+    assert.equal(authRes.dataStatus, 'upstream-unavailable');
+    assert.equal(authRes.disclaimer, ACQUISITION_RADAR_DISCLAIMER);
+  });
+
+  it('contains zero hardcoded seed rows or 13quad typos', () => {
+    const serviceSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/services/planning/acquisitionRadarService.ts'),
+      'utf8',
+    );
+    assert.equal(serviceSource.includes('RADAR_SEED_ITEMS'), false);
+    assert.equal(serviceSource.includes('13quad'), false);
+    assert.equal(serviceSource.includes('13quat'), true);
   });
 
   it('classifies Paper Bulk vs Energizable Bulk transparently from spare MVA', () => {
@@ -46,7 +75,7 @@ describe('acquisitionRadarService', () => {
       paperBulkHeadroomRatio: 2.0,
       udzEligible: true,
       disposalActive: false,
-      provenance: 'DATA-031/DATA-032',
+      provenance: 'test-fixture',
     });
     assert.equal(energizable.energizableStatus, 'ENERGIZABLE');
 
@@ -64,9 +93,11 @@ describe('acquisitionRadarService', () => {
     assert.equal(unverified.energizableStatus, 'UNVERIFIED');
   });
 
-  it('discloses zero Deeds Office ownership claims in disclaimer', () => {
-    const res = getAcquisitionRadarPreview();
-    assert.ok(res.disclaimer.includes('No Deeds Office title or ownership data is implied'));
+  it('discloses zero Deeds Office ownership claims and correct SARS Section 13quat UDZ naming in disclaimer', () => {
+    const res = getAcquisitionRadar({ authenticated: false });
+    assert.ok(res.disclaimer.includes('Deeds Office title or ownership data'));
+    assert.ok(res.disclaimer.includes('SARS Section 13quat UDZ'));
+    assert.equal(res.disclaimer.includes('13quad'), false);
   });
 
   it('joins live DATA-031, DATA-032, DATA-033, and DATA-041 feeds for authenticated radar', async () => {

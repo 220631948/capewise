@@ -40,10 +40,12 @@
  *   - 2026-12-30: Replaced unverified baseline figures and wrong field names
  *     with live paginated OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL /
  *     GV2025_VAL schema matching suburbRegistryService.ts; fail closed on outage.
- *   - 2026-12-30: Decoupled gvDeltaPct from stressTier (emit UNAVAILABLE when
+ *   - 2026-12-30: Decoupled gvDeltaPct from stressTier (emit UNSCORED when
  *     C3 and arrears inputs are null), added dimension-level provenance, and
  *     wired live DATA-038 (serviceRequests) and DATA-034 (suburbWaterBilling)
  *     joins via Hub item resolution and failover helper.
+ *   - 2026-12-31: Separated valuation growth from infrastructure stress; added
+ *     UNSCORED StressTier when C3 and arrears inputs are both null.
  *
  * AI AGENT NOTES:
  *   - Never reintroduce hardcoded suburb valuation numbers as fallback data.
@@ -82,7 +84,7 @@ export type StressTier =
   | 'MODERATE'
   | 'ELEVATED'
   | 'HIGH'
-  | 'UNAVAILABLE'
+  | 'UNSCORED'
   | 'SUPPRESSED'
   | 'QUARANTINED';
 
@@ -200,7 +202,7 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
       : null;
 
   let stressScore: number | null = null;
-  let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'UNAVAILABLE';
+  let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'UNSCORED';
 
   if (!quarantined && (c3Per100Properties !== null || raw.arrearsSharePct !== null)) {
     let score = 20;

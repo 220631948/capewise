@@ -92,7 +92,7 @@ describe('suburbStressRoutes', () => {
           waterUsageIndex: null,
           arrearsSharePct: null,
           stressScore: null,
-          stressTier: 'UNAVAILABLE',
+          stressTier: 'UNSCORED',
           suppressed: false,
           suppressionReason: null,
           industrialQuarantined: false,
@@ -126,6 +126,6 @@ describe('suburbStressRoutes', () => {
     assert.equal(mock.getHeader('cache-control'), 'public, max-age=300');
     const payload = mock.getBody() as { data: SuburbStressSnapshot };
     assert.equal(payload.data.provenance, 'live-arcgis-valuation-roll');
-    assert.equal(payload.data.rows[0].stressTier, 'UNAVAILABLE');
+    assert.equal(payload.data.rows[0].stressTier, 'UNSCORED');
   });
 });

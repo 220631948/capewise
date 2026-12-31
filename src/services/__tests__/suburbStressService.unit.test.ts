@@ -134,13 +134,13 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(snap.rows[0].propertyCount, 4120);
     assert.equal(snap.rows[0].gvDeltaPct, 20.0);
     assert.equal(snap.rows[0].stressScore, null);
-    assert.equal(snap.rows[0].stressTier, 'UNAVAILABLE');
+    assert.equal(snap.rows[0].stressTier, 'UNSCORED');
     assert.equal(snap.dimensionProvenance.valuations.status, 'live');
     assert.equal(snap.dimensionProvenance.c3ServiceRequests.status, 'unavailable');
     assert.equal(snap.dimensionProvenance.waterBilling.status, 'unavailable');
   });
 
-  it('never assigns ELEVATED or MODERATE stress from gvDeltaPct alone when C3 and arrears are null', () => {
+  it('returns UNSCORED and null stressScore when C3 and arrears are null regardless of high GV growth', () => {
     const highGrowth = buildSuburbStressRow({
       suburb: 'CAMPS BAY',
       propertyCount: 1850,
@@ -155,22 +155,41 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(highGrowth.gvDeltaPct, 35.0);
     assert.equal(highGrowth.c3Per100Properties, null);
     assert.equal(highGrowth.stressScore, null);
-    assert.equal(highGrowth.stressTier, 'UNAVAILABLE');
+    assert.equal(highGrowth.stressTier, 'UNSCORED');
 
-    const moderateGrowth = buildSuburbStressRow({
-      suburb: 'RONDEBOSCH',
-      propertyCount: 2400,
-      gv2022MedianZar: 4_000_000,
-      gv2025MedianZar: 4_520_000,
+    const row = buildSuburbStressRow({
+      suburb: 'CLAREMONT',
+      propertyCount: 2_500,
+      gv2022MedianZar: 2_000_000,
+      gv2025MedianZar: 2_500_000,
       c3OpenCount: null,
       waterUsageIndex: null,
       arrearsSharePct: null,
       provenance: 'live-arcgis-valuation-roll',
     });
 
-    assert.equal(moderateGrowth.gvDeltaPct, 13.0);
-    assert.equal(moderateGrowth.stressScore, null);
-    assert.equal(moderateGrowth.stressTier, 'UNAVAILABLE');
+    assert.equal(row.gvDeltaPct, 25.0);
+    assert.equal(row.c3Per100Properties, null);
+    assert.equal(row.arrearsSharePct, null);
+    assert.equal(row.stressScore, null);
+    assert.equal(row.stressTier, 'UNSCORED');
+  });
+
+  it('computes scored stress tiers when C3 or arrears inputs are present', () => {
+    const row = buildSuburbStressRow({
+      suburb: 'WOODSTOCK',
+      propertyCount: 4_000,
+      gv2022MedianZar: 2_000_000,
+      gv2025MedianZar: 2_400_000,
+      c3OpenCount: 1_200,
+      waterUsageIndex: null,
+      arrearsSharePct: 18.0,
+      provenance: 'live-arcgis-valuation-roll',
+    });
+
+    assert.equal(row.c3Per100Properties, 30.0);
+    assert.equal(row.stressScore, 76);
+    assert.equal(row.stressTier, 'HIGH');
   });
 
   it('joins live DATA-038 service requests and DATA-034 water billing when reachable', async () => {
@@ -309,6 +328,6 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(snap.rows[0].c3Per100Properties, null);
     assert.equal(snap.rows[0].waterUsageIndex, null);
     assert.equal(snap.rows[0].stressScore, null);
-    assert.equal(snap.rows[0].stressTier, 'UNAVAILABLE');
+    assert.equal(snap.rows[0].stressTier, 'UNSCORED');
   });
 });

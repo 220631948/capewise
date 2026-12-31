@@ -3,8 +3,13 @@
  * FILE: src/server/routes/acquisitionRadarRoutes.ts
  * PURPOSE:
  *   Express routes for Acquisition & Disposal Radar:
- *   - GET /api/planning/acquisition-radar/preview (public, rate-limited, top 3 per suburb)
- *   - GET /api/planning/acquisition-radar (authenticated, full ranked list)
+ *   - GET /api/planning/acquisition-radar/preview (public, rate-limited; fails closed
+ *     with HTTP 200 and dataStatus: 'upstream-unavailable' with zero seed rows)
+ *   - GET /api/planning/acquisition-radar (authenticated; joins live CoCT datasets
+ *     via getLiveAcquisitionRadar and fails closed with HTTP 503 + no-store on outage)
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Updated header to reflect fail-closed preview and live authenticated joins.
  * ============================================================
  */
 
