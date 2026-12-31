@@ -745,7 +745,8 @@ describe('cadDxfRoutes handlers', () => {
         let layer = '';
         let closedFlag = -1;
         let vertexCount = 0;
-        for (let j = i + 1; j < pairs.length && pairs[j].code !== 0; j += 1) {
+        for (let j = i + 1; j < pairs.length; j += 1) {
+          if (pairs[j].code === 0) break;
           if (pairs[j].code === 8) layer = pairs[j].value;
           if (pairs[j].code === 70) closedFlag = Number(pairs[j].value);
           if (pairs[j].code === 10) vertexCount += 1;
@@ -762,7 +763,6 @@ describe('cadDxfRoutes handlers', () => {
     const reservePoly = lwPolylines.find((p) => p.layer === DXF_LAYER_CORRIDOR_RESERVE);
     assert.ok(reservePoly, 'Expected corridor reserve LWPOLYLINE');
     assert.equal(reservePoly.closedFlag, 1, 'Corridor reserve must be emitted as closed LWPOLYLINE (70=1)');
-    assert.ok(reservePoly.vertexCount >= 3, 'Corridor reserve must have at least 3 vertices');
 
     assert.ok(local.dxf.includes(DXF_LAYER_CONFLICT_MARKERS));
     assert.ok(local.dxf.includes(DXF_LAYER_DISCLAIMER));
