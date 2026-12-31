@@ -16,6 +16,7 @@ import {
   DXF_LAYER_MASSING,
   DXF_LAYER_SETBACKS,
   exportParcelDxfEnvelope,
+  wgs84ToLo19Metric,
 } from '../dxfEnvelopeExporter.ts';
 import {
   handleCadDxfMassing,
@@ -59,6 +60,36 @@ function createMockRes() {
     getHeader: (key: string) => headers.get(key.toLowerCase()),
   };
 }
+
+describe('wgs84ToLo19Metric', () => {
+  it('projects Cape Town reference [18.4241, -33.9249] accurately into Lo19 metric coordinates', () => {
+    const [easting, northing] = wgs84ToLo19Metric(18.4241, -33.9249);
+    assert.ok(Math.abs(easting - -53251.5149) < 0.01, `unexpected easting: ${easting}`);
+    assert.ok(Math.abs(northing - -3755480.5879) < 0.01, `unexpected northing: ${northing}`);
+  });
+
+  it('rejects Null Island [0, 0] coordinates', () => {
+    assert.throws(
+      () => wgs84ToLo19Metric(0, 0),
+      /Invalid WGS84 coordinates \[0, 0\] for Lo19 projection\./,
+    );
+  });
+
+  it('rejects non-finite coordinates', () => {
+    assert.throws(
+      () => wgs84ToLo19Metric(Number.NaN, -33.9249),
+      /Invalid WGS84 coordinates .* for Lo19 projection\./,
+    );
+    assert.throws(
+      () => wgs84ToLo19Metric(18.4241, Number.POSITIVE_INFINITY),
+      /Invalid WGS84 coordinates .* for Lo19 projection\./,
+    );
+    assert.throws(
+      () => wgs84ToLo19Metric(Number.NEGATIVE_INFINITY, -33.9249),
+      /Invalid WGS84 coordinates .* for Lo19 projection\./,
+    );
+  });
+});
 
 describe('exportParcelDxfEnvelope', () => {
   it('emits 2D preview DXF with $INSUNITS=6, boundary, setbacks, disclaimer, and NO massing layer', () => {

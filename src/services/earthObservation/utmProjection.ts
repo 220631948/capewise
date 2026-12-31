@@ -14,11 +14,12 @@
  *     bounded by maxWindowDim (default 64px) to cap HTTP Range downloads.
  *
  * ARCHITECTURE ROLE:
- *   Pure leaf spatial utility consumed by sentinelCogSampler.ts. Zero Node or
- *   external dependencies.
+ *   Pure leaf spatial utility consumed by sentinelCogSampler.ts and
+ *   dxfEnvelopeExporter.ts. Zero Node or external dependencies.
  *
  * KEY ELEMENTS:
  *   - parseUtmEpsg()
+ *   - projectWgs84TransverseMercator()
  *   - wgs84ToUtm()
  *   - bbox4326ToUtm()
  *   - utmBboxToPixelWindow()
@@ -33,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (Sentinel-2 COG engine).
+ *   - 2026-12-31: Extracted shared projectWgs84TransverseMercator helper.
  *
  * AI AGENT NOTES:
  *   - Coordinate order at the WGS84 boundary is strictly [longitude, latitude].
@@ -78,27 +80,24 @@ export function isUtmEpsg(epsg: number): boolean {
   );
 }
 
+export interface TransverseMercatorParams {
+  centralMeridianDeg: number;
+  scaleFactor: number;
+  falseEasting: number;
+  falseNorthing: number;
+}
+
 /**
- * Forward Transverse Mercator projection (Snyder / USGS Bulletin 1532) from
- * WGS84 [lng, lat] degrees to UTM [easting, northing] metres.
+ * Forward 6th-order Snyder Transverse Mercator projection (USGS Bulletin 1532)
+ * on the WGS84 ellipsoid from [lng, lat] degrees to [easting, northing] metres.
  */
-export function wgs84ToUtm(lng: number, lat: number, targetEpsg: number): [number, number] {
-  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-    throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for UTM projection.`);
-  }
-  if (!isUtmEpsg(targetEpsg)) {
-    throw new Error(`Unsupported UTM EPSG code: ${targetEpsg}.`);
-  }
-  if (lat < -80 || lat > 84) {
-    throw new Error(`Latitude ${lat} outside UTM domain [-80, 84].`);
-  }
-
-  const isSouth = targetEpsg >= 32700;
-  const zone = isSouth ? targetEpsg - 32700 : targetEpsg - 32600;
-  const lon0Deg = (zone - 1) * 6 - 180 + 3;
-
+export function projectWgs84TransverseMercator(
+  lng: number,
+  lat: number,
+  params: TransverseMercatorParams,
+): [number, number] {
   const phi = (lat * Math.PI) / 180;
-  const lam = ((lng - lon0Deg) * Math.PI) / 180;
+  const lam = ((lng - params.centralMeridianDeg) * Math.PI) / 180;
 
   const sinPhi = Math.sin(phi);
   const cosPhi = Math.cos(phi);
@@ -125,15 +124,15 @@ export function wgs84ToUtm(lng: number, lat: number, targetEpsg: number): [numbe
   const A6 = A5 * A;
 
   const easting =
-    UTM_FALSE_EASTING +
-    UTM_K0 *
+    params.falseEasting +
+    params.scaleFactor *
       N *
       (A +
         ((1 - T + C) * A3) / 6 +
         ((5 - 18 * T + T * T + 72 * C - 58 * WGS84_EP2) * A5) / 120);
 
   let northing =
-    UTM_K0 *
+    params.scaleFactor *
     (M +
       N *
         tanPhi *
@@ -141,11 +140,38 @@ export function wgs84ToUtm(lng: number, lat: number, targetEpsg: number): [numbe
           ((5 - T + 9 * C + 4 * C * C) * A4) / 24 +
           ((61 - 58 * T + T * T + 600 * C - 330 * WGS84_EP2) * A6) / 720));
 
-  if (isSouth) {
-    northing += UTM_FALSE_NORTHING_SOUTH;
+  if (params.falseNorthing !== 0) {
+    northing += params.falseNorthing;
   }
 
   return [easting, northing];
+}
+
+/**
+ * Forward Transverse Mercator projection (Snyder / USGS Bulletin 1532) from
+ * WGS84 [lng, lat] degrees to UTM [easting, northing] metres.
+ */
+export function wgs84ToUtm(lng: number, lat: number, targetEpsg: number): [number, number] {
+  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+    throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for UTM projection.`);
+  }
+  if (!isUtmEpsg(targetEpsg)) {
+    throw new Error(`Unsupported UTM EPSG code: ${targetEpsg}.`);
+  }
+  if (lat < -80 || lat > 84) {
+    throw new Error(`Latitude ${lat} outside UTM domain [-80, 84].`);
+  }
+
+  const isSouth = targetEpsg >= 32700;
+  const zone = isSouth ? targetEpsg - 32700 : targetEpsg - 32600;
+  const lon0Deg = (zone - 1) * 6 - 180 + 3;
+
+  return projectWgs84TransverseMercator(lng, lat, {
+    centralMeridianDeg: lon0Deg,
+    scaleFactor: UTM_K0,
+    falseEasting: UTM_FALSE_EASTING,
+    falseNorthing: isSouth ? UTM_FALSE_NORTHING_SOUTH : 0,
+  });
 }
 
 /** Projects all four corners of an EPSG:4326 bbox to a bounding UTM rectangle. */

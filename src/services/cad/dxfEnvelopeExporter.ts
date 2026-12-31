@@ -29,7 +29,7 @@
  * DEPENDENCIES:
  *   - @turf/area, @turf/buffer, @turf/helpers (modular, never barrel)
  *   - ../ZoningEnvelopeMassingService (getDmsZoningParams, calculateStatutoryBulk)
- *   - ../earthObservation/utmProjection (wgs84ToUtm)
+ *   - ../earthObservation/utmProjection (projectWgs84TransverseMercator, wgs84ToUtm)
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *
  * DATA FLOW:
@@ -38,6 +38,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Delegated Lo19 projection math to projectWgs84TransverseMercator.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -54,7 +55,10 @@ import {
   calculateStatutoryBulk,
   getDmsZoningParams,
 } from '../ZoningEnvelopeMassingService.ts';
-import { wgs84ToUtm } from '../earthObservation/utmProjection.ts';
+import {
+  projectWgs84TransverseMercator,
+  wgs84ToUtm,
+} from '../earthObservation/utmProjection.ts';
 import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
@@ -122,12 +126,6 @@ export const DXF_LAYER_DISCLAIMER = '04_CONSTRAINTS_DISCLAIMER';
 export const DXF_STATUTORY_DISCLAIMER =
   'ADVISORY ONLY (Planning Profession Act Section 41): Derived from Cape Town open cadastral boundary and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).';
 
-// WGS84 ellipsoid constants for Lo19 (EPSG:2048, central meridian 19°E, south-facing SA convention -> standard easting/northing in metres)
-const WGS84_A = 6_378_137.0;
-const WGS84_F = 1 / 298.257_223_563;
-const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
-const WGS84_EP2 = WGS84_E2 / (1 - WGS84_E2);
-
 function sanitizeDxfText(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, ' ').trim();
 }
@@ -145,39 +143,13 @@ export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
   if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
     throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
   }
-  const lon0Deg = 19.0;
-  const phi = (lat * Math.PI) / 180;
-  const lam = ((lng - lon0Deg) * Math.PI) / 180;
-  const sinPhi = Math.sin(phi);
-  const cosPhi = Math.cos(phi);
-  const tanPhi = Math.tan(phi);
-  const N = WGS84_A / Math.sqrt(1 - WGS84_E2 * sinPhi * sinPhi);
-  const T = tanPhi * tanPhi;
-  const C = WGS84_EP2 * cosPhi * cosPhi;
-  const A = cosPhi * lam;
-  const e4 = WGS84_E2 * WGS84_E2;
-  const e6 = e4 * WGS84_E2;
-  const M =
-    WGS84_A *
-    ((1 - WGS84_E2 / 4 - (3 * e4) / 64 - (5 * e6) / 256) * phi -
-      ((3 * WGS84_E2) / 8 + (3 * e4) / 32 + (45 * e6) / 1024) * Math.sin(2 * phi) +
-      ((15 * e4) / 256 + (45 * e6) / 1024) * Math.sin(4 * phi) -
-      ((35 * e6) / 3072) * Math.sin(6 * phi));
 
-  const easting =
-    N *
-    (A +
-      ((1 - T + C) * Math.pow(A, 3)) / 6 +
-      ((5 - 18 * T + T * T + 72 * C - 58 * WGS84_EP2) * Math.pow(A, 5)) / 120);
-  const northing =
-    M +
-    N *
-      tanPhi *
-      (Math.pow(A, 2) / 2 +
-        ((5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4)) / 24 +
-        ((61 - 58 * T + T * T + 600 * C - 330 * WGS84_EP2) * Math.pow(A, 6)) / 720);
-
-  return [easting, northing];
+  return projectWgs84TransverseMercator(lng, lat, {
+    centralMeridianDeg: 19.0,
+    scaleFactor: 1.0,
+    falseEasting: 0,
+    falseNorthing: 0,
+  });
 }
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
