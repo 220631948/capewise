@@ -79,9 +79,7 @@ async function withDom(
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevNode = (globalThis as Record<string, unknown>).Node;
-  const prevElement = (globalThis as Record<string, unknown>).Element;
   const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
-  const prevSVGElement = (globalThis as Record<string, unknown>).SVGElement;
   const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
   const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
@@ -91,9 +89,7 @@ async function withDom(
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
   (globalThis as Record<string, unknown>).Node = dom.window.Node;
-  (globalThis as Record<string, unknown>).Element = dom.window.Element;
   (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
-  (globalThis as Record<string, unknown>).SVGElement = dom.window.SVGElement;
   (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
   (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   (globalThis as Record<string, unknown>).requestAnimationFrame =
@@ -130,9 +126,7 @@ async function withDom(
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).Node = prevNode;
-    (globalThis as Record<string, unknown>).Element = prevElement;
     (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
-    (globalThis as Record<string, unknown>).SVGElement = prevSVGElement;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
@@ -415,10 +409,10 @@ describe('ProgressiveAuthGate UI across drawer cards', () => {
     let spectralDossier = 0;
 
     await withDom(async ({ container, render, flush }) => {
-      const [{ CadDxfExportCard }, { SpectralVegetationSection }] = await Promise.all([
-        import('@/components/planning/CadDxfExportCard'),
-        import('@/components/environmental/SpectralVegetationSection'),
-      ]);
+      const { CadDxfExportCard } = await import('@/components/planning/CadDxfExportCard');
+      const { SpectralVegetationSection } = await import(
+        '@/components/environmental/SpectralVegetationSection'
+      );
       await render(
         React.createElement(
           AuthContext.Provider,
