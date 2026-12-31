@@ -457,7 +457,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           teaserMetrics={
             [
               { label: 'Layers', value: '4 CAD layers', tone: 'info' },
-              { label: 'Zoning', value: zoningCode, tone: 'neutral' },
+              { label: 'Zoning', value: resolvedZoningCode ?? (rawZoning || 'Unresolved'), tone: 'neutral' },
               ...(preview
                 ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
                 : []),
