@@ -798,10 +798,10 @@ const ParcelDetailPageContent = () => {
             <div
               role="region"
               aria-label="Guest parcel preview options"
-              className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
+              className="rounded-lg border border-primary-tint bg-primary-tint p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
             >
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-primary-900">
+                <p className="text-sm font-semibold text-fg-primary-tint">
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
@@ -820,7 +820,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
@@ -828,7 +828,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
@@ -1184,11 +1184,11 @@ const ParcelDetailPageContent = () => {
                         })}
                       </div>
                       
-                      <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
-                        <h3 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
+                      <div className="mt-8 p-4 rounded-lg border border-primary-tint bg-primary-tint">
+                        <h3 className="text-xs font-bold text-fg-primary-tint uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
                         </h3>
-                        <p className="text-[11px] text-primary-800 leading-relaxed italic">
+                        <p className="text-[11px] text-fg-secondary leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
                       </div>
