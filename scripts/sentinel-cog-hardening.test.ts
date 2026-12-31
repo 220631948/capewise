@@ -36,13 +36,14 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Created for COG deadlines, refcounted cancellation, and band telemetry.
+ *   - 2026-12-31: Aliased Express Request/Response type imports to avoid shadowing global Fetch Response in CodeQL.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import type { Request, Response } from 'express';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import {
   buildLookbackWindows,
   clearSentinelCogCache,
@@ -138,7 +139,7 @@ function makeMockRes() {
       return this;
     },
   });
-  return { out, res: res as unknown as Response };
+  return { out, res: res as unknown as ExpressResponse };
 }
 
 function makeStacFeature(id: string) {
@@ -515,7 +516,7 @@ describe('NDVI Route — Request Close Abort & Route Deadline Budget', () => {
     });
     const { out, res } = makeMockRes();
 
-    const pending = handler(req as unknown as Request, res);
+    const pending = handler(req as unknown as ExpressRequest, res);
     // Emit premature close while request is still in-flight.
     req.emit('close');
     await pending;
@@ -558,7 +559,7 @@ describe('NDVI Route — Request Close Abort & Route Deadline Budget', () => {
     });
     const { out, res } = makeMockRes();
 
-    await handler(req as unknown as Request, res);
+    await handler(req as unknown as ExpressRequest, res);
     assert.equal(receivedTimeoutMs, 40);
     assert.equal(signalAborted, true);
     assert.equal(out.statusCode, 504);
@@ -592,7 +593,7 @@ describe('NDVI Route — Request Close Abort & Route Deadline Budget', () => {
     }));
 
     const { out, res } = makeMockRes();
-    await handler({ query: { lng: '18.4241', lat: '-33.9249' } } as unknown as Request, res);
+    await handler({ query: { lng: '18.4241', lat: '-33.9249' } } as unknown as ExpressRequest, res);
     assert.equal(out.statusCode, 200);
     assert.equal(out.headers['cache-control'], 'public, max-age=60');
   });
