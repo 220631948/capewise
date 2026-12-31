@@ -174,7 +174,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
             Scheme: {zoningScheme}
           </span>
-          <span className="text-[10px] text-surface-400">•</span>
+          <span className="text-[10px] text-fg-secondary">•</span>
           <ConfidenceBadge
             tier={DataConfidenceTier.COMPUTED}
             source="DMS 2015 rule table — indicative bulk parameters, not a municipal zoning certificate"

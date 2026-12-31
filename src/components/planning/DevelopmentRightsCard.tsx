@@ -243,7 +243,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <span className="text-xs text-fg-secondary">
               {devRights.zoningCategory}
             </span>
-            <span className="text-xs text-surface-400 dark:text-surface-500">•</span>
+            <span className="text-xs text-fg-secondary dark:text-surface-500">•</span>
             <span className="text-xs font-mono text-fg-secondary">
               {devRights.erfAreaSqm.toLocaleString()} m²
             </span>
@@ -418,7 +418,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.secondaryDwelling.maxFootprintSqm} m²
               </p>
-              <span className="text-[10px] text-surface-400">Statutory 120m² Cap</span>
+              <span className="text-[10px] text-fg-secondary">Statutory 120m² Cap</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -429,7 +429,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.secondaryDwelling.maxHeightRoofM}m
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 Wall plate: {devRights.secondaryDwelling.maxHeightWallPlateM}m
               </span>
             </div>
@@ -442,7 +442,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.parkingStandard.secondaryDwellingBays} bay(s)
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 Zone: {devRights.parkingStandard.zone}
               </span>
             </div>
@@ -455,7 +455,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'N/a'}
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 {devRights.maxCoverageSqm !== null
                   ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
                   : 'No statutory cap'}
@@ -512,7 +512,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.commercialBulk.maxPermissibleGfaSqm.toLocaleString()} m²
               </p>
-              <span className="text-[10px] text-surface-400">Floor space limit</span>
+              <span className="text-[10px] text-fg-secondary">Floor space limit</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -522,7 +522,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 FAR {devRights.commercialBulk.floorFactor.toFixed(1)}
               </p>
-              <span className="text-[10px] text-surface-400">Bulk multiplier</span>
+              <span className="text-[10px] text-fg-secondary">Bulk multiplier</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -532,7 +532,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.commercialBulk.maxHeightM}m
               </p>
-              <span className="text-[10px] text-surface-400">To top of roof</span>
+              <span className="text-[10px] text-fg-secondary">To top of roof</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -542,7 +542,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'N/a'}
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 {devRights.maxCoverageSqm !== null
                   ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
                   : 'No statutory cap'}
@@ -581,7 +581,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <p className="text-sm font-bold text-fg-primary mt-0.5">
               {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'N/a'}
             </p>
-            <span className="text-[10px] text-surface-400">
+            <span className="text-[10px] text-fg-secondary">
               {devRights.maxCoverageSqm !== null
                 ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
                 : 'No statutory cap'}
@@ -595,7 +595,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <p className="text-sm font-bold text-fg-primary mt-0.5">
               {devRights.maxGfaSqm.toLocaleString()} m²
             </p>
-            <span className="text-[10px] text-surface-400">Total floor area</span>
+            <span className="text-[10px] text-fg-secondary">Total floor area</span>
           </div>
         </div>
       )}
