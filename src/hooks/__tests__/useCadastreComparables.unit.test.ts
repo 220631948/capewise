@@ -441,6 +441,10 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          if (timeoutObservedSignal?.aborted) {
+            reject(new DOMException('Timeout', 'TimeoutError'));
+            return;
+          }
           timeoutObservedSignal?.addEventListener(
             'abort',
             () => reject(new DOMException('Timeout', 'TimeoutError')),
@@ -468,6 +472,10 @@ describe('useCadastreComparables pure engine', () => {
         (async (_input: RequestInfo | URL, init?: RequestInit) => {
           fallbackSignal = init?.signal ?? undefined;
           return await new Promise<Response>((_resolve, reject) => {
+            if (fallbackSignal?.aborted) {
+              reject(new DOMException('Aborted fallback', 'AbortError'));
+              return;
+            }
             fallbackSignal?.addEventListener(
               'abort',
               () => reject(new DOMException('Aborted fallback', 'AbortError')),
