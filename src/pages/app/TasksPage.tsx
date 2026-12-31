@@ -197,7 +197,7 @@ const SortableTaskItem = ({
         badgeContent = <Badge variant="secondary" className="bg-surface-100 text-surface-600 border-none px-2 py-0">To Do</Badge>;
         break;
       case 'in_progress':
-        badgeContent = <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
+        badgeContent = <Badge variant="default" className="bg-primary-tint-strong text-fg-primary-tint hover:bg-primary-tint-strong border-none px-2 py-0">In Progress</Badge>;
         break;
       case 'done':
         badgeContent = <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success/15 border-none px-2 py-0">Done</Badge>;
@@ -223,7 +223,7 @@ const SortableTaskItem = ({
     const colors = {
       high: "bg-state-error-bg text-state-error border-state-error-border",
       medium: "bg-state-warning-bg text-state-warning border-state-warning-border",
-      low: "bg-primary-50 text-primary-600 border-primary-100"
+      low: "bg-primary-tint text-fg-primary-tint border-primary-tint"
     };
     return (
       <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 border capitalize font-normal", colors[task.priority || 'medium'])}>
@@ -434,11 +434,11 @@ const SortableTaskItem = ({
         <div className="flex flex-wrap items-center gap-1 sm:ml-auto shrink-0 self-center">
           <div className="flex items-center reveal-on-hover-or-focus">
             {!isSubtask && onAddSubtask && (
-               <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-fg-secondary hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
+               <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-fg-secondary hover:text-fg-primary-tint hover:bg-primary-tint shrink-0" onClick={() => onAddSubtask(task.id)}>
                  <Plus className="h-3.5 w-3.5" />
                </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-fg-secondary hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={handleStartEdit}>
+            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-fg-secondary hover:text-fg-primary-tint hover:bg-primary-tint shrink-0" onClick={handleStartEdit}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
             <Button ref={deleteButtonRef} variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-fg-secondary hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
@@ -720,7 +720,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   {activeParentId ? 'Add Sub-task' : 'Create New Task'}
                 </h2>
                 {activeParentId && (
-                  <Badge variant="secondary" className="bg-primary-50 text-primary-600 border-none">
+                  <Badge variant="secondary" className="bg-primary-tint text-fg-primary-tint border-none">
                     Adding to: {localTasks.find(t => t.id === activeParentId)?.title}
                   </Badge>
                 )}
