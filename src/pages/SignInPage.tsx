@@ -33,6 +33,8 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Forward validated location.state.from.state via resolvePostAuthNavigation
+ *     on post-auth redirect so guarded parcel context (e.g. selectedErf) survives sign-in.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -75,7 +77,7 @@ import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'luci
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolvePostAuthDestination,
+  resolvePostAuthNavigation,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
@@ -139,7 +141,8 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolvePostAuthDestination(location.state?.from, location.search), { replace: true });
+      const { to, state } = resolvePostAuthNavigation(location.state?.from, location.search);
+      navigate(to, { replace: true, state });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -324,7 +327,7 @@ export const SignInPage = () => {
                 <form onSubmit={handleForgotPassword} className="space-y-6 pt-2">
                    <div className="space-y-2">
                      <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">{AUTH_COPY.emailLabel}</label>
-                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
+                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" purpose="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
                    </div>
                    
                    <AnimatePresence mode="wait">
@@ -348,12 +351,12 @@ export const SignInPage = () => {
                          initial={{ opacity: 0, y: -5 }} 
                          animate={{ opacity: 1, y: 0 }} 
                          exit={{ opacity: 0 }} 
-                         className="p-3.5 bg-state-success/15 border border-state-success/30 rounded-xl text-xs text-state-success flex items-center gap-3"
+                         className="p-3.5 bg-state-success-bg border border-state-success-border rounded-xl text-xs text-state-success flex items-center gap-3"
                        >
                          <CheckCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-success shrink-0" />
                          <div className="flex flex-col gap-0.5">
                            <span className="font-bold tracking-wide text-surface-50">{AUTH_COPY.forgotPasswordSuccessTitle}</span>
-                           <span className="text-state-success/80 text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
+                           <span className="text-state-success text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
                          </div>
                        </motion.div>
                      )}

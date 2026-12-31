@@ -167,7 +167,7 @@ const LiveBookmarkItem = ({
                <h2 id={itemIds.headingId} className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
-            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}>
+            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-fg-secondary bg-surface-100'}`}>
                {liveData ? 'LIVE PARCEL' : bookmark.type}
             </span>
          </div>
@@ -184,7 +184,7 @@ const LiveBookmarkItem = ({
                   <ActionItemContext itemName={bookmark.label} />
                </Link>
             ) : (
-               <span className="text-surface-400 italic">Unassigned</span>
+               <span className="text-fg-secondary italic">Unassigned</span>
             )}
             
             <div className="flex flex-wrap items-center gap-1.5">
@@ -368,6 +368,7 @@ export const BookmarksPage = ({
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
             <ErrorState
+               headingAs="h1"
                title="Failed to load bookmarks"
                description={error}
                onRetry={() => void fetchBookmarks()}

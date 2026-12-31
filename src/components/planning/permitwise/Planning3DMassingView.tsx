@@ -36,6 +36,9 @@ export interface Planning3DMassingViewProps {
   proposedGfaM2?: number;
   onNavigateToDepartures?: () => void;
   onNavigateToDossier?: () => void;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
 }
 
 export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
@@ -44,6 +47,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   proposedGfaM2,
   onNavigateToDepartures,
   onNavigateToDossier,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
 }) => {
   const parcelAreaM2 = useMemo(() => {
     const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
@@ -96,7 +102,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       {/* Statutory Parameters vs Proposal Matrix */}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Height</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Permissible Height</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxPermissibleHeightMeters.toFixed(1)}m
           </span>
@@ -115,7 +121,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Floor Area</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Permissible Floor Area</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.gfaM2.toLocaleString()} m²
           </span>
@@ -134,7 +140,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Max Ground Coverage</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Max Ground Coverage</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxCoveragePercent}%
           </span>
@@ -144,7 +150,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Building Setbacks</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Building Setbacks</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {baseParams.setbacks.streetMeters}m / {baseParams.setbacks.commonBoundaryMeters}m
           </span>
@@ -155,7 +161,13 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Architect 4-layer CAD / DXF Export */}
-      <CadDxfExportCard feature={feature} proposedHeightM={proposedHeightM} />
+      <CadDxfExportCard
+        feature={feature}
+        proposedHeightM={proposedHeightM}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+      />
 
       {/* Action Row */}
       <div className="flex items-center gap-2 pt-2">
@@ -183,7 +195,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Statutory Disclaimer */}
-      <p className="text-[10px] text-surface-400 leading-tight">
+      <p className="text-[10px] text-fg-secondary leading-tight">
         * Statutory envelope derived from City of Cape Town Development Management Scheme (DMS 2015). Indicative spatial modeling; does not replace formal municipal land use approval under Act 36 of 2002.
       </p>
     </div>

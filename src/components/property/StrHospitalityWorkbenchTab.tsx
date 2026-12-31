@@ -71,12 +71,14 @@ import {
   CAPE_TOWN_SEASONAL_NIGHTS,
 } from '@/services/strYieldService';
 import { formatZar } from '@/utils/formatters';
+import { LiquorComplianceCard } from './LiquorComplianceCard';
 
 export interface StrHospitalityWorkbenchTabProps {
   zoningCode?: string | null;
   officialRollValue?: number | null;
   erfNumber?: string | null;
   suburb?: string | null;
+  coordinates?: [number, number] | null;
 }
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
@@ -138,6 +140,7 @@ export const StrHospitalityWorkbenchTab: React.FC<StrHospitalityWorkbenchTabProp
   officialRollValue,
   erfNumber,
   suburb,
+  coordinates = null,
 }) => {
   // 1. Compliance & DMS Item 137 Parking controls
   const [guestBedrooms, setGuestBedrooms] = useState<number>(3);
@@ -415,6 +418,14 @@ export const StrHospitalityWorkbenchTab: React.FC<StrHospitalityWorkbenchTabProp
         )}
       </section>
 
+      {/* Section 1b: Collapsible Liquor Licensing, Trading Hours & 500m Proximity */}
+      <LiquorComplianceCard
+        liquorScreening={compliance.liquorScreening}
+        coordinates={coordinates}
+        erfNumber={erfNumber}
+        suburb={suburb}
+      />
+
       {/* Section 2: Commercial Rates Reclassification Delta */}
       <section
         aria-labelledby="str-rates-delta-heading"
@@ -498,11 +509,11 @@ export const StrHospitalityWorkbenchTab: React.FC<StrHospitalityWorkbenchTabProp
                 </p>
               </div>
 
-              <div className="rounded-lg border border-primary-200 bg-primary-50 p-4">
-                <p className="text-xs font-semibold text-primary-700 uppercase tracking-wider">
+              <div className="rounded-lg border border-primary-tint bg-primary-tint p-4">
+                <p className="text-xs font-semibold text-fg-primary-tint uppercase tracking-wider">
                   Annual Reclassification Delta
                 </p>
-                <p className="mt-1 text-xl font-extrabold font-mono text-primary-700">
+                <p className="mt-1 text-xl font-extrabold font-mono text-fg-primary-tint">
                   +{formatZar(ratesDelta.fy2026_27.annualDeltaZar, WHOLE_ZAR_OPTIONS)}/yr
                 </p>
                 <p className="text-xs font-mono text-surface-700">
