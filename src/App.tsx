@@ -158,6 +158,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const HospitalityScreenerPage = lazy(() =>
+  import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -406,6 +409,7 @@ export default function App() {
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />

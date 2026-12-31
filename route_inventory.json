@@ -18,6 +18,7 @@
         "/verify/:sealId",
         "/rates",
         "/str-screener",
+        "/hospitality-screener",
         "/privacy",
         "/paia",
         "/terms",
@@ -129,6 +130,13 @@
       {
         "path": "/str-screener",
         "element": "StrScreenerPage",
+        "layout": "PublicLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/hospitality-screener",
+        "element": "HospitalityScreenerPage",
         "layout": "PublicLayout",
         "protection": "public",
         "lazy": true
