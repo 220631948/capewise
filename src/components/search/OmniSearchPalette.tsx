@@ -144,6 +144,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -301,10 +302,38 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const parcelsGroupLabelId = `${searchInputId}-group-parcels`;
   const speechRecognitionCtor = getSpeechRecognitionCtor();
   const { toast } = useToast();
+  const { deferDelete } = useDestructiveAction();
   const { user, claims } = useAuth();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
-  const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
+  const {
+    recentSearches,
+    saveRecentSearch,
+    removeRecentSearch,
+    clearAllRecentSearches,
+    restoreRecentSearches,
+  } = useRecentSearches(8);
+
+  const handleClearAllRecentSearches = () => {
+    if (recentSearches.length === 0) return;
+    const snapshot = [...recentSearches];
+    deferDelete({
+      key: 'omni-search:recent-searches',
+      title: 'Recent searches cleared',
+      description: `Removed ${snapshot.length} recent ${snapshot.length === 1 ? 'search' : 'searches'}.`,
+      undoAltText: 'Undo clearing recent searches',
+      onOptimisticHide: () => {
+        clearAllRecentSearches();
+      },
+      onFocusAfterHide: () => {
+        inputRef.current?.focus({ preventScroll: true });
+      },
+      onUndo: () => {
+        restoreRecentSearches(snapshot);
+      },
+      onCommit: () => {},
+    });
+  };
   // Google Places session token + map center bias
   const [sessionToken, setSessionToken] = useState<string>('');
   const suburbTimerRef = useRef<number | null>(null);
@@ -1129,6 +1158,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               aria-label="Omni-search command palette"
               data-overlay-id="omni-search"
               data-overlay-modal-lock="true"
+              onInteractOutside={(event) => {
+                const target = event.target as HTMLElement | null;
+                if (
+                  target?.closest(
+                    '[role="region"][aria-label*="Notifications"], [role="status"], [toast-close]',
+                  )
+                ) {
+                  event.preventDefault();
+                }
+              }}
               className="bg-surface-50 border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] p-0 gap-0"
             >
               <DialogTitle className="sr-only">Omni-search command palette</DialogTitle>
@@ -1405,9 +1444,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           setQuery(prompt);
                           handleExecuteAiQuery(prompt);
                         }}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-50 hover:border-primary-300 border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
+                        className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-tint hover:border-primary-tint border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
                       >
-                        <span className="text-xs font-medium text-surface-800 group-hover:text-primary-700">
+                        <span className="text-xs font-medium text-surface-800 group-hover:text-fg-primary-tint">
                           "{prompt}"
                         </span>
                         <ArrowRight className="w-3.5 h-3.5 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
@@ -1569,7 +1608,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 <span className="text-xs font-bold text-fg-primary truncate">
                                   {suburbItem.suburb}
                                 </span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 shrink-0">
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-tint-strong text-fg-primary-tint shrink-0">
                                   Area profile
                                 </span>
                               </div>
@@ -1763,7 +1802,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={clearAllRecentSearches}
+                      onClick={handleClearAllRecentSearches}
                       className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       Clear All
