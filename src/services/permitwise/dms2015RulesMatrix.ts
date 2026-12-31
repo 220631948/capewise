@@ -22,6 +22,7 @@ export {
   SR1_ENVELOPE_BANDS,
   STR_HOSPITALITY_KEYWORDS,
   HOSPITALITY_STATUTORY_USES,
+  LIQUOR_STATUTORY_USES,
   normalizeDmsZoningCode,
   resolveSr1Envelope,
   resolveZoneEnvelope,
