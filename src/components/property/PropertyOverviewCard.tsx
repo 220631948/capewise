@@ -467,7 +467,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               type="button"
               onClick={handleCopySg26}
               aria-describedby={`${idPrefix}-sg26-desc`}
-              className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-muted/80 border border-border-default text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+              className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-muted/80 border border-border-control text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
               <span className="text-fg-secondary font-sans">SG:</span>
@@ -651,7 +651,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               onClick={handleCopyCoords}
               disabled={!hasValidCoords}
               aria-describedby={`${idPrefix}-coords-desc`}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-border-default bg-muted/80 px-2 py-1 text-xs font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-border-control bg-muted/80 px-2 py-1 text-xs font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {copiedCoords ? (
                 <>
@@ -701,7 +701,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={onGenerateReport}
             aria-describedby={`${idPrefix}-report-desc`}
-            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <FileDown className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
             <span>Export Report</span>
@@ -715,7 +715,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               'min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98] border',
               isComparing
                 ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                : 'border-border-default bg-muted hover:bg-muted text-fg-primary'
+                : 'border-border-control bg-muted hover:bg-muted text-fg-primary'
             )}
           >
             <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
