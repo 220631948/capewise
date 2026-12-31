@@ -277,7 +277,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             className={cn(
               showGeoprocessing 
                 ? "bg-primary-600 text-surface-50 shadow-sm" 
-                : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
+                : "text-primary-600 hover:bg-primary-tint border border-transparent hover:border-primary-tint"
             )}
           />
         )}
@@ -379,7 +379,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                   </TooltipContent>
                 </Tooltip>
               </div>
-              <span className="text-caption font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
+              <span className="text-caption font-bold text-fg-secondary mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
             </div>
           </>
         )}
@@ -408,7 +408,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                 icon={Share2} 
                 label="Share View Link" 
                 onClick={onShareLinkClick} 
-                className="text-primary-600 hover:text-primary-700 hover:bg-primary-50 border border-transparent hover:border-primary-100"
+                className="text-primary-600 hover:text-fg-primary-tint hover:bg-primary-tint border border-transparent hover:border-primary-tint"
               />
             )}
           </div>

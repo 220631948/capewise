@@ -190,7 +190,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
     return (
       <div className="flex flex-col items-center justify-center py-12 gap-3">
         <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
-        <p className="text-xs text-surface-400 animate-pulse font-medium">Scanning neighborhood amenities...</p>
+        <p className="text-xs text-fg-secondary animate-pulse font-medium">Scanning neighborhood amenities...</p>
       </div>
     );
   }
@@ -209,7 +209,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         <button
           type="button"
           onClick={handleRetry}
-          className="mt-2 min-h-6 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-elevated text-fg-primary border border-border-default hover:border-primary-500/40 focus-ring inline-flex items-center gap-1.5 transition-colors"
+          className="mt-2 min-h-6 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-elevated text-fg-primary border border-border-control hover:border-primary-500/40 focus-ring inline-flex items-center gap-1.5 transition-colors"
         >
           <RefreshCw className="h-3 w-3" />
           Try again
@@ -237,7 +237,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
-            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-control hover:border-surface-300"
           )}
         >
           All ({places.length})
@@ -248,7 +248,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
-               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-control hover:border-surface-300"
             )}
           >
             <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
@@ -279,7 +279,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                     {place.primaryType?.replace('_', ' ')}
                   </span>
                   {place.userRatingCount > 0 && (
-                    <span className="text-caption text-surface-400 font-mono">
+                    <span className="text-caption text-fg-secondary font-mono">
                       ({place.userRatingCount} reviews)
                     </span>
                   )}
@@ -289,7 +289,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         ))}
 
         {filteredPlaces.length > 15 && (
-           <p className="text-[10px] text-surface-400 text-center font-medium py-2">
+           <p className="text-[10px] text-fg-secondary text-center font-medium py-2">
              + {filteredPlaces.length - 15} more amenities nearby
            </p>
         )}
