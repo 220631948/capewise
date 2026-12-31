@@ -96,6 +96,8 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function AnnotationCard(){return r("div",null,"card")}',
     'RatesCalculatorPage-RCP1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function RatesCalculatorPage(){return r("div",null,"rates")}',
+    'StrScreenerPage-STR1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'SelectionWorkbench-SW1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function SelectionWorkbench(){const fb=()=>import("./locationQueryService-LQ1.js");return r("div",null,fb)}',
     'locationQueryService-LQ1.js':
@@ -304,6 +306,29 @@ describe('verify-lazy-chunk-boundaries', () => {
         `Expected ${target.label} SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
       );
     }
+  });
+
+  test('verifyDistAssets fails when StrScreenerPage statically imports vendor-turf or SpatialComputationService', () => {
+    const assets = makeCleanAssets();
+    assets['SpatialComputationService-S1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";export const coct=()=>p([18,-33]);';
+    assets['StrScreenerPage-STR1.js'] =
+      'import{coct as c}from"./SpatialComputationService-S1.js";export function StrScreenerPage(){return c()}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false, 'Expected failure for StrScreenerPage');
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('StrScreenerPage-STR1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected StrScreenerPage vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('StrScreenerPage-STR1.js') && v.includes('SpatialComputationService-S1.js'),
+      ),
+      `Expected StrScreenerPage SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
+    );
   });
 
   test('isEsModuleWorkerChunk distinguishes ES module workers from IIFE workers', () => {
