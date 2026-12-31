@@ -100,7 +100,7 @@ import {
 } from '@/services/infrastructure/gridCapacityService';
 import { handleDevelopmentPipelineRequest } from '@/server/routes/developmentPipelineRoutes';
 import { handleGridCapacityRequest } from '@/server/routes/gridCapacityRoutes';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 
 function makeMockRes() {
   const out = { statusCode: 0, body: undefined as unknown, headers: {} as Record<string, string> };
@@ -118,7 +118,7 @@ function makeMockRes() {
       return this;
     },
   };
-  return { out, res: res as unknown as Response };
+  return { out, res: res as unknown as ExpressResponse };
 }
 
 describe('Beyond Limits Cycle 3 — Phase 2: Development Pipeline (DATA-031)', () => {
