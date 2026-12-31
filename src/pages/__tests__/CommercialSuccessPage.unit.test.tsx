@@ -2,33 +2,40 @@
  * ============================================================
  * FILE: src/pages/__tests__/CommercialSuccessPage.unit.test.tsx
  * PURPOSE:
- *   Unit tests for CommercialSuccessPage verifying bounded post-payment
- *   polling (20-attempt cap), delayed-confirmation recovery UI with
- *   Check again and support links, and immediate handling of FAILED or
- *   CANCELLED order statuses.
+ *   Unit tests for CommercialSuccessPage verifying status-matched header
+ *   chrome and document titles, bounded post-payment polling (20-attempt cap),
+ *   delayed-confirmation recovery UI, terminal FAILED/CANCELLED checkout retry
+ *   flows, transient lookup/download errors, and empty-query visits.
  *
  * RESPONSIBILITIES:
+ *   - Verify status-matched badges, h1 headings, breadcrumbs, and document.title across statuses
  *   - Verify PENDING order stops automatic polling after MAX_POLL_ATTEMPTS (20)
  *   - Verify timed-out state renders Check again, /support/report-recovery, and /support links
- *   - Verify clicking Check again triggers a fresh status check and transitions to ready on PAID
- *   - Verify explicit FAILED or CANCELLED status stops polling immediately and renders an alert
+ *   - Verify clicking Check again triggers a fresh status check and transitions to confirmed on PAID
+ *   - Verify FAILED and CANCELLED stop polling, render Retry checkout (opening modal without re-polling),
+ *     parcel-preserving Return to Map, and Contact Support
+ *   - Verify transient 500 lookup errors and PDF download errors keep Try again and Report Recovery
+ *   - Verify empty-query visits render No Active Order header and dossier recovery fallback
  *
  * ARCHITECTURE ROLE:
  *   Regression test suite for src/pages/CommercialSuccessPage.tsx.
  *
  * KEY ELEMENTS:
  *   - Deterministic interval driver over JSDOM window.setInterval / clearInterval
- *   - Mock fetch for /api/commercial/orders/:reference/status
+ *   - Mock fetch for /api/commercial/orders/:reference/status and artifact downloads
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, jsdom, react, react-dom/client, react-router
  *   - @/pages/CommercialSuccessPage
  *
  * DATA FLOW:
- *   Input: /commercial/success?session_id=... and mocked status responses
- *   Output: assertions on fetch count, active intervals, and rendered recovery controls
+ *   Input: /commercial/success URLs and mocked status/download responses
+ *   Output: assertions on fetch count, active intervals, header metadata, and recovery controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Expanded tests for status-driven headers/breadcrumbs/titles across pending,
+ *     timed_out, PAID, FAILED, CANCELLED, transient 500 errors, empty-query visits, checkout
+ *     retry modal, and post-entitlement download failures.
  *   - 2026-12-26: Created unit test suite for CommercialSuccessPage bounded polling and terminal statuses.
  * ============================================================
  */
@@ -53,17 +60,43 @@ interface IntervalHarness {
 async function withSuccessPageDom(
   initialEntry: string,
   fetchImpl: typeof fetch,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement; intervals: IntervalHarness }) => Promise<void>
+  fn: (ctx: {
+    dom: JSDOM;
+    container: HTMLElement;
+    body: HTMLElement;
+    intervals: IntervalHarness;
+  }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: `http://localhost${initialEntry}`,
   });
 
+  const keys = [
+    'window',
+    'document',
+    'fetch',
+    'EventTarget',
+    'Event',
+    'CustomEvent',
+    'NodeFilter',
+    'Node',
+    'Element',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLFormElement',
+    'SVGElement',
+    'MutationObserver',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'IS_REACT_ACT_ENVIRONMENT',
+  ] as const;
+
   const g = globalThis as Record<string, unknown>;
-  const prevWindow = g.window;
-  const prevDocument = g.document;
-  const prevFetch = g.fetch;
-  const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+  const saved = new Map<string, unknown>();
+  for (const key of keys) {
+    saved.set(key, g[key]);
+  }
 
   let nextId = 1;
   let recordedDelay: number | null = null;
@@ -85,6 +118,20 @@ async function withSuccessPageDom(
   g.window = dom.window;
   g.document = dom.window.document;
   g.fetch = fetchImpl;
+  g.EventTarget = dom.window.EventTarget;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.Node = dom.window.Node;
+  g.Element = dom.window.Element;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.SVGElement = dom.window.SVGElement;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.getComputedStyle = dom.window.getComputedStyle;
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   const { createRoot } = await import('react-dom/client');
@@ -124,21 +171,33 @@ async function withSuccessPageDom(
       await Promise.resolve();
     });
 
-    await fn({ dom, container, intervals });
+    await fn({ dom, container, body: dom.window.document.body, intervals });
   } finally {
     await act(async () => {
       root.unmount();
     });
-    g.window = prevWindow;
-    g.document = prevDocument;
-    g.fetch = prevFetch;
-    g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+    for (const key of keys) {
+      g[key] = saved.get(key);
+    }
     dom.window.close();
   }
 }
 
+function getHeaderState(dom: JSDOM, container: HTMLElement) {
+  const breadcrumb = container.querySelector('nav[aria-label="Breadcrumb"]')?.textContent || '';
+  const header = container.querySelector('header');
+  const h1 = header?.querySelector('h1')?.textContent?.trim() || '';
+  const headerText = header?.textContent || '';
+  return {
+    title: dom.window.document.title,
+    breadcrumb,
+    h1,
+    headerText,
+  };
+}
+
 describe('CommercialSuccessPage', () => {
-  it('stops polling after MAX_POLL_ATTEMPTS on PENDING and renders recovery links with manual recheck', async () => {
+  it('drives header chrome and document title across pending, timed_out, and PAID states with bounded polling', async () => {
     let fetchCount = 0;
     let shouldReturnPaid = false;
 
@@ -163,74 +222,336 @@ describe('CommercialSuccessPage', () => {
       });
     }) as typeof fetch;
 
-    await withSuccessPageDom('/commercial/success?session_id=order-ref-101', mockFetch, async ({ container, intervals }) => {
-      assert.strictEqual(fetchCount, 1, 'initial mount must check order status once');
-      assert.strictEqual(intervals.activeCount(), 1, 'pending status must schedule polling interval');
-      assert.strictEqual(intervals.lastDelay(), POLL_INTERVAL_MS);
+    await withSuccessPageDom(
+      '/commercial/success?session_id=order-ref-101',
+      mockFetch,
+      async ({ dom, container, intervals }) => {
+        assert.strictEqual(fetchCount, 1, 'initial mount must check order status once');
+        assert.strictEqual(intervals.activeCount(), 1, 'pending status must schedule polling interval');
+        assert.strictEqual(intervals.lastDelay(), POLL_INTERVAL_MS);
 
-      // Drive remaining attempts up to the 20-attempt cap
-      for (let i = 1; i < MAX_POLL_ATTEMPTS; i += 1) {
-        await intervals.tick();
+        // Pending header chrome must not claim confirmation
+        const pendingHeader = getHeaderState(dom, container);
+        assert.strictEqual(pendingHeader.title, 'Confirming payment — CapeWise GIS');
+        assert.match(pendingHeader.breadcrumb, /Confirming Payment/);
+        assert.match(pendingHeader.headerText, /Payment Pending/);
+        assert.strictEqual(pendingHeader.h1, 'Confirming your payment');
+        assert.doesNotMatch(pendingHeader.headerText, /Order Confirmation|Thank you for your purchase/);
+
+        // Drive remaining attempts up to the 20-attempt cap
+        for (let i = 1; i < MAX_POLL_ATTEMPTS; i += 1) {
+          await intervals.tick();
+        }
+
+        assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS, 'polling must run up to MAX_POLL_ATTEMPTS');
+        assert.strictEqual(
+          intervals.activeCount(),
+          0,
+          'polling interval must stop automatically once MAX_POLL_ATTEMPTS is reached'
+        );
+
+        // Timed-out header chrome and recovery links
+        const timedOutHeader = getHeaderState(dom, container);
+        assert.strictEqual(timedOutHeader.title, 'Payment confirmation delayed — CapeWise GIS');
+        assert.match(timedOutHeader.breadcrumb, /Confirmation Delayed/);
+        assert.match(timedOutHeader.headerText, /Confirmation Delayed/);
+        assert.strictEqual(timedOutHeader.h1, 'Payment confirmation delayed');
+        assert.doesNotMatch(timedOutHeader.headerText, /Order Confirmation/);
+
+        assert.match(container.textContent || '', /taking longer than expected/i);
+        const recoveryLink = container.querySelector(
+          'a[href="/support/report-recovery?orderRef=order-ref-101"]'
+        );
+        const supportLink = container.querySelector('a[href="/support"]');
+        const checkAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Check again')
+        );
+        assert.ok(recoveryLink, 'timed-out view must link to /support/report-recovery with orderRef');
+        assert.ok(supportLink, 'timed-out view must link to /support');
+        assert.ok(checkAgainBtn, 'timed-out view must render a manual Check again button');
+
+        // Manual Check again resolves to confirmed PAID state
+        shouldReturnPaid = true;
+        await act(async () => {
+          checkAgainBtn.click();
+          await Promise.resolve();
+        });
+
+        assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS + 1);
+        const paidHeader = getHeaderState(dom, container);
+        assert.strictEqual(paidHeader.title, 'Payment complete — CapeWise GIS');
+        assert.match(paidHeader.breadcrumb, /Payment Complete/);
+        assert.match(paidHeader.headerText, /Order Confirmation/);
+        assert.strictEqual(paidHeader.h1, 'Thank you for your purchase');
+        assert.match(container.textContent || '', /Your sealed PDF is ready/i);
+        assert.ok(
+          container.querySelector('a[href="/verify/seal-12345678-demo"]'),
+          'confirmed view must keep public seal verification link'
+        );
       }
-
-      assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS, 'polling must run up to MAX_POLL_ATTEMPTS');
-      assert.strictEqual(
-        intervals.activeCount(),
-        0,
-        'polling interval must stop automatically once MAX_POLL_ATTEMPTS is reached'
-      );
-
-      // Verify delayed-confirmation UI and recovery links (with orderRef forwarded)
-      assert.match(container.textContent || '', /taking longer than expected/i);
-      const recoveryLink = container.querySelector(
-        'a[href="/support/report-recovery?orderRef=order-ref-101"]'
-      );
-      const supportLink = container.querySelector('a[href="/support"]');
-      const checkAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Check again')
-      );
-      assert.ok(recoveryLink, 'timed-out view must link to /support/report-recovery with orderRef');
-      assert.ok(supportLink, 'timed-out view must link to /support');
-      assert.ok(checkAgainBtn, 'timed-out view must render a manual Check again button');
-
-      // Manual Check again resolves to ready when order becomes PAID
-      shouldReturnPaid = true;
-      await act(async () => {
-        checkAgainBtn.click();
-        await Promise.resolve();
-      });
-
-      assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS + 1);
-      assert.match(container.textContent || '', /Your sealed PDF is ready/i);
-    });
+    );
   });
 
-  it('stops polling immediately and shows an error alert when order status is FAILED or CANCELLED', async () => {
+  it('renders Payment Failed header and opens checkout retry modal with order metadata on FAILED without re-polling', async () => {
     let fetchCount = 0;
 
     const mockFetch = (async () => {
       fetchCount += 1;
-      return new Response(JSON.stringify({ status: 'FAILED' }), {
+      return new Response(
+        JSON.stringify({
+          status: 'FAILED',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          profile: 'TIER_2_FEASIBILITY',
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=order-failed-1',
+      mockFetch,
+      async ({ dom, container, body, intervals }) => {
+        assert.strictEqual(fetchCount, 1);
+        assert.strictEqual(intervals.activeCount(), 0, 'FAILED status must not start polling');
+
+        const header = getHeaderState(dom, container);
+        assert.strictEqual(header.title, 'Payment unsuccessful — CapeWise GIS');
+        assert.match(header.breadcrumb, /Payment Failed/);
+        assert.match(header.headerText, /Payment Failed/);
+        assert.strictEqual(header.h1, 'Your payment could not be completed');
+        assert.doesNotMatch(header.headerText, /Order Confirmation|Thank you for your purchase/);
+
+        const alertEl = container.querySelector('[role="alert"]');
+        assert.ok(alertEl, 'FAILED status must render an alert');
+        assert.match(alertEl.textContent || '', /could not be completed/i);
+        assert.match(alertEl.textContent || '', /Erf 1029/);
+        assert.match(alertEl.textContent || '', /Sea Point/);
+        assert.match(alertEl.textContent || '', /Tier 2 \(R450\)/);
+
+        const retryCheckoutBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Retry checkout')
+        );
+        const tryAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Try again')
+        );
+        const returnToMapLink = container.querySelector('a[href="/app/map?erf=1029"]');
+        const supportLink = container.querySelector('a[href="/support"]');
+        const recoveryLink = container.querySelector('a[href^="/support/report-recovery"]');
+
+        assert.ok(retryCheckoutBtn, 'FAILED status must render a Retry checkout button');
+        assert.strictEqual(tryAgainBtn, undefined, 'FAILED status must not render Try again re-poll button');
+        assert.strictEqual(recoveryLink, null, 'FAILED status must not render Report Recovery link');
+        assert.ok(returnToMapLink, 'FAILED status must preserve erfNumber on Return to Map link');
+        assert.ok(supportLink, 'FAILED status must render Contact Support link');
+
+        // Clicking Retry checkout opens the modal with Tier 2 preselected and does not re-poll
+        await act(async () => {
+          retryCheckoutBtn.click();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+
+        assert.strictEqual(fetchCount, 1, 'clicking Retry checkout must not re-poll the failed order');
+        const tier2Button = Array.from(body.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Tier 2')
+        );
+        assert.ok(tier2Button, 'Tier 2 selector button must render inside retry checkout modal');
+        assert.strictEqual(
+          tier2Button.getAttribute('aria-pressed'),
+          'true',
+          'Tier 2 from failed order metadata must be preselected in retry modal'
+        );
+      }
+    );
+  });
+
+  it('renders Payment Cancelled header and falls back cleanly when CANCELLED omits parcel metadata', async () => {
+    let fetchCount = 0;
+
+    const mockFetch = (async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({ status: 'CANCELLED' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }) as typeof fetch;
 
-    await withSuccessPageDom('/commercial/success?session_id=order-failed-1', mockFetch, async ({ container, intervals }) => {
-      assert.strictEqual(fetchCount, 1);
-      assert.strictEqual(intervals.activeCount(), 0, 'FAILED status must not start polling');
+    await withSuccessPageDom(
+      '/commercial/success?session_id=order-cancelled-1',
+      mockFetch,
+      async ({ dom, container, body, intervals }) => {
+        assert.strictEqual(fetchCount, 1);
+        assert.strictEqual(intervals.activeCount(), 0, 'CANCELLED status must not start polling');
 
-      const alertEl = container.querySelector('[role="alert"]');
-      assert.ok(alertEl, 'FAILED status must render an error alert');
-      assert.match(alertEl.textContent || '', /could not be completed/i);
-      assert.ok(
-        container.querySelector('a[href="/support/report-recovery?orderRef=order-failed-1"]'),
-        'error state must include Report Recovery link with orderRef'
-      );
-      assert.ok(
-        container.querySelector('a[href="/support"]'),
-        'error state must include Support link'
-      );
+        const header = getHeaderState(dom, container);
+        assert.strictEqual(header.title, 'Payment cancelled — CapeWise GIS');
+        assert.match(header.breadcrumb, /Payment Cancelled/);
+        assert.match(header.headerText, /Payment Cancelled/);
+        assert.strictEqual(header.h1, 'Your payment was cancelled');
+        assert.doesNotMatch(header.headerText, /Order Confirmation|Thank you for your purchase/);
+
+        const retryCheckoutBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Retry checkout')
+        );
+        const returnToMapLink = container.querySelector('a[href="/app/map"]');
+        const supportLink = container.querySelector('a[href="/support"]');
+
+        assert.ok(retryCheckoutBtn, 'CANCELLED status must render Retry checkout button');
+        assert.ok(returnToMapLink, 'CANCELLED status without erfNumber must fall back to /app/map');
+        assert.ok(supportLink, 'CANCELLED status must render Contact Support link');
+
+        await act(async () => {
+          retryCheckoutBtn.click();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+
+        assert.strictEqual(fetchCount, 1, 'clicking Retry checkout must not re-poll the cancelled order');
+        const tier1Button = Array.from(body.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Tier 1')
+        );
+        assert.ok(tier1Button, 'Retry checkout modal must open with Tier 1 default when profile is omitted');
+        assert.strictEqual(tier1Button.getAttribute('aria-pressed'), 'true');
+      }
+    );
+  });
+
+  it('keeps Try again, Report Recovery, and Contact Support on transient 500 lookup errors', async () => {
+    let fetchCount = 0;
+
+    const mockFetch = (async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({ error: 'Upstream database unavailable' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=order-500-err',
+      mockFetch,
+      async ({ dom, container, intervals }) => {
+        assert.strictEqual(fetchCount, 1);
+        assert.strictEqual(intervals.activeCount(), 0);
+
+        const header = getHeaderState(dom, container);
+        assert.strictEqual(header.title, 'Unable to verify order — CapeWise GIS');
+        assert.match(header.breadcrumb, /Verification Issue/);
+        assert.match(header.headerText, /Verification Unavailable/);
+        assert.strictEqual(header.h1, 'Unable to verify payment status');
+        assert.doesNotMatch(header.headerText, /Order Confirmation/);
+
+        const tryAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Try again')
+        );
+        const retryCheckoutBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Retry checkout')
+        );
+        assert.ok(tryAgainBtn, 'transient error must render Try again button');
+        assert.strictEqual(retryCheckoutBtn, undefined, 'transient error must not render Retry checkout');
+        assert.ok(
+          container.querySelector('a[href="/support/report-recovery?orderRef=order-500-err"]'),
+          'transient error must include Report Recovery link with orderRef'
+        );
+        assert.ok(container.querySelector('a[href="/support"]'), 'transient error must include Support link');
+
+        await act(async () => {
+          tryAgainBtn.click();
+          await Promise.resolve();
+        });
+        assert.strictEqual(fetchCount, 2, 'Try again on transient lookup error must re-poll order status');
+      }
+    );
+  });
+
+  it('renders No Active Order header and recovery fallback on empty-query visits', async () => {
+    let fetchCount = 0;
+
+    const mockFetch = (async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({ status: 'PENDING' }), { status: 200 });
+    }) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success', mockFetch, async ({ dom, container, intervals }) => {
+      assert.strictEqual(fetchCount, 0, 'empty-query visit must not call order status API');
+      assert.strictEqual(intervals.activeCount(), 0);
+
+      const header = getHeaderState(dom, container);
+      assert.strictEqual(header.title, 'Order status — CapeWise GIS');
+      assert.match(header.breadcrumb, /Order Status/);
+      assert.match(header.headerText, /No Active Order/);
+      assert.strictEqual(header.h1, 'No order reference found');
+      assert.doesNotMatch(header.headerText, /Order Confirmation|Thank you for your purchase/);
+
+      assert.match(container.textContent || '', /Need to access a previously purchased dossier\?/i);
+      assert.ok(container.querySelector('a[href="/support/report-recovery"]'));
+      assert.ok(container.querySelector('a[href="/app/map"]'));
     });
+  });
+
+  it('preserves download retry and expired-token recovery when PDF download fails after entitlement loads', async () => {
+    let downloadAttempts = 0;
+    let returnExpired = false;
+
+    const mockFetch = (async () => {
+      downloadAttempts += 1;
+      if (returnExpired) {
+        return new Response(
+          JSON.stringify({ code: 'TOKEN_EXPIRED', error: 'Download token expired' }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Temporary storage error' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?token=tok-123&sealId=seal-abc12345',
+      mockFetch,
+      async ({ dom, container }) => {
+        const confirmedHeader = getHeaderState(dom, container);
+        assert.strictEqual(confirmedHeader.title, 'Payment complete — CapeWise GIS');
+        assert.match(confirmedHeader.headerText, /Order Confirmation/);
+
+        const downloadBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download Sealed PDF Dossier')
+        );
+        assert.ok(downloadBtn, 'Download button must render for direct entitlement');
+
+        await act(async () => {
+          downloadBtn.click();
+          await Promise.resolve();
+        });
+
+        assert.strictEqual(downloadAttempts, 1);
+        const errorHeader = getHeaderState(dom, container);
+        assert.strictEqual(errorHeader.title, 'Download unavailable — CapeWise GIS');
+        assert.match(errorHeader.headerText, /Download Unavailable/);
+        assert.doesNotMatch(errorHeader.headerText, /Payment Failed/);
+
+        const tryAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Try again')
+        );
+        assert.ok(tryAgainBtn, 'transient download error must keep Try again button');
+
+        returnExpired = true;
+        await act(async () => {
+          tryAgainBtn.click();
+          await Promise.resolve();
+        });
+
+        assert.strictEqual(downloadAttempts, 2);
+        assert.ok(
+          container.querySelector(
+            'a[href="/support/report-recovery?sealId=seal-abc12345&reason=TOKEN_EXPIRED"]'
+          ),
+          'expired download token must route to Report Recovery with sealId and reason=TOKEN_EXPIRED'
+        );
+      }
+    );
   });
 });
