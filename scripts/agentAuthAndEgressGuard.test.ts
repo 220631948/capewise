@@ -70,7 +70,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 22 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
+  it('registry keeps 23 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -78,7 +78,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 22);
+    assert.strictEqual(authRequired.length, 23);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -131,10 +131,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 22 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 23 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 22);
+    assert.strictEqual(authRequiredTools.length, 23);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.

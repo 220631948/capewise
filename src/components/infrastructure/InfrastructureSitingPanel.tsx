@@ -300,7 +300,7 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
                   'min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   active
                     ? 'bg-primary-600 text-fg-inverse border-primary-600'
-                    : 'bg-muted text-fg-primary border-border-default hover:border-primary-500/50',
+                    : 'bg-muted text-fg-primary border-border-control hover:border-primary-500/50',
                 )}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
