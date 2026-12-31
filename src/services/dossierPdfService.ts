@@ -66,6 +66,7 @@
 
 import type { RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import type { SocialFacilityComplianceEvaluation } from '@/services/permitwise/SocialFacilityComplianceService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
@@ -1376,6 +1377,351 @@ export async function buildProvincialFarmDossierPdf(
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
     verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.2,
+    verificationSize: 6.2,
+  });
+
+  input.onLayoutAudit?.(engine.getDrawRecords());
+  return await pdfDoc.save();
+}
+
+export interface SocialFacilityDossierPdfInput {
+  erfNumber: string;
+  suburb: string;
+  coordinates: [number, number]; // [lng, lat] EPSG:4326
+  parcelAreaM2?: number | null;
+  evaluation: SocialFacilityComplianceEvaluation;
+  sealShortCode?: string | null;
+  sealDigestHex?: string | null;
+  generatedAt?: string;
+  notes?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+/**
+ * Generates a sealed A4 vector PDF compliance dossier for ECD centres and primary
+ * health clinics via PdfDocumentEngine, containing CoCT DMS 2015 zoning pathway,
+ * Children's Act 38 of 2005 indoor/outdoor capacity norms, DMS Item 137 parking
+ * and stop-and-drop schedules, SANS 10400-T / CoCT Community Fire Safety By-law
+ * clearance status, nearest fire station provenance, and mandatory statutory disclaimers.
+ */
+export async function buildSocialFacilityDossierPdf(
+  input: SocialFacilityDossierPdfInput,
+): Promise<Uint8Array> {
+  if (!isValidLngLat(input.coordinates[0], input.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    const { SpatialThresholdFailure } = await import('@/services/ZoningEnvelopeMassingService');
+    throw new SpatialThresholdFailure(
+      'SpatialThresholdFailure: Social facility compliance dossier requires valid WGS84 EPSG:4326 [longitude, latitude] coordinates.',
+    );
+  }
+
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(input.branding);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+  const { evaluation } = input;
+  const generatedAt = input.generatedAt ?? new Date().toISOString();
+
+  const facilityHeading =
+    evaluation.facilityType === 'ECD'
+      ? 'EARLY CHILDHOOD DEVELOPMENT (ECD) SITING DOSSIER'
+      : 'PRIMARY CLINIC & MEDICAL ROOMS SITING DOSSIER';
+
+  const sealSeed = JSON.stringify({
+    kind: 'social-facility-siting',
+    facilityType: evaluation.facilityType,
+    erfNumber: input.erfNumber,
+    suburb: input.suburb,
+    coordinates: input.coordinates,
+    zoningCode: evaluation.zoningCode,
+    status: evaluation.status,
+    applicableUseCategory: evaluation.applicableUseCategory,
+    generatedAt,
+  });
+  const fallbackDigest = computeSimpleVerificationDigest(sealSeed);
+  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
+  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(
+    sanitizePdfText(`${facilityHeading} - ERF ${input.erfNumber} (${input.suburb})`),
+  );
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine',
+    ),
+  );
+  pdfDoc.setSubject(sanitizePdfText(`Social Facility Compliance Dossier [${shortCode}]`));
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : facilityHeading,
+    subtitle: `ERF ${input.erfNumber.toUpperCase()}  |  ${input.suburb.toUpperCase()}  |  COCT DMS 2015`,
+    titleSize: 12.5,
+    subtitleSize: 8.2,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  const areaDisplay =
+    typeof input.parcelAreaM2 === 'number' &&
+    Number.isFinite(input.parcelAreaM2) &&
+    input.parcelAreaM2 > 0
+      ? `${Math.round(input.parcelAreaM2).toLocaleString('en-ZA')} m2`
+      : 'Unavailable — verify on SG diagram';
+
+  // 1. Parcel & Zoning Pathway
+  engine.drawKeyValuePanel({
+    title: '1. PARCEL PROFILE & COCT DMS 2015 ZONING PATHWAY',
+    titleColor: palette.textDark,
+    titleSize: 10,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 12,
+    leftItems: [
+      { label: 'ERF / SUBURB', value: `ERF ${input.erfNumber} (${input.suburb})`, size: 7.5, valueBold: true },
+      {
+        label: 'COORDINATES (EPSG:4326)',
+        value: `${input.coordinates[0].toFixed(5)} E, ${input.coordinates[1].toFixed(5)} S`,
+        size: 7.5,
+      },
+      { label: 'PARCEL EXTENT', value: areaDisplay, size: 7.5 },
+      {
+        label: 'BASE ZONING',
+        value: evaluation.zoningName
+          ? `${evaluation.zoningCode} — ${evaluation.zoningName}`
+          : evaluation.zoningCode,
+        size: 7.5,
+      },
+    ],
+    rightItems: [
+      { label: 'STATUTORY USE', value: evaluation.applicableUseCategory, size: 7.5, valueBold: true },
+      { label: 'COMPLIANCE VERDICT', value: evaluation.status.replace(/_/g, ' '), size: 7.5, valueBold: true },
+      { label: 'REQUIRED APPLICATION', value: evaluation.requiredApplication, size: 7.5 },
+      { label: 'POLICY REFERENCE', value: evaluation.policyReference, size: 7.5 },
+    ],
+  });
+
+  engine.drawParagraphs({
+    text: evaluation.summary,
+    color: palette.textDark,
+    size: 8.0,
+    lineHeight: 11,
+    indentX: 4,
+    bottomGap: 10,
+  });
+
+  // 2. Children's Act 38 of 2005 Space Norms (ECD)
+  if (evaluation.spaceNorms) {
+    const sn = evaluation.spaceNorms;
+    engine.drawSectionHeading({
+      text: "2. CHILDREN'S ACT 38 OF 2005 SPACE-NORM CAPACITY",
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 40,
+      bottomGap: 8,
+    });
+
+    engine.drawKeyValueRows({
+      rows: [
+        { label: 'REQUESTED LEARNERS', value: `${sn.requestedChildren} children` },
+        {
+          label: 'INDOOR NORM (1.5 m2/child)',
+          value: `Required: ${sn.requiredIndoorSqm} m2 | Available: ${sn.availableIndoorSqm !== null ? `${sn.availableIndoorSqm} m2 (max ${sn.maxIndoorChildren} children)` : 'Unavailable'}`,
+        },
+        {
+          label: 'OUTDOOR NORM (2.0 m2/child)',
+          value: `Required: ${sn.requiredOutdoorSqm} m2 | Available: ${sn.availableOutdoorSqm !== null ? `${sn.availableOutdoorSqm} m2 (max ${sn.maxOutdoorChildren} children)` : 'Unavailable'}`,
+        },
+        {
+          label: 'EFFECTIVE CAPACITY',
+          value:
+            sn.effectiveMaxChildren !== null
+              ? `${sn.effectiveMaxChildren} children (${sn.overallCompliant ? 'COMPLIANT' : `EXCEEDS ${sn.limitingFactor.replace(/_/g, ' ')}`})`
+              : 'Unavailable — parcel extent required',
+        },
+        { label: 'ASSESSMENT NOTE', value: sn.rationale },
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 165,
+      size: 7.8,
+      lineHeight: 10.5,
+      bottomGap: 10,
+    });
+  }
+
+  // 3. DMS Item 137 Parking & Stop-and-Drop Schedule
+  engine.drawSectionHeading({
+    text: '3. COCT DMS ITEM 137 PARKING & STOP-AND-DROP SCHEDULE',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 40,
+    bottomGap: 8,
+  });
+
+  if (evaluation.parking) {
+    const p = evaluation.parking;
+    const parkingRows =
+      p.useCategory === 'PLACE_OF_INSTRUCTION'
+        ? [
+            { label: 'PARKING ZONE', value: p.parkingZone },
+            { label: 'STOP-AND-DROP BAYS', value: `${p.stopAndDropBays} bay(s) (1 per 20 learners)` },
+            {
+              label: 'CLASSROOM & OFFICE BAYS',
+              value: `${p.staffAndClassroomBays} bay(s) (${p.classrooms} classrooms, ${p.offices} offices)`,
+            },
+            { label: 'TOTAL BAYS REQUIRED', value: `${p.totalBaysRequired} off-street bay(s)` },
+            { label: 'POLICY REFERENCE', value: p.policyReference },
+            { label: 'RATIONALE', value: p.rationale },
+          ]
+        : [
+            { label: 'PARKING ZONE', value: p.parkingZone },
+            { label: 'CONSULTING ROOMS', value: `${p.consultingRooms} room(s)` },
+            {
+              label: 'RATIO APPLIED',
+              value: `${p.ratioPerConsultingRoom} bays/room (DMS Item 137 range: 2.5 to 5 bays/room)`,
+            },
+            { label: 'TOTAL BAYS REQUIRED', value: `${p.totalBaysRequired} off-street bay(s)` },
+            { label: 'POLICY REFERENCE', value: p.policyReference },
+            { label: 'RATIONALE', value: p.rationale },
+          ];
+
+    engine.drawKeyValueRows({
+      rows: parkingRows,
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 165,
+      size: 7.8,
+      lineHeight: 10.5,
+      bottomGap: 10,
+    });
+  } else {
+    engine.drawParagraphs({
+      text: 'Parking schedule unavailable until parcel base zoning is confirmed.',
+      color: palette.textMuted,
+      size: 7.8,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // 4. Fire Safety (SANS 10400-T) & City Health Clearance Checklist
+  engine.drawSectionHeading({
+    text: '4. FIRE SAFETY (SANS 10400-T) & CITY HEALTH CLEARANCE',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 40,
+    bottomGap: 8,
+  });
+
+  const fire = evaluation.fireStation;
+  const fireStationLine =
+    fire && fire.status === 'available' && fire.name && fire.distanceMeters !== null
+      ? `${fire.name} — ${(fire.distanceMeters / 1000).toFixed(2)} km geodesic distance (${fire.dataset})`
+      : `Unavailable (${fire?.unavailableReason ?? 'upstream_unavailable'}) — live CoCT Fire Station proximity could not be retrieved; no fallback distance fabricated.`;
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'NEAREST FIRE STATION', value: fireStationLine },
+      { label: 'FIRE STATUTORY CITATION', value: evaluation.fireClearanceCitation.fullCitation },
+      { label: 'HEALTH STATUTORY CITATION', value: evaluation.healthClearanceCitation.fullCitation },
+      ...evaluation.clearanceChecklist.map((item) => ({
+        label: item.authority.toUpperCase(),
+        value: `[${item.status}] ${item.title} — ${item.requirementSummary}`,
+      })),
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.6,
+    lineHeight: 10.4,
+    bottomGap: 10,
+  });
+
+  if (input.notes && input.notes.trim()) {
+    engine.drawSectionHeading({
+      text: '5. PLANNER NOTES',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 24,
+      bottomGap: 8,
+    });
+    engine.drawParagraphs({
+      text: input.notes.trim(),
+      color: palette.textDark,
+      size: 7.6,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // Mandatory Statutory Disclaimer Banner
+  engine.drawAlertBanner({
+    body: evaluation.statutoryDisclaimer,
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.alertAmberBorder,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    bodySize: 6.8,
+    paddingX: 8,
+    paddingY: 7,
+    bottomGap: 8,
+  });
+
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Indicative social-facility siting dossier. Does not constitute a formal municipal zoning certificate, City Health certificate, or fire-safety certificate.',
+    noticeColor: palette.textMuted,
+    verificationText: `SEAL: ${shortCode}  |  VERIFY: https://capewise.io/verify/${shortCode}  |  DIGEST: ${digestHex}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
