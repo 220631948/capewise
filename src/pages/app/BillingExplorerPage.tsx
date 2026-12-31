@@ -42,7 +42,7 @@
  * - @/source_connectors/cctOpenDataClient (billing + ward queries)
  * - @/registry/mapLayerRegistry (getLayer, layerDataRights)
  * - @/components/ui (Button, Input), @/components/ui/AccessibleChartContainer
- * - @/utils/formatters (formatZar, formatNumberZa)
+ * - @/utils/formatters (formatZar, formatZarCompact, formatNumberZa)
  * - @/types/suburb (SuburbListItem), @/hooks/useRouteMeta
  * - lucide-react (Search, ChevronDown, Zap, Droplets, AlertCircle, Info, X)
  *
@@ -68,6 +68,10 @@
  *   SVG gradient IDs with per-instance useId() Area fills and dark-mode-safe
  *   CHART_COLORS series tokens, fixed suburb search picker and option rows,
  *   and rewrote leaked technical provenance strings into plain copy.
+ * - 2026-12-31: Added explicit combobox open state (isPickerOpen), AbortController
+ *   and monotonic request sequence guard for debounced /api/suburbs search,
+ *   inline per-utility Retry recovery for partial billing outages, and compact
+ *   YAxis tick formatting inside a 56px axis column.
  *
  * AI AGENT NOTES:
  * - Authenticated route: registered behind RequireAuth ('auth' guard) in
@@ -110,7 +114,7 @@ import {
   type CctSuburbBillingSeries,
 } from '@/source_connectors/cctOpenDataClient';
 import { getLayer, layerDataRights } from '@/registry/mapLayerRegistry';
-import { formatNumberZa, formatZar } from '@/utils/formatters';
+import { formatNumberZa, formatZar, formatZarCompact } from '@/utils/formatters';
 import { downloadCsv } from '@/utils/csvExport';
 import {
   Button,
@@ -157,11 +161,21 @@ interface BillingLineChartProps {
   data: readonly BillingChartDataPoint[];
   available: boolean;
   note: string | null;
+  error?: string | null;
+  onRetry?: () => void;
+  retrying?: boolean;
   accent: string;
 }
 
 const ELECTRICITY_ACCENT = CHART_COLORS.series1;
 const WATER_ACCENT = CHART_COLORS.series6;
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
 
 export function formatBillingValue(value: number | null, unit: BillingUnit): string {
   if (value == null) return '—';
@@ -172,6 +186,24 @@ export function formatBillingTooltipValue(value: number | null, unit: BillingUni
   if (value == null) return '—';
   if (unit === 'ZAR') return formatZar(value);
   return `${formatNumberZa(value)} ${unit}`;
+}
+
+export function formatBillingAxisTick(value: number, unit: BillingUnit): string {
+  if (!Number.isFinite(value)) return '';
+  if (unit === 'ZAR') {
+    return formatZarCompact(value);
+  }
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs >= 1_000_000) {
+    const scaled = (abs / 1_000_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}${scaled}M`;
+  }
+  if (abs >= 1_000) {
+    const scaled = (abs / 1_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}${scaled}k`;
+  }
+  return `${sign}${Math.round(abs)}`;
 }
 
 export function getBillingSeriesSpec(
@@ -212,6 +244,9 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
   data,
   available,
   note,
+  error = null,
+  onRetry,
+  retrying = false,
   accent,
 }) => {
   const rawGradientId = useId();
@@ -271,7 +306,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
         >
           <AreaChart
             data={data as BillingChartDataPoint[]}
-            margin={{ top: 8, right: 16, left: 32, bottom: 8 }}
+            margin={{ top: 8, right: 16, left: 16, bottom: 8 }}
           >
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -291,8 +326,9 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
             <YAxis
               axisLine={false}
               tickLine={false}
-              width={40}
+              width={56}
               tick={CHART_AXIS_TICK}
+              tickFormatter={(val: number) => formatBillingAxisTick(val, unit)}
             />
             <Tooltip
               content={(props: TooltipContentProps) => {
@@ -325,10 +361,35 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
             />
           </AreaChart>
         </ThemedChartFrame>
-        {note && available === false && (
-          <p className="mt-3 text-xs text-fg-secondary" data-availability="unavailable">
-            {note}
-          </p>
+        {available === false && (error || note) && (
+          <div
+            className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+              error
+                ? 'border-state-error/30 bg-state-error/10'
+                : 'border-border-subtle bg-muted/50'
+            }`}
+            data-availability="unavailable"
+          >
+            <p className={`text-xs ${error ? 'text-state-error' : 'text-fg-secondary'}`}>
+              {error ?? note}
+            </p>
+            {error && onRetry && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[44px] shrink-0 text-xs"
+                disabled={retrying}
+                onClick={onRetry}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 mr-1.5 ${retrying ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {retrying ? 'Retrying…' : 'Retry'}
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </section>
@@ -346,6 +407,8 @@ export const BillingExplorerPage: React.FC = () => {
 
   const [suburb, setSuburb] = useState<string | null>(urlSuburb);
   const [searchQuery, setSearchQuery] = useState(urlSuburb ?? '');
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [lastFetchedQuery, setLastFetchedQuery] = useState<string | null>(null);
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
   const [suburbsLoading, setSuburbsLoading] = useState(false);
   const [suburbsError, setSuburbsError] = useState<string | null>(null);
@@ -355,20 +418,57 @@ export const BillingExplorerPage: React.FC = () => {
   const [waterSeries, setWaterSeries] = useState<CctSuburbBillingSeries | null>(null);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [serviceRetrying, setServiceRetrying] = useState<{
+    electricity: boolean;
+    water: boolean;
+  }>({ electricity: false, water: false });
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
 
   const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
 
+  const listboxId = useId();
   const suburbRef = useRef<string | null>(urlSuburb);
+  const pickerContainerRef = useRef<HTMLDivElement | null>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suburbAbortRef = useRef<AbortController | null>(null);
+  const suburbGenerationRef = useRef(0);
+
+  const cancelPendingSuburbSearch = useCallback(() => {
+    if (searchTimeoutRef.current !== null) {
+      clearTimeout(searchTimeoutRef.current);
+      searchTimeoutRef.current = null;
+    }
+    if (suburbAbortRef.current) {
+      suburbAbortRef.current.abort();
+      suburbAbortRef.current = null;
+    }
+    suburbGenerationRef.current += 1;
+  }, []);
 
   useEffect(() => {
     if (urlSuburb !== suburbRef.current) {
       suburbRef.current = urlSuburb;
       setSuburb(urlSuburb);
       setSearchQuery(urlSuburb ?? '');
+      setIsPickerOpen(false);
     }
   }, [urlSuburb]);
+
+  useEffect(() => {
+    if (!isPickerOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        pickerContainerRef.current &&
+        !pickerContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [isPickerOpen]);
 
   // Canonical suburb/ward boundary layer from the registry; its rights
   // gate the billing data path fail-closed (approved = may render).
@@ -376,36 +476,68 @@ export const BillingExplorerPage: React.FC = () => {
   const layerRights = layer ? layerDataRights(layer.id) : 'unverified';
   const scopeCleared = layerRights === 'approved' && Boolean(layer);
 
-  // Debounced suburb search over GET /api/suburbs (>= 300ms).
+  // Debounced suburb search over GET /api/suburbs (>= 300ms) guarded by
+  // AbortController + monotonic generation counter.
   const fetchSuburbs = useCallback(async (query: string) => {
+    const trimmed = query.trim();
+    if (suburbAbortRef.current) {
+      suburbAbortRef.current.abort();
+      suburbAbortRef.current = null;
+    }
+    const generation = ++suburbGenerationRef.current;
+    const controller = new AbortController();
+    suburbAbortRef.current = controller;
+    const { signal } = controller;
+    const isStale = () => signal.aborted || generation !== suburbGenerationRef.current;
+
     setSuburbsLoading(true);
     setSuburbsError(null);
     try {
-      const params = new URLSearchParams({ search: query, pageSize: String(PAGE_SIZE) });
-      const response = await fetch(`/api/suburbs?${params.toString()}`);
+      const params = new URLSearchParams({ search: trimmed, pageSize: String(PAGE_SIZE) });
+      const response = await fetch(`/api/suburbs?${params.toString()}`, { signal });
+      if (isStale()) return;
       if (!response.ok) {
         throw new Error(`Suburb list request failed (${response.status})`);
       }
       const data = (await response.json()) as SuburbsResponse;
+      if (isStale()) return;
       setSuburbs(Array.isArray(data.suburbs) ? data.suburbs : []);
+      setLastFetchedQuery(trimmed);
     } catch (err: unknown) {
+      if (isAbortError(err) || isStale()) return;
       const message = err instanceof Error ? err.message : 'Unknown error';
       setSuburbsError(message);
       setSuburbs([]);
+      setLastFetchedQuery(null);
     } finally {
-      setSuburbsLoading(false);
+      if (suburbAbortRef.current === controller) {
+        suburbAbortRef.current = null;
+      }
+      if (!isStale()) {
+        setSuburbsLoading(false);
+      }
     }
   }, []);
 
+  const trimmedSearchQuery = searchQuery.trim();
+
   useEffect(() => {
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    cancelPendingSuburbSearch();
+
+    if (!isPickerOpen || (suburb !== null && trimmedSearchQuery === suburb)) {
+      setSuburbsLoading(false);
+      return;
+    }
+
     searchTimeoutRef.current = setTimeout(() => {
-      void fetchSuburbs(searchQuery);
+      searchTimeoutRef.current = null;
+      void fetchSuburbs(trimmedSearchQuery);
     }, DEBOUNCE_MS);
+
     return () => {
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      cancelPendingSuburbSearch();
     };
-  }, [searchQuery, fetchSuburbs]);
+  }, [trimmedSearchQuery, isPickerOpen, suburb, fetchSuburbs, cancelPendingSuburbSearch]);
 
   // Ward layer spatial context from City of Cape Town Open Data Portal.
   useEffect(() => {
@@ -423,6 +555,7 @@ export const BillingExplorerPage: React.FC = () => {
     suburbRef.current = targetSuburb;
     setSeriesLoading(true);
     setSeriesError(null);
+    setServiceRetrying({ electricity: false, water: false });
     try {
       const [electricity, water] = await Promise.all([
         queryCctSuburbElectricityBilling(targetSuburb),
@@ -448,6 +581,49 @@ export const BillingExplorerPage: React.FC = () => {
     }
   }, []);
 
+  const retryUtilitySeries = useCallback(
+    async (targetSuburb: string, service: 'electricity' | 'water') => {
+      setServiceRetrying((prev) => ({ ...prev, [service]: true }));
+      try {
+        const result =
+          service === 'electricity'
+            ? await queryCctSuburbElectricityBilling(targetSuburb)
+            : await queryCctSuburbWaterBilling(targetSuburb);
+        if (suburbRef.current !== targetSuburb) return;
+        if (service === 'electricity') {
+          setElectricitySeries(result);
+        } else {
+          setWaterSeries(result);
+        }
+      } catch (err: unknown) {
+        if (suburbRef.current !== targetSuburb) return;
+        const message = err instanceof Error ? err.message : `Failed to load ${service} billing series`;
+        const fallback: CctSuburbBillingSeries = {
+          suburb: targetSuburb,
+          service,
+          unit: service === 'electricity' ? 'kWh' : 'kL',
+          points: [],
+          available: false,
+          source: `cct-odp-suburb-billing-${service}`,
+          retrievedAt: new Date().toISOString(),
+          provenance: `cct-odp-suburb-billing-${service}`,
+          note: `Unable to load ${service} billing series for ${targetSuburb}.`,
+          error: message,
+        };
+        if (service === 'electricity') {
+          setElectricitySeries(fallback);
+        } else {
+          setWaterSeries(fallback);
+        }
+      } finally {
+        if (suburbRef.current === targetSuburb) {
+          setServiceRetrying((prev) => ({ ...prev, [service]: false }));
+        }
+      }
+    },
+    [],
+  );
+
   // Load billing series for the selected suburb.
   useEffect(() => {
     if (!suburb) {
@@ -456,6 +632,7 @@ export const BillingExplorerPage: React.FC = () => {
       setWaterSeries(null);
       setSeriesError(null);
       setSeriesLoading(false);
+      setServiceRetrying({ electricity: false, water: false });
       return;
     }
     void loadBillingSeries(suburb);
@@ -463,20 +640,29 @@ export const BillingExplorerPage: React.FC = () => {
 
   const selectSuburb = (name: string) => {
     const trimmed = name.trim();
+    cancelPendingSuburbSearch();
     suburbRef.current = trimmed;
     setSuburb(trimmed);
     setSearchQuery(trimmed);
+    setIsPickerOpen(false);
     setSuburbs([]);
+    setSuburbsLoading(false);
+    setSuburbsError(null);
     const next = new URLSearchParams(searchParams);
     next.set('suburb', trimmed);
     setSearchParams(next, { replace: true });
   };
 
   const clearSuburb = () => {
+    cancelPendingSuburbSearch();
     suburbRef.current = null;
     setSuburb(null);
     setSearchQuery('');
+    setIsPickerOpen(false);
+    setLastFetchedQuery(null);
     setSuburbs([]);
+    setSuburbsLoading(false);
+    setSuburbsError(null);
     const next = new URLSearchParams(searchParams);
     next.delete('suburb');
     setSearchParams(next, { replace: true });
@@ -499,6 +685,7 @@ export const BillingExplorerPage: React.FC = () => {
             : (p.consumptionKwh ?? p.consumption),
     }));
     const available = Boolean(series?.available);
+    const seriesErr = !available ? (series?.error ?? null) : null;
     return (
       <BillingLineChart
         key={`${service}-${measure}`}
@@ -513,6 +700,13 @@ export const BillingExplorerPage: React.FC = () => {
             : series?.note ??
               `No ${service} ${spec.plainMeasure} series returned for ${suburb ?? '—'}.`
         }
+        error={seriesErr}
+        onRetry={
+          seriesErr && suburb
+            ? () => void retryUtilitySeries(suburb, service)
+            : undefined
+        }
+        retrying={serviceRetrying[service]}
         accent={spec.accent}
       />
     );
@@ -664,7 +858,7 @@ export const BillingExplorerPage: React.FC = () => {
  billing series.
               </p>
             </div>
-            <div className="p-4 space-y-3">
+            <div ref={pickerContainerRef} className="p-4 space-y-3">
               <div className="relative flex-1 max-w-md">
                 <Search
                   className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary pointer-events-none"
@@ -672,9 +866,22 @@ export const BillingExplorerPage: React.FC = () => {
                 />
                 <Input
                   type="text"
+                  role="combobox"
+                  aria-expanded={isPickerOpen}
+                  aria-controls={listboxId}
+                  aria-autocomplete="list"
                   placeholder="Search suburbs…"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onFocus={() => setIsPickerOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsPickerOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setIsPickerOpen(false);
+                    }
+                  }}
                   className="pl-10 pr-11 min-h-[44px] text-sm"
                   aria-label="Search suburbs"
                 />
@@ -691,13 +898,13 @@ export const BillingExplorerPage: React.FC = () => {
                   </Button>
                 )}
               </div>
-              {suburbsLoading && (
+              {isPickerOpen && suburbsLoading && (
                 <p className="text-xs text-fg-secondary flex items-center gap-1.5">
                   <span className="animate-spin h-3.5 w-3.5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
                   Loading suburbs…
                 </p>
               )}
-              {suburbsError && (
+              {isPickerOpen && suburbsError && (
                 <p className="text-xs text-state-error">
                   {suburbsError}
                   <Button
@@ -705,41 +912,53 @@ export const BillingExplorerPage: React.FC = () => {
                     size="sm"
                     variant="outline"
                     className="ml-2 min-h-[44px] text-xs"
-                    onClick={() => void fetchSuburbs(searchQuery)}
+                    onClick={() => void fetchSuburbs(trimmedSearchQuery)}
                   >
                     Retry
                   </Button>
                 </p>
               )}
-              {!suburbsLoading && !suburbsError && searchQuery && suburbs.length === 0 && (
-                <p className="text-xs text-fg-secondary">
-                  No suburbs match &ldquo;{searchQuery}&rdquo;.
-                </p>
-              )}
-              <div
-                role="listbox"
-                aria-label="Matching suburbs"
-                className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas divide-y divide-border-subtle"
-              >
-                {suburbs.map((s) => (
-                  <Button
-                    key={s.suburb}
-                    type="button"
-                    role="option"
-                    aria-selected={suburb === s.suburb}
-                    variant="ghost"
-                    className="w-full justify-start rounded-none text-left text-sm font-normal text-fg-primary px-3 py-2 min-h-[44px] hover:bg-muted transition-colors"
-                    onClick={() => selectSuburb(s.suburb)}
-                  >
-                    {s.suburb}
-                  </Button>
-                ))}
-                {suburbs.length === 0 && !suburbsLoading && !suburbsError && !searchQuery && (
-                  <p className="px-3 py-2 text-xs text-fg-secondary">
-                    Type a suburb name to see matches.
+              {isPickerOpen &&
+                !suburbsLoading &&
+                !suburbsError &&
+                trimmedSearchQuery.length > 0 &&
+                trimmedSearchQuery !== suburb &&
+                lastFetchedQuery === trimmedSearchQuery &&
+                suburbs.length === 0 && (
+                  <p className="text-xs text-fg-secondary">
+                    No suburbs match &ldquo;{trimmedSearchQuery}&rdquo;.
                   </p>
                 )}
-              </div>
+              {isPickerOpen && (
+                <div
+                  id={listboxId}
+                  role="listbox"
+                  aria-label="Matching suburbs"
+                  className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas divide-y divide-border-subtle"
+                >
+                  {suburbs.map((s) => (
+                    <Button
+                      key={s.suburb}
+                      type="button"
+                      role="option"
+                      aria-selected={suburb === s.suburb}
+                      variant="ghost"
+                      className="w-full justify-start rounded-none text-left text-sm font-normal text-fg-primary px-3 py-2 min-h-[44px] hover:bg-muted transition-colors"
+                      onClick={() => selectSuburb(s.suburb)}
+                    >
+                      {s.suburb}
+                    </Button>
+                  ))}
+                  {suburbs.length === 0 &&
+                    !suburbsLoading &&
+                    !suburbsError &&
+                    (!trimmedSearchQuery || trimmedSearchQuery === suburb) && (
+                      <p className="px-3 py-2 text-xs text-fg-secondary">
+                        Type a suburb name to see matches.
+                      </p>
+                    )}
+                </div>
+              )}
             </div>
             {suburb && (
               <div className="px-4 py-2 border-t border-border-default bg-canvas">
