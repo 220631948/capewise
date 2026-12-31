@@ -39,6 +39,9 @@
  *     Tool activations, route navigation, panel expansion toggles.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Made quick jumps auth-aware via useOptionalAuth: guests see
+ *     public explorer shortcuts plus badged auth-gated shortcuts with sign-in
+ *     return-path tooltips; signed-in users keep workspace quick jumps.
  *    - 2026-11-29 (unslop pass 8): all nine rail tool and route-jump controls
  *     transition colors rather than transition-all (L17).
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, 48px square touch targets, cleaned dark:bg-surface-100 inversions, active border-l-2/ring tokens, token safety removing raw text-white).
@@ -62,23 +65,52 @@
  */
 
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { 
+  Banknote,
   Layers, 
   SlidersHorizontal, 
   Bookmark, 
   FolderKanban, 
+  Landmark,
   LayoutDashboard, 
   Building2, 
   Scale, 
   Library, 
+  Lock,
+  MapPinned,
+  PiggyBank,
   ChevronLeft, 
   ChevronRight,
   Compass,
   Menu,
-  X
+  X,
+  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+
+interface RailQuickJump {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  guard: 'public' | 'auth';
+}
+
+const GUEST_QUICK_JUMPS: readonly RailQuickJump[] = [
+  { to: '/app/suburbs', label: 'Suburbs & Areas', icon: MapPinned, guard: 'public' },
+  { to: '/app/heritage', label: 'Heritage & Environmental', icon: Landmark, guard: 'public' },
+  { to: '/app/services/billing', label: 'Municipal Billing', icon: Banknote, guard: 'public' },
+  { to: '/app/services/valuations', label: 'Valuation Services', icon: PiggyBank, guard: 'public' },
+  { to: '/app/dashboard', label: 'Command Center Dashboard', icon: LayoutDashboard, guard: 'auth' },
+];
+
+const WORKSPACE_QUICK_JUMPS: readonly RailQuickJump[] = [
+  { to: '/app/dashboard', label: 'Command Center Dashboard', icon: LayoutDashboard, guard: 'auth' },
+  { to: '/app/planning', label: 'Urban Planning & Zoning Studio', icon: Building2, guard: 'auth' },
+  { to: '/app/appeals', label: 'MPRA Section 49 Valuation Appeals', icon: Scale, guard: 'auth' },
+  { to: '/app/library', label: 'Workspace Library', icon: Library, guard: 'auth' },
+];
 
 export type LeftDiscoveryTool = 
   | 'layers' 
@@ -123,6 +155,16 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   const [internalActiveTool, setInternalActiveTool] = useState<LeftDiscoveryTool>('layers');
   const [internalExpanded, setInternalExpanded] = useState(true);
   const location = useLocation();
+  const navigate = useNavigate();
+  const auth = useOptionalAuth();
+  const isAuthenticated = Boolean(auth?.user);
+  const quickJumps = isAuthenticated ? WORKSPACE_QUICK_JUMPS : GUEST_QUICK_JUMPS;
+
+  const handleLockedQuickJump = (targetPath: string) => {
+    navigate('/sign-in', {
+      state: { from: { pathname: targetPath, search: '', hash: '' } },
+    });
+  };
 
   const activeTool = externalActiveTool ?? internalActiveTool;
   const isExpanded = externalIsExpanded ?? internalExpanded;
@@ -290,66 +332,52 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             <Menu className="w-5 h-5" />
           </button>
 
-          {/* App Route Quick Jumps */}
-          <Link
-            to="/app/dashboard"
-            title="Command Center Dashboard"
-            aria-label="Command Center Dashboard"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              location.pathname.startsWith('/app/dashboard')
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
-            )}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-          </Link>
+          {/* Auth-Aware Route Quick Jumps */}
+          {quickJumps.map((jump) => {
+            const JumpIcon = jump.icon;
+            const isLocked = !isAuthenticated && jump.guard !== 'public';
+            const isActive = location.pathname.startsWith(jump.to);
 
-          <Link
-            to="/app/planning"
-            title="Urban Planning & Zoning Studio"
-            aria-label="Urban Planning & Zoning Studio"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              location.pathname.startsWith('/app/planning')
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
-            )}
-          >
-            <Building2 className="w-5 h-5" />
-          </Link>
+            if (isLocked) {
+              return (
+                <button
+                  key={jump.to}
+                  type="button"
+                  onClick={() => handleLockedQuickJump(jump.to)}
+                  title={`Sign in to access ${jump.label}`}
+                  aria-label={`${jump.label} — sign in required`}
+                  data-locked-shortcut="true"
+                  className="relative flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+                >
+                  <JumpIcon className="w-5 h-5" aria-hidden="true" />
+                  <span
+                    className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-elevated text-fg-secondary ring-1 ring-border-default"
+                    aria-hidden="true"
+                  >
+                    <Lock className="h-2.5 w-2.5" />
+                  </span>
+                </button>
+              );
+            }
 
-          <Link
-            to="/app/appeals"
-            title="MPRA Section 49 Valuation Appeals"
-            aria-label="MPRA Section 49 Valuation Appeals"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              location.pathname.startsWith('/app/appeals')
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
-            )}
-          >
-            <Scale className="w-5 h-5" />
-          </Link>
-
-          <Link
-            to="/app/library"
-            title="Workspace Library"
-            aria-label="Workspace Library"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              location.pathname.startsWith('/app/library')
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
-            )}
-          >
-            <Library className="w-5 h-5" />
-          </Link>
+            return (
+              <Link
+                key={jump.to}
+                to={jump.to}
+                title={jump.label}
+                aria-label={jump.label}
+                className={cn(
+                  'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+                  'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                  isActive
+                    ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                    : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
+                )}
+              >
+                <JumpIcon className="w-5 h-5" aria-hidden="true" />
+              </Link>
+            );
+          })}
         </div>
 
         {/* Bottom: Collapse Toggle & Tenant Switcher */}
