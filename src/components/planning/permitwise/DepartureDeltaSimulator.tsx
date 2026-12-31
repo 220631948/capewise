@@ -158,7 +158,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     if (identityChanged) {
       setProposedHeightM(zoningRules.maxHeightM);
       setProposedFloorFactor(zoningRules.maxFloorFactor);
-      setProposedCoveragePct(zoningRules.maxCoveragePct);
+      setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
       setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
       setProposedCommonSetbackM(zoningRules.commonSetbackM ?? 3.0);
       setExpectedUnits(2);
@@ -181,7 +181,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         setProposedFloorFactor(zoningRules.maxFloorFactor);
       }
       if (!dirtyFields.has('coverage')) {
-        setProposedCoveragePct(zoningRules.maxCoveragePct);
+        setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
       }
       if (!dirtyFields.has('streetSetback')) {
         setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
