@@ -51,6 +51,9 @@
  *
  * CHANGE NOTES:
  * - Initial creation: suburb-level arrears & prepaid page
+ * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
+ *   flattened ArrearsBucketSeries rows for Recharts stacked bars, fixed
+ *   tabular-nums typos, compact inline badges, and plain provenance copy.
  *
  * AI AGENT NOTES:
  * - Authenticated route (guard 'auth'); no surface-950 anywhere
@@ -94,7 +97,17 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui';
-import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  ThemedChartFrame,
+  ThemedChartTooltip,
+} from '@/components/charts/ThemedChartPrimitives';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_SERIES_PALETTE,
+  CHART_TOOLTIP_CURSOR,
+} from '@/lib/chartTheme';
 import {
   FileText,
   AlertTriangle,
@@ -105,10 +118,10 @@ import {
 import {
   BarChart,
   Bar,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip as ChartTooltip,
-  ResponsiveContainer,
   LineChart,
   Line,
 } from 'recharts';
@@ -118,10 +131,16 @@ const PREPAID_LAYER_ID = 'cct_prepaid_electricity';
 
 type ActiveTab = 'arrears' | 'prepaid';
 
-interface ArrearsBucketSeries {
+export interface ArrearsBucketSeries {
  suburb: string;
  buckets: ReadonlyMap<string, number>;
  total: number;
+}
+
+export interface ArrearsChartRow {
+ suburb: string;
+ total: number;
+ [bucket: string]: string | number;
 }
 
 interface PrepaidMonthlySeries {
@@ -149,7 +168,7 @@ function sumAmounts(records: Array<{ amountZar: number | null }>): number {
  return records.reduce((total, r) => total + (r.amountZar ?? 0), 0);
 }
 
-function aggregateArrearsBySuburbBucket(
+export function aggregateArrearsBySuburbBucket(
  records: CctMunicipalArrearsRecord[],
 ): ArrearsBucketSeries[] {
  const bySuburb = new Map<string, Map<string, number>>();
@@ -170,6 +189,22 @@ function aggregateArrearsBySuburbBucket(
     .sort((a, b) => b.total - a.total);
 }
 
+export function flattenArrearsSeriesForChart(
+ series: readonly ArrearsBucketSeries[],
+ buckets: readonly string[],
+): ArrearsChartRow[] {
+ return series.map((item) => {
+ const row: ArrearsChartRow = {
+ suburb: item.suburb,
+ total: item.total,
+    };
+ for (const bucket of buckets) {
+ row[bucket] = item.buckets.get(bucket) ?? 0;
+    }
+ return row;
+  });
+}
+
 function aggregatePrepaidMonthly(
  records: CctPrepaidElectricityRecord[],
 ): PrepaidMonthlySeries[] {
@@ -186,16 +221,16 @@ function aggregatePrepaidMonthly(
 function rightsBadge(rights: 'approved' | 'restricted' | 'unverified') {
  switch (rights) {
  case 'approved':
- return <Badge variant="default" className="min-h-[44px] px-3">Approved for use</Badge>;
+ return <Badge variant="default" className="px-2.5 py-0.5 text-xs whitespace-normal text-left">Approved for use</Badge>;
  case 'restricted':
  return (
-        <Badge variant="secondary" className="min-h-[44px] px-3">
+        <Badge variant="secondary" className="px-2.5 py-0.5 text-xs whitespace-normal text-left">
           Restricted — publisher permission required
         </Badge>
       );
  default:
  return (
-        <Badge variant="secondary" className="min-h-[44px] px-3">
+        <Badge variant="secondary" className="px-2.5 py-0.5 text-xs whitespace-normal text-left">
           Unverified — treated as restricted
         </Badge>
       );
@@ -218,19 +253,19 @@ function RightsWithheldPanel({
  const unreleased = rights !== 'approved';
  return (
     <Card className="border border-border-default">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 p-4">
-        <div className="flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 text-state-warning shrink-0" aria-hidden="true" />
-          <div>
-            <CardTitle className="text-sm font-medium text-fg-primary leading-none">
+      <CardHeader className="flex flex-wrap items-start justify-between gap-2 p-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="min-w-0">
+            <CardTitle className="text-sm font-medium text-fg-primary leading-snug">
               {dataset.title} — data not released
             </CardTitle>
-            <CardDescription className="text-xs text-fg-secondary leading-none">
+            <CardDescription className="text-xs text-fg-secondary leading-snug mt-0.5">
               {dataset.currency} • {dataset.grain}
             </CardDescription>
           </div>
         </div>
-        <Badge variant={unreleased ? 'secondary' : 'default'} className="text-[10px] uppercase tracking-tighter min-h-[44px] px-3">
+        <Badge variant={unreleased ? 'secondary' : 'default'} className="text-[10px] uppercase tracking-tighter px-2.5 py-0.5 whitespace-normal shrink-0">
           Municipal data rights: {rights}
         </Badge>
       </CardHeader>
@@ -240,20 +275,19 @@ function RightsWithheldPanel({
           <p className="leading-relaxed text-sm text-fg-secondary">
             {unreleased ? (
               <>
-                This dataset is{' '}
-                <strong>{rights}</strong>{' '}
- in the CapeWise data-rights model, so it is treated as
- fail-closed restricted: no arrears/prepaid values are
- fetched or rendered until rights are upgraded to approved
- and a live query endpoint is configured for the dataset.
+                This dataset&apos;s data-use status is{' '}
+                <strong>{rights}</strong>, so it is treated as
+                restricted: no arrears or prepaid values are
+                fetched or displayed until usage approval is confirmed
+                and a live data feed is configured.
                 <br />
                 <br />
                 {dataset.sourceNote}
               </>
             ) : (
               <>
-                Approved for rendering. Arrears and prepaid values below
- are sourced from the City of Cape Town Open Data Portal.
+                Approved for display. Arrears and prepaid values below
+                are sourced from the City of Cape Town Open Data Portal.
                 <br />
                 <br />
                 {dataset.sourceNote}
@@ -294,6 +328,10 @@ function ArrearsPanel({
  for (const s of bySuburb) for (const bucket of s.buckets.keys()) b.add(bucket);
  return [...b].sort();
   }, [bySuburb]);
+ const chartRows = useMemo(
+    () => flattenArrearsSeriesForChart(topSeries, buckets),
+    [topSeries, buckets],
+  );
 
  if (panelState.status === 'loading') {
  return (
@@ -349,7 +387,7 @@ function ArrearsPanel({
         <Card className="border border-border-default">
           <CardContent className="p-4">
             <div className="text-xs text-fg-secondary uppercase tracking-wider">Suburbs with data</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-fg-primary tabular-n">{formatNumberZa(bySuburb.length)}</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-fg-primary tabular-nums">{formatNumberZa(bySuburb.length)}</div>
           </CardContent>
         </Card>
         <Card className="border border-border-default">
@@ -369,42 +407,63 @@ function ArrearsPanel({
             </CardDescription>
           </CardHeader>
           <CardContent className="p-4 pt-2 flex-1">
-            <AccessibleChartContainer
- label="Municipal arrears ageing by suburb chart"
- summary={showArrearsChartSummary(topSeries, buckets)}
- tableData={{
- caption: 'Arrears by suburb and ageing bucket (ZAR)',
- headers: ['Suburb', ...buckets, 'Total'],
- rows: topSeries.map((s) => [
- s.suburb,
+            <ThemedChartFrame
+              label="Municipal arrears ageing by suburb chart"
+              summary={showArrearsChartSummary(topSeries, buckets)}
+              tableData={{
+                caption: 'Arrears by suburb and ageing bucket (ZAR)',
+                headers: ['Suburb', ...buckets, 'Total'],
+                rows: topSeries.map((s) => [
+                  s.suburb,
                   ...buckets.map((b) => formatZar(s.buckets.get(b) ?? null)),
- formatZar(s.total),
+                  formatZar(s.total),
                 ]),
               }}
+              className="h-64 w-full"
             >
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topSeries} layout="vertical" margin={{ top: 10, right: 20, left: 10, bottom: 8 }}>
-                    <XAxis type="number" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} />
-                    <YAxis dataKey="suburb" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} width={80} />
-                    <ChartTooltip content={({ active, payload }) => {
- if (!active || !payload || payload.length === 0) return null;
- const p = payload[0].payload as ArrearsBucketSeries & { [key: string]: number };
- const bucket = (payload[0] as { payload?: { dataKey?: string } }).payload?.dataKey ?? 'bucket';
- return (
-                        <div className="bg-elevated border border-border-default p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
-                          <p className="font-bold text-fg-placeholder mb-0.5">{p.suburb}</p>
-                          <p className="text-fg-secondary mb-0.5">{String(bucket)}: {formatZar(p[bucket as string] ?? null)}</p>
-                        </div>
-                      );
-                    }} />
-                    {buckets.map((bucket, i) => (
-                      <Bar key={bucket} dataKey={bucket} stackId="a" radius={[4, 4, 0, 0]} fill={BUCKET_COLORS[i % BUCKET_COLORS.length]} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </AccessibleChartContainer>
+              <BarChart data={chartRows} layout="vertical" margin={{ top: 10, right: 20, left: 10, bottom: 8 }}>
+                <CartesianGrid {...CHART_GRID_PROPS} horizontal={false} vertical />
+                <XAxis type="number" axisLine={false} tickLine={false} tick={CHART_AXIS_TICK} />
+                <YAxis type="category" dataKey="suburb" axisLine={false} tickLine={false} tick={CHART_AXIS_TICK} width={96} />
+                <ChartTooltip
+                  cursor={CHART_TOOLTIP_CURSOR}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0].payload as ArrearsChartRow | undefined;
+                    const tooltipRows = payload.map((entry) => {
+                      const bucketKey = String(entry.dataKey ?? 'Bucket');
+                      const rawValue =
+                        typeof entry.value === 'number'
+                          ? entry.value
+                          : typeof row?.[bucketKey] === 'number'
+                            ? (row[bucketKey] as number)
+                            : null;
+                      return {
+                        label: bucketKey,
+                        value: formatZar(rawValue),
+                        color: typeof entry.color === 'string' ? entry.color : undefined,
+                      };
+                    });
+                    return (
+                      <ThemedChartTooltip
+                        title={row?.suburb ?? 'Suburb'}
+                        rows={tooltipRows}
+                      />
+                    );
+                  }}
+                />
+                {buckets.map((bucket, i) => (
+                  <Bar
+                    key={bucket}
+                    dataKey={bucket}
+                    stackId="a"
+                    radius={i === buckets.length - 1 ? [0, 4, 4, 0] : [0, 0, 0, 0]}
+                    fill={CHART_SERIES_PALETTE[i % CHART_SERIES_PALETTE.length]}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </BarChart>
+            </ThemedChartFrame>
           </CardContent>
         </Card>
 
@@ -459,13 +518,6 @@ function showArrearsChartSummary(series: ArrearsBucketSeries[], buckets: string[
  const topBucket = [...top.buckets.entries()].sort((a, b) => b[1] - a[1])[0];
  return `Arrears ageing by suburb (top 10). Highest exposure: ${top.suburb} — ${formatZar(top.total)} total, largest bucket ${topBucket?.[0] ?? '—'} (${formatZar(topBucket?.[1] ?? null)}). Buckets: ${buckets.join(', ')}.`;
 }
-
-const BUCKET_COLORS = [
-  'var(--color-primary-500)',
-  'var(--color-state-success)',
-  'var(--color-state-warning)',
-  'var(--color-state-info)',
-];
 
 function PrepaidPanel({
  result,
@@ -543,7 +595,7 @@ function PrepaidPanel({
         <Card className="border border-border-default">
           <CardContent className="p-4">
             <div className="text-xs text-fg-secondary uppercase tracking-wider">Units sold</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-fg-primary tabular-n">{formatNumberZa(totalUnits)} kWh</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-fg-primary tabular-nums">{formatNumberZa(totalUnits)} kWh</div>
           </CardContent>
         </Card>
         <Card className="border border-border-default">
@@ -569,35 +621,48 @@ function PrepaidPanel({
             </CardDescription>
           </CardHeader>
           <CardContent className="p-4 pt-2 flex-1">
-            <AccessibleChartContainer
- label="Prepaid electricity sales by month chart"
- summary={showPrepaidChartSummary(monthly)}
- tableData={{
- caption: 'Prepaid electricity sales by month (ZAR)',
- headers: ['Month', 'Sales (ZAR)'],
- rows: monthly.map((m) => [m.month, formatZar(m.sales)]),
+            <ThemedChartFrame
+              label="Prepaid electricity sales by month chart"
+              summary={showPrepaidChartSummary(monthly)}
+              tableData={{
+                caption: 'Prepaid electricity sales by month (ZAR)',
+                headers: ['Month', 'Sales (ZAR)'],
+                rows: monthly.map((m) => [m.month, formatZar(m.sales)]),
               }}
+              className="h-64 w-full"
             >
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={monthly} margin={{ top: 10, right: 20, left: 8, bottom: 8 }}>
-                    <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }} />
-                    <ChartTooltip content={({ active, payload }) => {
- if (!active || !payload || payload.length === 0) return null;
- const p = payload[0].payload as { month: string; sales: number };
- return (
-                        <div className="bg-elevated border border-border-default p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
-                          <p className="font-bold text-fg-placeholder mb-0.5">{p.month}</p>
-                          <p className="text-state-success font-bold">{formatZar(p.sales)}</p>
-                        </div>
-                      );
-                    }} />
-                    <Line type="monotone" dataKey="sales" stroke="var(--color-primary-500)" strokeWidth={2} dot={false} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </AccessibleChartContainer>
+              <LineChart data={monthly} margin={{ top: 10, right: 20, left: 8, bottom: 8 }}>
+                <CartesianGrid {...CHART_GRID_PROPS} />
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={CHART_AXIS_TICK} />
+                <YAxis axisLine={false} tickLine={false} tick={CHART_AXIS_TICK} />
+                <ChartTooltip
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const p = payload[0].payload as { month: string; sales: number };
+                    return (
+                      <ThemedChartTooltip
+                        title={p.month}
+                        rows={[
+                          {
+                            label: 'Sales',
+                            value: formatZar(p.sales),
+                            color: CHART_COLORS.series1,
+                          },
+                        ]}
+                      />
+                    );
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="sales"
+                  stroke={CHART_COLORS.series1}
+                  strokeWidth={2}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </LineChart>
+            </ThemedChartFrame>
           </CardContent>
         </Card>
 
@@ -790,12 +855,12 @@ function ArrearsPrepaidPage(): React.ReactElement {
                 ].map((d) => (
                   <Card key={d.key} className="border border-border-default flex flex-col h-full">
                     <CardContent className="p-4 flex-1 flex flex-col">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <Shield className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                          <div>
-                            <CardTitle className="text-sm font-medium text-fg-primary leading-none">{d.title}</CardTitle>
-                            <CardDescription className="text-xs text-fg-secondary leading-none">{d.grain}</CardDescription>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <Shield className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <CardTitle className="text-sm font-medium text-fg-primary leading-snug">{d.title}</CardTitle>
+                            <CardDescription className="text-xs text-fg-secondary leading-snug mt-0.5">{d.grain}</CardDescription>
                           </div>
                         </div>
                         {rightsBadge(d.rights)}
@@ -853,9 +918,9 @@ function ArrearsPrepaidPage(): React.ReactElement {
                     <div>
                       <p className="font-medium text-fg-primary">{d.title}</p>
                       <p className="text-xs text-fg-secondary">
-                        {d.currency} — {d.grain}. {d.sourceNote} Rights are checked per dataset via
- the map layer registry (layerDataRights('{d.rightsLayerId}')); unverified
- rights are treated as restricted and no values are rendered.
+                        {d.currency} — {d.grain}. {d.sourceNote} Data-use rights are
+                        verified for each dataset before display; datasets without verified
+                        approval are treated as restricted and withheld.
                       </p>
                     </div>
                   </div>
