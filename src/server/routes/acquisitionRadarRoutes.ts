@@ -11,19 +11,33 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { getAcquisitionRadar } from '../../services/planning/acquisitionRadarService.ts';
 
-export function handleAcquisitionRadarPreview(req: Request, res: Response): Response {
-  const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const result = getAcquisitionRadar({ suburb, authenticated: false });
-  res.setHeader('Cache-Control', 'public, max-age=300');
-  return res.status(200).json({ data: result });
+export async function handleAcquisitionRadarPreview(req: Request, res: Response): Promise<Response> {
+  try {
+    const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
+    const result = await getAcquisitionRadar({ suburb, authenticated: false });
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({ data: result });
+  } catch {
+    return res.status(500).json({
+      code: 'ACQUISITION_RADAR_ERROR',
+      message: 'Acquisition radar preview could not be assembled.',
+    });
+  }
 }
 
-export function handleAcquisitionRadarFull(req: Request, res: Response): Response {
-  const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
-  const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
-  const result = getAcquisitionRadar({ suburb, authenticated: true, limit });
-  return res.status(200).json({ data: result });
+export async function handleAcquisitionRadarFull(req: Request, res: Response): Promise<Response> {
+  try {
+    const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
+    const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+    const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
+    const result = await getAcquisitionRadar({ suburb, authenticated: true, limit });
+    return res.status(200).json({ data: result });
+  } catch {
+    return res.status(500).json({
+      code: 'ACQUISITION_RADAR_ERROR',
+      message: 'Acquisition radar rankings could not be assembled.',
+    });
+  }
 }
 
 export function createAcquisitionRadarRouter(
@@ -33,15 +47,15 @@ export function createAcquisitionRadarRouter(
   const router = Router();
   if (previewLimiter) {
     router.get('/api/planning/acquisition-radar/preview', previewLimiter, (req, res) => {
-      handleAcquisitionRadarPreview(req, res);
+      void handleAcquisitionRadarPreview(req, res);
     });
   } else {
     router.get('/api/planning/acquisition-radar/preview', (req, res) => {
-      handleAcquisitionRadarPreview(req, res);
+      void handleAcquisitionRadarPreview(req, res);
     });
   }
   router.get('/api/planning/acquisition-radar', requireAuthMiddleware, (req, res) => {
-    handleAcquisitionRadarFull(req, res);
+    void handleAcquisitionRadarFull(req, res);
   });
   return router;
 }

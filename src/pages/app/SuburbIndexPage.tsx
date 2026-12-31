@@ -34,6 +34,8 @@
  *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Connected SuburbStressAndRadarPanel and SuburbTable through shared
+ *     URL-synced `search` query parameter without clobbering panel tab/filter/sort params.
  *   - 2026-12-26: Integrated shared useSuburbDirectory hook while keeping
  *     SuburbTable unconditional and non-blocking inline provenance banner.
  *   - 2026-12-25: Replaced blocking terms modal gate with inline dismissible
@@ -79,8 +81,8 @@ import { SuburbStressAndRadarPanel } from '@/components/suburb/SuburbStressAndRa
 export const SuburbIndexPage: React.FC = () => {
   useRouteMeta({ title: 'Suburb Valuation Table — CapeWise GIS' });
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const initialSearchParam = searchParams.get('search')?.trim() ?? '';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlSearchParam = searchParams.get('search')?.trim() ?? '';
 
   const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(() =>
     readSuburbTermsAcknowledged(),
@@ -100,18 +102,17 @@ export const SuburbIndexPage: React.FC = () => {
     toggleSort,
     setCurrentPage,
   } = useSuburbDirectory({
-    initialSearch: initialSearchParam,
+    initialSearch: urlSearchParam,
     initialSortBy: 'medianValueZar',
     initialSortDir: 'desc',
     pageSize: 20,
   });
 
   useEffect(() => {
-    const param = searchParams.get('search')?.trim() ?? '';
-    if (param) {
-      setSearchQuery(param);
+    if (urlSearchParam !== searchQuery.trim()) {
+      setSearchQuery(urlSearchParam);
     }
-  }, [searchParams, setSearchQuery]);
+  }, [urlSearchParam, searchQuery, setSearchQuery]);
 
   const handleDismissBanner = () => {
     setIsBannerDismissed(true);
@@ -126,6 +127,19 @@ export const SuburbIndexPage: React.FC = () => {
 
   const handleSearchChange = (query: string) => {
     setSearchQuery(query);
+    const trimmed = query.trim();
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (trimmed) {
+          next.set('search', trimmed);
+        } else {
+          next.delete('search');
+        }
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   return (
@@ -162,7 +176,10 @@ export const SuburbIndexPage: React.FC = () => {
           {!isBannerDismissed && (
             <SuburbTermsOfUseBanner onDismiss={handleDismissBanner} />
           )}
-          <SuburbStressAndRadarPanel />
+          <SuburbStressAndRadarPanel
+            searchQuery={searchQuery}
+            onSearchChange={handleSearchChange}
+          />
           <SuburbTable
             suburbs={suburbs}
             isLoading={isLoading}
