@@ -335,7 +335,7 @@ export const getTenantRoles = async (tenantId: string) => {
     const viewerPerms = ['read_map', 'export_data'];
     return [
       { id: 'owner', name: 'Owner', description: 'Full workspace control', permissions: ownerPerms, permissionsMask: calculatePermissionsMask(ownerPerms), color: 'bg-state-error-bg text-state-error border-state-error-border', isSystem: true },
-      { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-primary-100 text-primary-700 border-primary-200', isSystem: true },
+      { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-primary-tint-strong text-fg-primary-tint border-primary-tint', isSystem: true },
       { id: 'viewer', name: 'Viewer', description: 'Read-only access', permissions: viewerPerms, permissionsMask: calculatePermissionsMask(viewerPerms), color: 'bg-state-success-bg text-state-success border-state-success-border', isSystem: true }
     ] as TenantRole[];
   }
