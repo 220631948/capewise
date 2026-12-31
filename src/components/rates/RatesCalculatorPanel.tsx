@@ -89,6 +89,7 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { formatZar } from '@/utils/formatters';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
@@ -775,6 +776,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
+  const { deferDelete } = useDestructiveAction();
   const saveSnapshotButtonRef = useRef<HTMLButtonElement>(null);
   const savedSnapshotIds = useMemo(
     () => savedSnapshots.map((snap) => snap.id),
@@ -789,19 +791,50 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   });
 
   const handleRemoveSnapshot = (snapshotId: string) => {
-    focusAfterSnapshotDelete(snapshotId);
-    const updated = savedSnapshots.filter((item) => item.id !== snapshotId);
-    setSavedSnapshots(updated);
-    try {
-      const key = getRatesSnapshotStorageKey(activeErfNumber || undefined);
-      if (updated.length === 0) {
-        window.localStorage?.removeItem(key);
-      } else {
-        window.localStorage?.setItem(key, JSON.stringify(updated));
-      }
-    } catch {
-      // Ignore restricted storage environments cleanly
-    }
+    const removedIndex = savedSnapshots.findIndex((item) => item.id === snapshotId);
+    if (removedIndex === -1) return;
+    const removedSnapshot = savedSnapshots[removedIndex];
+    const storageErf = activeErfNumber || undefined;
+    const storageKey = getRatesSnapshotStorageKey(storageErf);
+
+    deferDelete({
+      key: `rates-snapshot:${storageKey}:${snapshotId}`,
+      title: 'Snapshot removed',
+      description: `Removed ${formatZar(removedSnapshot.marketValueZar, WHOLE_ZAR_OPTIONS)} (${removedSnapshot.category}) snapshot.`,
+      undoAltText: 'Undo removing saved rates snapshot',
+      onOptimisticHide: () => {
+        setSavedSnapshots((prev) => prev.filter((item) => item.id !== snapshotId));
+      },
+      onFocusAfterHide: () => {
+        focusAfterSnapshotDelete(snapshotId);
+      },
+      onUndo: () => {
+        setSavedSnapshots((prev) => {
+          if (prev.some((item) => item.id === removedSnapshot.id)) return prev;
+          const next = [...prev];
+          const insertAt = Math.min(Math.max(0, removedIndex), next.length);
+          next.splice(insertAt, 0, removedSnapshot);
+          try {
+            window.localStorage?.setItem(storageKey, JSON.stringify(next));
+          } catch {
+            // Ignore restricted storage environments cleanly
+          }
+          return next;
+        });
+      },
+      onCommit: () => {
+        try {
+          const persisted = readRatesSnapshots(storageErf).filter((item) => item.id !== snapshotId);
+          if (persisted.length === 0) {
+            window.localStorage?.removeItem(storageKey);
+          } else {
+            window.localStorage?.setItem(storageKey, JSON.stringify(persisted));
+          }
+        } catch {
+          // Ignore restricted storage environments cleanly
+        }
+      },
+    });
   };
 
   const handleLoadSnapshot = (snapshot: RatesSnapshotRecord) => {
