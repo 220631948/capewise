@@ -189,7 +189,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
           Back to Team
         </button>
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-primary-100 rounded-full flex items-center justify-center text-primary-700">
+          <div className="w-12 h-12 bg-primary-tint-strong rounded-full flex items-center justify-center text-fg-primary-tint">
             <User className="w-6 h-6" />
           </div>
           <div>
@@ -237,7 +237,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
                     className={`
                       w-full text-left p-3 rounded-lg border transition-all
                       ${isSelected
-                        ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600' 
+                        ? 'border-primary-600 bg-primary-tint ring-1 ring-primary-600' 
                         : 'border-surface-200 hover:bg-surface-50 hover:border-surface-300'}
                       ${!canEditMemberRole ? 'cursor-default opacity-80' : 'cursor-pointer'}
                     `}
@@ -331,7 +331,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
                         <tr key={dataset.id} className="hover:bg-surface-50/50">
                           <td className="py-3.5 px-4 text-xs font-semibold text-surface-800">
                             {dataset.label}
-                            <code className="text-caption font-mono text-surface-400 block mt-0.5 font-normal">
+                            <code className="text-caption font-mono text-fg-secondary block mt-0.5 font-normal">
                               registry:{dataset.id}
                             </code>
                           </td>
