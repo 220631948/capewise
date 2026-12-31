@@ -32,6 +32,9 @@
  *   Output: Updated selectedErf/drawerOpen on success or inline alert on error
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added optional fallbackParcel parameter to
+ *     executeMapParcelLookup so Google Places / partial address lookups show
+ *     an honest partial-metadata state when live lookup returns no parcel.
  *   - 2026-12-24: Created to preserve map selection on failed parcel lookups
  *     and provide inline >=44px Retry recovery.
  * ============================================================
@@ -59,6 +62,7 @@ export interface ExecuteMapParcelLookupParams {
   setParcelLookupError: (error: ParcelLookupErrorState | null) => void;
   setSelectedErf: (erf: ParcelRecord | null) => void;
   setDrawerOpen: (open: boolean) => void;
+  fallbackParcel?: ParcelRecord | null;
   onSuccess?: () => void;
 }
 
@@ -79,6 +83,7 @@ export async function executeMapParcelLookup({
   setParcelLookupError,
   setSelectedErf,
   setDrawerOpen,
+  fallbackParcel,
   onSuccess,
 }: ExecuteMapParcelLookupParams): Promise<boolean> {
   if (isFetchingRef.current) {
@@ -95,6 +100,13 @@ export async function executeMapParcelLookup({
 
     if (liveFeature) {
       setSelectedErf(liveFeature);
+      setDrawerOpen(true);
+      onSuccess?.();
+    } else if (fallbackParcel) {
+      setSelectedErf({
+        ...fallbackParcel,
+        status: fallbackParcel.status || 'partial',
+      });
       setDrawerOpen(true);
       onSuccess?.();
     }
