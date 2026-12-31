@@ -5955,7 +5955,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
