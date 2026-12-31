@@ -170,7 +170,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
             size="icon"
             onClick={onClose}
             aria-label="Close Save Map Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] -mr-2 text-surface-400 hover:text-fg-secondary"
+            className="rounded-full min-h-[44px] min-w-[44px] -mr-2 text-fg-secondary hover:text-fg-primary"
           >
              <X className="w-4 h-4" />
           </Button>
