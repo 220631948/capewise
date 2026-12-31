@@ -188,7 +188,7 @@ describe('Energy Wheeling GIS Registry & Guardrails', () => {
     assert.ok(layer, 'electricity_supply_authority must be registered in mapLayerRegistry');
     assert.equal(layer.category, 'infrastructure');
     assert.equal(layer.rights, 'approved');
-    assert.equal(layer.licenceDatasetId, 'DATA-042');
+    assert.equal(layer.licenceDatasetId, 'DATA-044');
     assert.equal(layer.url, endpoint.url);
     assert.equal(layer.metadata?.supplyAuthorityField, 'SUPPLY_AUTHORITY');
   });

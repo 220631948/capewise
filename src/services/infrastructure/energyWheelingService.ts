@@ -364,7 +364,7 @@ export async function querySupplyAuthority(
     const retrievedAt = nowDate.toISOString();
     const baseProvenance = {
       dataset: 'Electricity Supply Authority Polygons',
-      datasetId: 'DATA-042' as const,
+      datasetId: 'DATA-044' as const,
       attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
       licence: 'City of Cape Town Open Data Terms of Use',
       retrievedAt,

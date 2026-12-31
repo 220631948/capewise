@@ -1732,7 +1732,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#0e98d9', fillOpacity: 0.18, lineWidth: 1.5, outlineColor: '#006699' },
     url: COCT_ODP_LAYERS.electricitySupplyAuthority.url,
-    licenceDatasetId: 'DATA-042',
+    licenceDatasetId: 'DATA-044',
     attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
     legend: {
       type: 'color',
@@ -1746,7 +1746,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     metadata: {
       epsg: '4326',
       maxRecordCount: 2000,
-      datasetId: 'DATA-042',
+      datasetId: 'DATA-044',
       supplyAuthorityField: 'SUPPLY_AUTHORITY',
       attributeExtraction: ['OBJECTID', 'SUPPLY_AUTHORITY'],
     },
