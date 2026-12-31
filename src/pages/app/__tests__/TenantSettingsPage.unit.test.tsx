@@ -1314,4 +1314,96 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('passes erf and source query params to BillingPlansTab, highlights default Pro plan, and renders Return to parcel link', async () => {
+    const prevFetch = globalThis.fetch;
+    const { auth } = await import('@/lib/firebase');
+    const prevUser = auth.currentUser;
+    const tenant: Tenant = {
+      id: 'tenant-billing-ctx',
+      name: 'Sea Point Analysts',
+      ownerId: 'user-1',
+      maxUsers: 2,
+      currentUsers: 1,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      (auth as any).currentUser = {
+        uid: 'user-1',
+        email: 'admin@firm.co.za',
+        getIdToken: async () => 'test-id-token',
+      };
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/billing/subscription')) {
+          return new Response(
+            JSON.stringify({
+              subscription: {
+                tenantId: 'tenant-billing-ctx',
+                planId: 'free',
+                status: 'active',
+                currentPeriodStart: null,
+                currentPeriodEnd: null,
+                exportQuota: 5,
+                exportsUsed: 0,
+                maxUsers: 2,
+                monthlyPriceZar: 0,
+                cancelAtPeriodEnd: false,
+              },
+              seatUsage: { currentUsers: 1, maxUsers: 2 },
+              pspConfigured: true,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.includes('/api/billing/invoices')) {
+          return new Response(JSON.stringify({ invoices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      await withTenantSettingsDom(
+        tenant,
+        async ({ container }) => {
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          });
+
+          const banner = container.querySelector('[data-testid="billing-upgrade-context-banner"]');
+          assert.ok(banner, 'Billing tab must display parcel and feature upgrade context banner');
+          assert.match(banner.textContent || '', /Sectional Units Roster/);
+          assert.match(banner.textContent || '', /Erf 1029/);
+
+          const returnLink = container.querySelector(
+            '[data-testid="billing-return-to-parcel-link"]'
+          ) as HTMLAnchorElement | null;
+          assert.ok(returnLink, 'Return to parcel link must render');
+          assert.equal(returnLink.getAttribute('href'), '/app/map?erf=1029');
+
+          const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+          assert.equal(
+            proCard?.getAttribute('data-highlighted'),
+            'true',
+            'Known sectional-units source must default-highlight the Pro plan when ?plan= is absent'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=billing&erf=1029&source=sectional-units',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-billing-ctx' },
+        }
+      );
+    } finally {
+      (auth as any).currentUser = prevUser;
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

@@ -383,7 +383,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
             <div className="p-8 text-center bg-elevated/30 rounded-xl border border-border-default text-xs text-fg-secondary space-y-1">
               <CheckCircle2 className="w-6 h-6 text-state-success mx-auto mb-1" />
               <p className="font-semibold text-fg-primary">No User Identity Mismatches Found</p>
-              <p className="text-[11px] text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
+              <p className="text-[11px] text-fg-secondary">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
             </div>
           ) : (
             <Table

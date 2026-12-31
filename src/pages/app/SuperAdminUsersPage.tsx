@@ -328,7 +328,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                 ))
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-surface-400">
+                  <td colSpan={4} className="py-8 text-center text-fg-secondary">
                     No users match search filters
                   </td>
                 </tr>
@@ -383,7 +383,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                                 </span>
                               )}
                             </span>
-                            <span className="text-[10px] text-surface-400 dark:text-surface-500 lowercase font-mono mt-0.5 truncate flex items-center gap-1">
+                            <span className="text-[10px] text-fg-secondary dark:text-surface-500 lowercase font-mono mt-0.5 truncate flex items-center gap-1">
                               <Mail className="w-3 h-3 shrink-0" />
                               {user.email}
                             </span>
@@ -460,7 +460,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                           {/* Impersonate Button */}
                           {isSelf ? (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">Self</span>
+                            <span className="text-[10px] text-fg-secondary dark:text-surface-600 font-mono">Self</span>
                           ) : isImpEligible ? (
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
@@ -473,7 +473,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
+                            <span className="text-[10px] text-fg-secondary dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
                               Restricted
                             </span>
                           )}
