@@ -473,7 +473,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                         <span className="truncate flex-1">{styleOpt.label}</span>
                         {isSelected && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-1" />}
                       </div>
-                      <span className="text-[11px] text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
+                      <span className="text-[11px] text-fg-secondary font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
                     </button>
                   );
                 })}
