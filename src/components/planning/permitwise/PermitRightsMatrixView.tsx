@@ -36,8 +36,8 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Replaced bare navigate('/signin') triggers with useAuthRedirect()
- *     so parcel planning context is preserved in sessionStorage across sign-in.
+ *   - 2026-12-30: Updated all three sign-in triggers to use useAuthRedirect().redirectToSignIn()
+ *     so active parcel context is preserved via sessionStorage, state.from, and validated returnTo.
  *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
  *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
  *     and Hotel while preserving the guest paywall for additional and consent use schedules.
@@ -723,7 +723,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         </div>
                         <p className="text-[10px] text-surface-500">{item.description}</p>
                         {item.citation && (
-                          <span className="text-caption font-mono text-surface-400 block">
+                          <span className="text-caption font-mono text-fg-secondary block">
                             Citation: {item.citation.citation}
                           </span>
                         )}
@@ -750,7 +750,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <p className="text-[11px] text-fg-secondary">
               {intentMatch.explanation}
             </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+            <div className="text-[10px] font-mono text-fg-secondary flex items-center gap-2">
               <span>By-law: {intentMatch.policyReference}</span>
               {intentMatch.applicationType && (
                 <span>• Application: {intentMatch.applicationType}</span>
@@ -808,7 +808,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {use.useName}
                   </span>
                   {use.sectionReference && (
-                    <span className="text-[10px] font-mono text-surface-400">
+                    <span className="text-[10px] font-mono text-fg-secondary">
                       {use.sectionReference}
                     </span>
                   )}
@@ -848,7 +848,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                           {use.useName}
                         </span>
                         {use.sectionReference && (
-                          <span className="text-[10px] font-mono text-surface-400">
+                          <span className="text-[10px] font-mono text-fg-secondary">
                             {use.sectionReference}
                           </span>
                         )}
@@ -893,7 +893,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-xs font-bold text-fg-primary">
                           {use.useName}
                         </span>
-                        <span className="text-[10px] font-mono text-surface-400">
+                        <span className="text-[10px] font-mono text-fg-secondary">
                           {use.applicationType || 'Section 42(i)'}
                         </span>
                       </div>

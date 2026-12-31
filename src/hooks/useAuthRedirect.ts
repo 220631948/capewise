@@ -53,7 +53,11 @@ import {
   normalizeReturnTarget,
   saveAuthReturnContext,
 } from '@/utils/authReturnContext';
-import { isAuthRoutePath } from '@/utils/returnPath';
+import {
+  buildAuthRouteUrl,
+  isAuthRoutePath,
+  type ReturnLocationLike,
+} from '@/utils/returnPath';
 
 export type AuthRouteTarget = '/sign-in' | '/sign-up';
 
@@ -100,7 +104,13 @@ export function redirectToAuth(
   if (options?.returnTo !== undefined) {
     saveAuthReturnContext(options.returnTo);
   }
-  const to = options?.search ? `${target}${options.search}` : target;
+  const to = options?.search
+    ? `${target}${options.search}`
+    : options?.returnTo !== undefined
+      ? buildAuthRouteUrl(target, {
+          returnTo: options.returnTo as string | ReturnLocationLike | null,
+        })
+      : target;
   const state = buildAuthLinkState(options?.returnTo, options?.existingState);
   navigate(to, {
     replace: options?.replace,

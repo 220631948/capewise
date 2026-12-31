@@ -35,9 +35,9 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Replaced hard window.location.href = '/sign-in' redirect with
- *     useAuthRedirect (when inside React Router) and sessionStorage return-context
- *     capture fallback so 401 recovery returns to the active route and query string.
+ *   - 2026-12-30: Combined useAuthRedirect (when inside React Router) and sessionStorage
+ *     return-context capture with buildSessionExpiredSignInUrl validated returnTo query
+ *     parameter so 401 recovery returns to the active route, query string, and hash.
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -55,6 +55,17 @@ import {
   saveCurrentWindowReturnContext,
   useAuthRedirect,
 } from '@/hooks/useAuthRedirect';
+import { buildAuthRouteUrl, type ReturnLocationLike } from '@/utils/returnPath';
+
+export function buildSessionExpiredSignInUrl(loc: ReturnLocationLike): string {
+  return buildAuthRouteUrl('/sign-in', {
+    returnTo: {
+      pathname: loc.pathname,
+      search: loc.search,
+      hash: loc.hash,
+    },
+  });
+}
 
 const RouterSessionSignInButton: React.FC<{ onBeforeRedirect: () => void }> = ({
   onBeforeRedirect,
@@ -122,7 +133,7 @@ export const ApiErrorBanner: React.FC = () => {
               onClick={() => {
                 dismiss();
                 saveCurrentWindowReturnContext();
-                window.location.assign('/sign-in');
+                window.location.assign(buildSessionExpiredSignInUrl(window.location));
               }}
               className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
             >

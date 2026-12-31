@@ -433,7 +433,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         </div>
         <button
           onClick={() => setIsOpen(false)}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-surface-400 hover:text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           title="Close telemetry overlay"
           aria-label="Close telemetry overlay"
         >

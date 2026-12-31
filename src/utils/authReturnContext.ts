@@ -53,6 +53,7 @@ import {
   isAuthRoutePath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
+  parseReturnToParam,
   resolveBillingPlanReturnPath,
   type ResolvedReturnDestination,
   type ReturnLocationLike,
@@ -433,6 +434,11 @@ export function resolvePostAuthNavigation(
       result.state = normalizedFrom.routeState;
     }
     return result;
+  }
+
+  const queryReturn = parseReturnToParam(options.search);
+  if (queryReturn) {
+    return { to: queryReturn };
   }
 
   const planReturn = resolveBillingPlanReturnPath(options.search);
