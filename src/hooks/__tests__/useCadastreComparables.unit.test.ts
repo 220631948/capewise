@@ -13,11 +13,11 @@
  *   - Verify radius, zoning match, and conditional date-window filtering
  *   - Verify median ZAR/m² and municipal roll variance math
  *   - Verify CoCT FeatureServer neighbor parsing never fabricates addresses or prices
+ *   - Verify queryFeatureServer AbortSignal composition (AbortSignal.any + fallback)
+ *   - Verify fetchCoctSpatialNeighbors uses esriGeometryEnvelope and forwards AbortSignal
+ *   - Verify useCadastreComparables stabilizes clamped remoteRadiusM, aborts superseded
+ *     parcel requests without stale IndexedDB writes, and parallelizes Phase 1 searches
  *   - Verify map:center-on-feature CustomEvent payload
- *   - Verify queryFeatureServer AbortSignal propagation and fallback without AbortSignal.any
- *   - Verify fetchCoctSpatialNeighbors sends esriGeometryEnvelope and forwards AbortSignal
- *   - Verify useCadastreComparables stabilizes clamped radiusKm, aborts superseded parcel
- *     requests without stale IndexedDB hydration, and runs Phase 1 searches concurrently
  * ============================================================
  */
 
