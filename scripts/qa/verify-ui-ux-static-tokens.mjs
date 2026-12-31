@@ -526,12 +526,14 @@ const findings = {
   overflowRisk: [],
   iconA11y: [],
   stateOpacityContrast: [],
+  stateTextOpacityDimming: [],
   rawControlContrast: [],
   deprecatedTailwindV3: [],
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
   invertedDarkSurfaceLightText: [],
+  invertedInlineStyle: [],
   textWhiteOnLightSurface: [],
   lowContrastSurface400Text: [],
   unbackedAnimation: [],
@@ -610,6 +612,16 @@ const STATE_ON_SOLID_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-state-(?:success|warning|error|info)-on-solid\b/;
 const STATE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-(?:state-(?:success|warning|error|info)(?!-on-solid)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?(?![-a-zA-Z0-9])/;
+const STATE_TEXT_ALPHA_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|aria-disabled:|selection:)[a-z0-9[\]-]+:)*text-state-(?:success|warning|error|info)(?:-on-solid)?\/(?:[0-9]|[1-8]\d|9[0-9]|\[[^\]]+\])(?![a-zA-Z0-9_/-])/;
+const STATE_CONTAINER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*(?:bg-state-(?:success|warning|error|info)(?:-bg|\/\d{1,3})|text-state-(?:success|warning|error|info)(?!-on-solid))(?![a-zA-Z0-9_/-])/;
+const DIMMED_OPACITY_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*opacity-(?:[0-9]|[1-8]\d|9[0-5])(?![a-zA-Z0-9_/-])/;
+const OPACITY_REVEAL_OR_ANIM_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:group-)?hover:opacity-100|(?:group-)?focus(?:-within|-visible)?:opacity-100|animate-(?:ping|pulse)|cursor-not-allowed)\b/;
+const NON_STATE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*text-(?:fg-[a-z-]+|surface-\d{2,3}|primary-\d{2,3}|white|black)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DECORATIVE_CONTROL_BORDER_RE =
   /(?<![a-zA-Z0-9_:-])border-(?:surface-(?:100|200|300)(?:\/\d{1,3})?|border-default)\b/;
 const LOW_CONTRAST_PLACEHOLDER_RE =
@@ -620,10 +632,16 @@ const OPAQUE_DARK_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:700|800|900)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
 const UNPREFIXED_DARK_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg|from|via|to)-surface-(?:800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const INTERACTIVE_DARK_SURFACE_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):(?:bg|from|via|to)-surface-(?:800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const NON_INVERTING_LIGHT_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-(?:white|fg-primary|fg-inverse|primary-(?:50|100|200|300|400))(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const INTERACTIVE_NON_INVERTING_LIGHT_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):text-(?:white|fg-primary|fg-inverse|primary-(?:50|100|200|300|400))(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const TEXT_WHITE_RE =
   /(?<![a-zA-Z0-9_:-])text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const INTERACTIVE_TEXT_WHITE_RE =
+  /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
@@ -634,6 +652,13 @@ const DARK_TEXT_SURFACE_400_RE =
   /(?<![a-zA-Z0-9_:-])dark:text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
+const INTERACTIVE_ANY_BG_CLASS_RE =
+  /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
+const INLINE_STYLE_PROP_NAMES = new Set(['style', 'contentStyle', 'itemStyle', 'labelStyle']);
+const INLINE_DARK_SURFACE_BG_RE =
+  /var\(\s*--(?:color-)?surface-(?:800|900)\s*(?:,[^)]*)?\)/;
+const INLINE_BAD_ON_DARK_SURFACE_FG_RE =
+  /(?:var\(\s*--(?:(?:color-)?(?:fg-(?:primary|secondary|inverse|placeholder)|primary-\d{2,3}|surface-(?:300|400|500|600|700|800|900)|state-(?:success|warning|error|info)(?!-on-solid)))\s*(?:,[^)]*)?\)|(?:^|\s)(?:white|#fff(?:fff)?)(?=\s|$))/i;
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -795,44 +820,156 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       );
     }
   };
-  const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedState = null) => {
+  const extractInlineStyleEntries = (expr) => {
+    const entries = [];
+    const walkStyleExpr = (n) => {
+      if (!n) return;
+      if (ts.isJsxExpression(n)) {
+        walkStyleExpr(n.expression);
+        return;
+      }
+      if (ts.isParenthesizedExpression(n)) {
+        walkStyleExpr(n.expression);
+        return;
+      }
+      if (ts.isConditionalExpression(n)) {
+        walkStyleExpr(n.whenTrue);
+        walkStyleExpr(n.whenFalse);
+        return;
+      }
+      if (ts.isBinaryExpression(n)) {
+        walkStyleExpr(n.left);
+        walkStyleExpr(n.right);
+        return;
+      }
+      if (ts.isObjectLiteralExpression(n)) {
+        for (const prop of n.properties) {
+          if (!ts.isPropertyAssignment(prop)) continue;
+          const propName = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) || ts.isNoSubstitutionTemplateLiteral(prop.name)
+            ? prop.name.text
+            : null;
+          if (!propName) continue;
+          const values = collectClassSegments(prop.initializer);
+          const propLine = sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1;
+          for (const val of values) {
+            entries.push({ propName, value: val, line: propLine });
+          }
+        }
+      }
+    };
+    walkStyleExpr(expr);
+    return entries;
+  };
+
+  const checkInlineStyleContracts = (openingNode) => {
+    if (!isAuthenticatedAppFile) return;
+    let darkBgMatch = null;
+    const badFgMatches = [];
+    for (const attr of openingNode.attributes.properties) {
+      if (!ts.isJsxAttribute(attr) || !attr.initializer) continue;
+      const attrName = attr.name.getText(sourceFile);
+      if (!INLINE_STYLE_PROP_NAMES.has(attrName)) continue;
+      const entries = extractInlineStyleEntries(attr.initializer);
+      for (const entry of entries) {
+        if (entry.propName === 'backgroundColor' || entry.propName === 'background') {
+          const m = entry.value.match(INLINE_DARK_SURFACE_BG_RE)?.[0];
+          if (m && !darkBgMatch) {
+            darkBgMatch = { token: m, attrName, line: entry.line };
+          }
+        } else if (entry.propName === 'color') {
+          const m = entry.value.match(INLINE_BAD_ON_DARK_SURFACE_FG_RE)?.[0]?.trim();
+          if (m) {
+            badFgMatches.push({ token: m, attrName, line: entry.line });
+          }
+        }
+      }
+    }
+    if (darkBgMatch && badFgMatches.length > 0) {
+      const fgSummary = badFgMatches.map((f) => `${f.attrName}:${f.token}`).join(', ');
+      findings.invertedInlineStyle.push(
+        `${rel}:${darkBgMatch.line} (${darkBgMatch.attrName}:${darkBgMatch.token} + ${fgSummary})`
+      );
+    }
+  };
+
+  const checkClassAttrContracts = (openingNode, classAttr, attrName, jsxChildren, inheritedState, isPrimaryClassName) => {
     const inheritedBg = inheritedState?.polarityBg ?? null;
     const inheritedDarkSurf = inheritedState?.darkSurf ?? null;
     const inheritedLightSurf = inheritedState?.lightSurf ?? null;
-    const classAttr = openingNode.attributes.properties.find(
-      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
-    );
-    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) {
-      return inheritedState;
-    }
+    const inheritedStateContainer = inheritedState?.stateContainer ?? null;
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+    const attrLabel = isPrimaryClassName ? '' : `${attrName} `;
 
-    const hasTextChildren = jsxChildren.some(childrenNameTheButton);
+    const isAriaHidden = isAriaHiddenTrue(openingNode, sourceFile);
+    const isDisabledEl = openingNode.attributes.properties.some(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'disabled' && !attr.initializer
+    );
+    const hasTextChildren = isPrimaryClassName && jsxChildren.some(childrenNameTheButton);
     const variants = extractClassVariants(classAttr.initializer, sourceFile);
     let directDarkSurfFlagged = false;
     let directWhiteOnLightFlagged = false;
+    let stateDimmingFlagged = false;
     let ownDarkSurf = null;
     let ownLightSurf = null;
+    let ownStateContainer = null;
+    let allVariantsLeaveStateContainer = true;
     let allVariantsHaveOwnBg = true;
-    for (const variantText of variants) {
-      const highOpacityMatch = variantText.match(STATE_HIGH_OPACITY_BG_RE)?.[0];
-      if (highOpacityMatch) {
-        const fgMatch =
-          variantText.match(STATE_TEXT_RE)?.[0] ??
-          variantText.match(STATE_ON_SOLID_TEXT_RE)?.[0] ??
-          (hasTextChildren ? 'text children' : null);
-        if (fgMatch) {
-          findings.stateOpacityContrast.push(`${rel}:${line} (${highOpacityMatch} + ${fgMatch})`);
-          break;
+    if (isPrimaryClassName) {
+      for (const variantText of variants) {
+        const highOpacityMatch = variantText.match(STATE_HIGH_OPACITY_BG_RE)?.[0];
+        if (highOpacityMatch) {
+          const fgMatch =
+            variantText.match(STATE_TEXT_RE)?.[0] ??
+            variantText.match(STATE_ON_SOLID_TEXT_RE)?.[0] ??
+            (hasTextChildren ? 'text children' : null);
+          if (fgMatch) {
+            findings.stateOpacityContrast.push(`${rel}:${line} (${highOpacityMatch} + ${fgMatch})`);
+            break;
+          }
+        }
+        const solidMatch = variantText.match(STATE_SOLID_BG_RE)?.[0];
+        if (solidMatch) {
+          const badFgMatch = variantText.match(STATE_TEXT_RE)?.[0];
+          const hasOnSolidText = STATE_ON_SOLID_TEXT_RE.test(variantText);
+          if (badFgMatch || (hasTextChildren && !hasOnSolidText)) {
+            findings.stateOpacityContrast.push(`${rel}:${line} (${solidMatch} + ${badFgMatch ?? 'text children'})`);
+            break;
+          }
         }
       }
-      const solidMatch = variantText.match(STATE_SOLID_BG_RE)?.[0];
-      if (solidMatch) {
-        const badFgMatch = variantText.match(STATE_TEXT_RE)?.[0];
-        const hasOnSolidText = STATE_ON_SOLID_TEXT_RE.test(variantText);
-        if (badFgMatch || (hasTextChildren && !hasOnSolidText)) {
-          findings.stateOpacityContrast.push(`${rel}:${line} (${solidMatch} + ${badFgMatch ?? 'text children'})`);
-          break;
+    }
+
+    for (const variantText of variants) {
+      const variantStateContainer = variantText.match(STATE_CONTAINER_RE)?.[0] ?? null;
+      if (variantStateContainer && !ownStateContainer) {
+        ownStateContainer = variantStateContainer;
+      }
+      const leavesState =
+        !variantStateContainer &&
+        ANY_BG_CLASS_RE.test(variantText) &&
+        NON_STATE_TEXT_RE.test(variantText);
+      if (!leavesState) {
+        allVariantsLeaveStateContainer = false;
+      }
+
+      if (!stateDimmingFlagged && !isAriaHidden && !isDisabledEl && hasTextChildren) {
+        const alphaTextMatch = variantText.match(STATE_TEXT_ALPHA_RE)?.[0];
+        if (alphaTextMatch) {
+          findings.stateTextOpacityDimming.push(
+            `${rel}:${line} (${alphaTextMatch}; use full-opacity text-state-* or text-fg-secondary)`
+          );
+          stateDimmingFlagged = true;
+          continue;
+        }
+        const effectiveStateContainer = variantStateContainer ?? (leavesState ? null : inheritedStateContainer);
+        if (effectiveStateContainer && !OPACITY_REVEAL_OR_ANIM_RE.test(variantText)) {
+          const dimmedOpacityMatch = variantText.match(DIMMED_OPACITY_RE)?.[0];
+          if (dimmedOpacityMatch) {
+            findings.stateTextOpacityDimming.push(
+              `${rel}:${line} (${effectiveStateContainer} + ${dimmedOpacityMatch}; remove opacity dimming on state text)`
+            );
+            stateDimmingFlagged = true;
+          }
         }
       }
     }
@@ -840,22 +977,47 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     if (isAuthenticatedAppFile) {
       for (const variantText of variants) {
         const darkSurfMatch = variantText.match(UNPREFIXED_DARK_SURFACE_BG_RE)?.[0];
+        const interactiveDarkSurfMatch = variantText.match(INTERACTIVE_DARK_SURFACE_BG_RE)?.[0];
         const nonInvLightText = variantText.match(NON_INVERTING_LIGHT_TEXT_RE)?.[0];
-        if (darkSurfMatch && nonInvLightText && !directDarkSurfFlagged) {
-          findings.invertedDarkSurfaceLightText.push(
-            `${rel}:${line} (${darkSurfMatch} + ${nonInvLightText})`
-          );
-          directDarkSurfFlagged = true;
+        const interactiveNonInvLightText = variantText.match(INTERACTIVE_NON_INVERTING_LIGHT_TEXT_RE)?.[0];
+        const hasInteractiveBgOverride = INTERACTIVE_ANY_BG_CLASS_RE.test(variantText);
+        if (!directDarkSurfFlagged) {
+          if (darkSurfMatch && nonInvLightText) {
+            findings.invertedDarkSurfaceLightText.push(
+              `${rel}:${line} (${attrLabel}${darkSurfMatch} + ${nonInvLightText})`
+            );
+            directDarkSurfFlagged = true;
+          } else if (interactiveDarkSurfMatch && (interactiveNonInvLightText || nonInvLightText)) {
+            findings.invertedDarkSurfaceLightText.push(
+              `${rel}:${line} (${attrLabel}${interactiveDarkSurfMatch} + ${interactiveNonInvLightText ?? nonInvLightText})`
+            );
+            directDarkSurfFlagged = true;
+          } else if (darkSurfMatch && interactiveNonInvLightText && !hasInteractiveBgOverride) {
+            findings.invertedDarkSurfaceLightText.push(
+              `${rel}:${line} (${attrLabel}${darkSurfMatch} + ${interactiveNonInvLightText})`
+            );
+            directDarkSurfFlagged = true;
+          }
         }
         const lightBgMatch = variantText.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
         const whiteTextMatch = variantText.match(TEXT_WHITE_RE)?.[0];
-        if (lightBgMatch && whiteTextMatch && !directWhiteOnLightFlagged) {
-          findings.textWhiteOnLightSurface.push(
-            `${rel}:${line} (${lightBgMatch} + ${whiteTextMatch})`
-          );
-          directWhiteOnLightFlagged = true;
+        const interactiveWhiteTextMatch = variantText.match(INTERACTIVE_TEXT_WHITE_RE)?.[0];
+        if (!directWhiteOnLightFlagged) {
+          if (lightBgMatch && whiteTextMatch) {
+            findings.textWhiteOnLightSurface.push(
+              `${rel}:${line} (${attrLabel}${lightBgMatch} + ${whiteTextMatch})`
+            );
+            directWhiteOnLightFlagged = true;
+          } else if (lightBgMatch && interactiveWhiteTextMatch && !hasInteractiveBgOverride) {
+            findings.textWhiteOnLightSurface.push(
+              `${rel}:${line} (${attrLabel}${lightBgMatch} + ${interactiveWhiteTextMatch})`
+            );
+            directWhiteOnLightFlagged = true;
+          }
         }
-        if (darkSurfMatch && !ownDarkSurf) ownDarkSurf = darkSurfMatch;
+        if ((darkSurfMatch || interactiveDarkSurfMatch) && !ownDarkSurf) {
+          ownDarkSurf = darkSurfMatch ?? interactiveDarkSurfMatch;
+        }
         if (lightBgMatch && !ownLightSurf) ownLightSurf = lightBgMatch;
         if (!ANY_BG_CLASS_RE.test(variantText)) allVariantsHaveOwnBg = false;
       }
@@ -863,9 +1025,12 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
         for (const variantText of variants) {
           if (!ANY_BG_CLASS_RE.test(variantText)) {
             const nonInvLightText = variantText.match(NON_INVERTING_LIGHT_TEXT_RE)?.[0];
-            if (nonInvLightText) {
+            const interactiveNonInvLightText = variantText.match(INTERACTIVE_NON_INVERTING_LIGHT_TEXT_RE)?.[0];
+            const hasInteractiveBgOverride = INTERACTIVE_ANY_BG_CLASS_RE.test(variantText);
+            const matchedText = nonInvLightText ?? (!hasInteractiveBgOverride ? interactiveNonInvLightText : null);
+            if (matchedText) {
               findings.invertedDarkSurfaceLightText.push(
-                `${rel}:${line} (inherited ${inheritedDarkSurf} + ${nonInvLightText})`
+                `${rel}:${line} (${attrLabel}inherited ${inheritedDarkSurf} + ${matchedText})`
               );
               break;
             }
@@ -876,9 +1041,12 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
         for (const variantText of variants) {
           if (!ANY_BG_CLASS_RE.test(variantText)) {
             const whiteTextMatch = variantText.match(TEXT_WHITE_RE)?.[0];
-            if (whiteTextMatch) {
+            const interactiveWhiteTextMatch = variantText.match(INTERACTIVE_TEXT_WHITE_RE)?.[0];
+            const hasInteractiveBgOverride = INTERACTIVE_ANY_BG_CLASS_RE.test(variantText);
+            const matchedWhite = whiteTextMatch ?? (!hasInteractiveBgOverride ? interactiveWhiteTextMatch : null);
+            if (matchedWhite) {
               findings.textWhiteOnLightSurface.push(
-                `${rel}:${line} (inherited ${inheritedLightSurf} + ${whiteTextMatch})`
+                `${rel}:${line} (${attrLabel}inherited ${inheritedLightSurf} + ${matchedWhite})`
               );
               break;
             }
@@ -893,13 +1061,13 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       const lightBg = seg.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
       const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
       if (lightBg && lightText) {
-        findings.samePolaritySurfacePairing.push(`${rel}:${line} (${lightBg} + ${lightText})`);
+        findings.samePolaritySurfacePairing.push(`${rel}:${line} (${attrLabel}${lightBg} + ${lightText})`);
         flaggedOnElement = true;
       }
       const darkBg = seg.match(OPAQUE_DARK_SURFACE_BG_RE)?.[0];
       const darkText = seg.match(DARK_SURFACE_TEXT_RE)?.[0];
       if (darkBg && darkText) {
-        findings.samePolaritySurfacePairing.push(`${rel}:${line} (${darkBg} + ${darkText})`);
+        findings.samePolaritySurfacePairing.push(`${rel}:${line} (${attrLabel}${darkBg} + ${darkText})`);
         flaggedOnElement = true;
       }
     }
@@ -907,8 +1075,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const ownBg = getUnconditionalBgSurfacePolarity(classAttr.initializer);
     const hasAnyOwnBg = segments.some((seg) => ANY_BG_CLASS_RE.test(seg));
     const tagName = openingNode.tagName.getText(sourceFile);
-    const isAriaHidden = isAriaHiddenTrue(openingNode, sourceFile);
-    if (isAuthenticatedAppFile && !isAriaHidden) {
+    if (isPrimaryClassName && isAuthenticatedAppFile && !isAriaHidden) {
       const isTextOrInteractiveControl = ts.isJsxSelfClosingElement(openingNode)
         ? ['input', 'textarea', 'select', 'Input', 'Textarea', 'Select', 'IconButton'].includes(tagName)
         : hasTextChildren || ['button', 'Button'].includes(tagName);
@@ -925,14 +1092,16 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       }
     }
     const isDecorativeSelfClosing =
-      ts.isJsxSelfClosingElement(openingNode) && !['input', 'textarea', 'Input', 'Textarea'].includes(tagName);
+      isPrimaryClassName &&
+      ts.isJsxSelfClosingElement(openingNode) &&
+      !['input', 'textarea', 'Input', 'Textarea'].includes(tagName);
     if (!flaggedOnElement && !hasAnyOwnBg && !isDecorativeSelfClosing && inheritedBg && inheritedBg.polarity !== 'other') {
       for (const seg of segments) {
         if (inheritedBg.polarity === 'light') {
           const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
           if (lightText) {
             findings.samePolaritySurfacePairing.push(
-              `${rel}:${line} (inherited ${inheritedBg.token} + ${lightText})`
+              `${rel}:${line} (${attrLabel}inherited ${inheritedBg.token} + ${lightText})`
             );
             break;
           }
@@ -940,7 +1109,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
           const darkText = seg.match(DARK_SURFACE_TEXT_RE)?.[0];
           if (darkText) {
             findings.samePolaritySurfacePairing.push(
-              `${rel}:${line} (inherited ${inheritedBg.token} + ${darkText})`
+              `${rel}:${line} (${attrLabel}inherited ${inheritedBg.token} + ${darkText})`
             );
             break;
           }
@@ -951,17 +1120,60 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const nextPolarityBg = ownBg ? ownBg : hasAnyOwnBg ? { polarity: 'other', token: null } : inheritedBg;
     const nextDarkSurf = ownDarkSurf ? ownDarkSurf : allVariantsHaveOwnBg ? null : inheritedDarkSurf;
     const nextLightSurf = ownLightSurf ? ownLightSurf : allVariantsHaveOwnBg ? null : inheritedLightSurf;
+    const nextStateContainer = ownStateContainer
+      ? ownStateContainer
+      : allVariantsLeaveStateContainer
+        ? null
+        : inheritedStateContainer;
     return {
       polarityBg: nextPolarityBg,
       darkSurf: nextDarkSurf,
       lightSurf: nextLightSurf,
+      stateContainer: nextStateContainer,
     };
   };
 
+  const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedState = null) => {
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    const nextState =
+      classAttr && ts.isJsxAttribute(classAttr) && classAttr.initializer
+        ? checkClassAttrContracts(openingNode, classAttr, 'className', jsxChildren, inheritedState, true)
+        : inheritedState;
+
+    for (const attr of openingNode.attributes.properties) {
+      if (!ts.isJsxAttribute(attr) || !attr.initializer) continue;
+      const attrName = attr.name.getText(sourceFile);
+      if (attrName !== 'className' && attrName.endsWith('ClassName')) {
+        checkClassAttrContracts(openingNode, attr, attrName, [], nextState, false);
+      }
+    }
+
+    return nextState;
+  };
+
+  const visitAttributes = (openingNode, elementBg) => {
+    for (const attr of openingNode.attributes.properties) {
+      const isClassAttr = ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className';
+      visit(attr, elementBg, isClassAttr);
+    }
+  };
+
   const visit = (node, inheritedBg = null, inClassNameAttr = false) => {
+    if (
+      ts.isArrowFunction(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isFunctionDeclaration(node) ||
+      ts.isMethodDeclaration(node)
+    ) {
+      ts.forEachChild(node, (child) => visit(child, null, false));
+      return;
+    }
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       checkRawFormControlContrast(node.openingElement);
+      checkInlineStyleContracts(node.openingElement);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -972,21 +1184,16 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
           findings.iconA11y.push(`${rel}:${line}`);
         }
       }
-      for (const attr of node.openingElement.attributes.properties) {
-        const isClassAttr = ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className';
-        visit(attr, inheritedBg, isClassAttr);
-      }
+      visitAttributes(node.openingElement, nextBg);
       for (const child of node.children) {
         visit(child, nextBg, false);
       }
       return;
     } else if (ts.isJsxSelfClosingElement(node)) {
-      checkClassNameContracts(node, [], inheritedBg);
+      const nextBg = checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
-      for (const attr of node.attributes.properties) {
-        const isClassAttr = ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className';
-        visit(attr, inheritedBg, isClassAttr);
-      }
+      checkInlineStyleContracts(node);
+      visitAttributes(node, nextBg);
       return;
     } else if (
       isAuthenticatedAppFile &&
@@ -1125,12 +1332,14 @@ gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
+gatesFailed += report('Dimmed semantic state text (remove text-state-*/* slash-alpha and opacity-{0..95} on text in semantic state containers; use full-opacity text-state-* or text-fg-secondary)', findings.stateTextOpacityDimming, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
+gatesFailed += report('Inline style var(--color-surface-800/900) paired with non-inverting or low-contrast foreground (authenticated app; use CHART_TOOLTIP_* or semantic --bg-elevated / --fg-primary tokens)', findings.invertedInlineStyle, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
 gatesFailed += report('Low-contrast text-surface-400 on authenticated workspace text or control (use text-fg-secondary)', findings.lowContrastSurface400Text, { fail: true, show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
