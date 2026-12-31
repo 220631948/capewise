@@ -30,6 +30,7 @@
  *   Output: front-loaded page title string or full formatted document.title
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Registered /app/wheeling (Energy Wheeling & IPP Workbench).
  *   - 2026-12-21: Created centralized registry covering all 45 non-redirect
  *     /app/* routes in src/App.tsx. Static routes precede parameterized routes
  *     (/app/team/invite before /app/team/:uid/edit; /app/roles/new before
@@ -117,6 +118,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   { pattern: '/app/heritage', title: 'Heritage' },
   { pattern: '/app/appeals', title: 'Valuation Appeals' },
   { pattern: '/app/solar', title: 'Solar Analysis' },
+  { pattern: '/app/wheeling', title: 'Energy Wheeling & IPP Workbench' },
   { pattern: '/app/rezoning-wizard', title: 'Rezoning Wizard' },
 
   // Diagnostics, status, and account
