@@ -91,7 +91,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           <span
             className={cn(
               "inline-flex items-center rounded px-1.5 py-0.5 text-caption font-bold uppercase",
-              "bg-primary-100 text-primary-700"
+              "bg-primary-tint-strong text-fg-primary-tint"
             )}
             title="Median value from CCT Open Data Portal — municipal valuation roll GV2025"
           >
@@ -106,7 +106,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           <span
             className={cn(
               "inline-flex items-center rounded px-1.5 py-0.5 text-caption font-bold uppercase",
-              "bg-primary-100 text-primary-700"
+              "bg-primary-tint-strong text-fg-primary-tint"
             )}
             title="ZAR/m² from CCT Open Data Portal — municipal valuation roll GV2025"
           >

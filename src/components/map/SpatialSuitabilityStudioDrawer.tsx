@@ -44,6 +44,8 @@
  *     Live score updates, server-rendered PDF blobs, cryptographic verification status
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Adopted responsive inset-x-3 mobile positioning (sm:left-auto sm:right-6 sm:w-full max-w-xl)
+ *     and 44x44px touch targets on recalculate/close header buttons to eliminate narrow-viewport left clipping.
  *   - 2026-12-28: Wired shared useFocusRestoration hook ('suitability-studio')
  *     for synchronous keyboard focus restoration on close and Escape dismissal.
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
@@ -324,7 +326,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
       }}
       portal={false}
       showOverlay={false}
-      className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col"
+      fixedBottomBar
+      className="fixed z-[var(--z-drawer,50)] bottom-6 inset-x-3 sm:left-auto sm:right-6 sm:w-full max-w-xl max-h-[85vh] flex flex-col"
     >
       <AnimatePresence>
         <motion.div
@@ -335,13 +338,13 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
           className="w-full max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 shadow-2xl backdrop-blur-md overflow-hidden"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 bg-surface-100/60">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-4 border-b border-surface-200 bg-surface-100/60">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
                 <Sliders className="w-5 h-5" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <NonModalDrawerTitle asChild>
                     <h2
                       ref={headingRef}
@@ -351,12 +354,12 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       Spatial Suitability Studio
                     </h2>
                   </NonModalDrawerTitle>
-                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
+                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30 shrink-0">
                   MCDA + SHA-256
                 </span>
               </div>
-              <p className="text-xs text-fg-secondary flex items-center gap-1.5 mt-0.5">
-                <MapPin className="w-3.5 h-3.5 text-primary-500" />
+              <p className="text-xs text-fg-secondary flex flex-wrap items-center gap-1.5 mt-0.5">
+                <MapPin className="w-3.5 h-3.5 shrink-0 text-primary-500" />
                 <span>Erf {activeParcel.erfNumber} · {activeParcel.suburb}</span>
                 <span className="font-mono text-[10px] text-fg-secondary">
                   [{activeCoords[0].toFixed(3)}, {activeCoords[1].toFixed(3)}]
@@ -365,11 +368,12 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
+              type="button"
               onClick={runEvaluation}
               disabled={isEvaluating}
-              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Recalculate suitability"
               aria-label="Recalculate suitability"
             >
@@ -378,7 +382,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             <button
               type="button"
               onClick={handleClose}
-              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close suitability drawer"
             >
               <X className="w-5 h-5" />

@@ -67,7 +67,7 @@
  *   - Lab group is adminOnly; standard users reach diagnostics via direct URL (preserved routes).
  * ============================================================
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -127,7 +127,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     }));
   };
 
-  // Unified role-aware nav groups from APP_ROUTE_MANIFEST.
+  // Unified role-aware nav groups from UNIFIED_ROUTE_MANIFEST.
   // Permitted admin sections are displayed inline alongside workspace groups
   // instead of swapping out the workspace tree when browseMode === 'admin'.
   const navGroups = useMemo(
@@ -143,6 +143,23 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       ),
     [user, claims, isSuperAdmin, isTenantAdmin, browseMode],
   );
+
+  // Auto-expand the nav group containing the active route (e.g. Public Tools on /rates
+  // or Municipal Services on /app/services/billing) so visitors see their active context.
+  useEffect(() => {
+    const activeGroup = navGroups.find((group) =>
+      group.items.some(
+        (item) =>
+          location.pathname === item.fullPath ||
+          (item.fullPath === '/verify' && location.pathname.startsWith('/verify/')),
+      ),
+    );
+    if (activeGroup) {
+      setExpandedGroups((prev) =>
+        prev[activeGroup.key] ? prev : { ...prev, [activeGroup.key]: true },
+      );
+    }
+  }, [location.pathname, navGroups]);
 
   const bottomNavItems = BOTTOM_UTILITY_NAV_ITEMS;
 
@@ -284,7 +301,9 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   >
                     {group.items.map((item) => {
                       const isLocked = !user && item.guard !== 'public';
-                      const isActive = location.pathname === item.fullPath;
+                      const isActive =
+                        location.pathname === item.fullPath ||
+                        (item.fullPath === '/verify' && location.pathname.startsWith('/verify/'));
 
                       return (
                         <React.Fragment key={item.fullPath}>

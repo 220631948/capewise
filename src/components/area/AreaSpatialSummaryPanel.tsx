@@ -203,7 +203,7 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
         <div
           role="region"
           aria-label="Sign in required for area summary"
-          className="rounded-lg border border-primary-200 bg-primary-50/60 p-5 text-sm text-surface-700 space-y-3"
+          className="rounded-lg border border-primary-tint bg-primary-tint p-5 text-sm text-surface-700 space-y-3"
         >
           <p className="font-semibold text-surface-900">
             Sign in to run on-demand AI area summaries

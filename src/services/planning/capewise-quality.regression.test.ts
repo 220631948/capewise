@@ -510,7 +510,7 @@ async function main(): Promise<void> {
       assert.equal(out.success, false, `${tool} must be denied`);
       assert.match(out.error ?? '', /forbidden|Security Violation/);
     }
-    const log = PlanningAgentRuntime.getActivityLog();
+    const log = PlanningAgentRuntime.getActivityLog(CTX.tenantId);
     assert.ok(log.length > 0 && log[0].status === 'rejected_policy');
 
     const okBuf = await PlanningAgentRuntime.executeTool(
@@ -559,7 +559,7 @@ async function main(): Promise<void> {
       assert.equal(res.code, 'NOT_IMPLEMENTED', `deferred tool ${deferredTool} must return NOT_IMPLEMENTED code`);
       assert.match(res.error ?? '', /not implemented/i);
       assert.equal(res.result, undefined, `deferred tool ${deferredTool} must not return a fabricated result`);
-      const latestLog = PlanningAgentRuntime.getActivityLog()[0];
+      const latestLog = PlanningAgentRuntime.getActivityLog(CTX.tenantId)[0];
       assert.equal(latestLog.toolInvoked, deferredTool);
       assert.equal(latestLog.status, 'warning');
     }
