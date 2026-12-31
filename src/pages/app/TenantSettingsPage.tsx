@@ -79,7 +79,13 @@ import { invalidateTenantBrandingCache } from '@/services/branding/clientBrandin
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { Input } from '@/components/ui/Input';
-import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import {
+  isBillingCycle,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '@/services/billing/planCatalog';
+import type { BillingCycle, CreditPackId } from '@/services/billing/types';
 import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
@@ -189,9 +195,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
     ? rawRequestedPlan
     : resolveDefaultPlanForUpgradeSource(upgradeContextSource);
+  const rawRequestedPack = searchParams.get('pack')?.trim().toLowerCase() ?? '';
+  const highlightedPackId: CreditPackId | null = isCreditPackId(rawRequestedPack)
+    ? rawRequestedPack
+    : null;
+  const rawRequestedCycle = searchParams.get('cycle')?.trim().toLowerCase() ?? '';
+  const initialBillingCycle: BillingCycle = isBillingCycle(rawRequestedCycle)
+    ? rawRequestedCycle
+    : 'monthly';
   const billingReturnParam = searchParams.get('billing');
-  const billingReturnStatus: 'success' | 'cancelled' | null =
-    billingReturnParam === 'success' || billingReturnParam === 'cancelled'
+  const billingReturnStatus: 'success' | 'cancelled' | 'card_updated' | null =
+    billingReturnParam === 'success' ||
+    billingReturnParam === 'cancelled' ||
+    billingReturnParam === 'card_updated'
       ? billingReturnParam
       : null;
   // Tab states & active setting values
@@ -1098,7 +1114,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <Button
                     asChild
                     variant="outline"
-                    className="min-h-[44px] shrink-0 text-xs font-semibold border-border-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <Link to="/app/team/invite" className="inline-flex items-center gap-2">
                       <Users aria-hidden="true" className="w-4 h-4" />
@@ -1665,7 +1681,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-muted/50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-default'}
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-control'}
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
@@ -1814,6 +1830,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
                 highlightedPlanId={highlightedPlanId}
+                highlightedPackId={highlightedPackId}
+                initialBillingCycle={initialBillingCycle}
                 upgradeContextErf={upgradeContextErf}
                 upgradeContextSource={upgradeContextSource}
                 onSubscriptionChanged={async () => {
