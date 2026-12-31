@@ -190,7 +190,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
     return (
       <div className="flex flex-col items-center justify-center py-12 gap-3">
         <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
-        <p className="text-xs text-surface-400 animate-pulse font-medium">Scanning neighborhood amenities...</p>
+        <p className="text-xs text-fg-secondary animate-pulse font-medium">Scanning neighborhood amenities...</p>
       </div>
     );
   }
@@ -279,7 +279,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                     {place.primaryType?.replace('_', ' ')}
                   </span>
                   {place.userRatingCount > 0 && (
-                    <span className="text-caption text-surface-400 font-mono">
+                    <span className="text-caption text-fg-secondary font-mono">
                       ({place.userRatingCount} reviews)
                     </span>
                   )}
@@ -289,7 +289,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         ))}
 
         {filteredPlaces.length > 15 && (
-           <p className="text-[10px] text-surface-400 text-center font-medium py-2">
+           <p className="text-[10px] text-fg-secondary text-center font-medium py-2">
              + {filteredPlaces.length - 15} more amenities nearby
            </p>
         )}

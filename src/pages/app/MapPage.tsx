@@ -5747,7 +5747,7 @@ export const MapPage = () => {
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
-          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+          <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading rail…</div>}>
             <LeftDiscoveryRail
               activeTool={leftDiscoveryTool}
               onToolChange={setLeftDiscoveryTool}
@@ -5756,14 +5756,14 @@ export const MapPage = () => {
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <MapErrorBoundary fallbackTitle="Filters unavailable">
-                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading filters...</div>}>
                     <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
                   </Suspense>
                 </MapErrorBoundary>
               </div>
             }
             bookmarksContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading bookmarks...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading bookmarks...</div>}>
                 <RailBookmarksPanel
                   bookmarks={activeBookmarks}
                   savedMaps={activeSavedMaps}
@@ -5784,7 +5784,7 @@ export const MapPage = () => {
               </Suspense>
             }
             projectsContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading projects...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading projects...</div>}>
                 <RailProjectsPanel
                   drawings={activeDrawings}
                   annotations={activeAnnotations}
@@ -8078,7 +8078,7 @@ export const MapPage = () => {
           // drawer's Radix Dialog.Root mounted with controlled isOpen so onCloseAutoFocus runs
           // while at most one right-side drawer renders DOM content at any time.
           drawerMounted ? (
-          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-fg-secondary">Loading property details...</div>}>
             <div className="h-full w-full">
             {(hasOpenedOsintDrawer || isOsintDrawerActive) && (
               <OsintDrawer
@@ -8358,7 +8358,7 @@ export const MapPage = () => {
             <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
-            <span className="text-[11px] text-surface-300">
+            <span className="text-[11px] text-fg-secondary">
               Offline cached data — verify latest DMS zoning before legal/commercial reliance.
             </span>
           </div>
@@ -8379,7 +8379,7 @@ export const MapPage = () => {
               icon={X}
               label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="text-surface-400 hover:text-white hover:bg-surface-800"
+              className="text-fg-secondary hover:text-fg-primary hover:bg-muted"
             />
           </div>
         </div>
