@@ -62,6 +62,11 @@ import {
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+import {
+  PlanningAgentRuntime,
+  MAX_ACTIVITY_LOG_PER_TENANT,
+  MAX_ACTIVITY_LOG_TENANTS,
+} from '../../services/planning/PlanningAgentRuntime.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -315,6 +320,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
 
 afterEach(async () => {
   resetCommunityRateBucketsForTest();
+  PlanningAgentRuntime.clearActivityLogForTest();
   if (server) {
     const s = server;
     server = undefined;
@@ -703,4 +709,198 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('GET /api/planning/workspace isolates agentActivities by verified tenantId and omits raw tenantId from messages', async () => {
+  const alphaCtx = {
+    tenantId: 'tenant-alpha',
+    userRole: 'tenant_admin' as const,
+    userId: 'uid-alpha',
+  };
+  const betaCtx = {
+    tenantId: 'tenant-beta',
+    userRole: 'tenant_admin' as const,
+    userId: 'uid-beta',
+  };
+
+  const alphaRes = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { evidenceItems: [], subject: 'Alpha Sea Point Parcel' },
+    alphaCtx,
+  );
+  assert.equal(alphaRes.success, true);
+
+  const betaRes = await PlanningAgentRuntime.executeTool(
+    'calculate_spatial_buffer',
+    { coordinates: [18.389, -33.916], radiusMeters: 300 },
+    betaCtx,
+  );
+  assert.equal(betaRes.success, true);
+
+  // Authenticated as tenant-alpha (even when attempting tenantId query spoofing)
+  const { baseUrl: alphaUrl } = await startTestServer();
+  const alphaWorkspaceRes = await fetch(
+    `${alphaUrl}/api/planning/workspace?suburb=Sea+Point&tenantId=tenant-beta`,
+  );
+  assert.equal(alphaWorkspaceRes.status, 200);
+  const alphaBody = (await alphaWorkspaceRes.json()) as {
+    agentActivities: Array<{ toolInvoked: string; status: string; message: string; inputParamsSummary: string }>;
+  };
+
+  assert.equal(alphaBody.agentActivities.length, 1);
+  assert.equal(alphaBody.agentActivities[0].toolInvoked, 'synthesize_planning_explanation');
+  assert.equal(alphaBody.agentActivities[0].status, 'success');
+  assert(!alphaBody.agentActivities[0].message.includes('tenant-alpha'));
+  assert(!alphaBody.agentActivities[0].message.includes('tenant-beta'));
+  assert(!JSON.stringify(alphaBody.agentActivities).includes('calculate_spatial_buffer'));
+
+  // Close alpha server and start one authenticated as tenant-beta
+  if (server) {
+    const s = server;
+    server = undefined;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+
+  const { baseUrl: betaUrl } = await startTestServer({
+    auth: {
+      token: 'test-token-beta',
+      decodedToken: { uid: 'uid-beta', tenantId: 'tenant-beta' },
+      identity: {
+        uid: 'uid-beta',
+        tenantId: 'tenant-beta',
+        isSuperAdmin: false,
+        roles: ['planner'],
+        workspaceRole: 'admin',
+      },
+    } as unknown as AuthedRequest['auth'],
+  });
+  const betaWorkspaceRes = await fetch(
+    `${betaUrl}/api/planning/workspace?suburb=Sea+Point&tenantId=tenant-alpha`,
+  );
+  assert.equal(betaWorkspaceRes.status, 200);
+  const betaBody = (await betaWorkspaceRes.json()) as {
+    agentActivities: Array<{ toolInvoked: string; status: string; message: string; inputParamsSummary: string }>;
+  };
+
+  assert.equal(betaBody.agentActivities.length, 1);
+  assert.equal(betaBody.agentActivities[0].toolInvoked, 'calculate_spatial_buffer');
+  assert.equal(betaBody.agentActivities[0].status, 'success');
+  assert(!betaBody.agentActivities[0].message.includes('tenant-alpha'));
+  assert(!betaBody.agentActivities[0].message.includes('tenant-beta'));
+  assert(!JSON.stringify(betaBody.agentActivities).includes('Alpha Sea Point Parcel'));
+});
+
+test('PlanningAgentRuntime isolates denied, unimplemented, and error activity logs per tenant and ignores blank tenantIds', async () => {
+  const alphaCtx = {
+    tenantId: 'tenant-alpha',
+    userRole: 'standard_user' as const,
+    userId: 'uid-alpha',
+  };
+  const betaCtx = {
+    tenantId: 'tenant-beta',
+    userRole: 'standard_user' as const,
+    userId: 'uid-beta',
+  };
+
+  // Denied tool for tenant-alpha
+  const denied = await PlanningAgentRuntime.executeTool('run_shell', { cmd: 'whoami' }, alphaCtx);
+  assert.equal(denied.success, false);
+
+  // Denied tool with blank tenantId must not be logged
+  const deniedBlank = await PlanningAgentRuntime.executeTool(
+    'run_shell',
+    { cmd: 'id' },
+    { tenantId: '   ', userRole: 'standard_user', userId: 'uid-anon' },
+  );
+  assert.equal(deniedBlank.success, false);
+
+  // Runtime error (Null Island) and deferred unimplemented tool for tenant-beta
+  const errored = await PlanningAgentRuntime.executeTool(
+    'calculate_spatial_buffer',
+    { coordinates: [0, 0], radiusMeters: 500 },
+    betaCtx,
+  );
+  assert.equal(errored.success, false);
+
+  const deferred = await PlanningAgentRuntime.executeTool('retrieve_parcel', {}, betaCtx);
+  assert.equal(deferred.success, false);
+  assert.equal(deferred.code, 'NOT_IMPLEMENTED');
+
+  const alphaLog = PlanningAgentRuntime.getActivityLog('tenant-alpha');
+  assert.equal(alphaLog.length, 1);
+  assert.equal(alphaLog[0].toolInvoked, 'run_shell');
+  assert.equal(alphaLog[0].status, 'rejected_policy');
+
+  const betaLog = PlanningAgentRuntime.getActivityLog('tenant-beta');
+  assert.equal(betaLog.length, 2);
+  assert.equal(betaLog[0].toolInvoked, 'retrieve_parcel');
+  assert.equal(betaLog[0].status, 'warning');
+  assert.equal(betaLog[1].toolInvoked, 'calculate_spatial_buffer');
+  assert.equal(betaLog[1].status, 'warning');
+
+  // Blank or unknown tenant keys return an empty array
+  assert.deepEqual(PlanningAgentRuntime.getActivityLog(''), []);
+  assert.deepEqual(PlanningAgentRuntime.getActivityLog('   '), []);
+  assert.deepEqual(PlanningAgentRuntime.getActivityLog('tenant-unknown'), []);
+
+  // Returned array is a fresh shallow copy; mutating it does not mutate runtime state
+  alphaLog.pop();
+  assert.equal(PlanningAgentRuntime.getActivityLog('tenant-alpha').length, 1);
+});
+
+test('PlanningAgentRuntime enforces per-tenant ring buffer cap and LRU tenant eviction', async () => {
+  const capTenant = 'tenant-cap';
+  const totalCalls = MAX_ACTIVITY_LOG_PER_TENANT + 15;
+  for (let i = 0; i < totalCalls; i += 1) {
+    const res = await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { evidenceItems: [], subject: `Parcel-${i}` },
+      { tenantId: capTenant, userRole: 'standard_user', userId: 'uid-cap' },
+    );
+    assert.equal(res.success, true);
+  }
+
+  const cappedLog = PlanningAgentRuntime.getActivityLog(capTenant);
+  assert.equal(cappedLog.length, MAX_ACTIVITY_LOG_PER_TENANT);
+  assert(cappedLog[0].inputParamsSummary.includes(`Parcel-${totalCalls - 1}`));
+  assert(
+    cappedLog[cappedLog.length - 1].inputParamsSummary.includes(
+      `Parcel-${totalCalls - MAX_ACTIVITY_LOG_PER_TENANT}`,
+    ),
+  );
+
+  // Reset and verify LRU tenant eviction beyond MAX_ACTIVITY_LOG_TENANTS
+  PlanningAgentRuntime.clearActivityLogForTest();
+  for (let i = 0; i < MAX_ACTIVITY_LOG_TENANTS; i += 1) {
+    const res = await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { evidenceItems: [], subject: `T-${i}` },
+      { tenantId: `tenant-${i}`, userRole: 'standard_user', userId: `uid-${i}` },
+    );
+    assert.equal(res.success, true);
+  }
+
+  // Touch tenant-0 so tenant-1 becomes the least-recently-used key
+  const refreshed = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { evidenceItems: [], subject: 'T-0-refresh' },
+    { tenantId: 'tenant-0', userRole: 'standard_user', userId: 'uid-0' },
+  );
+  assert.equal(refreshed.success, true);
+
+  // Adding one more distinct tenant must evict tenant-1 (LRU), preserving tenant-0 and the new tenant
+  const overflow = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { evidenceItems: [], subject: 'T-overflow' },
+    {
+      tenantId: `tenant-${MAX_ACTIVITY_LOG_TENANTS}`,
+      userRole: 'standard_user',
+      userId: `uid-${MAX_ACTIVITY_LOG_TENANTS}`,
+    },
+  );
+  assert.equal(overflow.success, true);
+
+  assert.equal(PlanningAgentRuntime.getActivityLog('tenant-1').length, 0);
+  assert.equal(PlanningAgentRuntime.getActivityLog('tenant-0').length, 2);
+  assert.equal(PlanningAgentRuntime.getActivityLog(`tenant-${MAX_ACTIVITY_LOG_TENANTS}`).length, 1);
 });

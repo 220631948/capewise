@@ -19,6 +19,8 @@
  *   - 2026-12-06 (Beyond Limits Cycle 2): Case-normalised status checks and
  *     added mapLayerRegistry.ts <-> 08-licence-registry.json parity check so
  *     every source-backed layer must reference a registered DATA-* row.
+ *   - 2026-12-31: Restore main failure/warning counters before positive-control
+ *     self-check mismatch checks so self-check mismatches fail the gate.
  * AI AGENT NOTES: This is a QA/infrastructure script, not application source.
  *   It does not modify src/**, database schemas, or CI workflows.
  */
@@ -252,9 +254,9 @@ function main() {
   const positiveControlFixture = gateRules.positiveControlFixture;
   const expectedExit = gateRules.positiveControlExpectedExit;
 
-  // If a fixture path is configured, also run against it as a positive control
-  // The positive control is a SELF-CHECK — its result does not affect the
-  // main gate's pass/fail decision (AGENTS.md §18.10).
+  // If a fixture path is configured, also run against it as a positive control.
+  // Expected fixture failures/warnings stay isolated from the main counts,
+  // but a self-check mismatch fails the gate.
   if (positiveControlFixture) {
     const fixtureRegistry = loadRegistry(positiveControlFixture);
     if (fixtureRegistry) {
@@ -267,6 +269,10 @@ function main() {
         evaluateDataset(id, fixtureDatasets[id]);
         if (failures > mainFailuresBefore + fixtureFailures) fixtureFailures++;
       }
+      // Restore main counters before checking self-check expectations so
+      // expected fixture failures stay isolated while mismatches fail the gate.
+      failures = mainFailuresBefore;
+      warns = mainWarnsBefore;
       const expected = expectedExit === 1;
       if (expected && fixtureFailures === 0) {
         fail(`positive control fixture ${positiveControlFixture} did not trigger a gate failure`);
@@ -274,9 +280,6 @@ function main() {
       if (!expected && fixtureFailures > 0) {
         fail(`positive control fixture ${positiveControlFixture} triggered an unexpected gate failure`);
       }
-      // Restore the main counters — positive control is a self-check only
-      failures = mainFailuresBefore;
-      warns = mainWarnsBefore;
     }
   }
 
