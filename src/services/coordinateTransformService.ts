@@ -69,7 +69,7 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
   const m =
     A *
     ((1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0) * latRad -
-      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 4)) / 1024.0) * Math.sin(2.0 * latRad) +
+      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(2.0 * latRad) +
       ((15.0 * E2 * E2) / 256.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(4.0 * latRad) -
       ((35.0 * Math.pow(E2, 3)) / 3072.0) * Math.sin(6.0 * latRad));
 
