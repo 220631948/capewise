@@ -98,10 +98,11 @@ from the municipal valuation roll via `coctFY2025()`. Do not re-add `VALUATION` 
 `overpass.kumi.systems`. Elements cap at 500 and timeout clamps to 180s. A `remark` with no
 `elements` is a structured error, not an empty result.
 
-`osm_geocoder` uses Nominatim forward (`/search`) or reverse (`/reverse`). Both must send an
-identifying `User-Agent` and `Referer` per the Nominatim usage policy. Reverse mode rejects
-`[0,0]` and out-of-range lat/lon. `limit` clamps to 5 and an empty result set throws. Never
-fabricate coordinates.
+`osm_geocoder` delegates forward and reverse geocoding to the shared server-side adapter
+(`src/server/services/geocodingAdapter.ts`), routing through OpenCage or a configured private
+Nominatim-compatible endpoint (`GEOCODER_NOMINATIM_BASE_URL`). Public `nominatim.openstreetmap.org`
+is never used as a default and is rejected in production mode. Reverse mode rejects `[0,0]` and
+out-of-range lat/lon. `limit` clamps to 5 and an empty result set throws. Never fabricate coordinates.
 
 Both OSM tools assert ODbL attribution: `OSM data is © OpenStreetMap contributors (ODbL)`.
 
@@ -113,11 +114,11 @@ configured but fails at runtime, or a browser-reachable proxy wider than the pro
 ### 1. Browser gateway: `/api/proxy`
 
 Client-supplied URLs pass through the exact-host `allowedDomains` `Set` on the `/api/proxy` route
-in `server.ts` (`server.ts:987-1008`). That allowlist — not `tool.egress` — is the enforcement
+in `server.ts`. That allowlist — not `tool.egress` — is the enforcement
 boundary for browser-gateway traffic. A host fetched through this route must be present in both
 places.
 
-Current exact-host allowlist (20 hosts):
+Current exact-host allowlist (19 hosts — `nominatim.openstreetmap.org` removed):
 
 ```
 gis.westerncape.gov.za
@@ -125,7 +126,6 @@ citymaps.capetown.gov.za
 services6.arcgis.com
 esapqa.capetown.gov.za
 opendata.arcgis.com
-nominatim.openstreetmap.org
 overpass-api.de
 overpass.kumi.systems
 api.opencagedata.com
