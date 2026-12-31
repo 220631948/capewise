@@ -42,13 +42,17 @@
  *     Droppable column JSX with SortableContext and header UI
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated column container, header divider, count pill, stage labels,
+ *     and bulk-move select from legacy bg-surface-900/800 and text-surface-* to
+ *     canonical semantic role tokens (bg-muted/60, bg-elevated, bg-canvas,
+ *     border-border-default, border-border-control, text-fg-primary, text-fg-secondary).
  *   - Extracted from DealsPage DroppableColumn inline definition
  *     to satisfy god-file and extraction constraints
  *   - Bulk dropdown retained as accessibility fallback for drag
  *
  * AI AGENT NOTES:
  *   - Keep id exactly DEAL_STAGE value — Droppable id is stage identity
- *   - Use surface-* primary-* tokens only, valid shades 50-950
+ *   - Use canonical semantic role tokens (bg-canvas/elevated/muted, text-fg-*, border-border-*) and primary-*
  *   - Do not mutate deals here; parent board owns stage persistence
  * ============================================================
  */
@@ -80,22 +84,22 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
     <div
       ref={setNodeRef}
       className={cn(
-        'bg-surface-900/60 border border-surface-800/80 rounded-2xl p-3.5 flex flex-col min-h-[600px] w-[320px] shrink-0 backdrop-blur-xl snap-start',
+        'bg-muted/60 border border-border-default rounded-2xl p-3.5 flex flex-col min-h-[600px] w-[320px] shrink-0 backdrop-blur-xl snap-start',
         isOver && 'ring-2 ring-primary-500/30 bg-primary-500/5',
         className
       )}
     >
-      <div className="border-b border-surface-800 pb-3 mb-3">
+      <div className="border-b border-border-default pb-3 mb-3">
         <div className="flex items-center justify-between mb-1">
           <span className={cn('text-xs font-bold font-display uppercase tracking-wider', stageConfig.color)}>{stageConfig.label}</span>
-          <span className="text-xs font-mono font-bold bg-surface-800 px-2 py-0.5 rounded-full text-surface-300">{deals.length}</span>
+          <span className="text-xs font-mono font-bold bg-elevated px-2 py-0.5 rounded-full text-fg-primary">{deals.length}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono text-surface-400">{formatZar(stageValueZar)}</span>
-          <span className="text-[10px] font-mono text-surface-500">Drop to move · use grip to drag</span>
+          <span className="text-[11px] font-mono text-fg-secondary">{formatZar(stageValueZar)}</span>
+          <span className="text-[10px] font-mono text-fg-secondary">Drop to move · use grip to drag</span>
         </div>
         {onBulkMove && (
-          <label className="mt-2 flex items-center gap-1.5 text-[11px] text-surface-400">
+          <label className="mt-2 flex items-center gap-1.5 text-[11px] text-fg-secondary">
             <span className="inline-flex items-center gap-1">
               <Tag className="h-3 w-3" aria-hidden />
               Stage
@@ -103,7 +107,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
             <select
               value={id}
               onChange={e => onBulkMove(e.target.value as DealStage)}
-              className="ml-auto bg-surface-900 border border-border-control rounded-lg px-2 py-1 text-xs text-surface-200 min-h-[44px]"
+              className="ml-auto bg-canvas border border-border-control rounded-lg px-2 py-1 text-xs text-fg-primary min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label={`Bulk move ${stageConfig.label} deals`}
             >
               {PIPELINE_STAGES.map(s => (

@@ -44,6 +44,11 @@
  *     New DealRecord written to Firestore; optional redirection to /app/deals
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated dialog shell, form controls, labels, evidence preview metadata,
+ *     and action buttons from legacy bg-surface-900/800 and text-surface-* to canonical
+ *     semantic role tokens (bg-elevated, bg-canvas, bg-muted, border-border-default,
+ *     border-border-control, text-fg-primary, text-fg-secondary, text-fg-placeholder);
+ *     paired fixed-tint bg-primary-600 CTA with text-white.
  *   - Canonical 10-stage pipeline support matching domain.ts
  *   - Form fields include priority, target close date, and investment notes
  *   - Direct integration into RightDetailDrawer and CadastreDataTableModal
@@ -460,18 +465,18 @@ const AddDealDialogInner: React.FC<
         onInteractOutside={(e) => {
           if (isSubmitting) e.preventDefault();
         }}
-        className="bg-surface-900 border-surface-800 text-surface-100 sm:max-w-lg shadow-2xl"
+        className="bg-elevated border-border-default text-fg-primary sm:max-w-lg shadow-2xl"
       >
         <DialogHeader>
           <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 rounded-lg bg-primary-500/10 text-primary-400 border border-primary-500/20">
+            <span className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
               <Building2 className="w-4 h-4" />
             </span>
-            <DialogTitle className="text-base font-bold font-display text-surface-100">
+            <DialogTitle className="text-base font-bold font-display text-fg-primary">
               Create Property Acquisition Deal
             </DialogTitle>
           </div>
-          <p className="text-xs text-surface-400">
+          <p className="text-xs text-fg-secondary">
             Link cadastral parcel intelligence directly into the Salesforce-grade transaction pipeline.
           </p>
         </DialogHeader>
@@ -479,7 +484,7 @@ const AddDealDialogInner: React.FC<
         <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-3.5 mt-2">
           {/* Project Name */}
           <div>
-            <label htmlFor="modal-deal-projectName" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label htmlFor="modal-deal-projectName" className="text-[11px] font-semibold text-fg-secondary block mb-1">
               Acquisition / Project Name *
             </label>
             <Input
@@ -488,31 +493,31 @@ const AddDealDialogInner: React.FC<
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               placeholder="e.g. 5 Retreat Road Development Site"
-              className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9"
+              className="bg-canvas border-border-control text-fg-primary placeholder:text-fg-placeholder text-xs h-9"
             />
           </div>
 
           {/* Parcel ID & Address Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-parcelId" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-parcelId" className="text-[11px] font-semibold text-fg-secondary block mb-1">
                 Parcel ID / Erf Number *
               </label>
               <div className="relative">
-                <MapPin className="w-3.5 h-3.5 text-surface-500 absolute left-2.5 top-2.5" />
+                <MapPin className="w-3.5 h-3.5 text-fg-secondary absolute left-2.5 top-2.5" />
                 <Input
                   id="modal-deal-parcelId"
                   required
                   value={parcelId}
                   onChange={(e) => setParcelId(e.target.value)}
                   placeholder="e.g. Erf 1029"
-                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
+                  className="bg-canvas border-border-control text-fg-primary placeholder:text-fg-placeholder text-xs pl-8 h-9 font-mono"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="modal-deal-address" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-address" className="text-[11px] font-semibold text-fg-secondary block mb-1">
                 Street Address / Suburb
               </label>
               <Input
@@ -520,21 +525,21 @@ const AddDealDialogInner: React.FC<
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. Cafda Village, Retreat"
-                className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9"
+                className="bg-canvas border-border-control text-fg-primary placeholder:text-fg-placeholder text-xs h-9"
               />
             </div>
           </div>
 
           {/* Structured DMS 2015 Zoning Row */}
           <div>
-            <label htmlFor="modal-deal-zoningCode" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label htmlFor="modal-deal-zoningCode" className="text-[11px] font-semibold text-fg-secondary block mb-1">
               DMS 2015 Zoning Scheme
             </label>
             <select
               id="modal-deal-zoningCode"
               value={normalizedZoningCode}
               onChange={(e) => setZoningCode(e.target.value)}
-              className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+              className="w-full bg-canvas border border-border-control rounded-md text-fg-primary text-xs px-3 h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="">Unverified (Do not assume zoning)</option>
               {isCustomZoningCode && (
@@ -551,16 +556,16 @@ const AddDealDialogInner: React.FC<
           {/* Stage & Priority Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-stage" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-stage" className="text-[11px] font-semibold text-fg-secondary block mb-1">
                 Initial Pipeline Stage
               </label>
               <div className="relative">
-                <Layers className="w-3.5 h-3.5 text-surface-500 absolute left-2.5 top-2.5" />
+                <Layers className="w-3.5 h-3.5 text-fg-secondary absolute left-2.5 top-2.5" />
                 <select
                   id="modal-deal-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as DealStage)}
-                  className="w-full bg-surface-900 border border-border-control rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                  className="w-full bg-canvas border border-border-control rounded-md text-fg-primary text-xs pl-8 pr-3 h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   {DEAL_STAGES_ORDERED.map((stg) => (
                     <option key={stg} value={stg}>
@@ -572,14 +577,14 @@ const AddDealDialogInner: React.FC<
             </div>
 
             <div>
-              <label htmlFor="modal-deal-priority" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-priority" className="text-[11px] font-semibold text-fg-secondary block mb-1">
                 Deal Priority
               </label>
               <select
                 id="modal-deal-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as DealPriority)}
-                className="w-full bg-surface-900 border border-border-control rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="w-full bg-canvas border border-border-control rounded-md text-fg-primary text-xs px-3 h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <option value="High">High Priority</option>
                 <option value="Medium">Medium Priority</option>
@@ -591,7 +596,7 @@ const AddDealDialogInner: React.FC<
           {/* Valuation & Target Date Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-value" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-value" className="text-[11px] font-semibold text-fg-secondary block mb-1">
                 Estimated Valuation (ZAR)
               </label>
               <div className="relative">
@@ -602,23 +607,23 @@ const AddDealDialogInner: React.FC<
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   placeholder="e.g. 1450000"
-                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono text-state-success font-bold"
+                  className="bg-canvas border-border-control text-xs pl-8 h-9 font-mono text-state-success font-bold placeholder:text-fg-placeholder"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="modal-deal-targetDate" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-targetDate" className="text-[11px] font-semibold text-fg-secondary block mb-1">
                 Target Close Date
               </label>
               <div className="relative">
-                <Calendar className="w-3.5 h-3.5 text-surface-500 absolute left-2.5 top-2.5" />
+                <Calendar className="w-3.5 h-3.5 text-fg-secondary absolute left-2.5 top-2.5" />
                 <Input
                   id="modal-deal-targetDate"
                   type="date"
                   value={targetDate}
                   onChange={(e) => setTargetDate(e.target.value)}
-                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
+                  className="bg-canvas border-border-control text-fg-primary placeholder:text-fg-placeholder text-xs pl-8 h-9 font-mono"
                 />
               </div>
             </div>
@@ -670,7 +675,7 @@ const AddDealDialogInner: React.FC<
                   v1.0 Frozen Snapshot
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-surface-500">
+              <div className="flex items-center gap-1.5 text-fg-secondary">
                 <span className="text-[10px]">
                   {isEvidenceExpanded ? 'Collapse' : 'Preview Evidence'}
                 </span>
@@ -682,7 +687,7 @@ const AddDealDialogInner: React.FC<
               <div className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
                 <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-fg-secondary">
                   <div>
-                    <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
+                    <span className="text-fg-secondary block">Cadastral Area Extent:</span>
                     <span className="font-semibold text-fg-primary">
                       {initialData?.areaSqm ? `${initialData.areaSqm.toLocaleString()} m²` : 'Not available'}
                     </span>
@@ -693,7 +698,7 @@ const AddDealDialogInner: React.FC<
                     )}
                   </div>
                   <div>
-                    <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
+                    <span className="text-fg-secondary block">Zoning Code & FAR:</span>
                     <span className="font-semibold text-primary-600 dark:text-primary-300">
                       {resolvedZoningEnvelope
                         ? `${resolvedZoningEnvelope.zoningCode}${resolvedZoningEnvelope.floorFactor != null ? ` · FAR ${resolvedZoningEnvelope.floorFactor}` : ''}`
@@ -733,7 +738,7 @@ const AddDealDialogInner: React.FC<
 
           {/* Notes & Zoning Context */}
           <div>
-            <label htmlFor="modal-deal-notes" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label htmlFor="modal-deal-notes" className="text-[11px] font-semibold text-fg-secondary block mb-1">
               Zoning, Due Diligence & Investment Notes
             </label>
             <Textarea
@@ -741,7 +746,7 @@ const AddDealDialogInner: React.FC<
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. SR1 zoning, Floor factor 1.0, 500m to transit hub, R300k statutory rebate applied."
-              className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-18 resize-none"
+              className="bg-canvas border-border-control text-fg-primary placeholder:text-fg-placeholder text-xs h-18 resize-none"
             />
           </div>
 
@@ -759,7 +764,7 @@ const AddDealDialogInner: React.FC<
           )}
 
           {/* Modal Actions */}
-          <div className="flex items-center justify-between pt-3 border-t border-surface-800">
+          <div className="flex items-center justify-between pt-3 border-t border-border-default">
             <Button
               type="button"
               variant="ghost"
@@ -767,7 +772,7 @@ const AddDealDialogInner: React.FC<
               onClick={() => {
                 if (!isSubmitting) onClose();
               }}
-              className="text-xs text-surface-400 hover:text-surface-100 disabled:opacity-50"
+              className="text-xs text-fg-secondary hover:text-fg-primary disabled:opacity-50"
             >
               Cancel
             </Button>
@@ -777,7 +782,7 @@ const AddDealDialogInner: React.FC<
                 type="submit"
                 disabled={isSubmitting}
                 aria-busy={isSubmitting}
-                className="bg-surface-800 hover:bg-surface-700 text-surface-100 text-xs cursor-pointer border border-surface-700"
+                className="bg-muted hover:bg-muted/80 text-fg-primary text-xs cursor-pointer border border-border-control"
               >
                 {isSubmitting ? 'Saving…' : 'Save Deal'}
               </Button>
@@ -787,7 +792,7 @@ const AddDealDialogInner: React.FC<
                 disabled={isSubmitting}
                 aria-busy={isSubmitting}
                 onClick={(e) => handleSubmit(e, true)}
-                className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
+                className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
               >
                 <span>{isSubmitting ? 'Saving…' : 'Save & View Pipeline'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
