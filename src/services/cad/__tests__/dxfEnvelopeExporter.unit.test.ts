@@ -14,16 +14,22 @@ import type { Request, Response } from 'express';
 import {
   CadDxfInputError,
   DXF_LAYER_BOUNDARY,
+  DXF_LAYER_CONFLICT_MARKERS,
+  DXF_LAYER_CORRIDOR_RESERVE,
   DXF_LAYER_DISCLAIMER,
   DXF_LAYER_MASSING,
   DXF_LAYER_SETBACKS,
+  DXF_LAYER_TRENCH_CENTERLINE,
   DXF_STATUTORY_DISCLAIMER,
+  exportCorridorDxfAlignment,
   exportParcelDxfEnvelope,
   wgs84ToLo19Metric,
 } from '../dxfEnvelopeExporter.ts';
 import { wgs84ToLo19 } from '../../coordinateTransformService.ts';
 import { CAD_DXF_STATUTORY_DISCLAIMER } from '../../dossierStatutoryConstants.ts';
 import {
+  handleCadCorridorDxfDownload,
+  handleCadCorridorDxfPreview,
   handleCadDxfMassing,
   handleCadDxfPreview,
 } from '../../../server/routes/cadDxfRoutes.ts';
@@ -779,5 +785,120 @@ describe('cadDxfRoutes handlers', () => {
       tooLargeMock.res,
     );
     assert.equal(tooLargeMock.getStatus(), 400, '5,001-vertex ring must be rejected with 400');
+  });
+
+  it('exportCorridorDxfAlignment emits AutoCAD R12 open POLYLINE trench, closed corridor reserve, conflict callouts, and wayleave disclaimer across CRS modes', () => {
+    const line: ReadonlyArray<readonly [number, number]> = [
+      [18.4700, -33.9600],
+      [18.4700, -33.9650],
+      [18.4720, -33.9650],
+    ];
+    const local = exportCorridorDxfAlignment({
+      coordinates: line,
+      halfWidthMeters: 15,
+      corridorName: 'Main Rd FTTH',
+      coordinateMode: 'local_metric',
+      homesPassedCount: 42,
+      homesPassedPerKm: 56.2,
+      conflicts: [
+        {
+          layer: 'Railway Reserve',
+          label: 'Southern Line Crossing',
+          coordinates: [18.4700, -33.9625],
+          distanceMeters: 0,
+        },
+      ],
+      retrievedAt: '2026-12-30T12:00:00Z',
+    });
+
+    const pairs = parseDxfPairs(local.dxf);
+    assert.deepEqual(getHeaderVar(pairs, '$ACADVER'), { '1': 'AC1009' });
+    assert.deepEqual(getHeaderVar(pairs, '$MEASUREMENT'), { '70': '1' });
+    assert.equal(getHeaderVar(pairs, '$INSUNITS'), null, 'R12 corridor DXF must not emit $INSUNITS');
+    assert.ok(!local.dxf.includes('LWPOLYLINE'), 'R12 corridor DXF must not emit LWPOLYLINE');
+    assert.equal(pairs.filter((p) => p.code === '100').length, 0, 'R12 corridor DXF must not emit 100 subclass markers');
+
+    const polylines = parseR12Polylines(pairs);
+    const trenchPoly = polylines.find((p) => p.layer === DXF_LAYER_TRENCH_CENTERLINE);
+    assert.ok(trenchPoly, 'Expected trench centerline POLYLINE');
+    assert.equal(trenchPoly.closedFlag, 0, 'Trench centerline must be emitted as open POLYLINE (70=0)');
+    assert.equal(trenchPoly.vertices.length, 3);
+    assert.equal(trenchPoly.closedWithSeqend, true);
+
+    const reservePoly = polylines.find((p) => p.layer === DXF_LAYER_CORRIDOR_RESERVE);
+    assert.ok(reservePoly, 'Expected corridor reserve POLYLINE');
+    assert.equal(reservePoly.closedFlag, 1, 'Corridor reserve must be emitted as closed POLYLINE (70=1)');
+    assert.equal(reservePoly.closedWithSeqend, true);
+
+    assert.ok(local.dxf.includes(DXF_LAYER_CONFLICT_MARKERS));
+    assert.ok(local.dxf.includes(DXF_LAYER_DISCLAIMER));
+    assert.ok(local.dxf.includes('CIRCLE'), 'Conflict marker must emit CIRCLE entity');
+    assert.ok(local.dxf.includes('Southern Line Crossing'));
+    assert.ok(local.dxf.includes('Wayleave Management System'));
+    assert.ok(!local.dxf.includes('zoning_dms'));
+    assert.equal(local.summary.dxfVersion, 'AC1009');
+    assert.equal(local.summary.measurement, 1);
+    assert.equal(local.summary.epsg, null);
+    assert.equal(local.summary.conflictMarkerCount, 1);
+
+    const lo19 = exportCorridorDxfAlignment({
+      coordinates: line,
+      halfWidthMeters: 15,
+      coordinateMode: 'georeferenced_lo19',
+    });
+    assert.equal(lo19.summary.epsg, 2048);
+    assert.ok(lo19.dxf.includes('EPSG:2048'));
+
+    const utm = exportCorridorDxfAlignment({
+      coordinates: line,
+      halfWidthMeters: 15,
+      coordinateMode: 'utm_34s',
+    });
+    assert.equal(utm.summary.epsg, 32734);
+    assert.ok(utm.dxf.includes('EPSG:32734'));
+  });
+
+  it('POST /api/cad/dxf/corridor/preview and /api/cad/dxf/corridor validate with Zod and reject Null-Island', () => {
+    const badMock = createMockRes();
+    handleCadCorridorDxfPreview(
+      { body: { coordinates: [[18.47, -33.96]], halfWidthMeters: 15 } } as unknown as Request,
+      badMock.res,
+    );
+    assert.equal(badMock.getStatus(), 400);
+
+    const nullIslandMock = createMockRes();
+    handleCadCorridorDxfPreview(
+      {
+        body: {
+          coordinates: [
+            [18.47, -33.96],
+            [0, 0],
+          ],
+          halfWidthMeters: 15,
+        },
+      } as unknown as Request,
+      nullIslandMock.res,
+    );
+    assert.equal(nullIslandMock.getStatus(), 400);
+
+    const dlMock = createMockRes();
+    handleCadCorridorDxfDownload(
+      {
+        body: {
+          coordinates: [
+            [18.4700, -33.9600],
+            [18.4700, -33.9650],
+          ],
+          halfWidthMeters: 20,
+          corridorName: 'Claremont Fibre',
+          coordinateMode: 'georeferenced_lo19',
+        },
+      } as unknown as Request,
+      dlMock.res,
+    );
+    assert.equal(dlMock.getStatus(), 200);
+    assert.equal(dlMock.getHeader('content-type'), 'application/dxf; charset=utf-8');
+    assert.ok(dlMock.getHeader('content-disposition')?.includes('capewise-corridor-Claremont-Fibre.dxf'));
+    assert.ok(String(dlMock.getBody()).includes(DXF_LAYER_TRENCH_CENTERLINE));
   });
 });
