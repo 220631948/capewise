@@ -28,6 +28,7 @@ import type { ErfRecord } from '@/types/spatial';
 import { fetchDevelopmentPrecedent } from '@/services/planning/developmentPrecedentClient';
 import { fetchDevelopmentPipeline } from '@/services/planning/developmentPipelineClient';
 import { fetchGridCapacity } from '@/services/infrastructure/gridCapacityClient';
+import { COCT_AGOL_LAYERS } from '@/registry/gisEndpoints';
 
 type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
 
@@ -309,6 +310,23 @@ describe('ProgressiveAuthGate UI across drawer cards', () => {
               commercialClearanceApproved: false,
               statutoryNotice: 'Grid teaser notice.',
             },
+          }),
+          { status: 200 },
+        );
+      }
+      // Public unauthenticated endpoints invoked by ParcelPotentialService -> ClimateResilienceService
+      if (
+        url.startsWith(COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url) ||
+        url.startsWith(COCT_AGOL_LAYERS.wetlands.url) ||
+        url.startsWith(COCT_AGOL_LAYERS.suburbWaterBilling.url)
+      ) {
+        return new Response(JSON.stringify({ features: [] }), { status: 200 });
+      }
+      if (url.includes('/api/context/earth-observation')) {
+        return new Response(
+          JSON.stringify({
+            status: 'LIVE',
+            data: { ndwi: 0.12, clearSkyPixels: 24, sceneDate: '2026-12-15' },
           }),
           { status: 200 },
         );
