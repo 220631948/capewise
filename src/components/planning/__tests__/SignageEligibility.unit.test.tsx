@@ -27,6 +27,7 @@ import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { SignageEligibilityCard } from '@/components/planning/SignageEligibilityCard';
 import { SignageEligibilityCompactCard } from '@/components/planning/SignageEligibilityCompactCard';
+import { AuthContext } from '@/contexts/AuthContext';
 import {
   SIGNAGE_STATUTORY_DISCLAIMER,
   type SignageControlEvaluationResult,
@@ -323,6 +324,74 @@ describe('SignageEligibility UI Components', () => {
         null,
         'Expanded state must reset cleanly on parcel switch',
       );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
+
+  it('skips live overlay fetches for guest users in SignageEligibilityCompactCard and surfaces local screening with sign-in CTA', async () => {
+    const env = setupJsdom();
+    const root = createRoot(env.container);
+    let evalCalls = 0;
+    let signInClicks = 0;
+
+    const guestAuth = {
+      user: null,
+      loading: false,
+      isAuthReady: true,
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const parcel: ErfRecord = {
+      id: 'cct-1029',
+      erfNumber: '1029',
+      zoning: 'GB7',
+      center: { lng: 18.465, lat: -33.985 },
+      geometry: null,
+      properties: {},
+    } as unknown as ErfRecord;
+
+    try {
+      await act(async () => {
+        root.render(
+          <AuthContext.Provider value={guestAuth}>
+            <MemoryRouter>
+              <SignageEligibilityCompactCard
+                feature={parcel}
+                onSignIn={() => {
+                  signInClicks += 1;
+                }}
+                evaluateFn={async () => {
+                  evalCalls += 1;
+                  return makeMockResult();
+                }}
+              />
+            </MemoryRouter>
+          </AuthContext.Provider>,
+        );
+      });
+
+      assert.strictEqual(evalCalls, 0, 'Guest render must not trigger live overlay fetches');
+      const card = env.container.querySelector('[data-testid="signage-compact-card"]');
+      assert.strictEqual(card?.getAttribute('data-overall-verdict'), 'UNKNOWN_COVERAGE');
+      const badge = env.container.querySelector('[data-testid="signage-compact-badge"]');
+      assert.ok(badge?.textContent?.includes('Minimum Control'));
+
+      const toggleBtn = env.container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+      await act(async () => {
+        toggleBtn.click();
+      });
+
+      const signInBtn = env.container.querySelector(
+        '[data-testid="signage-compact-sign-in"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(signInBtn, 'Expected Sign in button in expanded guest view');
+      await act(async () => {
+        signInBtn.click();
+      });
+      assert.strictEqual(signInClicks, 1);
     } finally {
       await act(async () => {
         root.unmount();

@@ -37,6 +37,10 @@
  *   Output: Compact badge row + expandable blocker checklist + link to /app/parcel/:id
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Gated live /api/proxy GIS overlay fetches behind AuthContext
+ *     user presence so guest visitors in ParcelPlanningTab receive synchronous
+ *     local DMS + coastal screening with zero HTTP requests/401s and an optional
+ *     Sign in CTA to verify live overlays.
  *   - 2026-12-31: Initial release for MapPage RightDetailDrawer Planning section.
  *
  * AI AGENT NOTES:
@@ -45,7 +49,7 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
   AlertTriangle,
@@ -53,32 +57,165 @@ import {
   ChevronUp,
   ExternalLink,
   Info,
+  LogIn,
   RefreshCw,
   Route,
   ShieldAlert,
 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import { AuthContext } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { cn } from '@/lib/utils';
+import { COCT_ODP_LAYERS } from '@/registry/gisEndpoints';
 import {
+  extractValidLngLat,
+  NULL_ISLAND_EPSILON_1E4,
+} from '@/utils/coordinateGuards';
+import {
+  classifyBaseZoningControlArea,
+  evaluateCoastalSignageOverlay,
   evaluateParcelSignageControl,
   SIGNAGE_STATUTORY_DISCLAIMER,
+  type SignageControlArea,
   type SignageControlEvaluationResult,
   type SignageEvaluationDeps,
   type SignageEvaluationInput,
+  type SignageStatutoryBlocker,
 } from '@/services/planning/SignageControlAreaService';
 import { getControlAreaPresentation } from './SignageEligibilityCard';
 
 export interface SignageEligibilityCompactCardProps {
   feature: ErfRecord;
   className?: string;
+  /** Optional sign-in trigger displayed when guest users expand live overlay coverage details. */
+  onSignIn?: () => void;
   /** Injectable evaluator for deterministic testing. */
   evaluateFn?: (
     input: SignageEvaluationInput,
     deps?: SignageEvaluationDeps,
   ) => Promise<SignageControlEvaluationResult>;
+}
+
+function buildGuestLocalSignageResult(
+  lngLat: [number, number] | null,
+  zoningCode: string | null,
+): SignageControlEvaluationResult {
+  const validCoords = extractValidLngLat(lngLat, NULL_ISLAND_EPSILON_1E4);
+  const baseZoning = classifyBaseZoningControlArea(zoningCode);
+  const coastal = validCoords
+    ? evaluateCoastalSignageOverlay(validCoords)
+    : { triggered: false, matchedHazards: [] };
+
+  const blockers: SignageStatutoryBlocker[] = [];
+  let controlArea: SignageControlArea = baseZoning.controlArea;
+  let escalatedByOverlay = false;
+
+  if (coastal.triggered) {
+    if (controlArea !== 'MAXIMUM') {
+      escalatedByOverlay = true;
+    }
+    controlArea = 'MAXIMUM';
+    const reachList = coastal.matchedHazards.map((h) => h.reach).join(', ');
+    blockers.push({
+      code: 'COASTAL_SETBACK_PROHIBITION',
+      severity: 'HARD_BLOCKER',
+      title: `Inside Coastal Setback / 100m High-Water Mark (${reachList})`,
+      detail:
+        coastal.matchedHazards[0]?.regulatoryNotice ??
+        'Parcel falls within a promulgated City of Cape Town coastal setback or 100m High-Water Mark zone.',
+      statutoryRef: 'CoCT Outdoor Advertising & Signage By-law (Section 12 & Coastal Overlay)',
+      provenance: `Local statutory coastal polygons (${coastal.matchedHazards.map((h) => h.gazetteRef).join('; ')})`,
+    });
+  }
+
+  if (baseZoning.controlArea === 'MAXIMUM' && blockers.length === 0) {
+    blockers.push({
+      code: 'MAXIMUM_CONTROL_ZONE',
+      severity: 'ADVISORY',
+      title: `Area of Maximum Control (${baseZoning.resolvedZoneCode ?? 'Sensitive Zone'})`,
+      detail: baseZoning.rationale,
+      statutoryRef: baseZoning.bylawRef,
+      provenance: 'CoCT DMS 2015 Statutory Schedule',
+    });
+  }
+
+  const hasHardBlocker = blockers.some((b) => b.severity === 'HARD_BLOCKER');
+
+  return {
+    controlArea,
+    baseControlArea: baseZoning.controlArea,
+    overallVerdict: hasHardBlocker ? 'PROHIBITED_OR_RESTRICTED' : 'UNKNOWN_COVERAGE',
+    escalatedByOverlay,
+    hasUnverifiedOverlays: true,
+    baseZoning,
+    blockers,
+    roadFrontage: {
+      status: 'UNKNOWN_COVERAGE',
+      roadName: null,
+      roadClassCode: null,
+      speedLimitKmh: null,
+      maintenanceAuthority: null,
+      ownership: null,
+      distanceMeters: null,
+      isSanral: false,
+      isFreewayOrNational: false,
+      sourceUrl: COCT_ODP_LAYERS.roadCenterline.url,
+      provenanceNote: 'Sign in to verify live CoCT Road Centerline & SANRAL frontage.',
+    },
+    scenicMatches: [],
+    overlayChecks: [
+      {
+        id: 'coastal',
+        label: 'Coastal Setback & 100m High-Water Mark',
+        status: !validCoords
+          ? 'UNKNOWN_COVERAGE'
+          : coastal.triggered
+            ? 'TRIGGERED'
+            : 'VERIFIED_CLEAR',
+        source: 'CoCT Promulgated Coastal Setback Polygons',
+        detail: !validCoords
+          ? 'Coordinates unavailable for coastal polygon check.'
+          : coastal.triggered
+            ? `Inside ${coastal.matchedHazards.map((h) => h.reach).join(', ')}.`
+            : 'Outside promulgated coastal setback / 100m HWM polygons.',
+      },
+      {
+        id: 'hpoz',
+        label: 'Heritage Protection Overlay (HPOZ)',
+        status: 'UNKNOWN_COVERAGE',
+        source: 'CoCT ODP_SPLIT_3/3 (Sign in required)',
+        detail: 'Live HPOZ overlay query requires an authenticated session.',
+      },
+      {
+        id: 'scenicDrives',
+        label: 'Scenic Drives Overlay',
+        status: 'UNKNOWN_COVERAGE',
+        source: 'CoCT ODP_SPLIT_12/34 (Sign in required)',
+        detail: 'Live Scenic Drives proximity query requires an authenticated session.',
+      },
+      {
+        id: 'scenicRoutes',
+        label: 'Scenic Routes Overlay',
+        status: 'UNKNOWN_COVERAGE',
+        source: 'CoCT ODP_SPLIT_6/5 (Sign in required)',
+        detail: 'Live Scenic Routes proximity query requires an authenticated session.',
+      },
+      {
+        id: 'roadCenterline',
+        label: 'Road Centerline & SANRAL Frontage',
+        status: 'UNKNOWN_COVERAGE',
+        source: 'CoCT ODP_SPLIT_6/8 (Sign in required)',
+        detail: 'Live road centerline & SANRAL query requires an authenticated session.',
+      },
+    ],
+    hpozDataSource: 'unavailable',
+    hpozFallbackReason: 'Sign in to run live overlay verification.',
+    statutoryDisclaimer: SIGNAGE_STATUTORY_DISCLAIMER,
+    evaluatedAt: new Date().toISOString(),
+    coordinates: validCoords,
+  };
 }
 
 function resolveFeatureLngLat(
@@ -115,8 +252,14 @@ function resolveFeatureLngLat(
 export const SignageEligibilityCompactCard: React.FC<SignageEligibilityCompactCardProps> = ({
   feature,
   className,
+  onSignIn,
   evaluateFn = evaluateParcelSignageControl,
 }) => {
+  const authContext = useContext(AuthContext);
+  const isAuthLoading = Boolean(authContext?.loading);
+  const isGuest = Boolean(authContext && !authContext.loading && !authContext.user);
+  const shouldRunLiveFetch = !isAuthLoading && !isGuest;
+
   const [isExpanded, setIsExpanded] = useState(false);
 
   const lngLat = useMemo(() => resolveFeatureLngLat(feature), [feature]);
@@ -138,8 +281,9 @@ export const SignageEligibilityCompactCard: React.FC<SignageEligibilityCompactCa
     setIsExpanded(false);
   }, [parcelKey]);
 
-  const { data: result, isLoading, error, refetch } = useParcelAsyncFetch<SignageControlEvaluationResult>({
+  const { data: liveResult, isLoading: isLiveLoading, error, refetch } = useParcelAsyncFetch<SignageControlEvaluationResult>({
     parcelKey,
+    enabled: shouldRunLiveFetch,
     deps: [zoningCode ?? '', lngLat ? `${lngLat[0]},${lngLat[1]}` : 'none'],
     fetcher: (signal) =>
       evaluateFn(
@@ -152,6 +296,14 @@ export const SignageEligibilityCompactCard: React.FC<SignageEligibilityCompactCa
         { signal },
       ),
   });
+
+  const guestLocalResult = useMemo(
+    () => (isGuest ? buildGuestLocalSignageResult(lngLat, zoningCode) : null),
+    [isGuest, lngLat, zoningCode],
+  );
+
+  const isLoading = isAuthLoading || (shouldRunLiveFetch && isLiveLoading);
+  const result = isGuest ? guestLocalResult : liveResult;
 
   const detailHref = parcelId ? `/app/parcel/${encodeURIComponent(parcelId)}` : null;
 
@@ -281,14 +433,29 @@ export const SignageEligibilityCompactCard: React.FC<SignageEligibilityCompactCa
           {result.hasUnverifiedOverlays && (
             <div className="rounded-lg border border-state-warning-border bg-state-warning-bg px-2.5 py-2 flex items-start gap-2 text-[11px] text-state-warning">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-0.5">
+              <div className="space-y-1.5">
                 <p className="font-semibold">UNKNOWN_COVERAGE</p>
                 <p className="leading-snug">
-                  One or more overlays could not be verified live; do not treat as cleared.
-                  {result.hpozDataSource === 'cct-hpoz-static-seed'
+                  {isGuest
+                    ? 'Sign in to verify live HPOZ, Scenic Drive/Route, and SANRAL road-frontage overlays; do not treat as cleared.'
+                    : 'One or more overlays could not be verified live; do not treat as cleared.'}
+                  {!isGuest && result.hpozDataSource === 'cct-hpoz-static-seed'
                     ? ' HPOZ evaluated via static fallback seed.'
                     : ''}
                 </p>
+                {isGuest && onSignIn && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="signage-compact-sign-in"
+                    className="min-h-[44px] text-xs"
+                    onClick={onSignIn}
+                  >
+                    <LogIn className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    Sign in to verify live overlays
+                  </Button>
+                )}
               </div>
             </div>
           )}

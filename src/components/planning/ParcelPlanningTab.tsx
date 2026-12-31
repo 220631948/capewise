@@ -298,7 +298,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Compact Signage By-law Eligibility Summary & Expandable Blockers */}
-      <SignageEligibilityCompactCard feature={feature} />
+      <SignageEligibilityCompactCard feature={feature} onSignIn={handleSignIn} />
 
       {/* Compact Link to Inclusionary Housing & SHRZ Incentive Calculator */}
       {(feature.id || feature.erfNumber) && (
