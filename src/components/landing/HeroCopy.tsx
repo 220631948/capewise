@@ -10,12 +10,12 @@
  * RESPONSIBILITIES:
  *   - Render the locked H1 "Cape Town, mapped." with gradient accent span
  *   - Render a value-proposition subtitle that names only verified behaviour
- *   - Render a lightweight inline search form with debounced (>=300ms)
- *     suburb suggestions via GET /api/suburbs?search=..., street address
- *     suggestions via GET /api/commercial/lookup/address?q=..., and a
- *     bounded submit-time /api/suburbs fallback for fast-typed suburbs,
- *     routing submissions to /app/map?erf=..., /app/areas/:areaId, or
- *     /app/map?q=...
+ *   - Render a lightweight inline search form with debounced (>=300ms) parallel
+ *     suburb (GET /api/suburbs?search=...) and street-address
+ *     (GET /api/commercial/lookup/address?q=...) suggestions grouped in an
+ *     accessible combobox listbox, plus inline submit resolution to
+ *     /app/map?erf=... or /app/areas/:areaId (never /app/map?location=...)
+ *   - Render accessible inline status/alert feedback on zero matches or HTTP 503
  *   - Render the primary CTA to the map and the secondary CTA to /sources
  *   - Gate intro animation on prefers-reduced-motion
  *   - Keep decorative text layers pointer-transparent so the hero canvas stays draggable
@@ -34,22 +34,23 @@
  *   - react (React.FC, useState, useEffect, useRef, useId)
  *   - motion/react (motion, useReducedMotion)
  *   - react-router (Link, useNavigate)
- *   - lucide-react (ArrowRight, Search)
+ *   - lucide-react (AlertCircle, ArrowRight, MapPin, Search)
  *   - @/utils/areaSlug (toAreaSlug)
  *
  * DATA FLOW:
  *   Input:   user search query; debounced & submit-time GET /api/suburbs?search=...
- *            and debounced GET /api/commercial/lookup/address?q=... results
- *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or /app/map?q=...
+ *            and GET /api/commercial/lookup/address?q=... results
+ *   Output:  route navigation to /app/map?erf=... or /app/areas/:areaId, or inline
+ *            candidate disambiguation / accessible status feedback
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Merged upstream bounded 1500ms submit-time /api/suburbs
- *     fallback for fast-typed suburbs alongside parallel debounced street
- *     address autocomplete and /app/map?q=... resolution.
- *   - 2026-12-30: Added parallel debounced street-address autocomplete via
- *     GET /api/commercial/lookup/address?q=..., grouped suburb and street
- *     suggestions in the hero combobox, routed street picks to /app/map?erf=...,
- *     and routed unmatched submissions to /app/map?q=... instead of ?location=.
+ *   - 2026-12-31: Merged upstream inline hero submit resolution (#1881) with
+ *     grouped Street addresses / Suburbs combobox headings and Erf/suburb labels
+ *     while preserving /app/map?q=... resolution in MapPage.tsx.
+ *   - 2026-12-30: Added parallel street-address autocomplete and inline submit
+ *     resolution via GET /api/commercial/lookup/address?q=... so street queries
+ *     resolve directly to /app/map?erf=<erfNumber> or show inline disambiguation/
+ *     status feedback instead of falling through to /app/map?location=...
  *   - 2026-12-28: Added lightweight inline hero search form with 300ms debounced
  *     suburb autocomplete and classifyHeroSearchQuery routing helper without
  *     introducing heavy map, workspace, or Radix imports.
@@ -65,7 +66,7 @@
  *     rather than duplicated — HeroSection renders the interactive version.
  *
  * AI AGENT NOTES:
- *   - Light-on-dark copy only; never raw hex, only semantic surface-/primary- tokens.
+ *   - Light-on-dark copy only; never raw hex, only semantic tokens.
  *   - Keep >=44px interactive targets and the outline focus-visible convention.
  *   - Raw <input> must keep border-border-control and placeholder:text-fg-placeholder.
  *   - Never import map, workspace, or Radix modules here (landing gzip budget).
@@ -75,7 +76,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Link, useNavigate } from "react-router";
-import { ArrowRight, Search } from "lucide-react";
+import { AlertCircle, ArrowRight, MapPin, Search } from "lucide-react";
 import { toAreaSlug } from "@/utils/areaSlug";
 
 interface SuburbSuggestion {
@@ -83,42 +84,194 @@ interface SuburbSuggestion {
   propertyCount?: number;
 }
 
-interface AddressSuggestion {
+interface AddressLookupResult {
   sg26Code?: string;
-  erfNumber: string;
-  suburb: string;
-  address: string;
+  erfNumber?: string;
+  suburb?: string;
+  address?: string;
 }
 
-type HeroSuggestionItem =
-  | { kind: "suburb"; key: string; suburb: string; propertyCount?: number }
+type HeroSuggestion =
   | {
       kind: "address";
       key: string;
       erfNumber: string;
-      suburb: string;
       address: string;
+      suburb: string;
+    }
+  | {
+      kind: "suburb";
+      key: string;
+      suburb: string;
+      propertyCount?: number;
     };
+
+interface HeroSearchStatus {
+  kind: "error" | "empty";
+  message: string;
+}
 
 const ERF_QUERY_PATTERN = /^(?:erf\s*#?\s*)?(\d{1,7}(?:[-/]\d{1,4})?)$/i;
 const HERO_SEARCH_DEBOUNCE_MS = 300;
-const HERO_SUBMIT_LOOKUP_TIMEOUT_MS = 1500;
+const MIN_SUBURB_QUERY_LENGTH = 2;
 const MIN_ADDRESS_QUERY_LENGTH = 3;
 const MAX_ADDRESS_QUERY_LENGTH = 120;
-const MAX_SUBURB_SUGGESTIONS = 6;
-const MAX_ADDRESS_SUGGESTIONS = 6;
+const MAX_SUGGESTIONS_PER_KIND = 6;
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { name?: unknown }).name === "AbortError"
+  );
+}
+
+function normalizeAddressSuggestions(
+  rawResults: AddressLookupResult[] | undefined,
+): Array<Extract<HeroSuggestion, { kind: "address" }>> {
+  if (!Array.isArray(rawResults)) {
+    return [];
+  }
+  const seenErfs = new Set<string>();
+  const normalized: Array<Extract<HeroSuggestion, { kind: "address" }>> = [];
+  for (const item of rawResults) {
+    const erfNumber = typeof item?.erfNumber === "string" ? item.erfNumber.trim() : "";
+    if (!erfNumber || seenErfs.has(erfNumber)) {
+      continue;
+    }
+    seenErfs.add(erfNumber);
+    const suburb = typeof item?.suburb === "string" ? item.suburb.trim() : "";
+    const address =
+      typeof item?.address === "string" && item.address.trim().length > 0
+        ? item.address.trim()
+        : suburb
+          ? `Erf ${erfNumber}, ${suburb}`
+          : `Erf ${erfNumber}`;
+    normalized.push({
+      kind: "address",
+      key: `address:${item?.sg26Code?.trim() || erfNumber}`,
+      erfNumber,
+      address,
+      suburb,
+    });
+    if (normalized.length >= MAX_SUGGESTIONS_PER_KIND) {
+      break;
+    }
+  }
+  return normalized;
+}
+
+function normalizeSuburbSuggestions(
+  rawSuburbs: SuburbSuggestion[] | undefined,
+): Array<Extract<HeroSuggestion, { kind: "suburb" }>> {
+  if (!Array.isArray(rawSuburbs)) {
+    return [];
+  }
+  const seenSuburbs = new Set<string>();
+  const normalized: Array<Extract<HeroSuggestion, { kind: "suburb" }>> = [];
+  for (const item of rawSuburbs) {
+    const suburb = typeof item?.suburb === "string" ? item.suburb.trim() : "";
+    const lowered = suburb.toLowerCase();
+    if (!suburb || seenSuburbs.has(lowered)) {
+      continue;
+    }
+    seenSuburbs.add(lowered);
+    normalized.push({
+      kind: "suburb",
+      key: `suburb:${lowered}`,
+      suburb,
+      propertyCount: item.propertyCount,
+    });
+    if (normalized.length >= MAX_SUGGESTIONS_PER_KIND) {
+      break;
+    }
+  }
+  return normalized;
+}
+
+async function fetchHeroSearchCandidates(
+  trimmed: string,
+  signal: AbortSignal,
+): Promise<{
+  addresses: Array<Extract<HeroSuggestion, { kind: "address" }>>;
+  suburbs: Array<Extract<HeroSuggestion, { kind: "suburb" }>>;
+  addressUnavailable: boolean;
+}> {
+  const fetchSuburbs = async (): Promise<Array<Extract<HeroSuggestion, { kind: "suburb" }>>> => {
+    try {
+      const res = await fetch(
+        `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=${MAX_SUGGESTIONS_PER_KIND}`,
+        { signal },
+      );
+      if (!res.ok) {
+        return [];
+      }
+      const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
+      return normalizeSuburbSuggestions(data?.suburbs);
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw err;
+      }
+      return [];
+    }
+  };
+
+  const fetchAddresses = async (): Promise<{
+    items: Array<Extract<HeroSuggestion, { kind: "address" }>>;
+    unavailable: boolean;
+  }> => {
+    if (
+      trimmed.length < MIN_ADDRESS_QUERY_LENGTH ||
+      trimmed.length > MAX_ADDRESS_QUERY_LENGTH
+    ) {
+      return { items: [], unavailable: false };
+    }
+    try {
+      const res = await fetch(
+        `/api/commercial/lookup/address?q=${encodeURIComponent(trimmed)}`,
+        { signal },
+      );
+      if (res.status === 503) {
+        return { items: [], unavailable: true };
+      }
+      if (!res.ok) {
+        return { items: [], unavailable: false };
+      }
+      const data = (await res.json()) as { results?: AddressLookupResult[] };
+      return { items: normalizeAddressSuggestions(data?.results), unavailable: false };
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw err;
+      }
+      return { items: [], unavailable: true };
+    }
+  };
+
+  const [suburbs, addressOutcome] = await Promise.all([fetchSuburbs(), fetchAddresses()]);
+  return {
+    addresses: addressOutcome.items,
+    suburbs,
+    addressUnavailable: addressOutcome.unavailable,
+  };
+}
 
 /**
- * Classifies a hero search query into its destination route:
+ * Classifies a hero search query into its destination route when it can be
+ * resolved deterministically without an inline address lookup:
+ * - Matched ERF number -> /app/map?erf=...
  * - Exact/selected suburb match -> /app/areas/:areaId
- * - ERF number (e.g. "104958", "ERF 104958", "104958-1") -> /app/map?erf=...
  * - Empty query -> /app/map
- * - Street or general address query -> /app/map?q=...
+ * - Direct ERF number (e.g. "104958", "ERF 104958", "104958-1") -> /app/map?erf=...
+ * - Unresolved street or free-text query -> null (must resolve inline before navigating)
  */
 export function classifyHeroSearchQuery(
   rawQuery: string,
   matchedSuburb?: string | null,
-): string {
+  matchedErf?: string | null,
+): string | null {
+  if (matchedErf && matchedErf.trim().length > 0) {
+    return `/app/map?erf=${encodeURIComponent(matchedErf.trim())}`;
+  }
   const trimmed = rawQuery.trim();
   if (matchedSuburb && matchedSuburb.trim().length > 0) {
     return `/app/areas/${toAreaSlug(matchedSuburb.trim())}`;
@@ -130,17 +283,7 @@ export function classifyHeroSearchQuery(
   if (erfMatch) {
     return `/app/map?erf=${encodeURIComponent(erfMatch[1])}`;
   }
-  return `/app/map?q=${encodeURIComponent(trimmed)}`;
-}
-
-function findExactSuburbMatch(
-  items: readonly SuburbSuggestion[],
-  queryText: string,
-): string | null {
-  const target = queryText.trim().toLowerCase();
-  if (!target) return null;
-  const matched = items.find((item) => item.suburb.trim().toLowerCase() === target);
-  return matched ? matched.suburb : null;
+  return null;
 }
 
 export const HeroCopy: React.FC = () => {
@@ -149,105 +292,64 @@ export const HeroCopy: React.FC = () => {
   const inputId = useId();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const lastFetchedQueryRef = useRef<string>("");
+  const debounceTimerRef = useRef<number | null>(null);
+  const autocompleteAbortRef = useRef<AbortController | null>(null);
   const submitAbortRef = useRef<AbortController | null>(null);
-  const isMountedRef = useRef(true);
 
   const [query, setQuery] = useState("");
-  const [suburbSuggestions, setSuburbSuggestions] = useState<SuburbSuggestion[]>([]);
-  const [addressSuggestions, setAddressSuggestions] = useState<AddressSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<HeroSuggestion[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<HeroSearchStatus | null>(null);
 
   useEffect(() => {
-    isMountedRef.current = true;
     return () => {
-      isMountedRef.current = false;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      autocompleteAbortRef.current?.abort();
       submitAbortRef.current?.abort();
-      submitAbortRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2 || ERF_QUERY_PATTERN.test(trimmed)) {
-      lastFetchedQueryRef.current = "";
-      setSuburbSuggestions([]);
-      setAddressSuggestions([]);
+    if (trimmed.length < MIN_SUBURB_QUERY_LENGTH || ERF_QUERY_PATTERN.test(trimmed)) {
+      autocompleteAbortRef.current?.abort();
+      setSuggestions([]);
       setActiveIndex(-1);
       return;
     }
 
     const controller = new AbortController();
-    const shouldFetchAddresses =
-      trimmed.length >= MIN_ADDRESS_QUERY_LENGTH &&
-      trimmed.length <= MAX_ADDRESS_QUERY_LENGTH;
+    autocompleteAbortRef.current?.abort();
+    autocompleteAbortRef.current = controller;
 
     const timer = window.setTimeout(async () => {
-      const fetchSuburbs = async (): Promise<SuburbSuggestion[]> => {
-        const res = await fetch(
-          `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=${MAX_SUBURB_SUGGESTIONS}`,
-          { signal: controller.signal },
+      try {
+        const { addresses, suburbs } = await fetchHeroSearchCandidates(
+          trimmed,
+          controller.signal,
         );
-        if (!res.ok) return [];
-        const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
-        return Array.isArray(data.suburbs)
-          ? data.suburbs.slice(0, MAX_SUBURB_SUGGESTIONS)
-          : [];
-      };
-
-      const fetchAddresses = async (): Promise<AddressSuggestion[]> => {
-        if (!shouldFetchAddresses) return [];
-        const res = await fetch(
-          `/api/commercial/lookup/address?q=${encodeURIComponent(trimmed)}`,
-          { signal: controller.signal },
-        );
-        if (!res.ok) return [];
-        const data = (await res.json()) as { results?: AddressSuggestion[] };
-        if (!Array.isArray(data.results)) return [];
-        const seen = new Set<string>();
-        const normalized: AddressSuggestion[] = [];
-        for (const item of data.results) {
-          const erfNumber = typeof item?.erfNumber === "string" ? item.erfNumber.trim() : "";
-          if (!erfNumber) continue;
-          const suburb = typeof item?.suburb === "string" ? item.suburb.trim() : "";
-          const address = typeof item?.address === "string" ? item.address.trim() : "";
-          const dedupeKey = item.sg26Code?.trim() || `${erfNumber}::${address.toLowerCase()}`;
-          if (seen.has(dedupeKey)) continue;
-          seen.add(dedupeKey);
-          normalized.push({
-            sg26Code: item.sg26Code,
-            erfNumber,
-            suburb,
-            address,
-          });
-          if (normalized.length >= MAX_ADDRESS_SUGGESTIONS) break;
+        if (controller.signal.aborted) {
+          return;
         }
-        return normalized;
-      };
-
-      const [suburbResult, addressResult] = await Promise.allSettled([
-        fetchSuburbs(),
-        fetchAddresses(),
-      ]);
-
-      if (controller.signal.aborted) return;
-
-      if (suburbResult.status === "fulfilled") {
-        lastFetchedQueryRef.current = trimmed.toLowerCase();
-        setSuburbSuggestions(suburbResult.value);
-      } else {
-        lastFetchedQueryRef.current = "";
-        setSuburbSuggestions([]);
+        setSuggestions([...addresses, ...suburbs]);
+        setActiveIndex(-1);
+      } catch (err) {
+        if (!isAbortError(err) && !controller.signal.aborted) {
+          setSuggestions([]);
+        }
       }
-      setAddressSuggestions(
-        addressResult.status === "fulfilled" ? addressResult.value : [],
-      );
-      setActiveIndex(-1);
     }, HERO_SEARCH_DEBOUNCE_MS);
+    debounceTimerRef.current = timer;
 
     return () => {
       window.clearTimeout(timer);
+      if (debounceTimerRef.current === timer) {
+        debounceTimerRef.current = null;
+      }
       controller.abort();
     };
   }, [query]);
@@ -262,128 +364,170 @@ export const HeroCopy: React.FC = () => {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
-  const allSuggestions: HeroSuggestionItem[] = [
-    ...suburbSuggestions.map((item) => ({
-      kind: "suburb" as const,
-      key: `suburb:${item.suburb}`,
-      suburb: item.suburb,
-      propertyCount: item.propertyCount,
-    })),
-    ...addressSuggestions.map((item) => ({
-      kind: "address" as const,
-      key: `address:${item.sg26Code || `${item.erfNumber}-${item.address}`}`,
-      erfNumber: item.erfNumber,
-      suburb: item.suburb,
-      address: item.address,
-    })),
-  ];
-
-  const handleSelectSuburb = (suburbName: string) => {
+  const handleSelectSuggestion = (item: HeroSuggestion) => {
     submitAbortRef.current?.abort();
-    submitAbortRef.current = null;
+    setIsSubmitting(false);
+    setStatusFeedback(null);
     setIsOpen(false);
-    setQuery(suburbName);
-    navigate(classifyHeroSearchQuery(suburbName, suburbName));
-  };
+    setActiveIndex(-1);
 
-  const handleSelectAddress = (item: AddressSuggestion) => {
-    submitAbortRef.current?.abort();
-    submitAbortRef.current = null;
-    setIsOpen(false);
-    setQuery(item.address || `Erf ${item.erfNumber}`);
-    navigate(`/app/map?erf=${encodeURIComponent(item.erfNumber)}`);
-  };
-
-  const handleSelectItem = (item: HeroSuggestionItem) => {
-    if (item.kind === "suburb") {
-      handleSelectSuburb(item.suburb);
+    if (item.kind === "address") {
+      setQuery(item.address);
+      const target = classifyHeroSearchQuery(item.address, null, item.erfNumber);
+      if (target) {
+        navigate(target);
+      }
       return;
     }
-    handleSelectAddress(item);
+
+    setQuery(item.suburb);
+    const target = classifyHeroSearchQuery(item.suburb, item.suburb);
+    if (target) {
+      navigate(target);
+    }
   };
 
   const handleSubmit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
+
+    setStatusFeedback(null);
     const trimmed = query.trim();
-    if (activeIndex >= 0 && activeIndex < allSuggestions.length) {
-      handleSelectItem(allSuggestions[activeIndex]);
+
+    if (activeIndex >= 0 && activeIndex < suggestions.length) {
+      handleSelectSuggestion(suggestions[activeIndex]);
       return;
     }
 
-    setIsOpen(false);
-
-    if (!trimmed || ERF_QUERY_PATTERN.test(trimmed)) {
-      navigate(classifyHeroSearchQuery(trimmed));
+    const directRoute = classifyHeroSearchQuery(trimmed);
+    if (directRoute) {
+      setIsOpen(false);
+      navigate(directRoute);
       return;
     }
 
-    let matchedSuburb = findExactSuburbMatch(suburbSuggestions, trimmed);
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    autocompleteAbortRef.current?.abort();
 
-    // Bounded submit-time suburb lookup when the user submits before the
-    // 300ms autocomplete debounce resolves (or when suggestions are empty/stale).
-    if (
-      !matchedSuburb &&
-      trimmed.length >= 2 &&
-      (suburbSuggestions.length === 0 || lastFetchedQueryRef.current !== trimmed.toLowerCase())
-    ) {
-      submitAbortRef.current?.abort();
-      const controller = new AbortController();
-      submitAbortRef.current = controller;
+    const controller = new AbortController();
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = controller;
+    setIsSubmitting(true);
 
-      const timeoutId = window.setTimeout(() => {
-        controller.abort();
-      }, HERO_SUBMIT_LOOKUP_TIMEOUT_MS);
-
-      try {
-        const res = await fetch(
-          `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=${MAX_SUBURB_SUGGESTIONS}`,
-          { signal: controller.signal },
-        );
-        if (res.ok) {
-          const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
-          const items = Array.isArray(data.suburbs)
-            ? data.suburbs.slice(0, MAX_SUBURB_SUGGESTIONS)
-            : [];
-          matchedSuburb = findExactSuburbMatch(items, trimmed);
-        }
-      } catch {
-        // Timeout, abort, or network error falls through cleanly to /app/map?q= resolution.
-      } finally {
-        window.clearTimeout(timeoutId);
-      }
-
-      if (!isMountedRef.current || submitAbortRef.current !== controller) {
+    try {
+      const { addresses, suburbs, addressUnavailable } = await fetchHeroSearchCandidates(
+        trimmed,
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
         return;
       }
-      submitAbortRef.current = null;
-    }
 
-    navigate(classifyHeroSearchQuery(trimmed, matchedSuburb));
+      if (addresses.length === 1) {
+        const target = classifyHeroSearchQuery(trimmed, null, addresses[0].erfNumber);
+        setIsOpen(false);
+        if (target) {
+          navigate(target);
+        }
+        return;
+      }
+
+      if (addresses.length > 1) {
+        setSuggestions([...addresses, ...suburbs]);
+        setActiveIndex(-1);
+        setIsOpen(true);
+        return;
+      }
+
+      const exactSuburb = suburbs.find(
+        (item) => item.suburb.toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (exactSuburb) {
+        const target = classifyHeroSearchQuery(trimmed, exactSuburb.suburb);
+        setIsOpen(false);
+        if (target) {
+          navigate(target);
+        }
+        return;
+      }
+
+      if (addressUnavailable) {
+        setSuggestions(suburbs);
+        setActiveIndex(-1);
+        setIsOpen(suburbs.length > 0);
+        setStatusFeedback({
+          kind: "error",
+          message:
+            "City of Cape Town address lookup is temporarily unavailable. Try an ERF number or suburb, or explore directly on the map.",
+        });
+        return;
+      }
+
+      if (suburbs.length > 0) {
+        setSuggestions(suburbs);
+        setActiveIndex(-1);
+        setIsOpen(true);
+        return;
+      }
+
+      setSuggestions([]);
+      setIsOpen(false);
+      setStatusFeedback({
+        kind: "empty",
+        message: `No matching Cape Town street address or suburb was found for "${trimmed}". Try a full street address, suburb name, or ERF number.`,
+      });
+    } catch (err) {
+      if (!isAbortError(err) && !controller.signal.aborted) {
+        setIsOpen(false);
+        setStatusFeedback({
+          kind: "error",
+          message:
+            "City of Cape Town address lookup is temporarily unavailable. Try an ERF number or suburb, or explore directly on the map.",
+        });
+      }
+    } finally {
+      if (submitAbortRef.current === controller) {
+        submitAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setIsSubmitting(false);
+      }
+    }
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!isOpen || allSuggestions.length === 0) {
+    if (!isOpen || suggestions.length === 0) {
       return;
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % allSuggestions.length);
+      setActiveIndex((prev) => (prev + 1) % suggestions.length);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((prev) => (prev <= 0 ? allSuggestions.length - 1 : prev - 1));
+      setActiveIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
     } else if (event.key === "Escape") {
       setIsOpen(false);
       setActiveIndex(-1);
     }
   };
 
-  const showDropdown = isOpen && allSuggestions.length > 0;
-  const suburbCount = suburbSuggestions.length;
+  const addressSuggestions = suggestions.filter(
+    (item): item is Extract<HeroSuggestion, { kind: "address" }> => item.kind === "address",
+  );
+  const suburbSuggestions = suggestions.filter(
+    (item): item is Extract<HeroSuggestion, { kind: "suburb" }> => item.kind === "suburb",
+  );
+  const showDropdown = isOpen && suggestions.length > 0;
   const groupHeadingClass =
     "px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-fg-placeholder";
   const getOptionButtonClass = (isActive: boolean) =>
     `flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
-      isActive ? "bg-primary-600/30 text-white" : "text-surface-100 hover:bg-surface-800"
+      isActive ? "bg-primary-600/30 text-fg-primary" : "text-fg-primary hover:bg-muted"
     }`;
 
   return (
@@ -432,7 +576,7 @@ export const HeroCopy: React.FC = () => {
           </label>
           <div className="relative flex-1">
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-300"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-secondary"
               aria-hidden="true"
             />
             <input
@@ -440,6 +584,9 @@ export const HeroCopy: React.FC = () => {
               type="search"
               value={query}
               onChange={(e) => {
+                submitAbortRef.current?.abort();
+                setIsSubmitting(false);
+                setStatusFeedback(null);
                 setQuery(e.target.value);
                 setIsOpen(true);
               }}
@@ -450,15 +597,22 @@ export const HeroCopy: React.FC = () => {
               role="combobox"
               aria-expanded={showDropdown}
               aria-controls={showDropdown ? listboxId : undefined}
+              aria-activedescendant={
+                showDropdown && activeIndex >= 0
+                  ? `${listboxId}-option-${activeIndex}`
+                  : undefined
+              }
               aria-autocomplete="list"
-              className="min-h-[48px] w-full rounded-xl border border-border-control bg-surface-900/85 pl-10 pr-4 text-sm text-white placeholder:text-fg-placeholder shadow-lg backdrop-blur-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-base"
+              className="min-h-[48px] w-full rounded-xl border border-border-control bg-elevated/90 pl-10 pr-4 text-sm text-fg-primary placeholder:text-fg-placeholder shadow-lg backdrop-blur-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-base"
             />
           </div>
           <button
             type="submit"
-            className="inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-xl bg-primary-600 px-5 text-sm font-bold text-white shadow-lg shadow-primary-600/25 transition-colors hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
+            className="inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-xl bg-primary-600 px-5 text-sm font-bold text-white shadow-lg shadow-primary-600/25 transition-colors hover:bg-primary-500 disabled:cursor-not-allowed disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
-            Search
+            {isSubmitting ? "Searching..." : "Search"}
           </button>
         </form>
 
@@ -467,69 +621,110 @@ export const HeroCopy: React.FC = () => {
             id={listboxId}
             role="listbox"
             aria-label="Matching Cape Town suburbs and street addresses"
-            className="absolute left-0 right-0 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-xl border border-surface-700 bg-surface-900/95 py-1 shadow-2xl backdrop-blur-md"
+            className="absolute left-0 right-0 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-xl border border-border-control bg-elevated/95 py-1 shadow-2xl backdrop-blur-md"
           >
-            {suburbSuggestions.length > 0 && (
-              <li role="presentation" className={groupHeadingClass}>
-                Suburbs
-              </li>
-            )}
-            {suburbSuggestions.map((item, idx) => (
-              <li
-                key={`suburb:${item.suburb}`}
-                role="option"
-                aria-selected={idx === activeIndex}
-              >
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleSelectSuburb(item.suburb)}
-                  className={getOptionButtonClass(idx === activeIndex)}
-                >
-                  <span className="truncate font-medium">{item.suburb}</span>
-                  <span className="shrink-0 text-xs text-surface-300">Suburb profile</span>
-                </button>
-              </li>
-            ))}
-
             {addressSuggestions.length > 0 && (
-              <li
-                role="presentation"
-                className={`${groupHeadingClass}${
-                  suburbSuggestions.length > 0 ? " mt-1 border-t border-border-control/40" : ""
-                }`}
-              >
+              <li role="presentation" className={groupHeadingClass}>
                 Street addresses
               </li>
             )}
             {addressSuggestions.map((item, idx) => {
-              const flatIndex = suburbCount + idx;
               const erfSuburbLabel = item.suburb
                 ? `Erf ${item.erfNumber}, ${item.suburb}`
                 : `Erf ${item.erfNumber}`;
               return (
                 <li
-                  key={`address:${item.sg26Code || `${item.erfNumber}-${item.address}`}`}
+                  key={item.key}
+                  id={`${listboxId}-option-${idx}`}
                   role="option"
-                  aria-selected={flatIndex === activeIndex}
+                  aria-selected={idx === activeIndex}
                 >
                   <button
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelectAddress(item)}
-                    className={getOptionButtonClass(flatIndex === activeIndex)}
+                    onClick={() => handleSelectSuggestion(item)}
+                    className={getOptionButtonClass(idx === activeIndex)}
                   >
-                    <span className="truncate font-medium">
-                      {item.address || `Erf ${item.erfNumber}`}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <MapPin
+                        className="h-4 w-4 shrink-0 text-primary-300"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 whitespace-normal break-words font-medium">
+                        {item.address}
+                      </span>
                     </span>
-                    <span className="shrink-0 text-xs text-fg-placeholder">
+                    <span className="shrink-0 text-xs text-fg-secondary">
                       {erfSuburbLabel}
                     </span>
                   </button>
                 </li>
               );
             })}
+
+            {suburbSuggestions.length > 0 && (
+              <li
+                role="presentation"
+                className={`${groupHeadingClass}${
+                  addressSuggestions.length > 0 ? " mt-1 border-t border-border-control/40" : ""
+                }`}
+              >
+                Suburbs
+              </li>
+            )}
+            {suburbSuggestions.map((item, idx) => {
+              const flatIndex = addressSuggestions.length + idx;
+              return (
+                <li
+                  key={item.key}
+                  id={`${listboxId}-option-${flatIndex}`}
+                  role="option"
+                  aria-selected={flatIndex === activeIndex}
+                >
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelectSuggestion(item)}
+                    className={getOptionButtonClass(flatIndex === activeIndex)}
+                  >
+                    <span className="min-w-0 whitespace-normal break-words font-medium">
+                      {item.suburb}
+                    </span>
+                    <span className="shrink-0 text-xs text-fg-secondary">
+                      Suburb profile
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
+        )}
+
+        {statusFeedback && (
+          <div
+            role={statusFeedback.kind === "error" ? "alert" : "status"}
+            className={`mt-2.5 flex flex-col gap-1.5 rounded-xl border bg-elevated/95 px-4 py-3 text-sm shadow-lg backdrop-blur-md ${
+              statusFeedback.kind === "error"
+                ? "border-state-error-border text-state-error"
+                : "border-state-warning-border text-state-warning"
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p className="min-w-0 whitespace-normal break-words leading-snug">
+                {statusFeedback.message}
+              </p>
+            </div>
+            <div>
+              <Link
+                to="/app/map"
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-primary-300 underline underline-offset-2 hover:text-primary-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Browse the live map
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
         )}
       </motion.div>
 
