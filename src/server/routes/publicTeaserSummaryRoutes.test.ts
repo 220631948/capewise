@@ -18,7 +18,7 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import express, { type Request, type Response } from 'express';
+import express, { type Request, type Response as ExpressResponse } from 'express';
 import {
   clearDevelopmentPrecedentSummaryCache,
   createDevelopmentPrecedentRouter,
@@ -57,7 +57,7 @@ function makeMockRes() {
       body = payload;
       return res;
     },
-  } as unknown as Response;
+  } as unknown as ExpressResponse;
 
   return {
     res,
@@ -86,7 +86,7 @@ describe('Public anonymized teaser summary routes', () => {
     let fetchCalls = 0;
     const mockFetch = (async () => {
       fetchCalls += 1;
-      return new Response(
+      return new globalThis.Response(
         JSON.stringify({
           features: [
             {
@@ -158,7 +158,7 @@ describe('Public anonymized teaser summary routes', () => {
     let fetchCalls = 0;
     const mockFetch = (async () => {
       fetchCalls += 1;
-      return new Response(
+      return new globalThis.Response(
         JSON.stringify({
           type: 'FeatureCollection',
           features: [
@@ -235,7 +235,7 @@ describe('Public anonymized teaser summary routes', () => {
       fetchCalls += 1;
       const url = String(input);
       if (url.includes('/36/')) {
-        return new Response(
+        return new globalThis.Response(
           JSON.stringify({
             features: [
               {
@@ -254,7 +254,7 @@ describe('Public anonymized teaser summary routes', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      return new Response(
+      return new globalThis.Response(
         JSON.stringify({
           features: [
             {
@@ -317,11 +317,11 @@ describe('Public anonymized teaser summary routes', () => {
   it('wires optional summaryLimiter middleware on all three routers', async () => {
     const app = express();
     let limiterHits = 0;
-    const stubLimiter = (_req: Request, res: Response) => {
+    const stubLimiter = (_req: Request, res: ExpressResponse) => {
       limiterHits += 1;
       res.status(429).json({ code: 'RATE_LIMITED', message: 'Too many requests' });
     };
-    const stubAuth = (_req: Request, res: Response) => {
+    const stubAuth = (_req: Request, res: ExpressResponse) => {
       res.status(401).json({ code: 'UNAUTHENTICATED' });
     };
 
