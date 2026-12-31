@@ -470,7 +470,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-muted/80 border border-border-default text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
-              <span className="text-surface-400 font-sans">SG:</span>
+              <span className="text-fg-secondary font-sans">SG:</span>
               <span className="truncate max-w-[140px] sm:max-w-[200px]">{sg26Code}</span>
               {copiedSg26 ? (
                 <Check className="h-3 w-3 text-state-success shrink-0" aria-hidden="true" />
