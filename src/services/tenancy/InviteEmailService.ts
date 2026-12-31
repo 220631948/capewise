@@ -21,7 +21,7 @@
  *   - InviteEmailPayload, InviteEmailDispatchResult, InviteEmailService
  *
  * DEPENDENCIES:
- *   - Global fetch (Node 22+)
+ *   - src/services/email/outboundEmailTransport.ts
  *
  * DATA FLOW:
  *   Input: Invited email, tenant name, inviter email, role, single-use claim URL
@@ -30,11 +30,15 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Escaped all interpolated HTML fields in buildEmailMessage and
  *     stripped CR/LF characters from email subjects.
+ *   - 2026-12-30: Delegated webhook URL validation and Resend/webhook HTTP POST
+ *     dispatch to shared src/services/email/outboundEmailTransport.ts.
  *   - 2026-12-29: Added HTTPS and OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS validation
  *     for INVITE_EMAIL_WEBHOOK_URL before outbound dispatch.
  *   - 2026-12-21: Created to replace silent placeholder user document creation.
  * ============================================================
  */
+
+import { dispatchOutboundEmail } from '../email/outboundEmailTransport.ts';
 
 export interface InviteEmailPayload {
   inviteCode: string;
@@ -65,11 +69,6 @@ export interface InviteEmailServiceDeps {
   fetchImpl?: typeof fetch;
 }
 
-interface WebhookValidationResult {
-  valid: boolean;
-  reason?: string;
-}
-
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -81,53 +80,6 @@ function escapeHtml(value: string): string {
 
 function sanitizeHeaderValue(value: string): string {
   return value.replace(/[\r\n]+/g, '');
-}
-
-function validateOutboundEmailWebhookUrl(
-  rawUrl: string,
-  env: Record<string, string | undefined>
-): WebhookValidationResult {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return { valid: false, reason: 'malformed URL' };
-  }
-
-  if (parsed.username || parsed.password) {
-    return { valid: false, reason: 'embedded credentials are not permitted' };
-  }
-
-  const hostname = parsed.hostname.toLowerCase();
-  const allowLoopbackTest =
-    env.ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS === 'true' && hostname === '127.0.0.1';
-
-  if (parsed.protocol !== 'https:' && !(allowLoopbackTest && parsed.protocol === 'http:')) {
-    return { valid: false, reason: 'webhook URL must use https:' };
-  }
-
-  const allowedHosts = new Set(
-    (env.OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS ?? '')
-      .split(',')
-      .map((host) => host.trim().toLowerCase())
-      .filter(Boolean)
-  );
-
-  if (allowedHosts.size === 0) {
-    return {
-      valid: false,
-      reason: 'OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS must be configured',
-    };
-  }
-
-  if (!allowedHosts.has(hostname)) {
-    return {
-      valid: false,
-      reason: `host "${hostname}" is not in OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS`,
-    };
-  }
-
-  return { valid: true };
 }
 
 export class InviteEmailService {
@@ -186,53 +138,35 @@ export class InviteEmailService {
     const outboxId = `invite_${payload.inviteCode}`;
     let channel: InviteEmailDispatchResult['channel'] = 'firestore_mail_queue';
 
-    const resendApiKey = this.env.RESEND_API_KEY;
-    const webhookUrl = this.env.INVITE_EMAIL_WEBHOOK_URL?.trim();
+    const transportResult = await dispatchOutboundEmail({
+      fromEmail,
+      toEmail: payload.toEmail,
+      message,
+      env: this.env,
+      resendApiKey: this.env.RESEND_API_KEY,
+      webhookUrl: this.env.INVITE_EMAIL_WEBHOOK_URL,
+      webhookBody: {
+        inviteCode: payload.inviteCode,
+        claimUrl: payload.claimUrl,
+        tenantId: payload.tenantId,
+      },
+      fetchImpl: this.fetchImpl,
+    });
 
-    if (resendApiKey) {
-      const response = await this.fetchImpl('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [payload.toEmail],
-          subject: message.subject,
-          text: message.text,
-          html: message.html,
-        }),
-      });
-      if (!response.ok) {
-        const errText = await response.text().catch(() => '');
-        throw new Error(`Resend invite email failed (${response.status}): ${errText}`);
+    if (transportResult.status === 'sent') {
+      channel = transportResult.channel;
+    } else if (transportResult.status === 'invalid_webhook_url') {
+      throw new Error(`Invalid INVITE_EMAIL_WEBHOOK_URL configuration: ${transportResult.reason}`);
+    } else if (transportResult.status === 'http_error') {
+      const errText = transportResult.bodyText ?? '';
+      if (transportResult.channel === 'resend') {
+        throw new Error(`Resend invite email failed (${transportResult.httpStatus}): ${errText}`);
       }
-      channel = 'resend';
-    } else if (webhookUrl) {
-      const validation = validateOutboundEmailWebhookUrl(webhookUrl, this.env);
-      if (!validation.valid) {
-        throw new Error(`Invalid INVITE_EMAIL_WEBHOOK_URL configuration: ${validation.reason}`);
-      }
-      const response = await this.fetchImpl(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: payload.toEmail,
-          subject: message.subject,
-          text: message.text,
-          html: message.html,
-          inviteCode: payload.inviteCode,
-          claimUrl: payload.claimUrl,
-          tenantId: payload.tenantId,
-        }),
-      });
-      if (!response.ok) {
-        const errText = await response.text().catch(() => '');
-        throw new Error(`Invite email webhook failed (${response.status}): ${errText}`);
-      }
-      channel = 'webhook';
+      throw new Error(`Invite email webhook failed (${transportResult.httpStatus}): ${errText}`);
+    } else if (transportResult.status === 'network_error') {
+      throw transportResult.error instanceof Error
+        ? transportResult.error
+        : new Error(transportResult.message);
     }
 
     // Always write an auditable outbox record to Firestore /mail when db is available
