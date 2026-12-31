@@ -83,8 +83,6 @@ async function withDom(
       matches: false,
       media: '',
       onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
       addEventListener: () => {},
       removeEventListener: () => {},
       dispatchEvent: () => false,
