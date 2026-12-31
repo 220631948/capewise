@@ -143,6 +143,18 @@ function getButtons(root: ParentNode): HTMLButtonElement[] {
   return Array.from(root.querySelectorAll('button')) as HTMLButtonElement[];
 }
 
+function parseRequestUrl(url: string): URL | null {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+function isGoogleApisHost(hostname: string): boolean {
+  return hostname === 'googleapis.com' || hostname.endsWith('.googleapis.com');
+}
+
 function makeMockUser(): User {
   return {
     uid: 'user-compliance-1',
@@ -156,12 +168,12 @@ describe('PropertyWorkspacePanel incremental consent & Gmail compliance', () => 
   it('makes zero googleapis.com calls on mount or note save', async () => {
     const { dom, container, cleanup } = setupDom();
     const originalFetch = globalThis.fetch;
-    const calledUrls: string[] = [];
+    const calledRequests: Array<{ method: string; url: string }> = [];
 
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
-      calledUrls.push(`${method} ${url}`);
+      calledRequests.push({ method, url });
       if (url.startsWith('/api/db/property-notes/') && method === 'POST') {
         return Promise.resolve(makeJsonResponse({ id: 'note-1' }, 201));
       }
@@ -210,7 +222,10 @@ describe('PropertyWorkspacePanel incremental consent & Gmail compliance', () => 
       });
 
       // Zero googleapis.com calls on mount
-      const googleApiCallsOnMount = calledUrls.filter((u) => u.includes('googleapis.com'));
+      const googleApiCallsOnMount = calledRequests.filter(({ url }) => {
+        const parsed = parseRequestUrl(url);
+        return parsed !== null && isGoogleApisHost(parsed.hostname);
+      });
       assert.deepEqual(googleApiCallsOnMount, [], 'Mount must not call any googleapis.com endpoints');
 
       // Save a property note and assert zero Keep API calls
@@ -233,10 +248,15 @@ describe('PropertyWorkspacePanel incremental consent & Gmail compliance', () => 
       });
 
       assert.ok(
-        calledUrls.includes('POST /api/db/property-notes/ERF-101'),
+        calledRequests.some(
+          ({ method, url }) => method === 'POST' && url === '/api/db/property-notes/ERF-101'
+        ),
         'Note save must POST to /api/db/property-notes/ERF-101'
       );
-      const keepCalls = calledUrls.filter((u) => u.includes('keep.googleapis.com'));
+      const keepCalls = calledRequests.filter(({ url }) => {
+        const parsed = parseRequestUrl(url);
+        return parsed !== null && parsed.hostname === 'keep.googleapis.com';
+      });
       assert.deepEqual(keepCalls, [], 'Note save must never silently POST to Google Keep');
 
       await act(async () => {
@@ -257,7 +277,8 @@ describe('PropertyWorkspacePanel incremental consent & Gmail compliance', () => 
     globalThis.fetch = ((input: RequestInfo | URL) => {
       const url = String(input);
       calledUrls.push(url);
-      if (url.includes('people.googleapis.com')) {
+      const parsed = parseRequestUrl(url);
+      if (parsed?.hostname === 'people.googleapis.com') {
         return Promise.resolve(
           makeJsonResponse({
             connections: [
@@ -269,7 +290,7 @@ describe('PropertyWorkspacePanel incremental consent & Gmail compliance', () => 
           })
         );
       }
-      if (url.includes('chat.googleapis.com/v1/spaces')) {
+      if (parsed?.hostname === 'chat.googleapis.com' && parsed.pathname === '/v1/spaces') {
         return Promise.resolve(
           makeJsonResponse({
             spaces: [{ name: 'spaces/AAA123', displayName: 'Ops Room' }],
@@ -350,7 +371,12 @@ describe('PropertyWorkspacePanel incremental consent & Gmail compliance', () => 
       });
 
       assert.deepEqual(requestedScopes[1], [...GOOGLE_WORKSPACE_SCOPES.CHAT_READ]);
-      assert.ok(calledUrls.some((u) => u.includes('chat.googleapis.com/v1/spaces')));
+      assert.ok(
+        calledUrls.some((u) => {
+          const parsed = parseRequestUrl(u);
+          return parsed?.hostname === 'chat.googleapis.com' && parsed.pathname === '/v1/spaces';
+        })
+      );
 
       await act(async () => {
         root.unmount();

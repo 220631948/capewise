@@ -25,9 +25,20 @@ describe('Google Workspace incremental consent and revocation', () => {
 
     const firebaseSource = readFileSync(new URL('../../lib/firebase.ts', import.meta.url), 'utf8');
     // Baseline provider must not register any googleapis.com Workspace scopes
-    assert.equal(
-      firebaseSource.includes('https://www.googleapis.com/auth/'),
-      false,
+    const embeddedGoogleAuthScopes = Array.from(
+      firebaseSource.matchAll(/['"`]([^'"`\s]+)['"`]/g),
+      (match) => match[1]
+    ).filter((literal) => {
+      try {
+        const parsed = new URL(literal);
+        return parsed.hostname === 'www.googleapis.com' && parsed.pathname.startsWith('/auth/');
+      } catch {
+        return false;
+      }
+    });
+    assert.deepEqual(
+      embeddedGoogleAuthScopes,
+      [],
       'firebase.ts must not hardcode Google Workspace scopes on the baseline provider'
     );
     assert.ok(

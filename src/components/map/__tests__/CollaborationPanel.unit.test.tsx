@@ -597,8 +597,12 @@ describe('CollaborationPanel', () => {
 
     assert.deepEqual(requestedScopeCalls, [[...GOOGLE_WORKSPACE_SCOPES.MEET]]);
     assert.equal(authHeader, 'Bearer incremental-meet-access-token');
-    assert.ok(
-      container.textContent?.includes('https://meet.google.com/inc-meet-456'),
+    const meetUrlDisplay = container.querySelector(
+      'span[title="https://meet.google.com/inc-meet-456"]'
+    );
+    assert.equal(
+      meetUrlDisplay?.textContent?.trim(),
+      'https://meet.google.com/inc-meet-456',
       'Provisioned Meet link should render after incremental scope grant'
     );
   });
