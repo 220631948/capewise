@@ -625,7 +625,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         <div id="workspace-retired-notice-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default rounded-xl md:col-span-1 lg:col-span-2">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <Badge variant="secondary">Privacy &amp; Least Privilege</Badge>
@@ -654,7 +654,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
                           ) : isSlide ? (
                             <Presentation className="w-3.5 h-3.5 text-state-warning shrink-0" />
                           ) : (
-                            <FileText className="w-3.5 h-3.5 text-primary-600 shrink-0" />
+                            <FileText className="w-3.5 h-3.5 text-fg-primary-tint shrink-0" />
                           )}
                           <a
                             href={att.url}
