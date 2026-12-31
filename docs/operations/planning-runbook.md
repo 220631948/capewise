@@ -29,7 +29,7 @@ Live baseline (2026-09-04): services6 Property/0 + Zoning/0; esapqa ODP_SPLIT pa
 
 - States: queued → running → validating → completed / completed-with-warnings / failed / cancelled (`cancelJob` is cooperative; worker unimplemented).
 - Agent allowlist: 12 tools (`ALLOWED_PLANNING_TOOLS`); deny patterns for shell/SQL/fetch/roles/approvals. Budget caps: params 20KB, buffer 5km, queries 100 rows, evidence 50 items.
-- Activity log: `PlanningAgentRuntime.getActivityLog()`; surfaced in PlanningPage panel.
+- Activity log: `PlanningAgentRuntime.getActivityLog(tenantId)` (tenant-partitioned, bounded per-tenant with LRU tenant eviction); surfaced in PlanningPage panel.
 
 ## 4. Auth & tenancy
 

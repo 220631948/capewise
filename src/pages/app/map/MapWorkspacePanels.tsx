@@ -272,7 +272,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         </div>
 
         {/* Collapsible Layer Sections */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-border-default bg-canvas/90 backdrop-blur-md text-sm [&_*]:text-sm">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-border-default bg-canvas/90 backdrop-blur-md text-sm [&_*]:text-sm scroll-pad-sticky-header">
           {/* Accordion 1: Active Layers & Stylers (includes Price Valuation Heatmap) */}
           <div className="border-b border-border-default">
             <button
