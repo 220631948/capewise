@@ -3,14 +3,15 @@
  * FILE: src/services/tenancy/__tests__/InviteEmailService.unit.test.ts
  * PURPOSE:
  *   Unit tests for InviteEmailService outbound webhook URL validation,
- *   verifying HTTPS enforcement, OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS
- *   matching, and explicit loopback test-flag gating before fetchImpl.
+ *   HTML escaping of dynamic invitation fields, and CR/LF subject sanitization.
  *
  * RESPONSIBILITIES:
  *   - Verify http: webhook URLs are rejected before calling fetchImpl
  *   - Verify unallowlisted hosts and missing allowlists are rejected
  *   - Verify valid HTTPS allowlisted URLs dispatch via fetchImpl
  *   - Verify http://127.0.0.1 is permitted only with the explicit test flag
+ *   - Verify HTML escaping across buildEmailMessage and sendInviteEmail
+ *   - Verify CR/LF characters are stripped from email subjects
  *
  * ARCHITECTURE ROLE:
  *   Unit test suite discovered by `npm run test:discover`.
@@ -279,6 +280,110 @@ describe('InviteEmailService.sendPasswordResetEmail', () => {
         assert.ok(!err.message.includes('SECRET_OOB'), 'thrown error must never include raw resetLink');
         return true;
       }
+    );
+  });
+});
+
+describe('InviteEmailService HTML escaping and subject sanitization', () => {
+  it('escapes HTML tags in tenantName across buildEmailMessage and sendInviteEmail', async () => {
+    const canaryTenantName = 'Acme <b>CANARY_HTML_MARKER</b>';
+    const rawExpectedTag = '<strong>Acme <b>CANARY_HTML_MARKER</b></strong>';
+    const escapedExpectedTag = '<strong>Acme &lt;b&gt;CANARY_HTML_MARKER&lt;/b&gt;</strong>';
+    const payload: InviteEmailPayload = {
+      ...SAMPLE_PAYLOAD,
+      tenantName: canaryTenantName,
+    };
+
+    const capturedWebhookBodies: Array<Record<string, unknown>> = [];
+    const capturedOutboxWrites: Array<Record<string, unknown>> = [];
+    const svc = new InviteEmailService({
+      db: {
+        collection: () => ({
+          doc: () => ({
+            set: async (data) => {
+              capturedOutboxWrites.push(data);
+            },
+          }),
+        }),
+      },
+      env: {
+        INVITE_EMAIL_WEBHOOK_URL: 'https://hooks.example.com/invite',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'hooks.example.com',
+      },
+      fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+        capturedWebhookBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const built = svc.buildEmailMessage(payload);
+    assert.ok(built.html.includes(escapedExpectedTag), 'buildEmailMessage must escape tenantName HTML');
+    assert.equal(built.html.includes(rawExpectedTag), false, 'buildEmailMessage must not emit raw HTML tags');
+
+    const dispatch = await svc.sendInviteEmail(payload);
+    assert.equal(dispatch.dispatched, true);
+    assert.equal(capturedWebhookBodies.length, 1);
+
+    const webhookHtml = String(capturedWebhookBodies[0].html ?? '');
+    assert.ok(webhookHtml.includes(escapedExpectedTag), 'sendInviteEmail webhook HTML must contain escaped marker');
+    assert.equal(webhookHtml.includes(rawExpectedTag), false, 'sendInviteEmail webhook HTML must not contain raw tags');
+
+    assert.equal(capturedOutboxWrites.length, 1);
+    const outboxMessage = capturedOutboxWrites[0].message as { html: string };
+    assert.ok(outboxMessage.html.includes(escapedExpectedTag));
+    assert.equal(outboxMessage.html.includes(rawExpectedTag), false);
+  });
+
+  it('escapes quotes, ampersands, and angle brackets in claimUrl, invitedByEmail, role, inviteCode, and expiresAt', () => {
+    const svc = new InviteEmailService();
+    const built = svc.buildEmailMessage({
+      inviteCode: 'INV-<"CODE\'>&1',
+      toEmail: 'analyst@example.invalid',
+      tenantId: 'tenant-alpha',
+      tenantName: 'Smith & Co',
+      role: 'tenant_admin<script>',
+      claimUrl: 'https://capewise.co.za/join?invite=INV-1&next="/app\'s"',
+      invitedByEmail: 'o\'connor+"lead"@example.invalid',
+      expiresAt: '2026-12-31<T00:00:00Z>',
+    });
+
+    assert.ok(built.html.includes('<strong>Smith &amp; Co</strong>'));
+    assert.ok(built.text.includes('"Smith & Co"'), 'plain-text body should remain readable');
+    assert.ok(built.html.includes('by o&#39;connor+&quot;lead&quot;@example.invalid'));
+    assert.ok(built.html.includes('<strong>tenant_admin&lt;script&gt;</strong>'));
+    assert.ok(
+      built.html.includes(
+        'href="https://capewise.co.za/join?invite=INV-1&amp;next=&quot;/app&#39;s&quot;"'
+      )
+    );
+    assert.ok(built.html.includes('<code>INV-&lt;&quot;CODE&#39;&gt;&amp;1</code>'));
+    assert.ok(built.html.includes('Expires: 2026-12-31&lt;T00:00:00Z&gt;'));
+  });
+
+  it('strips CR and LF sequences from subject and falls back to tenantId when tenantName is empty', () => {
+    const svc = new InviteEmailService();
+
+    const withCrLf = svc.buildEmailMessage({
+      ...SAMPLE_PAYLOAD,
+      tenantName: 'Acme\r\nBcc: attacker@example.invalid\nCorp\rLtd',
+    });
+    assert.equal(withCrLf.subject.includes('\r'), false, 'subject must not contain CR');
+    assert.equal(withCrLf.subject.includes('\n'), false, 'subject must not contain LF');
+    assert.equal(
+      withCrLf.subject,
+      "You're invited to join AcmeBcc: attacker@example.invalidCorpLtd on CapeWise"
+    );
+
+    const emptyTenantName = svc.buildEmailMessage({
+      ...SAMPLE_PAYLOAD,
+      tenantName: '',
+      tenantId: 'tenant_<b>fallback</b>\r\nid',
+    });
+    assert.equal(emptyTenantName.subject.includes('\r'), false);
+    assert.equal(emptyTenantName.subject.includes('\n'), false);
+    assert.ok(
+      emptyTenantName.html.includes('<strong>tenant_&lt;b&gt;fallback&lt;/b&gt;\r\nid</strong>'),
+      'fallback tenantId must be HTML-escaped before interpolation'
     );
   });
 });
