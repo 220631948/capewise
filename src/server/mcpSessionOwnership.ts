@@ -85,7 +85,7 @@ export function extractMcpCallerPrincipal(
   return {
     authMode: 'api_key',
     ownerUid: null,
-    tenantId: null,
+    tenantId: normalizeNonEmptyString(resolvedTenantId),
   };
 }
 
@@ -115,7 +115,10 @@ export function isMcpSessionOwner(
     return true;
   }
 
-  // Both session and caller authenticated via API key
+  // Both session and caller authenticated via API key: enforce tenant boundary when bound
+  if (session.tenantId || caller.tenantId) {
+    return Boolean(session.tenantId && caller.tenantId && session.tenantId === caller.tenantId);
+  }
   return true;
 }
 

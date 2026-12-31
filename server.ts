@@ -662,6 +662,17 @@ import {
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
 import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
+import { isApiKeyToken, verifyTenantApiKey } from './src/server/apiKeyAuth.ts';
+import {
+  buildMcpQuotaExceededRpcError,
+  checkAndIncrementTenantMcpQuota,
+  createGetMcpUsageHandler,
+  extractRpcRequestId,
+  isMcpToolCallPayload,
+  resolveTenantMcpPlan,
+  type McpQuotaServiceDeps,
+} from './src/server/mcpQuotaService.ts';
+import { createMcpSandboxHandler } from './src/server/routes/mcpSandboxRoutes.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
@@ -5195,6 +5206,31 @@ async function startServer() {
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
   });
 
+  const mcpSandboxLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 15, // Strict public sandbox IP limit
+    message: {
+      error: 'Too many sandbox preview requests. Rate limit is 15 req/min. Create a Free Sandbox API key for higher limits.',
+      code: 'SANDBOX_RATE_LIMIT_EXCEEDED',
+    },
+  });
+
+  const mcpQuotaDeps: McpQuotaServiceDeps = {
+    getDb,
+    increment: (n: number) => FieldValue.increment(n),
+  };
+
+  interface McpAuthResult {
+    authed: boolean;
+    decoded?: unknown;
+    tenantApiKey?: {
+      keyId: string;
+      tenantId: string;
+      name: string;
+      keyPrefix: string;
+    };
+  }
+
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
     const raw = req.headers?.['x-capewise-api-key'];
     if (typeof raw !== 'string') return undefined;
@@ -5213,7 +5249,7 @@ async function startServer() {
     return crypto.timingSafeEqual(providedBuf, expectedBuf);
   };
 
-  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
+  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<McpAuthResult> => {
     const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
 
@@ -5225,6 +5261,38 @@ async function startServer() {
     const configuredApiKey = process.env.CAPEWISE_MCP_API_KEY?.trim();
     if (timingSafeSecretEquals(apiKey, configuredApiKey)) {
       return { authed: true };
+    }
+
+    // Tenant-scoped cw_live_* API key via X-CapeWise-API-Key or Authorization: Bearer cw_live_*
+    const bearerCandidate = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const tenantApiKeyCandidate = isApiKeyToken(apiKey)
+      ? apiKey
+      : isApiKeyToken(bearerCandidate)
+        ? bearerCandidate
+        : undefined;
+
+    if (tenantApiKeyCandidate) {
+      try {
+        const verified = await verifyTenantApiKey(tenantApiKeyCandidate, { getDb });
+        if (verified.valid) {
+          return {
+            authed: true,
+            tenantApiKey: {
+              keyId: verified.keyId,
+              tenantId: verified.tenantId,
+              name: verified.name,
+              keyPrefix: verified.keyPrefix,
+            },
+          };
+        }
+      } catch {
+        // Fail closed without logging plaintext API keys or internal metadata.
+      }
+      res.status(401).json({
+        error: 'Unauthorized: Invalid or revoked API key',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
     }
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -5248,6 +5316,18 @@ async function startServer() {
     return { authed: false };
   };
 
+  app.post('/api/mcp/sandbox', mcpSandboxLimiter, createMcpSandboxHandler());
+
+  app.get(
+    '/api/mcp/usage',
+    requireAuth(),
+    createGetMcpUsageHandler({
+      getDb,
+      getAdminApp,
+      increment: (n: number) => FieldValue.increment(n),
+    }),
+  );
+
   app.post('/api/mcp', mcpLimiter, async (req, res) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
@@ -5264,9 +5344,29 @@ async function startServer() {
         return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
       }
 
-      const caller = extractMcpCallerPrincipal(result.decoded);
+      const caller = extractMcpCallerPrincipal(result.decoded, result.tenantApiKey?.tenantId ?? null);
       if (!isMcpSessionOwner(session, caller)) {
         return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+      }
+
+      const meteredTenantId = session.tenantId ?? result.tenantApiKey?.tenantId ?? null;
+      if (meteredTenantId && isMcpToolCallPayload(req.body)) {
+        try {
+          const isSuperAdmin = Boolean((result.decoded as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin);
+          const quotaCheck = await checkAndIncrementTenantMcpQuota(meteredTenantId, mcpQuotaDeps, { isSuperAdmin });
+          if (!quotaCheck.allowed) {
+            return res
+              .status(429)
+              .json(buildMcpQuotaExceededRpcError(quotaCheck.status, extractRpcRequestId(req.body)));
+          }
+        } catch (err: unknown) {
+          console.error('[MCP HTTP] Failed to evaluate monthly MCP quota:', err);
+          return res.status(503).json({
+            jsonrpc: '2.0',
+            error: { code: -32000, message: 'Service Unavailable: Unable to verify tenant MCP quota' },
+            id: extractRpcRequestId(req.body),
+          });
+        }
       }
 
       try {
@@ -5288,7 +5388,7 @@ async function startServer() {
       });
     }
 
-    const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
+    const initialPrincipal = extractMcpCallerPrincipal(result.decoded, result.tenantApiKey?.tenantId ?? null);
     if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
       res.status(401).json({ error: 'Invalid Firebase Auth token: missing uid', code: 'UNAUTHORIZED_MCP' });
       return;
@@ -5299,18 +5399,34 @@ async function startServer() {
     const generatedSessionId = crypto.randomUUID();
     let transport: StreamableHTTPServerTransport | null = null;
     try {
-      // Resolve principal/tenant/session context from the verified token so
-      // tool calls are tagged with the actor and tenant-scoped data is filtered.
+      // Resolve principal/tenant/session context from the verified token or tenant API key so
+      // tool calls are tagged with the actor, tenant-scoped data is filtered, and plan tier is enforced.
       let actorContext: McpActorContext | null = null;
-      if (result.decoded && getAdminApp()) {
+      if (result.tenantApiKey) {
+        const tenantPlan = await resolveTenantMcpPlan(result.tenantApiKey.tenantId, mcpQuotaDeps);
+        actorContext = {
+          userId: `apikey:${result.tenantApiKey.keyId}`,
+          tenantId: result.tenantApiKey.tenantId,
+          role: 'api_key',
+          isSuperAdmin: false,
+          sessionId: generatedSessionId,
+          planTier: tenantPlan.id,
+          mcpToolTier: tenantPlan.mcpToolTier,
+        };
+      } else if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
+          const tenantPlan = await resolveTenantMcpPlan(identity.tenantId, mcpQuotaDeps, {
+            isSuperAdmin: identity.isSuperAdmin,
+          });
           actorContext = {
             userId: (result.decoded as { uid?: string }).uid,
             tenantId: identity.tenantId,
             role: identity.role,
             isSuperAdmin: identity.isSuperAdmin,
             sessionId: generatedSessionId,
+            planTier: tenantPlan.id,
+            mcpToolTier: tenantPlan.mcpToolTier,
           };
         } catch {
           // Identity resolution failure does not block MCP access; actor stays
@@ -5388,7 +5504,7 @@ async function startServer() {
       return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
     }
 
-    const caller = extractMcpCallerPrincipal(result.decoded);
+    const caller = extractMcpCallerPrincipal(result.decoded, result.tenantApiKey?.tenantId ?? null);
     if (!isMcpSessionOwner(session, caller)) {
       return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
     }
@@ -5630,6 +5746,7 @@ async function startServer() {
   const apiKeysDeps: ApiKeysRouteDependencies = {
     getDb,
     getAdminApp: () => adminApp,
+    syncHashIndex: true,
   };
   app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
   app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));

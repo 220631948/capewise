@@ -35,6 +35,8 @@ import { isPlanTier, type PlanTier } from './types.js';
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
 
+export type McpToolTier = 'core' | 'all';
+
 export interface SubscriptionPlanDefinition {
   id: PlanTier;
   name: string;
@@ -44,6 +46,8 @@ export interface SubscriptionPlanDefinition {
   billingCycle: 'none' | 'monthly';
   maxUsers: number;
   exportQuota: number;
+  mcpMonthlyQuota: number;
+  mcpToolTier: McpToolTier;
   popular?: boolean;
   features: readonly string[];
 }
@@ -60,9 +64,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'none',
     maxUsers: 2,
     exportQuota: 5,
+    mcpMonthlyQuota: 100,
+    mcpToolTier: 'core',
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
+      '100 monthly MCP API calls (core spatial tools)',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
     ],
@@ -76,9 +83,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 5,
     exportQuota: 50,
+    mcpMonthlyQuota: 2500,
+    mcpToolTier: 'all',
     features: [
       'Up to 5 workspace seats',
       '50 monthly parcel dossier & CSV exports',
+      '2,500 monthly MCP API calls (all 11 spatial tools)',
       'Saved maps, watchlists & spatial buffers',
       'VAT-ready monthly payment receipts',
     ],
@@ -92,10 +102,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 15,
     exportQuota: 200,
+    mcpMonthlyQuota: 10000,
+    mcpToolTier: 'all',
     popular: true,
     features: [
       'Up to 15 workspace seats',
       '200 monthly parcel dossier & CSV exports',
+      '10,000 monthly MCP API calls (all 11 spatial tools)',
       'Team role permissions & audit log trail',
       'Priority support & VAT-ready invoicing',
     ],
@@ -109,9 +122,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 50,
     exportQuota: 1000,
+    mcpMonthlyQuota: 50000,
+    mcpToolTier: 'all',
     features: [
       'Up to 50 workspace seats',
       '1,000 monthly parcel dossier & CSV exports',
+      '50,000 monthly MCP API calls (all 11 spatial tools)',
       'Custom workspace branding & API access',
       'Dedicated onboarding & VAT invoicing',
     ],

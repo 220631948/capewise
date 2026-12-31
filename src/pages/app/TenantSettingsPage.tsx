@@ -242,6 +242,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [apiKeysLoading, setApiKeysLoading] = useState(false);
   const [apiKeysError, setApiKeysError] = useState<string | null>(null);
+  const [mcpUsage, setMcpUsage] = useState<{
+    month: string;
+    planId: string;
+    planName: string;
+    mcpToolTier: 'core' | 'all';
+    used: number;
+    limit: number;
+    remaining: number;
+  } | null>(null);
   const [newKeyName, setNewKeyName] = useState('');
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [revokingKey, setRevokingKey] = useState(false);
@@ -372,6 +381,39 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           }))
         : [];
       setApiKeys(loadedKeys);
+
+      // Load monthly MCP quota snapshot non-fatally alongside API keys
+      try {
+        const usageRes = await fetch('/api/mcp/usage', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+        if (usageRes.ok) {
+          const usagePayload = await usageRes.json().catch(() => ({}));
+          const u = usagePayload?.usage;
+          if (
+            isMountedRef.current &&
+            u &&
+            typeof u.used === 'number' &&
+            typeof u.limit === 'number' &&
+            typeof u.planName === 'string'
+          ) {
+            setMcpUsage({
+              month: typeof u.month === 'string' ? u.month : '',
+              planId: typeof u.planId === 'string' ? u.planId : 'free',
+              planName: u.planName,
+              mcpToolTier: u.mcpToolTier === 'core' ? 'core' : 'all',
+              used: u.used,
+              limit: u.limit,
+              remaining: typeof u.remaining === 'number' ? u.remaining : Math.max(0, u.limit - u.used),
+            });
+          }
+        }
+      } catch {
+        // Non-fatal: keep API key management available if usage endpoint is unreachable.
+      }
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
       setApiKeysError(err instanceof Error && err.message ? err.message : 'Failed to load API keys.');
@@ -1497,9 +1539,84 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     Developer Tokens & API Authorization
                   </SectionHeading>
                   <p className="text-xs text-fg-secondary mt-1">
-                    Manage service account access tokens. Masked values can be toggled using security controls.
+                    Manage service account access tokens for the CapeWise Geospatial MCP server (<code className="font-mono">/api/mcp</code>).
                   </p>
                 </div>
+
+                {/* Monthly MCP Quota Summary */}
+                {mcpUsage && (
+                  <div
+                    data-testid="mcp-quota-card"
+                    className="mt-4 p-4 rounded-2xl border border-border-default bg-muted/40 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-fg-primary">Monthly MCP API Quota</span>
+                          <span className="text-caption px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 font-semibold">
+                            {mcpUsage.planName}
+                          </span>
+                          <span className="text-caption px-2 py-0.5 rounded-full bg-elevated border border-border-subtle text-fg-secondary font-mono uppercase">
+                            Tier: {mcpUsage.mcpToolTier}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-fg-secondary">
+                          {mcpUsage.month ? `Billing cycle ${mcpUsage.month} · ` : ''}
+                          {mcpUsage.remaining.toLocaleString('en-ZA')} calls remaining this month
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to="/developers"
+                          className="inline-flex min-h-[32px] items-center rounded-lg border border-border-control bg-elevated px-3 py-1 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors"
+                        >
+                          MCP Docs
+                        </Link>
+                        {mcpUsage.planId !== 'enterprise' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => selectTab('billing')}
+                            className="text-xs font-semibold"
+                          >
+                            Upgrade Plan
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className="text-fg-secondary">Tool calls used</span>
+                        <span className="font-bold text-fg-primary">
+                          {mcpUsage.used.toLocaleString('en-ZA')} / {mcpUsage.limit.toLocaleString('en-ZA')}
+                        </span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-label="Monthly MCP API quota usage"
+                        aria-valuenow={mcpUsage.used}
+                        aria-valuemin={0}
+                        aria-valuemax={mcpUsage.limit}
+                        className="h-2 w-full rounded-full bg-elevated border border-border-subtle overflow-hidden"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            mcpUsage.used >= mcpUsage.limit
+                              ? 'bg-state-error'
+                              : mcpUsage.limit > 0 && mcpUsage.used / mcpUsage.limit >= 0.8
+                                ? 'bg-state-warning'
+                                : 'bg-primary-500'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, mcpUsage.limit > 0 ? Math.round((mcpUsage.used / mcpUsage.limit) * 100) : 0)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* API Key Creation Form */}
                 <form onSubmit={handleCreateApiKey} className="flex gap-2 pt-3 border-b border-border-subtle pb-5">

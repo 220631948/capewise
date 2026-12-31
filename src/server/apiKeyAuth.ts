@@ -140,15 +140,17 @@ export async function verifyTenantApiKey(
   }
 
   const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
-  try {
-    const keyDocRef = db.collection('tenants').doc(tenantId).collection('apiKeys').doc(keyId);
-    if (typeof keyDocRef.set === 'function') {
-      await keyDocRef.set({ lastUsedAt: nowIso }, { merge: true });
-    } else if (typeof keyDocRef.update === 'function') {
-      await keyDocRef.update({ lastUsedAt: nowIso });
+  for (const subcollection of ['api_keys', 'apiKeys'] as const) {
+    try {
+      const keyDocRef = db.collection('tenants').doc(tenantId).collection(subcollection).doc(keyId);
+      if (typeof keyDocRef.set === 'function') {
+        await keyDocRef.set({ lastUsedAt: nowIso }, { merge: true });
+      } else if (typeof keyDocRef.update === 'function') {
+        await keyDocRef.update({ lastUsedAt: nowIso });
+      }
+    } catch {
+      // Non-fatal: do not reject an otherwise valid API key if lastUsedAt telemetry write fails.
     }
-  } catch {
-    // Non-fatal: do not reject an otherwise valid API key if lastUsedAt telemetry write fails.
   }
 
   return {

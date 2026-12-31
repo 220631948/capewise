@@ -99,14 +99,37 @@ import {
   getActiveCoctThemeBase,
   resolveCoctHubServiceUrl,
 } from '../registry/gisEndpoints.ts';
+import { PLAN_CATALOG } from '../services/billing/planCatalog.ts';
+import { isPlanTier, type PlanTier } from '../services/billing/types.ts';
 
 export const MCP_SERVER_VERSION = '2.0.0';
 export const MCP_MAX_RESPONSE_BYTES = 32_000; // ~8k-token budget guard
 
 export type McpTier = 'core' | 'all';
 
-export function getActiveMcpTier(env: NodeJS.ProcessEnv = process.env): McpTier {
-  const raw = String(env.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
+export interface McpTierResolutionOptions {
+  planTier?: PlanTier | null;
+  mcpToolTier?: McpTier | null;
+  env?: NodeJS.ProcessEnv;
+}
+
+export function getActiveMcpTier(
+  envOrOptions: NodeJS.ProcessEnv | McpTierResolutionOptions = process.env,
+  envFallback: NodeJS.ProcessEnv = process.env,
+): McpTier {
+  if (envOrOptions && typeof envOrOptions === 'object') {
+    const opts = envOrOptions as McpTierResolutionOptions;
+    if (opts.mcpToolTier === 'core' || opts.mcpToolTier === 'all') {
+      return opts.mcpToolTier;
+    }
+    if (opts.planTier && isPlanTier(opts.planTier)) {
+      return PLAN_CATALOG[opts.planTier].mcpToolTier;
+    }
+    const effectiveEnv = opts.env ?? (envOrOptions as NodeJS.ProcessEnv);
+    const raw = String(effectiveEnv.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
+    return raw === 'core' ? 'core' : 'all';
+  }
+  const raw = String(envFallback.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
   return raw === 'core' ? 'core' : 'all';
 }
 
@@ -176,6 +199,8 @@ export interface McpActorContext {
   role: string | null;
   isSuperAdmin: boolean;
   sessionId: string | null;
+  planTier?: PlanTier | null;
+  mcpToolTier?: McpTier | null;
 }
 
 /**
@@ -545,7 +570,15 @@ export function createCapewiseMcpServerWithDeps(
         'CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (non-PLS / Planning Profession Act Section 41).',
     },
   );
-  const activeTier = getActiveMcpTier();
+  const activeTier = getActiveMcpTier(
+    actorContext
+      ? {
+          planTier: actorContext.planTier ?? null,
+          mcpToolTier: actorContext.mcpToolTier ?? null,
+          env: process.env,
+        }
+      : process.env,
+  );
 
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`

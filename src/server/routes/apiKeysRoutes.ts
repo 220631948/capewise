@@ -53,6 +53,7 @@ export interface ApiKeysRouteDependencies {
   now?: () => Date;
   generateId?: () => string;
   generateToken?: () => string;
+  syncHashIndex?: boolean;
 }
 
 export interface ApiKeyMetadata {
@@ -221,6 +222,22 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         .doc(keyId)
         .set(record);
 
+      if (deps.syncHashIndex) {
+        await db
+          .collection('api_key_hashes')
+          .doc(tokenHash)
+          .set({
+            keyId,
+            tenantId: authz.tenantId,
+            keyPrefix,
+            name: rawName,
+            status: 'active',
+            createdBy: authz.identity.uid,
+            createdAt: nowIso,
+            revokedAt: null,
+          });
+      }
+
       const responseKey: CreatedApiKeyResponse = {
         id: keyId,
         name: rawName,
@@ -280,6 +297,20 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         revokedAt: nowIso,
         revokedBy: authz.identity.uid,
       });
+
+      if (deps.syncHashIndex && typeof data.tokenHash === 'string' && data.tokenHash.length > 0) {
+        await db
+          .collection('api_key_hashes')
+          .doc(data.tokenHash)
+          .set(
+            {
+              status: 'revoked',
+              revokedAt: nowIso,
+              revokedBy: authz.identity.uid,
+            },
+            { merge: true },
+          );
+      }
 
       return res.json({ success: true, id: rawId });
     } catch (err: unknown) {
