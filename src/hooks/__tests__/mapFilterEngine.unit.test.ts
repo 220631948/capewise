@@ -145,9 +145,35 @@ describe('URL search parameter filter serialization', () => {
     assert.equal(cleared.get('zoning'), null);
     assert.equal(cleared.get('areaMax'), null);
   });
+
+  it('ignores malformed street or unrecognized location query params while preserving known Western Cape municipalities and suburbs', () => {
+    const parsedMalformed = parseFiltersFromSearchParams(
+      new URLSearchParams('location=12+Kloof+Street%2C+Gardens&location=Unknown+Place+123'),
+    );
+    assert.deepEqual(parsedMalformed.locations, []);
+
+    const parsedMixed = parseFiltersFromSearchParams(
+      new URLSearchParams('location=12+Kloof+Street%2C+Gardens&location=Claremont&location=Stellenbosch'),
+    );
+    assert.deepEqual(parsedMixed.locations, ['Claremont', 'Stellenbosch']);
+  });
 });
 
 describe('MapLibre filter compiler & original filter preservation', () => {
+  it('returns null instead of wiping out parcels when filters.locations only contains unrecognized street text', () => {
+    const expr = compileMapFilterExpression({
+      ...EMPTY_MAP_FILTERS,
+      locations: ['12 Kloof Street, Gardens', 'not a real municipality'],
+    });
+    assert.equal(expr, null);
+
+    const validSuburbExpr = compileMapFilterExpression({
+      ...EMPTY_MAP_FILTERS,
+      locations: ['Claremont'],
+    });
+    assert.ok(Array.isArray(validSuburbExpr));
+    assert.ok(JSON.stringify(validSuburbExpr).includes('claremont'));
+  });
   it('matches vector and PMTiles layer IDs while excluding cluster aggregates', () => {
     const ids = ['erf_boundaries', 'zoning_dms'];
     assert.equal(isFilterableMapLayer('layer-erf_boundaries-fill', ids), true);
