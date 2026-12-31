@@ -1086,6 +1086,7 @@ export interface DxfCorridorInput {
   halfWidthMeters: number;
   corridorName?: string | null;
   coordinateMode?: DxfCoordinateMode;
+  lo19AxisOrientation?: Lo19AxisOrientation;
   homesPassedCount?: number | null;
   homesPassedPerKm?: number | null;
   conflicts?: readonly DxfCorridorConflictMarkerInput[];
@@ -1232,6 +1233,8 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   }
 
   const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
+  const lo19AxisOrientation: Lo19AxisOrientation =
+    input.lo19AxisOrientation ?? 'south_oriented';
   const retrievedAt = input.retrievedAt ?? new Date().toISOString();
   const corridorName = (input.corridorName ?? '').trim() || 'Proposed Trench Corridor';
 
@@ -1301,7 +1304,6 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     lineCoords.reduce((acc, pt) => acc + pt[1], 0) / lineCoords.length,
   ];
 
-  const lo19AxisOrientation: Lo19AxisOrientation = 'south_oriented';
   const projectedLine = projectRing(lineCoords, mode, originWgs84, lo19AxisOrientation);
   const projectedReserves = reserveRingsWgs84.map((r) =>
     projectRing(r, mode, originWgs84, lo19AxisOrientation),
@@ -1331,7 +1333,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     { name: DXF_LAYER_DISCLAIMER, color: 7 }, // White/black advisory text
   ];
 
-  const handles = createHandleAllocator(1);
+  const handles = createHandleAllocator();
   const tables = buildDxfTables(layerDefs, handles);
   const blocks = buildDxfBlocks(
     tables.modelSpaceBlockRecordHandle,
@@ -1341,9 +1343,13 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   const ownerHandle = tables.modelSpaceBlockRecordHandle;
 
   const entities: string[] = [];
-  entities.push(...emitOpenLwPolyline(DXF_LAYER_TRENCH_CENTERLINE, projectedLine, ownerHandle, handles, 0));
+  entities.push(
+    ...emitOpenLwPolyline(DXF_LAYER_TRENCH_CENTERLINE, projectedLine, ownerHandle, handles, 0),
+  );
   for (const reserveRing of projectedReserves) {
-    entities.push(...emitClosedLwPolyline(DXF_LAYER_CORRIDOR_RESERVE, reserveRing, ownerHandle, handles, 0));
+    entities.push(
+      ...emitClosedLwPolyline(DXF_LAYER_CORRIDOR_RESERVE, reserveRing, ownerHandle, handles, 0),
+    );
   }
 
   const textHeight = Math.max(0.8, span * 0.025);
@@ -1371,7 +1377,9 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     mode === 'utm_34s'
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
-        ? 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
+          : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
         : 'Local Metric (m, alignment origin)';
   const densityLabel =
     typeof input.homesPassedCount === 'number' && Number.isFinite(input.homesPassedCount)
