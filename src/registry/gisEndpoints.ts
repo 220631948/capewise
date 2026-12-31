@@ -289,12 +289,14 @@ export const COCT_ODP_LAYERS = Object.freeze({
   suburbWards: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 6),
   fireStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 7),
   addressPoints: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 1),
+  scenicRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 5),
   parkingPt1: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 6),
   roadCenterline: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 8),
   mycitiStops: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 10),
   taxiRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 11),
   railway: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 5),
   trainStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 6),
+  scenicDrives: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 34),
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
 

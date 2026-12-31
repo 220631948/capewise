@@ -140,6 +140,34 @@ export interface MunicipalRatesModelResult {
   description: string;
 }
 
+export interface OutdoorAdvertisingAppendixPayload {
+  controlArea: string;
+  baseZoneControlArea: string;
+  overallStatus: string;
+  signFormat: string;
+  controlAreaRationale: string;
+  sanralJurisdiction: boolean;
+  sanralNotice: string | null;
+  prohibitionGates: Array<{
+    code: string;
+    severity: 'PROHIBITION' | 'WARNING' | 'NOTICE';
+    title: string;
+    detail: string;
+    statutoryReference: string;
+    distanceMeters?: number | null;
+  }>;
+  spacingSummary: string;
+  lightTrespassSummary: string;
+  signAreaSummary: string;
+  rooftopMaxAreaM2: number | null;
+  facadeMaxAreaM2: number | null;
+  indicativeLeaseYieldSummary: string;
+  degradedWarnings: string[];
+  hpozDataSource: string;
+  evaluatedAt: string;
+  safeHarborNotice: string;
+}
+
 export interface FeasibilityDossierPayload {
   dossierId: string;
   dossierProfile: DossierProfile;
@@ -203,6 +231,7 @@ export interface FeasibilityDossierPayload {
     };
   };
   strHospitalityAppendix?: StrHospitalityAppendixPayload;
+  outdoorAdvertisingAppendix?: OutdoorAdvertisingAppendixPayload;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;

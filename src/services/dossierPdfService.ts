@@ -65,7 +65,11 @@
  */
 
 import type { RGB } from 'pdf-lib';
-import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import type {
+  FeasibilityDossierPayload,
+  OutdoorAdvertisingAppendixPayload,
+} from '@/services/permitwise/FeasibilityDossierService';
+import type { SignagePreScreenReport } from '@/services/planning/SignageControlAreaService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
@@ -625,6 +629,136 @@ export async function buildDossierPdfFromPayload(
       body: sanitizePdfText(
         `${appendix.assumptionDisclaimers.join(' ')} ${appendix.safeHarborNotice}`
       ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textMuted,
+      titleSize: 6.8,
+      bodySize: 6.2,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
+  // Optional Outdoor Advertising & DOOH Permit Pre-Screen Appendix
+  if (payload.outdoorAdvertisingAppendix) {
+    const oa = payload.outdoorAdvertisingAppendix;
+    engine.drawSectionHeading({
+      text: 'APPENDIX B: OUTDOOR ADVERTISING & DOOH PERMIT PRE-SCREEN',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 68,
+      bottomGap: 8,
+    });
+
+    const controlLabel = oa.controlArea.replace(/_/g, ' ');
+    const statusLabel = oa.overallStatus.replace(/_/g, ' ');
+    const isClear = oa.overallStatus === 'QUALIFYING_PRE_SCREEN';
+    const isProhibited = oa.overallStatus === 'PROHIBITED_SITE';
+
+    engine.drawAlertBanner({
+      title: sanitizePdfText(
+        `AREA OF CONTROL: ${controlLabel} | STATUS: ${statusLabel} (${oa.signFormat.replace(/_/g, ' ')})`
+      ),
+      body: sanitizePdfText(
+        `${oa.controlAreaRationale} HPOZ provenance: ${oa.hpozDataSource}. Evaluated: ${oa.evaluatedAt.slice(0, 10)}.`
+      ),
+      backgroundColor: isProhibited ? palette.alertRedBg : palette.surfaceLight,
+      borderColor: isProhibited ? palette.alertRedText : palette.dividerColor,
+      titleColor: isClear
+        ? palette.successGreenText
+        : isProhibited
+          ? palette.alertRedText
+          : palette.alertAmberText,
+      bodyColor: palette.textDark,
+      titleSize: 7.5,
+      bodySize: 6.8,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 8,
+    });
+
+    if (oa.sanralJurisdiction && oa.sanralNotice) {
+      engine.drawAlertBanner({
+        title: 'SANRAL NATIONAL ROAD JURISDICTION NOTICE',
+        body: sanitizePdfText(oa.sanralNotice),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.2,
+        bodySize: 6.6,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    if (oa.prohibitionGates.length > 0) {
+      const gateLines = oa.prohibitionGates
+        .map(
+          (g) =>
+            `[${g.severity}] ${g.title}: ${g.detail} (${g.statutoryReference})`
+        )
+        .join(' | ');
+      engine.drawAlertBanner({
+        title: `STATUTORY PROHIBITION & CLEARANCE GATES (${oa.prohibitionGates.length})`,
+        body: sanitizePdfText(gateLines),
+        backgroundColor: oa.prohibitionGates.some((g) => g.severity === 'PROHIBITION')
+          ? palette.alertRedBg
+          : palette.alertAmberBg,
+        borderColor: oa.prohibitionGates.some((g) => g.severity === 'PROHIBITION')
+          ? palette.alertRedText
+          : palette.alertAmberBorder,
+        titleColor: oa.prohibitionGates.some((g) => g.severity === 'PROHIBITION')
+          ? palette.alertRedText
+          : palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.1,
+        bodySize: 6.4,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'SPATIAL BUFFERS, LED LIGHT-TRESPASS & SIGN-AREA ENVELOPE',
+      body: sanitizePdfText(
+        `Spacing: ${oa.spacingSummary} | Residential LED Light-Trespass: ${oa.lightTrespassSummary} | Sign Area: ${oa.signAreaSummary} | Lease Yield: ${oa.indicativeLeaseYieldSummary}`
+      ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textDark,
+      titleSize: 7.1,
+      bodySize: 6.5,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 8,
+    });
+
+    if (oa.degradedWarnings.length > 0) {
+      engine.drawAlertBanner({
+        title: 'UPSTREAM DATA COVERAGE WARNINGS (FAIL-CLOSED)',
+        body: sanitizePdfText(oa.degradedWarnings.join(' ')),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.0,
+        bodySize: 6.4,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'OUTDOOR ADVERTISING STATUTORY SAFE-HARBOR NOTICE',
+      body: sanitizePdfText(oa.safeHarborNotice),
       backgroundColor: palette.surfaceLight,
       borderColor: palette.dividerColor,
       titleColor: palette.primaryDark,
@@ -1385,3 +1519,109 @@ export async function buildProvincialFarmDossierPdf(
   input.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
 }
+
+export interface SignagePreScreenDossierInput {
+  report: SignagePreScreenReport;
+  extentM2?: number | null;
+  municipalValuationZar?: number | null;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+export interface SignagePreScreenDossierResult {
+  pdfBytes: Uint8Array;
+  shortCode: string;
+  cryptographicSealSha256: string;
+  payload: FeasibilityDossierPayload;
+}
+
+/**
+ * Builds a cryptographically sealed (CW-XXXXXXXX) vector PDF dossier with
+ * Appendix B: Outdoor Advertising & DOOH Permit Pre-Screen.
+ */
+export async function buildSignagePreScreenDossierPdf(
+  input: SignagePreScreenDossierInput
+): Promise<SignagePreScreenDossierResult> {
+  const { report } = input;
+  const zoningCode = report.signAreaEnvelope.zoningCode ?? '';
+  const extentM2 =
+    typeof input.extentM2 === 'number' && Number.isFinite(input.extentM2) && input.extentM2 > 0
+      ? input.extentM2
+      : 500;
+  const municipalValuationZar =
+    typeof input.municipalValuationZar === 'number' &&
+    Number.isFinite(input.municipalValuationZar) &&
+    input.municipalValuationZar > 0
+      ? input.municipalValuationZar
+      : 0;
+
+  const basePayload = await buildBaseFeasibilityDossierPayload({
+    erfNumber: report.erfNumber,
+    sg26Code: `ERF-${report.erfNumber}`,
+    suburb: report.suburb,
+    extentM2,
+    zoningCode,
+    municipalValuationZar,
+    profile: 'TIER_2_FEASIBILITY',
+    tenantId: 'public',
+    includeUnvaluedExplanatoryNote: municipalValuationZar <= 0,
+  });
+
+  const sanralGate = report.gates.find((g) => g.code === 'SANRAL_NATIONAL_ROAD_NOTICE');
+  const leaseYield = report.indicativeLeaseYield;
+  const yieldSummary = leaseYield.available
+    ? `Est. R ${leaseYield.monthlyNetIndicativeZar?.toLocaleString('en-ZA')}/mo net (R ${leaseYield.annualNetIndicativeZar?.toLocaleString('en-ZA')}/yr) at R ${leaseYield.appliedRatePerSqmZar}/m2, ${leaseYield.appliedOccupancyPct}% occupancy.`
+    : leaseYield.warningBanner ?? 'DATA_NOT_RELEASED (operator rate-card inputs absent).';
+
+  const envelope = report.signAreaEnvelope;
+  const signAreaSummary =
+    envelope.status === 'DATA_NOT_RELEASED'
+      ? 'DATA_NOT_RELEASED (height envelope unavailable).'
+      : `Rooftop max: ${envelope.rooftopMaxAreaM2 ?? 0} m2 | Facade max: ${envelope.facadeMaxAreaM2 ?? 0} m2 (wall-plate ${envelope.wallPlateHeightMeters ?? 0}m, roof ${envelope.roofHeightMeters ?? 0}m).`;
+
+  const appendix: OutdoorAdvertisingAppendixPayload = {
+    controlArea: report.controlArea,
+    baseZoneControlArea: report.baseZoneControlArea,
+    overallStatus: report.overallStatus,
+    signFormat: report.signFormat,
+    controlAreaRationale: report.controlAreaRationale,
+    sanralJurisdiction: report.sanralJurisdiction,
+    sanralNotice: sanralGate ? sanralGate.detail : null,
+    prohibitionGates: report.gates.map((g) => ({
+      code: g.code,
+      severity: g.severity,
+      title: g.title,
+      detail: g.detail,
+      statutoryReference: g.statutoryReference,
+      distanceMeters: g.distanceMeters ?? null,
+    })),
+    spacingSummary: report.spacing.advisoryNote,
+    lightTrespassSummary: report.lightTrespass.advisoryNote,
+    signAreaSummary,
+    rooftopMaxAreaM2: envelope.rooftopMaxAreaM2,
+    facadeMaxAreaM2: envelope.facadeMaxAreaM2,
+    indicativeLeaseYieldSummary: yieldSummary,
+    degradedWarnings: report.provenance.degradedWarnings,
+    hpozDataSource: report.provenance.hpozDataSource,
+    evaluatedAt: report.provenance.evaluatedAt,
+    safeHarborNotice: report.statutoryDisclaimer,
+  };
+
+  const payload: FeasibilityDossierPayload = {
+    ...basePayload,
+    outdoorAdvertisingAppendix: appendix,
+  };
+
+  const pdfBytes = await buildDossierPdfFromPayload(payload, {
+    branding: input.branding,
+    onLayoutAudit: input.onLayoutAudit,
+  });
+
+  return {
+    pdfBytes,
+    shortCode: payload.legalAndProvenance.shortCode,
+    cryptographicSealSha256: payload.legalAndProvenance.cryptographicSealSha256,
+    payload,
+  };
+}
+

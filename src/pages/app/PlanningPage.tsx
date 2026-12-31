@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -108,8 +108,15 @@ import {
   ShieldAlert,
   Plus,
   Landmark,
+  Sun,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
+
+const OutdoorAdvertisingWorkbench = lazy(() =>
+  import('@/components/planning/OutdoorAdvertisingWorkbench').then((m) => ({
+    default: m.OutdoorAdvertisingWorkbench,
+  }))
+);
 import {
   buildCameraHandoff,
   buildParcelFocusHandoff,
@@ -134,7 +141,24 @@ type StudioTab =
   | 'screening'
   | 'reports'
   | 'tax_udz'
-  | 'disposals';
+  | 'disposals'
+  | 'outdoor_advertising';
+
+const VALID_STUDIO_TABS: readonly StudioTab[] = [
+  'observatory',
+  'housing',
+  'infrastructure',
+  'accessibility',
+  'change',
+  'hotspots',
+  'climate',
+  'community',
+  'screening',
+  'reports',
+  'tax_udz',
+  'disposals',
+  'outdoor_advertising',
+];
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -192,8 +216,24 @@ export const PlanningPage: React.FC = () => {
   const { toast } = useToast();
 
   const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
+  const initialTabFromQuery = useMemo<StudioTab>(() => {
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('tab') as StudioTab | null;
+    if (requested && VALID_STUDIO_TABS.includes(requested)) {
+      return requested;
+    }
+    return 'observatory';
+  }, [location.search]);
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
+  const [activeTab, setActiveTab] = useState<StudioTab>(initialTabFromQuery);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('tab') as StudioTab | null;
+    if (requested && VALID_STUDIO_TABS.includes(requested)) {
+      setActiveTab(requested);
+    }
+  }, [location.search]);
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [infraBaselineUnits, setInfraBaselineUnits] = useState<number>(0);
   const [infraCommercialGlaM2, setInfraCommercialGlaM2] = useState<number>(0);
@@ -702,6 +742,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
+          { id: 'outdoor_advertising', label: '13. Outdoor Advertising', icon: Sun },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -716,7 +757,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'outdoor_advertising'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1875,6 +1916,30 @@ export const PlanningPage: React.FC = () => {
               selectedGeography={selectedGeography}
               housingWeights={housingWeights}
             />
+          </div>
+        )}
+
+        {/* STUDIO 13: OUTDOOR ADVERTISING & DOOH SITING WORKBENCH */}
+        {activeTab === 'outdoor_advertising' && (
+          <div
+            id="studio-panel-outdoor_advertising"
+            role="tabpanel"
+            aria-labelledby="studio-tab-outdoor_advertising"
+          >
+            <Suspense
+              fallback={
+                <div className="space-y-4">
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <OutdoorAdvertisingWorkbench
+                activeParcel={activeParcel}
+                workspaceCenter={workspaceCenter}
+                selectedSuburb={selectedGeography}
+              />
+            </Suspense>
           </div>
         )}
       </div>

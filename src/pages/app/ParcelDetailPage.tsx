@@ -998,6 +998,42 @@ const ParcelDetailPageContent = () => {
                       <Layers className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
                       Open Rezoning Wizard
                     </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => {
+                        const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+                        if (!erf) return;
+                        const coords = parcelData?.coordinates;
+                        const centroid: [number, number] | undefined =
+                          Array.isArray(coords) &&
+                          coords.length === 2 &&
+                          Number.isFinite(coords[0]) &&
+                          Number.isFinite(coords[1])
+                            ? [coords[0], coords[1]]
+                            : undefined;
+                        navigate(
+                          `/app/planning?tab=outdoor_advertising&erf=${encodeURIComponent(erf)}`,
+                          {
+                            state: {
+                              selectedErf: {
+                                id: String(parcelData?.id || parcelId || erf),
+                                erfNumber: erf,
+                                suburb: parcelData?.suburb || undefined,
+                                zoning: parcelData?.zoning || undefined,
+                                extentM2: parcelData?.areaSqm ?? undefined,
+                                valuation: parcelData?.officialRollValue ?? undefined,
+                                centroid,
+                              },
+                            },
+                          }
+                        );
+                      }}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <FileText className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+                      Screen Outdoor Advertising &amp; DOOH
+                    </Button>
                   </div>
                 </div>
 
