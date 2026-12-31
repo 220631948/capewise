@@ -242,14 +242,14 @@ function SortableHeaderCell({
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-surface-800 bg-surface-800/40 border border-surface-700/60"
+      className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 bg-muted hover:bg-canvas border border-border-default"
       {...attributes}
     >
       <button
         type="button"
         {...listeners}
         aria-label={`Drag to reorder ${label} column`}
-        className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-1 text-fg-secondary hover:text-fg-primary hover:bg-muted cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <GripVertical className="h-3 w-3" aria-hidden="true" />
       </button>
@@ -319,18 +319,18 @@ function SortableHeadTh({
       sortDirection={isSorted ? sortOrderLabel : 'none'}
       onSort={sortable ? onSort : undefined}
       className={cn(
-        'h-auto py-3 px-3 bg-surface-900 select-none',
+        'h-auto py-3 px-3 bg-muted text-fg-secondary select-none',
         widthClass,
-        isFrozen && 'sticky left-[88px] border-r border-surface-700 shadow-[2px_0_6px_rgba(0,0,0,0.25)]'
+        isFrozen && 'sticky left-[88px] border-r border-border-default shadow-[2px_0_6px_rgba(0,0,0,0.25)]'
       )}
-      buttonClassName={cn('gap-1', sortable && 'hover:text-white')}
+      buttonClassName={cn('gap-1', sortable && 'hover:text-fg-primary')}
       leadingSlot={
         <button
           type="button"
           {...listeners}
           aria-label={`Drag to reorder ${label} column`}
           onClick={e => e.stopPropagation()}
-          className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-0.5 text-fg-secondary hover:text-fg-primary hover:bg-canvas cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-3 w-3" aria-hidden="true" />
         </button>

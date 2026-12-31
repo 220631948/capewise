@@ -106,5 +106,38 @@ describe('Legal & data transparency surface invariants', () => {
         `PaiaPage must disclose ${category} record category`
       );
     }
+
+    const activeWorkspaceApis = [
+      'Google Meet',
+      'Gmail',
+      'People/Contacts',
+      'Chat',
+      'Drive',
+      'Docs',
+      'Sheets',
+      'Slides',
+      'Calendar',
+      'Tasks',
+      'Forms',
+      'Keep',
+    ];
+    for (const apiName of activeWorkspaceApis) {
+      assert.ok(
+        privacySource.includes(apiName),
+        `PrivacyPage must disclose active Google Workspace API: ${apiName}`
+      );
+      assert.ok(
+        paiaSource.includes(apiName),
+        `PaiaPage must disclose active Google Workspace API: ${apiName}`
+      );
+    }
+    assert.ok(
+      privacySource.includes('third-party contact'),
+      'PrivacyPage must disclose third-party contact processing'
+    );
+    assert.ok(
+      paiaSource.includes('third-party contact'),
+      'PaiaPage must disclose third-party contact processing'
+    );
   });
 });

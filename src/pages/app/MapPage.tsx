@@ -8559,7 +8559,7 @@ export const MapPage = () => {
             <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
-            <span className="text-[11px] text-surface-300">
+            <span className="text-[11px] text-fg-secondary">
               Offline cached data — verify latest DMS zoning before legal/commercial reliance.
             </span>
           </div>
@@ -8580,7 +8580,7 @@ export const MapPage = () => {
               icon={X}
               label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="text-fg-secondary hover:text-white hover:bg-surface-800"
+              className="text-fg-secondary hover:text-fg-primary hover:bg-muted"
             />
           </div>
         </div>
