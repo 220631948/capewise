@@ -447,11 +447,21 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
-          timeoutObservedSignal?.addEventListener(
-            'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
-            { once: true }
-          );
+          // Node's AbortSignal.timeout() uses an unref'd timer, so a mock
+          // fetcher with no real socket needs a ref'd keep-alive timer until
+          // the signal aborts (cleared immediately in the abort handler).
+          const keepAlive = setTimeout(() => {
+            reject(new Error('Expected AbortSignal.timeout(25) to abort before safety timer'));
+          }, 2_000);
+          const onAbort = () => {
+            clearTimeout(keepAlive);
+            reject(new DOMException('Timeout', 'TimeoutError'));
+          };
+          if (timeoutObservedSignal?.aborted) {
+            onAbort();
+            return;
+          }
+          timeoutObservedSignal?.addEventListener('abort', onAbort, { once: true });
         });
       }) as typeof fetch
     );
