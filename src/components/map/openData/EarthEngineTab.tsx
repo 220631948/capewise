@@ -244,9 +244,9 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
                 'min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors',
                 canAdd
                   ? isActive
-                    ? 'bg-elevated hover:bg-muted text-fg-primary border border-border-default cursor-pointer'
+                    ? 'bg-elevated hover:bg-muted text-fg-primary border border-border-control cursor-pointer'
                     : 'bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer'
-                  : 'bg-muted text-fg-secondary border border-border-default cursor-not-allowed'
+                  : 'bg-muted text-fg-secondary border border-border-control cursor-not-allowed'
               )}
             >
               <Layers className="w-3.5 h-3.5" />
