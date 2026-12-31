@@ -80,6 +80,7 @@ import {
   type ValuationSanityCheck,
 } from '../../services/municipalRatesService';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '../../config/complianceFlags';
+import { formatSignedZar, formatZar } from '../../utils/formatters';
 
 export interface CoctMunicipalRatesInput {
   marketValueZar?: number | null;
@@ -159,18 +160,7 @@ function zoningLabelForFy2025(category: CoctRatesCategory, zoningCode: string | 
   return 'Single Residential 1';
 }
 
-function formatWholeZar(amount: number): string {
-  const abs = Math.abs(Math.round(amount)).toLocaleString('en-US');
-  return amount < 0 ? `-R ${abs}` : `R ${abs}`;
-}
-
-function formatSignedZar(delta: number): string {
-  const rounded = Math.round(delta);
-  const abs = Math.abs(rounded).toLocaleString('en-US');
-  if (rounded > 0) return `+R ${abs}`;
-  if (rounded < 0) return `-R ${abs}`;
-  return 'R 0';
-}
+const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 
 export function isCoctMunicipalRatesPayload(
   value: unknown
@@ -408,19 +398,19 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
 
       const sanityWarning = sanityCheck.suspicious
         ? sanityCheck.suggestedZar !== null
-          ? `Valuation sanity warning (${sanityCheck.reason}): did you mean ${formatWholeZar(sanityCheck.suggestedZar)}?`
+          ? `Valuation sanity warning (${sanityCheck.reason}): did you mean ${formatZar(sanityCheck.suggestedZar, WHOLE_ZAR_OPTIONS)}?`
           : `Valuation sanity warning (${sanityCheck.reason}): unusually low ZAR valuation`
         : null;
 
       const assertions: string[] = [
-        `Market Value: ${formatWholeZar(marketValueZar)} (${category}${zoningCode ? `, zoning ${zoningCode}` : ''})`,
-        `FY2026/27 Post-SAPOA Rates: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/mo (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/yr)`,
-        `Exemption Applied: ${formatWholeZar(fy2026PostSapoa.exemptValueZar)}`,
+        `Market Value: ${formatZar(marketValueZar, WHOLE_ZAR_OPTIONS)} (${category}${zoningCode ? `, zoning ${zoningCode}` : ''})`,
+        `FY2026/27 Post-SAPOA Rates: ${formatZar(fy2026PostSapoa.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo (${formatZar(fy2026PostSapoa.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr)`,
+        `Exemption Applied: ${formatZar(fy2026PostSapoa.exemptValueZar, WHOLE_ZAR_OPTIONS)}`,
         `Utilities Status: ${fy2026PostSapoa.utilitiesStatus}`,
       ];
       if (fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null) {
         assertions.push(
-          `FY2025 Baseline Rates: ${formatWholeZar(fy2025.monthlyRatesZar)}/mo (${formatWholeZar(fy2025.annualRatesZar)}/yr); Delta: ${formatSignedZar(monthlyDeltaZar)}/mo (${formatSignedZar(annualDeltaZar)}/yr)`
+          `FY2025 Baseline Rates: ${formatZar(fy2025.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo (${formatZar(fy2025.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr); Delta: ${formatSignedZar(monthlyDeltaZar)}/mo (${formatSignedZar(annualDeltaZar)}/yr)`
         );
       }
       if (fy2026PostSapoa.rebateCapExceeded) {
@@ -446,12 +436,12 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
       ];
 
       const summaryLines = [
-        `CoCT Municipal Rates Estimate (${category}${zoningCode ? ` via ${zoningCode}` : ''}, ${formatWholeZar(marketValueZar)}):`,
-        `• FY2026/27 Post-SAPOA: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/month (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/year), exemption ${formatWholeZar(fy2026PostSapoa.exemptValueZar)}`,
+        `CoCT Municipal Rates Estimate (${category}${zoningCode ? ` via ${zoningCode}` : ''}, ${formatZar(marketValueZar, WHOLE_ZAR_OPTIONS)}):`,
+        `• FY2026/27 Post-SAPOA: ${formatZar(fy2026PostSapoa.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/month (${formatZar(fy2026PostSapoa.annualRatesZar, WHOLE_ZAR_OPTIONS)}/year), exemption ${formatZar(fy2026PostSapoa.exemptValueZar, WHOLE_ZAR_OPTIONS)}`,
       ];
       if (fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null) {
         summaryLines.push(
-          `• FY2025 Baseline: ${formatWholeZar(fy2025.monthlyRatesZar)}/month (${formatWholeZar(fy2025.annualRatesZar)}/year)`,
+          `• FY2025 Baseline: ${formatZar(fy2025.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/month (${formatZar(fy2025.annualRatesZar, WHOLE_ZAR_OPTIONS)}/year)`,
           `• Change (FY2025 → FY2026/27): ${formatSignedZar(monthlyDeltaZar)}/month (${formatSignedZar(annualDeltaZar)}/year)`
         );
       }

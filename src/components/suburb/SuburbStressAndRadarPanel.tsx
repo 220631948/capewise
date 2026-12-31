@@ -20,17 +20,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ShieldAlert, TrendingUp, Activity, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
-import { formatZar as formatZarCached } from '@/utils/formatters';
+import { formatZar } from '@/utils/formatters';
 import type { SuburbStressRow, SuburbStressSnapshot } from '@/services/suburbStressService';
 import type { AcquisitionRadarItem, AcquisitionRadarResult } from '@/services/planning/acquisitionRadarService';
 import type { BreakUiMode } from '@/utils/breakUiFixtures';
 
 const BREAK_MODES: ReadonlyArray<BreakUiMode> = ['live', 'worst', 'empty', 'one', '1000'];
-
-function formatZar(val: number | null): string {
-  if (val === null || !Number.isFinite(val)) return '—';
-  return formatZarCached(val);
-}
 
 function pluralize(count: number, singular: string, plural: string): string {
   return `${count.toLocaleString('en-ZA')} ${count === 1 ? singular : plural}`;

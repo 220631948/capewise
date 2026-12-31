@@ -83,6 +83,7 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useBookmarks, type Bookmark as SavedBookmark } from '@/hooks/useBookmarks';
 import { useProjects, type SavedProject } from '@/hooks/useProjects';
 import { normalizeAreaSlug, matchSuburbForAreaId } from '@/utils/areaSlug';
+import { formatZar } from '@/utils/formatters';
 import { computeValidatedSuburbBbox, fetchSuburbForAreaId } from '@/utils/suburbLookup';
 import { auth } from '@/lib/firebase';
 import type { SuburbListItem } from '@/types/suburb';
@@ -121,10 +122,10 @@ export function getLinkedAreaProjects(
     }));
 }
 
-function formatZar(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return 'Not available from source';
-  return `R ${Math.round(value).toLocaleString('en-ZA')}`;
-}
+const AREA_ZAR_OPTIONS = {
+  fallback: 'Not available from source',
+  spaceAfterSymbol: true,
+} as const;
 
 export const AreaDetailPage = () => {
   const { areaId } = useParams();
@@ -627,14 +628,14 @@ export const AreaDetailPage = () => {
                  <div>
                    <span className="text-sm font-medium text-surface-500">Median Municipal Valuation</span>
                    <span className="mt-1 text-sm text-surface-900 block font-semibold">
-                     {matchedSuburb ? formatZar(matchedSuburb.medianValueZar) : 'Not available from source'}
+                     {matchedSuburb ? formatZar(matchedSuburb.medianValueZar, AREA_ZAR_OPTIONS) : 'Not available from source'}
                    </span>
                  </div>
                  <div>
                    <span className="text-sm font-medium text-surface-500">Median Rate per m²</span>
                    <span className="mt-1 text-sm text-surface-900 block font-medium">
                      {matchedSuburb && matchedSuburb.zarPerSqm != null
-                       ? `${formatZar(matchedSuburb.zarPerSqm)} / m²`
+                       ? `${formatZar(matchedSuburb.zarPerSqm, AREA_ZAR_OPTIONS)} / m²`
                        : 'Not available from source'}
                    </span>
                  </div>
@@ -678,13 +679,13 @@ export const AreaDetailPage = () => {
                      <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4">
                        <span className="text-xs font-medium text-surface-600 block">Median Value</span>
                        <span className="text-lg font-bold text-surface-900 mt-1 block">
-                         {formatZar(matchedSuburb.medianValueZar)}
+                         {formatZar(matchedSuburb.medianValueZar, AREA_ZAR_OPTIONS)}
                        </span>
                      </div>
                      <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4">
                        <span className="text-xs font-medium text-surface-600 block">ZAR per m²</span>
                        <span className="text-lg font-bold text-surface-900 mt-1 block">
-                         {matchedSuburb.zarPerSqm != null ? `${formatZar(matchedSuburb.zarPerSqm)}/m²` : 'Not available'}
+                         {matchedSuburb.zarPerSqm != null ? `${formatZar(matchedSuburb.zarPerSqm, AREA_ZAR_OPTIONS)}/m²` : 'Not available'}
                        </span>
                      </div>
                      <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4">

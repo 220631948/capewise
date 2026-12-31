@@ -6,7 +6,7 @@
  *   centralized cached Intl formatters in src/utils/formatters.ts.
  *
  * RESPONSIBILITIES:
- *   - Verify formatZar, formatCurrency, formatZarCompact, formatNumberZa, and formatExtent outputs
+ *   - Verify formatZar, formatCurrency, formatSignedZar, formatZarCompact, formatNumberZa, and formatExtent outputs
  *   - Verify cached Intl.NumberFormat parity across fraction-digit options and bounded cache reuse
  *   - Enforce that no shipped file in src/ constructs new Intl.NumberFormat outside src/utils/formatters.ts
  * ============================================================
@@ -18,6 +18,7 @@ import path from 'node:path';
 import {
   formatZar,
   formatCurrency,
+  formatSignedZar,
   formatZarCompact,
   formatNumberZa,
   formatExtent,
@@ -45,6 +46,10 @@ console.log('Running src/utils/formatters tests...');
   assert.equal(formatZar(null), '—');
   assert.equal(formatZar(undefined), '—');
   assert.equal(formatZar(NaN), '—');
+  assert.equal(formatZar(Infinity), '—');
+  assert.equal(formatZar(-Infinity), '—');
+  assert.equal(formatZar(Infinity, { fallback: 'Not available from source' }), 'Not available from source');
+  assert.equal(formatZar(-Infinity, { fallback: 'Unavailable' }), 'Unavailable');
   assert.equal(formatZar(null, { fallback: 'N/A' }), 'N/A');
   assert.equal(formatZar(null, { fallback: 'R 0' }), 'R 0');
   assert.equal(formatZar(undefined, { fallback: 'Pending PDF' }), 'Pending PDF');
@@ -82,6 +87,26 @@ console.log('Running src/utils/formatters tests...');
 
 {
   assert.equal(formatCurrency, formatZar);
+}
+
+// formatSignedZar
+{
+  const expected1250 = (1250).toLocaleString('en-ZA');
+  assert.equal(formatSignedZar(1250), `+R ${expected1250}`);
+  assert.equal(formatSignedZar(-1250), `-R ${expected1250}`);
+  assert.equal(formatSignedZar(1249.6), `+R ${expected1250}`);
+  assert.equal(formatSignedZar(-1249.6), `-R ${expected1250}`);
+  assert.equal(formatSignedZar(0), 'R 0');
+  assert.equal(formatSignedZar(-0), 'R 0');
+  assert.equal(formatSignedZar(0.4), 'R 0');
+  assert.equal(formatSignedZar(-0.4), 'R 0');
+  assert.equal(formatSignedZar(null), '—');
+  assert.equal(formatSignedZar(undefined), '—');
+  assert.equal(formatSignedZar(NaN), '—');
+  assert.equal(formatSignedZar(Infinity), '—');
+  assert.equal(formatSignedZar(-Infinity), '—');
+  assert.equal(formatSignedZar(NaN, 'N/A'), 'N/A');
+  assert.equal(formatSignedZar(Infinity, { fallback: 'Unavailable' }), 'Unavailable');
 }
 
 // formatZar cached parity across fraction-digit options
@@ -134,7 +159,10 @@ console.log('Running src/utils/formatters tests...');
   assert.equal(formatNumberZa(null), '—');
   assert.equal(formatNumberZa(undefined), '—');
   assert.equal(formatNumberZa(NaN), '—');
+  assert.equal(formatNumberZa(Infinity), '—');
+  assert.equal(formatNumberZa(-Infinity), '—');
   assert.equal(formatNumberZa(null, '0'), '0');
+  assert.equal(formatNumberZa(Infinity, '0'), '0');
 }
 
 // Cache reuse verification: repeated calls must not allocate new Intl.NumberFormat instances
@@ -149,14 +177,19 @@ console.log('Running src/utils/formatters tests...');
     },
   });
   try {
-    // Pre-built default ZAR formatter (0/0), decimal formatter, and extent formatter
+    // Pre-built default ZAR formatter (0/0), decimal formatter, signed formatter, compact formatter, and extent formatter
     for (let i = 0; i < 20; i++) {
       formatZar(1_000_000 + i);
       formatZar(1_000_000 + i, { spaceAfterSymbol: true });
+      formatSignedZar(1_250 + i);
+      formatSignedZar(-1_250 - i);
+      formatSignedZar(0);
+      formatZarCompact(450 + i);
+      formatZarCompact(850_000 + i, { compactThousands: false, spaceAfterSymbol: true });
       formatNumberZa(500 + i);
       formatExtent(12_000 + i);
     }
-    assert.equal(constructCount, 0, 'default formatZar/formatNumberZa/formatExtent should not construct new Intl.NumberFormat');
+    assert.equal(constructCount, 0, 'default formatZar/formatSignedZar/formatZarCompact/formatNumberZa/formatExtent should not construct new Intl.NumberFormat');
 
     // First call for a fresh valid fraction-digit pair constructs once, subsequent calls reuse cache
     formatZar(1234.5678, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -196,6 +229,17 @@ console.log('Running src/utils/formatters tests...');
   assert.equal(formatZarCompact(undefined, 'N/A'), 'N/A');
   assert.equal(formatZarCompact(undefined, { fallback: 'N/A' }), 'N/A');
   assert.equal(formatZarCompact(NaN), '—');
+  assert.equal(formatZarCompact(Infinity), '—');
+  assert.equal(formatZarCompact(-Infinity, 'N/A'), 'N/A');
+  assert.equal(formatZarCompact(Infinity, { fallback: 'N/A' }), 'N/A');
+  assert.equal(
+    formatZarCompact(850_000, { compactThousands: false, spaceAfterSymbol: true }),
+    `R ${(850_000).toLocaleString('en-ZA')}`
+  );
+  assert.equal(
+    formatZarCompact(850_000, { compactThousands: false, spaceAfterSymbol: false }),
+    `R${(850_000).toLocaleString('en-ZA')}`
+  );
 }
 
 // formatZarCompact variants matching FeaturePopup, FutureValuationMLPanel, ValuationTrendChart, forecast/PriceForecastChart
