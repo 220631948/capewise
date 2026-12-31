@@ -656,3 +656,502 @@ test('10. Non-PDF upload shows Invalid File Type heading and missing valuationZa
     env.restore();
   }
 });
+
+test('11. Initial /verify load displays both seal search bar and PDF dropzone immediately', async () => {
+  const env = installDomGlobals('http://localhost/verify');
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    const searchInput = container.querySelector('#seal-identifier') as HTMLInputElement | null;
+    const fileInput = container.querySelector('#file-upload-input') as HTMLInputElement | null;
+    const text = container.textContent || '';
+
+    assert.ok(searchInput, 'Expected seal search input on initial /verify load');
+    assert.ok(fileInput, 'Expected PDF file input (#file-upload-input) on initial /verify load');
+    assert.ok(text.includes('Verify Physical PDF Document'), 'Expected PDF dropzone heading on initial /verify load');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    env.restore();
+  }
+});
+
+test('12. Sequential lookup of dossier B after verifying dossier A PDF clears prior badge, filename, digest, and file input', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-11111111');
+  installCryptoSubtle(env.dom);
+  const prevFetch = globalThis.fetch;
+
+  const dossierA = buildSampleVerification({
+    sealId: '1'.repeat(64),
+    shortCode: 'CW-11111111',
+    erfNumber: '1111',
+    allotmentArea: 'Clifton',
+  });
+  const dossierB = buildSampleVerification({
+    sealId: '2'.repeat(64),
+    shortCode: 'CW-22222222',
+    erfNumber: '2222',
+    allotmentArea: 'Newlands',
+  });
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST' && url.includes('CW-11111111/artifact')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ...dossierA, status: 'verified', artifactVerified: true }),
+      } as unknown as Response;
+    }
+    if (url.includes('CW-22222222')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => dossierB,
+      } as unknown as Response;
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => dossierA,
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-11111111'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Verify PDF for dossier A
+    const fileInput = container.querySelector('#file-upload-input') as HTMLInputElement;
+    const pdfA = createMockFile('dossier-a.pdf', 'application/pdf', '%PDF-1.4 dossier A');
+    Object.defineProperty(fileInput, 'files', { value: [pdfA], configurable: true });
+
+    await act(async () => {
+      fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const textAfterA = container.textContent || '';
+    assert.ok(textAfterA.includes('PDF Verified Intact'), 'Dossier A PDF must show PDF Verified Intact');
+    assert.ok(textAfterA.includes('dossier-a.pdf'), 'Dossier A filename must be visible');
+    assert.ok(textAfterA.includes('Client Computed SHA-256 Digest:'), 'Dossier A digest must be visible');
+
+    // Now search dossier B
+    const searchInput = container.querySelector('#seal-identifier') as HTMLInputElement;
+    const form = container.querySelector('form') as HTMLFormElement;
+    await act(async () => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype, 'value')?.set;
+      nativeSetter?.call(searchInput, 'CW-22222222');
+      searchInput.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      form.dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const textAfterB = container.textContent || '';
+    assert.ok(textAfterB.includes('2222'), 'Dossier B erf number must be displayed');
+    assert.ok(textAfterB.includes('registered-not-checked'), 'Dossier B must show registered-not-checked badge');
+    assert.ok(!textAfterB.includes('PDF Verified Intact'), 'Prior PDF Verified Intact badge must be cleared');
+    assert.ok(!textAfterB.includes('dossier-a.pdf'), 'Prior filename must be cleared');
+    assert.ok(!textAfterB.includes('Client Computed SHA-256 Digest:'), 'Prior computed SHA-256 digest must be cleared');
+    assert.strictEqual(fileInput.value, '', 'File input value must be reset');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('13. Submitting an invalid short code after a valid lookup clears prior certificate card and file state', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-A1B2C3D4');
+  installCryptoSubtle(env.dom);
+  const prevFetch = globalThis.fetch;
+
+  const validSeal = buildSampleVerification({
+    shortCode: 'CW-A1B2C3D4',
+    erfNumber: '4455',
+  });
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST' || String(input).endsWith('/artifact')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ...validSeal, status: 'verified', artifactVerified: true }),
+      } as unknown as Response;
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => validSeal,
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-A1B2C3D4'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Verify PDF first
+    const fileInput = container.querySelector('#file-upload-input') as HTMLInputElement;
+    const pdfFile = createMockFile('valid.pdf', 'application/pdf', '%PDF-1.4 valid');
+    Object.defineProperty(fileInput, 'files', { value: [pdfFile], configurable: true });
+    await act(async () => {
+      fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    assert.ok((container.textContent || '').includes('4455'));
+    assert.ok((container.textContent || '').includes('PDF Verified Intact'));
+
+    // Submit short invalid code (< 6 chars)
+    const searchInput = container.querySelector('#seal-identifier') as HTMLInputElement;
+    const form = container.querySelector('form') as HTMLFormElement;
+    await act(async () => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype, 'value')?.set;
+      nativeSetter?.call(searchInput, 'CW-1');
+      searchInput.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('Invalid Seal Identifier'), 'Expected Invalid Seal Identifier alert');
+    assert.ok(!text.includes('4455'), 'Prior certificate erf number must be cleared');
+    assert.ok(!text.includes('Cryptographically Verified'), 'Prior certificate banner must be cleared');
+    assert.ok(!text.includes('PDF Verified Intact'), 'Prior PDF badge must be cleared');
+    assert.ok(!text.includes('valid.pdf'), 'Prior filename must be cleared');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('14. Direct PDF drop on /verify resolves seal via POST /api/reports/verify/artifact and updates URL to /verify/:shortCode', async () => {
+  const env = installDomGlobals('http://localhost/verify');
+  installCryptoSubtle(env.dom);
+  const prevFetch = globalThis.fetch;
+  const fetchCalls: Array<{ url: string; method: string; body?: string }> = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method || 'GET';
+    fetchCalls.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+
+    if (method === 'POST' && url === '/api/reports/verify/artifact') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          buildSampleVerification({
+            shortCode: 'CW-DIRECT01',
+            erfNumber: '9090',
+            status: 'verified',
+            artifactVerified: true,
+          }),
+      } as unknown as Response;
+    }
+
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const { useLocation } = await import('react-router');
+  let latestPath = '';
+  const LocationProbe: React.FC = () => {
+    const loc = useLocation();
+    latestPath = loc.pathname;
+    return null;
+  };
+
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify'] },
+          React.createElement(LocationProbe),
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    const fileInput = container.querySelector('#file-upload-input') as HTMLInputElement;
+    const pdfFile = createMockFile('direct-dossier.pdf', 'application/pdf', '%PDF-1.4 direct match');
+    Object.defineProperty(fileInput, 'files', { value: [pdfFile], configurable: true });
+
+    await act(async () => {
+      fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    assert.strictEqual(fetchCalls.length, 1, 'Must only call POST /api/reports/verify/artifact without redundant GET');
+    assert.strictEqual(fetchCalls[0].method, 'POST');
+    assert.strictEqual(fetchCalls[0].url, '/api/reports/verify/artifact');
+    const parsedBody = JSON.parse(fetchCalls[0].body || '{}');
+    assert.ok(/^[0-9a-f]{64}$/.test(parsedBody.artifactSha256), 'Must send 64-char SHA-256 hex digest');
+
+    assert.strictEqual(latestPath, '/verify/CW-DIRECT01', 'URL must update to /verify/:shortCode');
+    const text = container.textContent || '';
+    assert.ok(text.includes('Cryptographically Verified'), 'Must display Cryptographically Verified banner');
+    assert.ok(text.includes('byte-verified'), 'Must display byte-verified badge');
+    assert.ok(text.includes('PDF Verified Intact'), 'Must display PDF Verified Intact badge');
+    assert.ok(text.includes('9090'), 'Must render resolved dossier metadata');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('15. Dropping an altered or unregistered PDF on /verify shows actionable not-found alert and supports same-file re-selection', async () => {
+  const env = installDomGlobals('http://localhost/verify');
+  installCryptoSubtle(env.dom);
+  const prevFetch = globalThis.fetch;
+  let postCount = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST' && String(input) === '/api/reports/verify/artifact') {
+      postCount += 1;
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({
+          status: 'unregistered',
+          code: 'ARTIFACT_NOT_FOUND',
+          attestationText:
+            'This PDF digest was not found in the CapeWise cryptographic registry. Enter the printed shortcode above to confirm whether the document was altered.',
+        }),
+      } as unknown as Response;
+    }
+    throw new Error(`Unexpected fetch: ${String(input)}`);
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    const fileInput = container.querySelector('#file-upload-input') as HTMLInputElement;
+    const sameNameFile = createMockFile('report.pdf', 'application/pdf', '%PDF-1.4 altered');
+    Object.defineProperty(fileInput, 'files', { value: [sameNameFile], configurable: true });
+
+    await act(async () => {
+      fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    assert.strictEqual(postCount, 1);
+    assert.strictEqual(fileInput.value, '', 'File input value must reset after selection');
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('PDF Digest Not Registered'), 'Expected PDF Digest Not Registered alert');
+    assert.ok(text.includes('Digest Not Found'), 'Expected Digest Not Found badge');
+    assert.ok(text.toLowerCase().includes('shortcode'), 'Expected guidance prompting user to enter printed shortcode');
+
+    // Re-select the exact same file name; change event must run verification again
+    await act(async () => {
+      fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    assert.strictEqual(postCount, 2, 'Re-selecting the same filename must recompute verification');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('16. Out-of-order slow seal lookup response does not overwrite newer seal state', async () => {
+  const env = installDomGlobals('http://localhost/verify');
+  const prevFetch = globalThis.fetch;
+
+  let resolveSlowA!: (res: Response) => void;
+  const slowAPromise = new Promise<Response>((resolve) => {
+    resolveSlowA = resolve;
+  });
+
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('CW-SLOWAAAA')) {
+      return slowAPromise;
+    }
+    if (url.includes('CW-FASTBBBB')) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () =>
+          buildSampleVerification({
+            shortCode: 'CW-FASTBBBB',
+            erfNumber: '8888',
+            allotmentArea: 'Constantia',
+          }),
+      } as unknown as Response);
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    const searchInput = container.querySelector('#seal-identifier') as HTMLInputElement;
+    const form = container.querySelector('form') as HTMLFormElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype, 'value')?.set;
+
+    // Trigger slow lookup A
+    await act(async () => {
+      nativeSetter?.call(searchInput, 'CW-SLOWAAAA');
+      searchInput.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    // Trigger fast lookup B while A is still pending
+    await act(async () => {
+      nativeSetter?.call(searchInput, 'CW-FASTBBBB');
+      searchInput.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    assert.ok((container.textContent || '').includes('8888'), 'Fast lookup B must render');
+
+    // Now resolve slow lookup A late
+    await act(async () => {
+      resolveSlowA({
+        ok: true,
+        status: 200,
+        json: async () =>
+          buildSampleVerification({
+            shortCode: 'CW-SLOWAAAA',
+            erfNumber: '1234',
+            allotmentArea: 'Obs',
+          }),
+      } as unknown as Response);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const finalText = container.textContent || '';
+    assert.ok(finalText.includes('8888'), 'Newer lookup B must remain displayed');
+    assert.ok(!finalText.includes('1234'), 'Stale slow lookup A must not overwrite newer state');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
