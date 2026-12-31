@@ -280,6 +280,11 @@ test('resolveUpgradeSourceMeta and resolveDefaultPlanForUpgradeSource map known 
   });
   assert.equal(resolveDefaultPlanForUpgradeSource('solar_sealed_report'), 'pro');
   assert.equal(resolveDefaultPlanForUpgradeSource('commercial_checkout'), 'pro');
+  assert.deepEqual(resolveUpgradeSourceMeta('acquisition_radar'), {
+    defaultPlan: 'pro',
+    label: 'Acquisition & Disposal Radar',
+  });
+  assert.equal(resolveDefaultPlanForUpgradeSource('acquisition_radar'), 'pro');
   assert.equal(resolveDefaultPlanForUpgradeSource('unknown_source'), null);
   assert.equal(resolveDefaultPlanForUpgradeSource(null), null);
 });

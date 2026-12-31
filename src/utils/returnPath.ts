@@ -40,6 +40,8 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added acquisition_radar entry to UPGRADE_SOURCE_META so
+ *     Acquisition Radar sign-up flows preserve acquisition source context.
  *   - 2026-12-30: Renamed redirect-loop exclusion helper to isExcludedReturnPath and
  *     consolidated returnTo validation via resolveSafeReturnTo to avoid CodeQL
  *     js/user-controlled-bypass false positive on Auth-named helper guard.
@@ -107,6 +109,10 @@ const UPGRADE_SOURCE_META: Readonly<Record<string, UpgradeSourceMeta>> = {
   commercial_checkout: {
     defaultPlan: 'pro',
     label: 'Commercial Parcel Upgrade',
+  },
+  acquisition_radar: {
+    defaultPlan: 'pro',
+    label: 'Acquisition & Disposal Radar',
   },
 };
 
