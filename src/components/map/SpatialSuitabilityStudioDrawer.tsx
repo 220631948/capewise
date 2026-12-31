@@ -358,7 +358,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               <p className="text-xs text-fg-secondary flex items-center gap-1.5 mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-primary-500" />
                 <span>Erf {activeParcel.erfNumber} · {activeParcel.suburb}</span>
-                <span className="font-mono text-[10px] text-surface-400">
+                <span className="font-mono text-[10px] text-fg-secondary">
                   [{activeCoords[0].toFixed(3)}, {activeCoords[1].toFixed(3)}]
                 </span>
               </p>
@@ -369,7 +369,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             <button
               onClick={runEvaluation}
               disabled={isEvaluating}
-              className="p-2 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
+              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
               title="Recalculate suitability"
               aria-label="Recalculate suitability"
             >
@@ -378,7 +378,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             <button
               type="button"
               onClick={handleClose}
-              className="p-2 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
+              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
               aria-label="Close suitability drawer"
             >
               <X className="w-5 h-5" />
@@ -449,7 +449,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     <span className="text-3xl font-extrabold text-primary-600 dark:text-primary-400">
                       {scoreData?.compositeScore ?? '—'}
                     </span>
-                    <span className="text-xs font-medium text-surface-400">/100</span>
+                    <span className="text-xs font-medium text-fg-secondary">/100</span>
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                     (scoreData?.compositeScore ?? 0) >= 75
@@ -471,7 +471,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     <span className="text-3xl font-extrabold text-surface-900">
                       {scoreData?.estimatedHousingYieldUnits ?? '—'}
                     </span>
-                    <span className="text-xs font-medium text-surface-400">units</span>
+                    <span className="text-xs font-medium text-fg-secondary">units</span>
                   </div>
                   <span className="text-[10px] text-fg-secondary">
                     Extent: {activeParcel.extentM2?.toLocaleString() ?? 1250} m²
@@ -641,7 +641,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                           <span className="font-bold text-surface-900 font-mono">
                             {item.rawScore}
                           </span>
-                          <span className="text-[10px] text-surface-400">/100</span>
+                          <span className="text-[10px] text-fg-secondary">/100</span>
                         </div>
                       </div>
                     ))}
