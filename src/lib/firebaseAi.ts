@@ -32,9 +32,6 @@
  *     Generated text responses, structured JSON spatial analytics
  *
  * CHANGE NOTES:
- *   - 2026-12-21 SECURITY: Guarded syncConfigToFirestore() behind verified
- *     super_admin custom claims so non-super-admin browsers never attempt to
- *     write global /ai_configurations/default.
  *   - Dual-AI path preserves backward compatibility with /api/gemini proxy
  *   - 2026-09-04: Updated boot connectivity validation to log offline state
  *     as info instead of error to satisfy zero-console-issue mandate.
@@ -44,9 +41,8 @@
  *   - Requires VITE_FIREBASE_API_KEY to be set for firebase/ai SDK
  * ============================================================
  */
-import { app, auth, db } from '@/lib/firebase';
+import { app, db } from '@/lib/firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
-import { setDoc } from '@/lib/safeFirestore';
 import {
   getAI,
   getGenerativeModel,
@@ -275,46 +271,6 @@ async function* streamViaProxy(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// On-Device Chrome AI (window.ai) — original hybrid path preserved
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Checks for client-side Chrome built-in Gemini Nano model availability
- * and runs inference. This is the original window.ai path, preserved.
- */
-async function generateOnDeviceText(
-  prompt: string,
-  systemInstruction?: string,
-): Promise<string> {
-  const isBrowser = typeof window !== 'undefined';
-  if (!isBrowser) {
-    throw new Error('Execution occurs in a non-browser environment; cannot fetch on-device AI.');
-  }
-
-  const ai = (window as any).ai;
-  if (!ai || !ai.languageModel) {
-    throw new Error('Built-in on-device Gemini Nano AI is not supported or enabled in this browser.');
-  }
-
-  const capabilities = await ai.languageModel.capabilities();
-  if (capabilities.available === 'no') {
-    throw new Error('Gemini Nano language model capabilities reported as unavailable.');
-  }
-
-  console.log('[FirebaseAI/OnDevice] Instantiating on-device Gemini Nano session...');
-  const systemPromptOption = systemInstruction ? { systemPrompt: systemInstruction } : {};
-  const session = await ai.languageModel.create(systemPromptOption);
-
-  try {
-    const response = await session.prompt(prompt);
-    console.log('[FirebaseAI/OnDevice] Successful inference on-device (zero cloud latency/costs).');
-    return response;
-  } finally {
-    await session.destroy();
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Unified FirebaseAiLogic class
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -324,35 +280,6 @@ export class FirebaseAiLogic {
   constructor(options: FirebaseAiOptions) {
     this.options = options;
     console.log(`[FirebaseAI] Initialised with config: ${JSON.stringify(this.options)}`);
-  }
-
-  /** Synchronises active settings to Firestore for platform super-admins only. */
-  private async syncConfigToFirestore() {
-    if (typeof window === 'undefined') return;
-    if (!auth.currentUser) return;
-    try {
-      const tokenResult = await auth.currentUser.getIdTokenResult();
-      const claims = tokenResult?.claims ?? {};
-      const isSuperAdmin = claims.superadmin === true || claims.role === 'super_admin';
-      if (!isSuperAdmin) return;
-
-      const configRef = doc(db, 'ai_configurations', 'default');
-      await setDoc(
-        configRef,
-        {
-          provider: this.options.provider,
-          mode: this.options.mode,
-          defaultModel: this.options.defaultModel,
-          onDeviceFallbackEnabled: this.options.onDeviceFallbackEnabled,
-          sdkPath: 'firebase/ai',
-          lastSyncedAt: new Date().toISOString(),
-        },
-        { merge: true },
-      );
-      console.log('[FirebaseAI] Active configuration synced to Firestore /ai_configurations/default');
-    } catch (err) {
-      console.warn('[FirebaseAI] Could not synchronise configuration metadata to Firestore:', err);
-    }
   }
 
   /**
