@@ -480,13 +480,13 @@ describe('Watchlist monitoring Express routes', () => {
     });
   });
 
-  it('records upstreamErrors when Zoning FeatureServer returns an HTTP 200 ArcGIS error payload', async () => {
+  it('populates upstreamErrors when Zoning FeatureServer returns HTTP 200 ArcGIS error payload instead of silently returning zero changes', async () => {
     const { store, matchLogs } = createInMemoryStore({
       watchlists: [
         {
           id: 'wl-err',
           ownerUid: 'alice',
-          name: 'Camps Bay Zoning Error',
+          name: 'Camps Bay Zoning Error Watchlist',
           alertsEnabled: true,
           filters: {
             bbox: [18.36, -33.97, 18.40, -33.93],
