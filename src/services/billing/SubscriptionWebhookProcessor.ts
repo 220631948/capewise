@@ -34,12 +34,23 @@
  * ============================================================
  */
 
-import { PLAN_CATALOG, calculateVatBreakdownZar, isPaidPlanTier } from './planCatalog.js';
-import type { PaymentTransactionRecord, PlanTier, SubscriptionRecord } from './types.js';
+import {
+  PLAN_CATALOG,
+  calculateVatBreakdownZar,
+  getPlanPriceZar,
+  isPaidPlanTier,
+} from './planCatalog.js';
+import type {
+  BillingCycle,
+  PaymentTransactionRecord,
+  PlanTier,
+  SubscriptionRecord,
+} from './types.js';
 
 export interface SubscriptionWebhookInput {
   tenantId: string;
   planId: PlanTier;
+  billingCycle?: BillingCycle;
   gatewayPaymentId: string;
   gatewayId: string;
   status: 'COMPLETE' | 'CANCELLED' | 'FAILED';
@@ -80,9 +91,9 @@ function buildInvoiceNumber(gatewayPaymentId: string, now: Date): string {
   return `CW-${yyyymm}-${suffix}`;
 }
 
-function addOneMonthIso(start: Date): string {
+function addMonthsIso(start: Date, months: number): string {
   const end = new Date(start.getTime());
-  end.setUTCMonth(end.getUTCMonth() + 1);
+  end.setUTCMonth(end.getUTCMonth() + months);
   return end.toISOString();
 }
 
@@ -200,7 +211,9 @@ export class SubscriptionWebhookProcessor {
         transaction.get(tenantRef),
       ]);
 
-      const authoritativeAmountZar = plan.monthlyPriceZar;
+      const billingCycle: BillingCycle = input.billingCycle === 'annual' ? 'annual' : 'monthly';
+      const periodMonths = billingCycle === 'annual' ? 12 : 1;
+      const authoritativeAmountZar = getPlanPriceZar(plan.id, billingCycle);
       const vat = calculateVatBreakdownZar(authoritativeAmountZar);
 
       const txRecord: PaymentTransactionRecord = {
@@ -214,8 +227,9 @@ export class SubscriptionWebhookProcessor {
         status: 'succeeded',
         gatewayId: input.gatewayId || 'payfast',
         planId: plan.id,
+        billingCycle,
         invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
-        description: `CapeWise ${plan.name} Monthly Subscription`,
+        description: `CapeWise ${plan.name} ${billingCycle === 'annual' ? 'Annual' : 'Monthly'} Subscription`,
         createdAt: nowIso,
       };
 
@@ -240,16 +254,19 @@ export class SubscriptionWebhookProcessor {
       const nextSubscription: SubscriptionRecord = {
         tenantId,
         planId: plan.id,
+        billingCycle,
         status: 'active',
         currentPeriodStart: nowIso,
-        currentPeriodEnd: addOneMonthIso(now),
+        currentPeriodEnd: addMonthsIso(now, periodMonths),
         exportQuota: plan.exportQuota,
         exportsUsed: 0,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
+        annualPriceZar: plan.annualPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
+        pendingBillingCycle: null,
         previousGatewaySubscriptionToken: null,
         requiresManualReconciliation: false,
         gatewaySubscriptionToken: incomingToken ?? existingSub?.gatewaySubscriptionToken ?? null,
