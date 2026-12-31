@@ -55,6 +55,8 @@
  *   - 2026-12-30: Hardened MCP egress by injecting resolveHost into engineDeps, guarding
  *     c3_service_velocity with createToolEgressFetch, making enforceMcpResponseBudget UTF-8
  *     byte-exact via binary search, and applying it across all MCP tool responses.
+ *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
+ *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -221,6 +223,96 @@ export function enforceMcpResponseBudget(payload: string, maxBytes = MCP_MAX_RES
   if (Buffer.byteLength(minimalFlag, 'utf8') <= limit) return minimalFlag;
 
   return '{}';
+}
+
+export interface C3ServiceVelocityResult extends ZeroInventionValue<number> {
+  suburb: string;
+}
+
+const C3_VELOCITY_TIMEOUT_MS = 12_000;
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('name' in err)) {
+    return false;
+  }
+  const name = String((err as { name?: unknown }).name);
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/**
+ * Queries City of Cape Town open Service Requests for aggregate suburb count
+ * using an indexed Suburb equality filter and zero-invention provenance envelope.
+ */
+export async function queryC3ServiceVelocity(
+  suburb: string,
+  deps: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    retrievedAt?: string;
+    nowMs?: number;
+  } = {},
+): Promise<C3ServiceVelocityResult> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? C3_VELOCITY_TIMEOUT_MS;
+  const retrievedAt = deps.retrievedAt ?? new Date().toISOString();
+  const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
+  try {
+    const serviceUrl = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+      fetchImpl,
+      deps.nowMs,
+    );
+    const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=Suburb%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
+    const res = await fetchImpl(layerUrl, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) {
+      return {
+        suburb,
+        ...makeZeroInventionEnvelope(null, 'coct-c3-service-requests', `http_${res.status}`, retrievedAt),
+      };
+    }
+    const json = (await res.json()) as {
+      count?: number;
+      error?: { code?: number | string; message?: string };
+    };
+    if (json.error) {
+      return {
+        suburb,
+        ...makeZeroInventionEnvelope(
+          null,
+          'coct-c3-service-requests',
+          `arcgis_error_${json.error.code ?? 'unknown'}`,
+          retrievedAt,
+        ),
+      };
+    }
+    const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
+    return {
+      suburb,
+      ...makeZeroInventionEnvelope(
+        count,
+        'coct-c3-service-requests',
+        count === null ? 'count_unavailable' : null,
+        retrievedAt,
+      ),
+    };
+  } catch (err) {
+    const reason =
+      err instanceof EgressPolicyError
+        ? 'egress_blocked'
+        : isTimeoutOrAbortError(err)
+          ? 'timeout'
+          : 'upstream_error';
+    return {
+      suburb,
+      ...makeZeroInventionEnvelope(
+        null,
+        'coct-c3-service-requests',
+        reason,
+        retrievedAt,
+      ),
+    };
+  }
 }
 
 /** Extracts a Polygon ring's first coordinate ONLY when real Polygon geometry is present. Never fabricates coordinates. */
@@ -1994,89 +2086,21 @@ export function createCapewiseMcpServerWithDeps(
         },
       },
       async ({ suburb }) => {
-        const retrievedAt = new Date().toISOString();
-        const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
         const c3EgressFetch = createToolEgressFetch({
           toolName: 'c3_service_velocity',
           allowedHosts: ['www.arcgis.com', 'services6.arcgis.com'],
           baseFetch,
           resolveHost,
         });
-        try {
-          const serviceUrl = await resolveCoctHubServiceUrl(
-            'serviceRequests',
-            COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
-            c3EgressFetch,
-          );
-          const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=UPPER(Suburb)%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
-          const res = await c3EgressFetch(layerUrl, { signal: AbortSignal.timeout(5_000) });
-          if (!res.ok) {
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: enforceMcpResponseBudget(
-                    JSON.stringify(
-                      makeZeroInventionEnvelope(null, 'coct-c3-service-requests', `http_${res.status}`, retrievedAt),
-                      null,
-                      2,
-                    ),
-                  ),
-                },
-              ],
-            };
-          }
-          const json = (await res.json()) as { count?: number };
-          const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
-          return {
-            content: [
-              {
-                type: 'text',
-                text: enforceMcpResponseBudget(
-                  JSON.stringify(
-                    {
-                      suburb,
-                      ...makeZeroInventionEnvelope(
-                        count,
-                        'coct-c3-service-requests',
-                        count === null ? 'count_unavailable' : null,
-                        retrievedAt,
-                      ),
-                    },
-                    null,
-                    2,
-                  ),
-                ),
-              },
-            ],
-          };
-        } catch (err) {
-          const reason =
-            err instanceof EgressPolicyError
-              ? 'egress_blocked'
-              : err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
-                ? 'timeout'
-                : 'upstream_error';
-          return {
-            content: [
-              {
-                type: 'text',
-                text: enforceMcpResponseBudget(
-                  JSON.stringify(
-                    makeZeroInventionEnvelope(
-                      null,
-                      'coct-c3-service-requests',
-                      reason,
-                      retrievedAt,
-                    ),
-                    null,
-                    2,
-                  ),
-                ),
-              },
-            ],
-          };
-        }
+        const result = await queryC3ServiceVelocity(suburb, { fetchImpl: c3EgressFetch });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: enforceMcpResponseBudget(JSON.stringify(result, null, 2)),
+            },
+          ],
+        };
       },
     );
 
