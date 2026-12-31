@@ -36,10 +36,20 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
-import type { GridCapacityResult, PublicGridCapacityPreview } from '@/types/gridCapacity';
+import type {
+  GridCapacityBand,
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+  PublicGridCapacityPreview,
+} from '@/types/gridCapacity';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { GridCapacityCard } from './GridCapacityCard';
 import { GridCapacityPublicPreviewCard } from './GridCapacityPublicPreviewCard';
@@ -60,7 +70,9 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
 type SectionState =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: GridCapacityResult }
+  | { kind: 'preview'; summary: GridCapacityTeaserSummary }
   | { kind: 'public-preview'; preview: PublicGridCapacityPreview }
+  | { kind: 'unauthorized' }
   | { kind: 'empty' }
   | { kind: 'forbidden' }
   | { kind: 'offline' }
@@ -93,13 +105,63 @@ function extractParcelLabels(feature: ErfRecord): { erfNumber: string; suburb: s
 
 export interface GridCapacitySectionProps {
   feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: GridCapacityClientDeps;
+}
+
+function formatCapacityBand(band: GridCapacityBand): string {
+  switch (band) {
+    case 'available':
+      return 'Spare headroom';
+    case 'constrained':
+      return 'Constrained';
+    case 'unmapped':
+      return 'Unmapped / Eskom';
+    default:
+      return 'Indicative';
+  }
+}
+
+function buildGridTeaserMetrics(
+  summary: GridCapacityTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const bandTone =
+    summary.capacityBand === 'available'
+      ? 'success'
+      : summary.capacityBand === 'constrained'
+        ? 'warning'
+        : 'neutral';
+
+  return [
+    {
+      label: 'Capacity tier',
+      value: formatCapacityBand(summary.capacityBand),
+      tone: bandTone,
+    },
+    {
+      label: 'Transmission',
+      value: summary.hasTransmissionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasTransmissionCoverage ? 'info' : 'neutral',
+    },
+    {
+      label: 'Distribution',
+      value: summary.hasDistributionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasDistributionCoverage ? 'info' : 'neutral',
+    },
+  ];
 }
 
 export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
   clientDeps,
 }) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
   const identity = useMemo(() => extractGridIdentity(feature), [feature]);
   const parcelLabels = useMemo(() => extractParcelLabels(feature), [feature]);
   const sg26 = identity.sg26;
@@ -125,7 +187,6 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       }),
     [lng, lat, parcelLabels.erfNumber, parcelLabels.suburb, sg26],
   );
-
   useEffect(() => {
     if (lng === null || lat === null) {
       setState({ kind: 'empty' });
@@ -162,7 +223,7 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
               setState({ kind: 'offline' });
               break;
             case 'error':
-              setState({ kind: 'error', message: publicOutcome.message });
+              setState({ kind: 'unauthorized' });
               break;
           }
           return;
@@ -173,6 +234,9 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
           case 'ok':
           case 'unavailable':
             setState({ kind: 'ready', result: outcome.result });
+            break;
+          case 'preview':
+            setState({ kind: 'preview', summary: outcome.summary });
             break;
           case 'forbidden':
             setState({ kind: 'forbidden' });
@@ -195,7 +259,7 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [sg26, lng, lat, reloadTick, clientDeps]);
+  }, [sg26, lng, lat, reloadTick, authUid, clientDeps]);
 
   if (state.kind === 'ready') {
     return (
@@ -207,6 +271,21 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
           </Button>
         )}
       </div>
+    );
+  }
+
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view switching-station details, installed and firm MVA headroom, spare breakers, and fault levels."
+        teaserMetrics={buildGridTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
     );
   }
 
@@ -270,6 +349,18 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
     );
   }
 
+  if (state.kind === 'unauthorized') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view electrical grid capacity zones for this parcel."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
+    );
+  }
   if (state.kind === 'forbidden') {
     return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">

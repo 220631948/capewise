@@ -34,7 +34,11 @@
  */
 
 import type { ErfRecord } from '@/types/spatial';
-import type { GridCapacityResult, PublicGridCapacityPreview } from '@/types/gridCapacity';
+import type {
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+  PublicGridCapacityPreview,
+} from '@/types/gridCapacity';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
@@ -47,6 +51,7 @@ export interface ParcelGridIdentity {
 
 export type GridCapacityFetchOutcome =
   | { kind: 'ok'; result: GridCapacityResult }
+  | { kind: 'preview'; summary: GridCapacityTeaserSummary }
   | { kind: 'unavailable'; result: GridCapacityResult }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -103,6 +108,16 @@ export function buildGridCapacityUrl(identity: ParcelGridIdentity): string | nul
   return `/api/infrastructure/grid-capacity?${params.toString()}`;
 }
 
+export function buildGridCapacitySummaryUrl(identity: ParcelGridIdentity): string | null {
+  if (!identity.center) return null;
+  const params = new URLSearchParams({
+    lng: String(identity.center[0]),
+    lat: String(identity.center[1]),
+  });
+  if (identity.sg26) params.set('sg26', identity.sg26);
+  return `/api/infrastructure/grid-capacity/summary?${params.toString()}`;
+}
+
 async function defaultGetToken(): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
@@ -117,20 +132,50 @@ export async function fetchGridCapacity(
   deps: GridCapacityClientDeps = {},
 ): Promise<GridCapacityFetchOutcome> {
   const url = buildGridCapacityUrl(identity);
-  if (!url) {
+  const summaryUrl = buildGridCapacitySummaryUrl(identity);
+  if (!url || !summaryUrl) {
     return { kind: 'error', status: null, message: 'Parcel coordinates are unavailable.' };
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const isGuest = !token || !token.trim();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const onExternalAbort = () => controller.abort();
   deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  if (isGuest) {
+    try {
+      const response = await fetchImpl(summaryUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (response.status !== 200) {
+        return { kind: 'unauthorized' };
+      }
+      const body = (await response.json().catch(() => null)) as {
+        data?: GridCapacityTeaserSummary;
+      } | null;
+      if (!body?.data || body.data.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+        return { kind: 'unauthorized' };
+      }
+      return { kind: 'preview', summary: body.data };
+    } catch {
+      return { kind: 'unauthorized' };
+    } finally {
+      clearTimeout(timer);
+      deps.signal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
 
   let response: Response;
   try {
