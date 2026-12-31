@@ -65,7 +65,11 @@
  */
 
 import type { RGB } from 'pdf-lib';
-import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import type {
+  FeasibilityDossierPayload,
+  SignagePermitAppendixPayload,
+} from '@/services/permitwise/FeasibilityDossierService';
+import type { SignageScreeningResult } from '@/services/planning/SignageControlAreaService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
@@ -78,6 +82,7 @@ import type {
 } from '@/services/branding/types';
 import {
   DOSSIER_STATUTORY_DISCLAIMER,
+  OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER,
   PROVINCIAL_FARM_CADASTRAL_SOURCE,
   PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION,
   PROVINCIAL_FARM_PROVENANCE_DISCLAIMER,
@@ -625,6 +630,126 @@ export async function buildDossierPdfFromPayload(
       body: sanitizePdfText(
         `${appendix.assumptionDisclaimers.join(' ')} ${appendix.safeHarborNotice}`
       ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textMuted,
+      titleSize: 6.8,
+      bodySize: 6.2,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
+  // Optional Outdoor Advertising & DOOH Permit Pre-Screen Appendix
+  if (payload.signagePermitAppendix) {
+    const sig = payload.signagePermitAppendix;
+    engine.drawSectionHeading({
+      text: 'OUTDOOR ADVERTISING & DOOH PERMIT PRE-SCREEN APPENDIX',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 72,
+      bottomGap: 8,
+    });
+
+    const controlLabel = sig.controlArea.replace(/_/g, ' ');
+    const statusLabel = sig.complianceStatus.replace(/_/g, ' ');
+    const isClear = sig.complianceStatus === 'ELIGIBLE_WITH_PERMIT';
+    const isProhibited = sig.complianceStatus === 'PROHIBITED';
+
+    engine.drawAlertBanner({
+      title: sanitizePdfText(
+        `CONTROL AREA: ${controlLabel}  |  PRE-SCREEN VERDICT: ${statusLabel}`
+      ),
+      body: sanitizePdfText(
+        `Base Zone (${sig.zoningCode ?? 'UNAVAILABLE'}) Classification: ${sig.baseZoneControlArea.replace(/_/g, ' ')}. HPOZ Provenance: ${sig.heritageDataSource}. Screened At: ${sig.screenedAt.slice(0, 19).replace('T', ' ')} UTC.`
+      ),
+      backgroundColor: isProhibited
+        ? palette.alertRedBg
+        : isClear
+          ? palette.surfaceLight
+          : palette.alertAmberBg,
+      borderColor: isProhibited ? palette.alertRedText : palette.dividerColor,
+      titleColor: isProhibited
+        ? palette.alertRedText
+        : isClear
+          ? palette.successGreenText
+          : palette.alertAmberText,
+      bodyColor: palette.textDark,
+      titleSize: 7.5,
+      bodySize: 6.7,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 8,
+    });
+
+    if (sig.sanralJurisdiction && sig.sanralNotice) {
+      engine.drawAlertBanner({
+        title: 'SANRAL NATIONAL ROAD STATUTORY NOTICE',
+        body: sanitizePdfText(sig.sanralNotice),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.2,
+        bodySize: 6.5,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    const sizingSummary =
+      sig.maxRooftopSignAreaM2 !== null || sig.maxFacadeSignAreaM2 !== null
+        ? `Rooftop max: ${sig.maxRooftopSignAreaM2 ?? 'N/A'} m² | Facade max: ${sig.maxFacadeSignAreaM2 ?? 'N/A'} m² (Wall-plate: ${sig.wallPlateHeightMeters ?? 'N/A'}m, Roof: ${sig.roofHeightMeters ?? 'N/A'}m)`
+        : 'DATA_NOT_RELEASED (base zoning height envelope unavailable)';
+
+    const yieldSummary =
+      sig.estimatedMonthlyLeaseYieldZar !== null && sig.estimatedAnnualLeaseYieldZar !== null
+        ? `R ${sig.estimatedMonthlyLeaseYieldZar.toLocaleString('en-ZA')}/mo (R ${sig.estimatedAnnualLeaseYieldZar.toLocaleString('en-ZA')}/yr)`
+        : `DATA_NOT_RELEASED — ${sig.missingRateCardWarning ?? 'Operator rate-card inputs absent'}`;
+
+    engine.drawKeyValueRows({
+      rows: [
+        { label: 'Road & SANRAL Frontage', value: sanitizePdfText(sig.roadSummary) },
+        { label: 'Intersection & Spacing', value: sanitizePdfText(sig.spacingSummary) },
+        { label: 'DOOH LED Light-Trespass', value: sanitizePdfText(sig.ledLightTrespassSummary) },
+        { label: 'Height Envelope Sizing', value: sanitizePdfText(sizingSummary) },
+        { label: 'Indicative Lease Yield', value: sanitizePdfText(yieldSummary) },
+        ...sig.prohibitionChecks.map((g) => ({
+          label: `Gate (${g.gateId})`,
+          value: sanitizePdfText(`[${g.status}] ${g.title} — ${g.detail} (${g.provenance})`),
+        })),
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 140,
+      size: 7.2,
+      lineHeight: 10,
+      bottomGap: 8,
+    });
+
+    if (sig.warnings.length > 0) {
+      engine.drawAlertBanner({
+        title: 'DATA COVERAGE & FALLBACK WARNINGS',
+        body: sanitizePdfText(sig.warnings.join(' | ')),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 6.9,
+        bodySize: 6.3,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'OUTDOOR ADVERTISING STATUTORY SAFE-HARBOR NOTICE',
+      body: sanitizePdfText(sig.safeHarborNotice || OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER),
       backgroundColor: palette.surfaceLight,
       borderColor: palette.dividerColor,
       titleColor: palette.primaryDark,
@@ -1385,3 +1510,114 @@ export async function buildProvincialFarmDossierPdf(
   input.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
 }
+
+export interface SignagePrescreenDossierPdfOptions {
+  extentM2?: number | null;
+  municipalValuationZar?: number | null;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  notes?: string;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+export interface SignagePrescreenDossierPdfResult {
+  pdfBytes: Uint8Array;
+  shortCode: string;
+  cryptographicSealSha256: string;
+  payload: FeasibilityDossierPayload;
+}
+
+/**
+ * Maps a SignageScreeningResult into a SignagePermitAppendixPayload and builds
+ * a cryptographically sealed A4 PDF pre-screen dossier (CW-XXXXXXXX).
+ */
+export async function buildSignagePrescreenDossierPdf(
+  screening: SignageScreeningResult,
+  options?: SignagePrescreenDossierPdfOptions,
+): Promise<SignagePrescreenDossierPdfResult> {
+  if (!isValidLngLat(screening.coordinates[0], screening.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    throw new RangeError(
+      'Signage pre-screen dossier requires valid EPSG:4326 [longitude, latitude] coordinates.',
+    );
+  }
+
+  const erf = screening.erfNumber || screening.parcelId || 'UNVERIFIED';
+  const suburb = screening.suburb || 'Cape Town Metro';
+  const basePayload = await buildBaseFeasibilityDossierPayload({
+    erfNumber: erf,
+    sg26Code: screening.parcelId || `ERF-${erf}`,
+    suburb,
+    extentM2: options?.extentM2 ?? 540,
+    zoningCode: screening.zoningCode ?? '',
+    municipalValuationZar: options?.municipalValuationZar ?? 0,
+    profile: 'TIER_2_FEASIBILITY',
+    tenantId: 'public',
+    generatedAt: screening.screenedAt,
+    address: screening.address ?? undefined,
+    includeUnvaluedExplanatoryNote: true,
+  });
+
+  const rf = screening.roadFrontage;
+  const roadSummary =
+    rf.status === 'UNKNOWN_COVERAGE'
+      ? `UNKNOWN_COVERAGE (${rf.failureReason ?? 'upstream road query failed'})`
+      : [
+          rf.primaryRoadName || rf.routeNumber || 'Unnamed Road',
+          rf.routeNumber ? `Route ${rf.routeNumber}` : null,
+          rf.roadClassCode ? `Class ${rf.roadClassCode}` : null,
+          rf.speedLimitKmh ? `${rf.speedLimitKmh} km/h` : null,
+          rf.maintenanceAuthority ? `Maint: ${rf.maintenanceAuthority}` : null,
+          rf.sanralJurisdiction ? 'SANRAL JURISDICTION' : 'Municipal / Provincial',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+  const signagePermitAppendix: SignagePermitAppendixPayload = {
+    controlArea: screening.controlArea,
+    baseZoneControlArea: screening.baseZoneControlArea,
+    complianceStatus: screening.complianceStatus,
+    zoningCode: screening.zoningCode,
+    prohibitionChecks: screening.prohibitionGates.map((g) => ({
+      gateId: g.gateId,
+      title: g.title,
+      status: g.status,
+      severity: g.severity,
+      detail: g.detail,
+      provenance: g.provenance,
+    })),
+    sanralJurisdiction: rf.sanralJurisdiction,
+    sanralNotice: rf.sanralNotice,
+    roadSummary,
+    spacingSummary: screening.spacing.summary,
+    ledLightTrespassSummary: screening.ledLightTrespass.summary,
+    maxRooftopSignAreaM2: screening.sizingAndYield.maxRooftopSignAreaM2,
+    maxFacadeSignAreaM2: screening.sizingAndYield.maxFacadeSignAreaM2,
+    wallPlateHeightMeters: screening.sizingAndYield.wallPlateHeightMeters,
+    roofHeightMeters: screening.sizingAndYield.roofHeightMeters,
+    estimatedMonthlyLeaseYieldZar: screening.sizingAndYield.estimatedMonthlyLeaseYieldZar,
+    estimatedAnnualLeaseYieldZar: screening.sizingAndYield.estimatedAnnualLeaseYieldZar,
+    missingRateCardWarning: screening.sizingAndYield.missingRateCardWarning,
+    heritageDataSource: screening.heritageProvenance.dataSource ?? 'cct-hpoz-static-seed',
+    warnings: screening.warnings,
+    safeHarborNotice: screening.statutoryDisclaimer,
+    screenedAt: screening.screenedAt,
+  };
+
+  const payload: FeasibilityDossierPayload = {
+    ...basePayload,
+    signagePermitAppendix,
+  };
+
+  const pdfBytes = await buildDossierPdfFromPayload(payload, {
+    branding: options?.branding ?? null,
+    notes: options?.notes,
+    onLayoutAudit: options?.onLayoutAudit,
+  });
+
+  return {
+    pdfBytes,
+    shortCode: payload.legalAndProvenance.shortCode,
+    cryptographicSealSha256: payload.legalAndProvenance.cryptographicSealSha256,
+    payload,
+  };
+}
+
