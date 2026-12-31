@@ -454,6 +454,8 @@ export class StatutoryHardBlockerService {
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
       hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+    const hasVerifiedCoreLayerEvidence =
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' && hasCoreLayerEvidence;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -466,7 +468,7 @@ export class StatutoryHardBlockerService {
         approvalPathway =
           'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
       }
-    } else if (!hasCoreLayerEvidence) {
+    } else if (!hasVerifiedCoreLayerEvidence) {
       verdict = 'INSUFFICIENT_EVIDENCE';
       approvalPathway =
         'Specialized Statutory Investigation Required — Core Layers Unverified (Conveyancing Search Required)';
