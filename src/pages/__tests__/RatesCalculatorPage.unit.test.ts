@@ -736,7 +736,8 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       const href = mapLinkWithErf.getAttribute('href') || '';
       assert.ok(href.includes('/app/map?'), 'Link must point to /app/map');
       assert.ok(href.includes('erf=4567'), 'Link must forward erf param');
-      assert.ok(href.includes('suburb=PAARDEN+EILAND'), 'Link must forward suburb param');
+      assert.ok(href.includes('allotmentArea=PAARDEN+EILAND'), 'Link must forward allotmentArea param');
+      assert.ok(!href.includes('suburb='), 'Link must not emit legacy suburb param');
       assert.ok(href.includes('tab=planning'), 'Link must select planning tab');
 
       const checkoutBtnWithErf = Array.from<Element>(container.querySelectorAll('button')).find((b) =>

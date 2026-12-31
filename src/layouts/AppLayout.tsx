@@ -637,7 +637,12 @@ export const AppLayout = () => {
               fallbackRouteLabel="Return to Map"
             >
               <Suspense fallback={
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="absolute inset-0 flex items-center justify-center bg-surface-50"
+                >
+                  <h1 className="sr-only">Loading spatial workspace</h1>
                   <div className="flex flex-col items-center gap-3">
                     <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
