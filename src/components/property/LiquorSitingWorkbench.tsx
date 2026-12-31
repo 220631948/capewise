@@ -380,7 +380,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
               type="button"
               onClick={handleExportSealedPdf}
               disabled={isExportingPdf || !validCoords}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold bg-surface-100 text-fg-primary border border-border-default hover:bg-surface-200 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold bg-surface-100 text-fg-primary border border-border-control hover:bg-surface-200 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {isExportingPdf ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
