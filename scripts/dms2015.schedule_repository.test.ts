@@ -84,6 +84,89 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
     assert.throws(() => validateDmsSchedule(missingField), /GB4.*maxFloorFactor/);
   });
 
+  it('2b. CI verifier rejects fabricated effectiveDate, 7-band SR1 splits, non-null SR1 coverage, colliding Schedule 3 items, and wrong GR6 limits', () => {
+    // (a) Fabricated future effectiveDate
+    const fabricatedDate = structuredClone(scheduleDoc);
+    fabricatedDate.effectiveDate = '2026-10-26';
+    const dateErrors = verifyDmsScheduleDocument(fabricatedDate, schemaDoc);
+    assert.ok(
+      dateErrors.some((e: string) => e.includes('promulgated CoCT MPBL commencement date')),
+      `Expected fabricated effectiveDate rejection, got: ${dateErrors.join('; ')}`,
+    );
+
+    // (b) 7-band SR1 split (legacy >350-500 / >500-650)
+    const sevenBandSr1 = structuredClone(scheduleDoc);
+    sevenBandSr1.sr1AreaBands.splice(2, 1,
+      { ...scheduleDoc.sr1AreaBands[2], maxAreaSqm: 500 },
+      { ...scheduleDoc.sr1AreaBands[2], maxAreaSqm: 650 },
+    );
+    const bandErrors = verifyDmsScheduleDocument(sevenBandSr1, schemaDoc);
+    assert.ok(
+      bandErrors.some((e: string) => e.includes('sr1AreaBands') && (e.includes('6') || e.includes('at most'))),
+      `Expected 7-band SR1 rejection, got: ${bandErrors.join('; ')}`,
+    );
+
+    // (c) Non-null SR1 coveragePct
+    const nonNullSr1Coverage = structuredClone(scheduleDoc);
+    nonNullSr1Coverage.sr1AreaBands[0].coveragePct = 75;
+    const covErrors = verifyDmsScheduleDocument(nonNullSr1Coverage, schemaDoc);
+    assert.ok(
+      covErrors.some((e: string) => e.includes('coveragePct') && e.includes('null')),
+      `Expected non-null SR1 coverage rejection, got: ${covErrors.join('; ')}`,
+    );
+
+    // (d) Cross-family Schedule 3 item collision (e.g. GB1 citing MU1 Item 63)
+    const collidingItems = structuredClone(scheduleDoc);
+    collidingItems.zones.GB1.bylawSection = 'CoCT MPBL Items 63-64';
+    const itemErrors = verifyDmsScheduleDocument(collidingItems, schemaDoc);
+    assert.ok(
+      itemErrors.some((e: string) => e.includes('GB1') && e.includes('collides across zone families')),
+      `Expected Schedule 3 item collision rejection, got: ${itemErrors.join('; ')}`,
+    );
+
+    // (e) Wrong GR6 limits (legacy 2.5 FF / 70% coverage)
+    const wrongGr6 = structuredClone(scheduleDoc);
+    wrongGr6.zones.GR6.maxFloorFactor = 2.5;
+    wrongGr6.zones.GR6.maxCoveragePct = 70;
+    const gr6Errors = verifyDmsScheduleDocument(wrongGr6, schemaDoc);
+    assert.ok(
+      gr6Errors.some((e: string) => e.includes('GR6') && e.includes('5')),
+      `Expected GR6 floor factor rejection, got: ${gr6Errors.join('; ')}`,
+    );
+    assert.ok(
+      gr6Errors.some((e: string) => e.includes('GR6') && e.includes('60')),
+      `Expected GR6 coverage rejection, got: ${gr6Errors.join('; ')}`,
+    );
+  });
+
+  it('2c. Golden assertions: commenced 2025-10-01 metadata, SR1 Item 22 bands, SR1 additionalUses, and GR6 limits', () => {
+    assert.equal(scheduleDoc.effectiveDate, '2025-10-01');
+    assert.equal(scheduleDoc.sr1AreaBands.length, 6);
+
+    const sr1_800 = resolveEnvelope('SR1', 800)!;
+    assert.equal(sr1_800.coveragePct, null);
+    assert.equal(sr1_800.maxCoverageSqm, null);
+    assert.equal(sr1_800.permissibleGfaSqm, 1500);
+    assert.equal(sr1_800.maxHeightRoofMeters, 11.0);
+
+    const sr1_2500 = resolveEnvelope('SR1', 2500)!;
+    assert.equal(sr1_2500.streetSetbackM, 6.0);
+
+    const sr1Rules = getZoneRules('SR1')!;
+    assert.equal(sr1Rules.maxCoveragePct, null);
+    const additionalNames = sr1Rules.additionalUses.map((u) => u.useName);
+    assert.ok(additionalNames.includes('Second dwelling'));
+    assert.ok(additionalNames.includes('Third dwelling'));
+    assert.ok(additionalNames.includes('Small-scale rental units'));
+    const secondDwelling = sr1Rules.additionalUses.find((u) => u.useName === 'Second dwelling');
+    assert.ok(!secondDwelling?.conditions?.includes('MPBL §35'), 'Must not cite fabricated MPBL §35');
+    assert.ok(!secondDwelling?.conditions?.includes('120'), 'Must not cite fabricated 120 m² cap');
+
+    const gr6 = getZoneRules('GR6')!;
+    assert.equal(gr6.maxFloorFactor, 5.0);
+    assert.equal(gr6.maxCoveragePct, 60);
+  });
+
   it('3. DmsScheduleRepository freezes schedule at startup and covers all 27 standard CoCT zones', () => {
     assert.equal(dmsScheduleRepository.version, DMS_SCHEDULE_VERSION);
     assert.equal(dmsScheduleRepository.zoneCodes.length, REQUIRED_DMS_ZONE_CODES.length);
@@ -147,8 +230,8 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
       assert.equal(screening.datasetVersions.dms_schedule, DMS_SCHEDULE_VERSION);
     }
 
-    // SR1 band parity across all 7 area tiers
-    for (const sampleArea of [150, 300, 450, 600, 800, 1200, 2500]) {
+    // SR1 band parity across all 6 official Item 22 area tiers
+    for (const sampleArea of [150, 300, 500, 800, 1200, 2500]) {
       const repoEnv = resolveEnvelope('SR1', sampleArea)!;
       const devRights = DevelopmentRightsService.evaluateDevelopmentRights({
         zoningCode: 'SR1',

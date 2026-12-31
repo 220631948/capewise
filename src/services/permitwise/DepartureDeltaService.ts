@@ -122,7 +122,7 @@ export type DepartureDimension =
 export interface DepartureDeltaItem {
   dimension: DepartureDimension;
   label: string;
-  statutoryLimit: number;
+  statutoryLimit: number | null;
   proposedValue: number;
   unit: string;
   deltaAbs: number;
@@ -263,13 +263,19 @@ export class DepartureDeltaService {
 
     // Dimension C: Ground Coverage
     const statCoverage = rules.maxCoveragePct;
-    const propCoverage = Number(proposal.proposedCoveragePct) || statCoverage;
-    const covDeltaAbs = Number(Math.max(0, propCoverage - statCoverage).toFixed(1));
+    const hasStatutoryCoverageCap = typeof statCoverage === 'number';
+    const propCoverage =
+      proposal.proposedCoveragePct !== undefined && Number.isFinite(Number(proposal.proposedCoveragePct))
+        ? Number(proposal.proposedCoveragePct)
+        : (statCoverage ?? 0);
+    const covDeltaAbs = hasStatutoryCoverageCap
+      ? Number(Math.max(0, propCoverage - statCoverage).toFixed(1))
+      : 0;
     const covDeltaPct =
-      statCoverage > 0
+      hasStatutoryCoverageCap && statCoverage > 0
         ? Number(((covDeltaAbs / statCoverage) * 100).toFixed(1))
         : 0;
-    const covDeparture = propCoverage > statCoverage;
+    const covDeparture = hasStatutoryCoverageCap && propCoverage > statCoverage;
 
     deltas.push({
       dimension: 'COVERAGE',
@@ -282,9 +288,11 @@ export class DepartureDeltaService {
       departureRequired: covDeparture,
       statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT MPBL Scheme Regulations Coverage Ceilings',
-      recommendation: covDeparture
-        ? `Exceeds maximum allowable coverage by ${covDeltaAbs}% (+${covDeltaPct}%). Requires Section 42(b) coverage departure.`
-        : 'Ground coverage conforms to permissible limit.',
+      recommendation: !hasStatutoryCoverageCap
+        ? 'No statutory coverage ceiling applies to this zone (CoCT DMS Item 22).'
+        : covDeparture
+          ? `Exceeds maximum allowable coverage by ${covDeltaAbs}% (+${covDeltaPct}%). Requires Section 42(b) coverage departure.`
+          : 'Ground coverage conforms to permissible limit.',
     });
 
     // Dimension D: Street Boundary Setback (Relaxation is departure!)

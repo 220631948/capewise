@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
-  "version": "DMS-2015+2026-amendment@2026-10-26-provisional",
-  "effectiveDate": "2026-10-26",
+  "version": "DMS-2015+2025-amendment@2025-10-01",
+  "effectiveDate": "2025-10-01",
   "municipality": "City of Cape Town",
   "statutoryDisclaimer": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
   "sr1AreaBands": [
@@ -10,8 +10,9 @@
       "maxAreaSqm": 200,
       "floorFactor": 1.0,
       "maxFloorSpaceSqm": null,
-      "coveragePct": 80,
+      "coveragePct": null,
       "maxHeightM": 10.0,
+      "maxHeightRoofM": 10.0,
       "streetSetbackM": 1.0,
       "commonSetbackM": 0.0,
       "rearSetbackM": 0.0,
@@ -22,8 +23,9 @@
       "maxAreaSqm": 350,
       "floorFactor": 1.0,
       "maxFloorSpaceSqm": null,
-      "coveragePct": 75,
+      "coveragePct": null,
       "maxHeightM": 10.0,
+      "maxHeightRoofM": 10.0,
       "streetSetbackM": 1.5,
       "commonSetbackM": 0.0,
       "rearSetbackM": 0.0,
@@ -31,35 +33,25 @@
     },
     {
       "minAreaSqm": 350,
-      "maxAreaSqm": 500,
-      "floorFactor": null,
-      "maxFloorSpaceSqm": 350,
-      "coveragePct": 65,
-      "maxHeightM": 10.0,
-      "streetSetbackM": 3.5,
-      "commonSetbackM": 1.5,
-      "rearSetbackM": 1.5,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >350-500m²)"
-    },
-    {
-      "minAreaSqm": 500,
       "maxAreaSqm": 650,
-      "floorFactor": null,
-      "maxFloorSpaceSqm": 450,
-      "coveragePct": 60,
+      "floorFactor": 1.0,
+      "maxFloorSpaceSqm": null,
+      "coveragePct": null,
       "maxHeightM": 10.0,
+      "maxHeightRoofM": 10.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 1.5,
       "rearSetbackM": 1.5,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >500-650m²)"
+      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >350-650m²)"
     },
     {
       "minAreaSqm": 650,
       "maxAreaSqm": 1000,
       "floorFactor": null,
-      "maxFloorSpaceSqm": 500,
-      "coveragePct": 50,
-      "maxHeightM": 10.0,
+      "maxFloorSpaceSqm": 1500,
+      "coveragePct": null,
+      "maxHeightM": 11.0,
+      "maxHeightRoofM": 11.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 3.0,
       "rearSetbackM": 3.0,
@@ -68,10 +60,11 @@
     {
       "minAreaSqm": 1000,
       "maxAreaSqm": 2000,
-      "floorFactor": 1.0,
+      "floorFactor": null,
       "maxFloorSpaceSqm": 1500,
-      "coveragePct": 50,
-      "maxHeightM": 10.0,
+      "coveragePct": null,
+      "maxHeightM": 11.0,
+      "maxHeightRoofM": 11.0,
       "streetSetbackM": 4.5,
       "commonSetbackM": 3.0,
       "rearSetbackM": 3.0,
@@ -82,9 +75,10 @@
       "maxAreaSqm": null,
       "floorFactor": null,
       "maxFloorSpaceSqm": 1500,
-      "coveragePct": 40,
-      "maxHeightM": 10.0,
-      "streetSetbackM": 4.5,
+      "coveragePct": null,
+      "maxHeightM": 11.0,
+      "maxHeightRoofM": 11.0,
+      "streetSetbackM": 6.0,
       "commonSetbackM": 3.0,
       "rearSetbackM": 3.0,
       "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >2000m²)"
@@ -121,21 +115,31 @@
       "additionalUses": [
         {
           "useName": "Second dwelling",
-          "sectionReference": "CoCT MPBL Item 21(b) / MPBL §35",
+          "sectionReference": "CoCT MPBL Item 21(b)",
           "conditions": [
-            "MPBL §35",
-            "Maximum floor space ceiling 120m²",
-            "Architectural harmony with main dwelling house"
+            "Subject to DMS Item 25A development rules for second dwellings",
+            "Architectural harmony with main dwelling house",
+            "Off-street parking bay required unless located in a PT2 zone"
           ],
-          "scaleConditions": [
-            {
-              "metric": "floor_area_sqm",
-              "max": 120,
-              "policyNote": "Maximum floor space ceiling 120m²",
-              "citation": "CoCT MPBL Item 21(b) / MPBL §35"
-            }
+          "description": "Secondary self-contained residential unit permitted as an additional use right under DMS Item 21(b) and Item 25A."
+        },
+        {
+          "useName": "Third dwelling",
+          "sectionReference": "CoCT MPBL Item 21(b)",
+          "conditions": [
+            "Introduced by CoCT Municipal Planning Amendment By-law, 2019",
+            "Subject to DMS Item 25B development rules and municipal engineering services capacity"
           ],
-          "description": "Secondary self-contained residential unit (\"granny flat\")."
+          "description": "Third self-contained residential dwelling unit permitted as an additional use right on SR1 erven under DMS Item 21(b) and Item 25B."
+        },
+        {
+          "useName": "Small-scale rental units",
+          "sectionReference": "CoCT MPBL Item 21(b)",
+          "conditions": [
+            "Introduced by CoCT Municipal Planning Amendment By-law, 2025 (commenced 1 October 2025)",
+            "Subject to DMS Item 21(b) and applicable SSRU development rules and municipal engineering services capacity"
+          ],
+          "description": "Small-Scale Rental Units (SSRU) permitted as an additional use right on qualifying SR1 erven under the 2025 MPBL amendment."
         },
         {
           "useName": "Bed and breakfast establishment",
@@ -220,7 +224,7 @@
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.0,
-      "maxCoveragePct": 50,
+      "maxCoveragePct": null,
       "maxHeightM": 10.0,
       "streetSetbackM": 3.5,
       "commonSetbackM": 3.0,
@@ -292,24 +296,24 @@
       "code": "GR2",
       "name": "General Residential 2: Flats & Group Housing",
       "category": "RESIDENTIAL",
-      "bylawSection": "CoCT MPBL Items 39-40",
+      "bylawSection": "CoCT MPBL Items 40-41",
       "primaryUses": [
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Group housing", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Private road", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 39(a)" }
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Group housing", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Private road", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 40(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 39(b)" },
-        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 39(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 40(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 40(b)" }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" }
+        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.0,
@@ -325,25 +329,25 @@
       "code": "GR3",
       "name": "General Residential 3: Medium Density Flats",
       "category": "RESIDENTIAL",
-      "bylawSection": "CoCT MPBL Items 39-40",
+      "bylawSection": "CoCT MPBL Items 40-41",
       "primaryUses": [
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Group housing", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Private road", "sectionReference": "CoCT MPBL Item 39(a)" },
-        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 39(a)" }
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Group housing", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Private road", "sectionReference": "CoCT MPBL Item 40(a)" },
+        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 40(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 39(b)" },
-        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 39(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 40(b)" },
+        { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 40(b)" }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
-        { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" }
+        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" },
+        { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 40(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.0,
@@ -440,8 +444,8 @@
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
-      "maxFloorFactor": 3.0,
-      "maxCoveragePct": 40,
+      "maxFloorFactor": 5.0,
+      "maxCoveragePct": 60,
       "maxHeightM": 50.0,
       "streetSetbackM": 4.5,
       "commonSetbackM": 4.5,
@@ -453,26 +457,26 @@
       "code": "GB1",
       "name": "General Business 1: Local Commercial",
       "category": "COMMERCIAL",
-      "bylawSection": "CoCT MPBL Items 55-60",
+      "bylawSection": "CoCT MPBL Items 59-60",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 55(a)" },
-        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 55(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 59(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 55(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 59(b)" }
       ],
       "consentUses": [
-        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" },
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" },
-        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" },
-        { "useName": "Rooftop base telecommunication station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 55(c)" }
+        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Rooftop base telecommunication station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.5,
@@ -488,24 +492,24 @@
       "code": "GB2",
       "name": "General Business 2: Suburban Business",
       "category": "COMMERCIAL",
-      "bylawSection": "CoCT MPBL Items 55-60",
+      "bylawSection": "CoCT MPBL Items 59-60",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Guest house", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 56(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 56(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Guest house", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 56(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 59(b)" }
       ],
       "consentUses": [
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 56(c)" },
-        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 56(c)" },
-        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 56(c)" }
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 2.0,
@@ -521,22 +525,22 @@
       "code": "GB3",
       "name": "General Business 3: Intermediate Commercial",
       "category": "COMMERCIAL",
-      "bylawSection": "CoCT MPBL Items 55-60",
+      "bylawSection": "CoCT MPBL Items 59-60",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 57(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 57(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 57(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 57(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 57(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 57(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" }
       ],
       "additionalUses": [
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 57(b)" }
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 59(b)" }
       ],
       "consentUses": [
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 57(c)" },
-        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 57(c)" },
-        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 57(c)" }
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 2.0,
@@ -552,24 +556,24 @@
       "code": "GB4",
       "name": "General Business 4: General Commercial",
       "category": "COMMERCIAL",
-      "bylawSection": "CoCT MPBL Items 58-60",
+      "bylawSection": "CoCT MPBL Items 59-60",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 58(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 58(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 58(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 58(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 58(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 58(a)" },
-        { "useName": "Supermarket", "sectionReference": "CoCT MPBL Item 58(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Supermarket", "sectionReference": "CoCT MPBL Item 59(a)" }
       ],
       "additionalUses": [
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 58(b)" }
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 59(b)" }
       ],
       "consentUses": [
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 58(c)" },
-        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 58(c)" },
-        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 58(c)" },
-        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 58(c)" }
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 3.0,
@@ -616,23 +620,23 @@
       "code": "GB6",
       "name": "General Business 6: Metropolitan Commercial",
       "category": "COMMERCIAL",
-      "bylawSection": "CoCT MPBL Items 60-61",
+      "bylawSection": "CoCT MPBL Items 59-60",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 60(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 60(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 60(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 60(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 60(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 60(a)" },
-        { "useName": "Conference facility", "sectionReference": "CoCT MPBL Item 60(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Conference facility", "sectionReference": "CoCT MPBL Item 59(a)" }
       ],
       "additionalUses": [
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 60(b)" }
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 59(b)" }
       ],
       "consentUses": [
-        { "useName": "Helipad", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 60(c)" },
-        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 60(c)" },
-        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 60(c)" }
+        { "useName": "Helipad", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 6.0,
@@ -648,23 +652,23 @@
       "code": "GB7",
       "name": "General Business 7: Central Business District",
       "category": "COMMERCIAL",
-      "bylawSection": "CoCT MPBL Items 60-61",
+      "bylawSection": "CoCT MPBL Items 59-60",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 61(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 61(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 61(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 61(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 61(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 61(a)" },
-        { "useName": "Conference facility", "sectionReference": "CoCT MPBL Item 61(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Conference facility", "sectionReference": "CoCT MPBL Item 59(a)" }
       ],
       "additionalUses": [
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 61(b)" }
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 59(b)" }
       ],
       "consentUses": [
-        { "useName": "Helipad", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 61(c)" },
-        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 61(c)" },
-        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 61(c)" }
+        { "useName": "Helipad", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" },
+        { "useName": "Adult entertainment", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 59(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 12.0,
@@ -680,22 +684,22 @@
       "code": "MU1",
       "name": "Mixed Use 1: Suburban Mixed Activity",
       "category": "MIXED_USE",
-      "bylawSection": "CoCT MPBL Items 63-67",
+      "bylawSection": "CoCT MPBL Items 63-64",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 67(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 67(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 67(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 67(a)" },
-        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 67(a)" },
-        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 67(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 63(a)" }
       ],
       "additionalUses": [
-        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 67(b)" }
+        { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 63(b)" }
       ],
       "consentUses": [
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
-        { "useName": "Place of assembly", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
-        { "useName": "Rooftop base telecommunication station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" }
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" },
+        { "useName": "Place of assembly", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" },
+        { "useName": "Rooftop base telecommunication station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.5,
@@ -711,22 +715,22 @@
       "code": "MU2",
       "name": "Mixed Use 2: Urban Mixed Corridor",
       "category": "MIXED_USE",
-      "bylawSection": "CoCT MPBL Items 64-70",
+      "bylawSection": "CoCT MPBL Items 63-64",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 70(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 70(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 70(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 70(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 70(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 70(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 63(a)" }
       ],
       "additionalUses": [
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 70(b)" }
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 63(b)" }
       ],
       "consentUses": [
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 70(c)" },
-        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 70(c)" },
-        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 70(c)" }
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" },
+        { "useName": "Motor repair garage", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" },
+        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 4.0,
@@ -742,22 +746,22 @@
       "code": "MU3",
       "name": "Mixed Use 3: High Density Urban Core",
       "category": "MIXED_USE",
-      "bylawSection": "CoCT MPBL Items 64-71",
+      "bylawSection": "CoCT MPBL Items 63-64",
       "primaryUses": [
-        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 71(a)" },
-        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 71(a)" },
-        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 71(a)" },
-        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 71(a)" },
-        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 71(a)" },
-        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 71(a)" }
+        { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Flats", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 63(a)" },
+        { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 63(a)" }
       ],
       "additionalUses": [
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 71(b)" }
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 63(b)" }
       ],
       "consentUses": [
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 71(c)" },
-        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 71(c)" },
-        { "useName": "Helipad", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 71(c)" }
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" },
+        { "useName": "Transport use", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" },
+        { "useName": "Helipad", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 63(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 4.0,
@@ -773,24 +777,24 @@
       "code": "GI1",
       "name": "General Industrial 1: General Industry",
       "category": "INDUSTRIAL",
-      "bylawSection": "CoCT MPBL Items 67-78",
+      "bylawSection": "CoCT MPBL Items 67-68",
       "primaryUses": [
-        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 78(a)" },
-        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 78(a)" },
-        { "useName": "Service station", "sectionReference": "CoCT MPBL Item 78(a)" },
-        { "useName": "Motor repair garage", "sectionReference": "CoCT MPBL Item 78(a)" },
-        { "useName": "Factory shop", "sectionReference": "CoCT MPBL Item 78(a)" },
-        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 78(a)" }
+        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Service station", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Motor repair garage", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Factory shop", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Open space", "sectionReference": "CoCT MPBL Item 67(a)" }
       ],
       "additionalUses": [
-        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 78(b)" }
+        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 67(b)" }
       ],
       "consentUses": [
-        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 78(c)" },
-        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 78(c)" },
-        { "useName": "Noxious industry", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 78(c)" },
-        { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 78(c)" },
-        { "useName": "Rooftop base telecommunication station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 78(c)" }
+        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Noxious industry", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Rooftop base telecommunication station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1.5,
@@ -806,22 +810,22 @@
       "code": "GI2",
       "name": "General Industrial 2: Heavy Industry",
       "category": "INDUSTRIAL",
-      "bylawSection": "CoCT MPBL Items 68-81",
+      "bylawSection": "CoCT MPBL Items 67-68",
       "primaryUses": [
-        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 81(a)" },
-        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 81(a)" },
-        { "useName": "Factory shop", "sectionReference": "CoCT MPBL Item 81(a)" },
-        { "useName": "Service station", "sectionReference": "CoCT MPBL Item 81(a)" },
-        { "useName": "Motor repair garage", "sectionReference": "CoCT MPBL Item 81(a)" }
+        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Factory shop", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Service station", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Motor repair garage", "sectionReference": "CoCT MPBL Item 67(a)" }
       ],
       "additionalUses": [
-        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 81(b)" }
+        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 67(b)" }
       ],
       "consentUses": [
-        { "useName": "Noxious industry", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 81(c)" },
-        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 81(c)" },
-        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 81(c)" },
-        { "useName": "Refuse site", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 81(c)" }
+        { "useName": "Noxious industry", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" },
+        { "useName": "Refuse site", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 67(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 2.0,
@@ -1011,7 +1015,7 @@
       "code": "CO2",
       "name": "Community 2: Regional Community Facility",
       "category": "COMMUNITY",
-      "bylawSection": "CoCT MPBL Items 49-50",
+      "bylawSection": "CoCT MPBL Items 48-49",
       "primaryUses": [
         { "useName": "Institution", "sectionReference": "CoCT MPBL Item 49(a)" },
         { "useName": "Hospital", "sectionReference": "CoCT MPBL Item 49(a)" },

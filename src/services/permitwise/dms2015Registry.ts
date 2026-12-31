@@ -66,8 +66,9 @@ export interface DmsSr1EnvelopeBand {
   minArea: number;
   maxArea: number;
   maxFloorSpaceSqm: number | ((area: number) => number);
-  coveragePct: number;
+  coveragePct: number | null;
   maxHeightM: number;
+  maxHeightRoofM?: number;
   streetSetbackM: number;
   commonSetbackM: number;
 }
@@ -77,10 +78,11 @@ export type DmsEnvelopeResolutionStatus = 'EXACT' | 'UNMAPPED_FALLBACK' | 'MISSI
 export interface DmsResolvedEnvelope {
   permissibleGfaSqm: number;
   floorFactor: number;
-  coveragePct: number;
-  coverageRatio: number;
-  maxCoverageSqm: number;
+  coveragePct: number | null;
+  coverageRatio: number | null;
+  maxCoverageSqm: number | null;
   maxHeightMeters: number;
+  maxHeightRoofMeters?: number;
   streetSetbackM: number;
   commonSetbackM: number;
   resolutionStatus: DmsEnvelopeResolutionStatus;
@@ -113,6 +115,7 @@ export const SR1_ENVELOPE_BANDS: readonly DmsSr1EnvelopeBand[] = Object.freeze(
             : (band.maxFloorSpaceSqm ?? 500),
       coveragePct: band.coveragePct,
       maxHeightM: band.maxHeightM,
+      maxHeightRoofM: band.maxHeightRoofM ?? band.maxHeightM,
       streetSetbackM: band.streetSetbackM,
       commonSetbackM: band.commonSetbackM,
     }),
@@ -288,6 +291,7 @@ export function resolveSr1Envelope(areaSqm: number): DmsResolvedEnvelope {
     coverageRatio: resolved.coverageRatio,
     maxCoverageSqm: resolved.maxCoverageSqm,
     maxHeightMeters: resolved.maxHeightMeters,
+    maxHeightRoofMeters: resolved.maxHeightRoofMeters,
     streetSetbackM: resolved.streetSetbackM,
     commonSetbackM: resolved.commonSetbackM,
     resolutionStatus: 'EXACT',
@@ -325,6 +329,7 @@ export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsRes
       coverageRatio: resolved.coverageRatio,
       maxCoverageSqm: resolved.maxCoverageSqm,
       maxHeightMeters: resolved.maxHeightMeters,
+      maxHeightRoofMeters: resolved.maxHeightRoofMeters,
       streetSetbackM: resolved.streetSetbackM,
       commonSetbackM: resolved.commonSetbackM,
       resolutionStatus: 'EXACT',
@@ -332,15 +337,14 @@ export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsRes
   }
 
   const floorFactor = 1.0;
-  const coveragePct = 50;
-  const coverageRatio = coveragePct / 100;
   return {
     permissibleGfaSqm: Math.round(safeArea * floorFactor * 100) / 100,
     floorFactor,
-    coveragePct,
-    coverageRatio,
-    maxCoverageSqm: Math.round(safeArea * coverageRatio * 100) / 100,
+    coveragePct: null,
+    coverageRatio: null,
+    maxCoverageSqm: null,
     maxHeightMeters: 10.0,
+    maxHeightRoofMeters: 10.0,
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
     resolutionStatus: 'UNMAPPED_FALLBACK',

@@ -136,10 +136,12 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
           <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Max Ground Coverage</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
-            {statutoryBulk.maxCoveragePercent}%
+            {statutoryBulk.maxCoveragePercent !== null ? `${statutoryBulk.maxCoveragePercent}%` : 'N/a'}
           </span>
           <span className="text-[10px] text-surface-500 block">
-            {statutoryBulk.maxCoverageFootprintM2.toLocaleString()} m² footprint
+            {statutoryBulk.maxCoverageFootprintM2 !== null
+              ? `${statutoryBulk.maxCoverageFootprintM2.toLocaleString()} m² footprint`
+              : 'No statutory cap'}
           </span>
         </div>
 

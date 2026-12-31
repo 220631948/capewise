@@ -89,7 +89,7 @@ export function computeNormativeRuleHash(zoningCode: string, versionId?: string)
     code: rules.code,
     category: rules.category,
     maxFloorFactor: rules.maxFloorFactor ?? 1.0,
-    maxCoveragePct: rules.maxCoveragePct ?? 50,
+    maxCoveragePct: rules.maxCoveragePct ?? null,
     maxHeightM: rules.maxHeightM ?? 10.0,
     streetSetbackM: rules.streetSetbackM ?? 3.5,
     commonSetbackM: rules.commonSetbackM ?? 3.0,

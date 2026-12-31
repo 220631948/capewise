@@ -112,6 +112,9 @@ export function validateAgainstJsonSchema(data, schema, rootSchema = schema, ins
     if (typeof activeSchema.minItems === 'number' && data.length < activeSchema.minItems) {
       errors.push(`${instancePath}: array length ${data.length} < minItems ${activeSchema.minItems}`);
     }
+    if (typeof activeSchema.maxItems === 'number' && data.length > activeSchema.maxItems) {
+      errors.push(`${instancePath}: array length ${data.length} > maxItems ${activeSchema.maxItems}`);
+    }
     if (activeSchema.items) {
       for (let i = 0; i < data.length; i += 1) {
         errors.push(...validateAgainstJsonSchema(data[i], activeSchema.items, rootSchema, `${instancePath}[${i}]`));
@@ -146,21 +149,203 @@ export function validateAgainstJsonSchema(data, schema, rootSchema = schema, ins
 }
 
 /**
+ * Promulgated City of Cape Town Municipal Planning By-law (MPBL) / DMS
+ * commencement dates. Unpromulgated or provisional future dates are rejected.
+ */
+export const PROMULGATED_COCT_MPBL_EFFECTIVE_DATES = Object.freeze([
+  '2015-07-01',
+  '2019-08-01',
+  '2025-10-01',
+]);
+
+/**
+ * Official CoCT DMS Schedule 3 Item 22 SR1 erf-extent tier boundaries (6 bands).
+ */
+const EXPECTED_SR1_ITEM22_BANDS = Object.freeze([
+  { minAreaSqm: 0, maxAreaSqm: 200, floorFactor: 1.0, maxFloorSpaceSqm: null, maxHeightRoofM: 10.0, streetSetbackM: 1.0 },
+  { minAreaSqm: 200, maxAreaSqm: 350, floorFactor: 1.0, maxFloorSpaceSqm: null, maxHeightRoofM: 10.0, streetSetbackM: 1.5 },
+  { minAreaSqm: 350, maxAreaSqm: 650, floorFactor: 1.0, maxFloorSpaceSqm: null, maxHeightRoofM: 10.0, streetSetbackM: 3.5 },
+  { minAreaSqm: 650, maxAreaSqm: 1000, floorFactor: null, maxFloorSpaceSqm: 1500, maxHeightRoofM: 11.0, streetSetbackM: 3.5 },
+  { minAreaSqm: 1000, maxAreaSqm: 2000, floorFactor: null, maxFloorSpaceSqm: 1500, maxHeightRoofM: 11.0, streetSetbackM: 4.5 },
+  { minAreaSqm: 2000, maxAreaSqm: null, floorFactor: null, maxFloorSpaceSqm: 1500, maxHeightRoofM: 11.0, streetSetbackM: 6.0 },
+]);
+
+/**
+ * Canonical CoCT DMS Schedule 3 item ranges per zone family.
+ * Used to verify citations and reject cross-family item number collisions.
+ */
+const ZONE_FAMILY_ITEM_RANGES = Object.freeze({
+  SR1: { family: 'SR1', minItem: 21, maxItem: 22 },
+  SR2: { family: 'SR2', minItem: 26, maxItem: 27 },
+  GR1: { family: 'GR1', minItem: 34, maxItem: 35 },
+  GR2: { family: 'GR2-GR6', minItem: 40, maxItem: 41 },
+  GR3: { family: 'GR2-GR6', minItem: 40, maxItem: 41 },
+  GR4: { family: 'GR2-GR6', minItem: 40, maxItem: 41 },
+  GR5: { family: 'GR2-GR6', minItem: 40, maxItem: 41 },
+  GR6: { family: 'GR2-GR6', minItem: 40, maxItem: 41 },
+  CO1: { family: 'CO1', minItem: 46, maxItem: 47 },
+  CO2: { family: 'CO2', minItem: 48, maxItem: 49 },
+  LB1: { family: 'LB1', minItem: 50, maxItem: 51 },
+  LB2: { family: 'LB2', minItem: 55, maxItem: 56 },
+  GB1: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  GB2: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  GB3: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  GB4: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  GB5: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  GB6: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  GB7: { family: 'GB1-GB7', minItem: 59, maxItem: 60 },
+  MU1: { family: 'MU1-MU3', minItem: 63, maxItem: 64 },
+  MU2: { family: 'MU1-MU3', minItem: 63, maxItem: 64 },
+  MU3: { family: 'MU1-MU3', minItem: 63, maxItem: 64 },
+  GI1: { family: 'GI1-GI2', minItem: 67, maxItem: 68 },
+  GI2: { family: 'GI1-GI2', minItem: 67, maxItem: 68 },
+  OS1: { family: 'OS1', minItem: 83, maxItem: 84 },
+  OS2: { family: 'OS2', minItem: 86, maxItem: 87 },
+  OS3: { family: 'OS3', minItem: 89, maxItem: 90 },
+});
+
+function extractItemNumbers(reference) {
+  if (typeof reference !== 'string') return [];
+  const items = [];
+  const rangeMatch = reference.match(/Items?\s+(\d+)\s*[-–]\s*(\d+)/i);
+  if (rangeMatch) {
+    const start = Number(rangeMatch[1]);
+    const end = Number(rangeMatch[2]);
+    if (Number.isInteger(start) && Number.isInteger(end) && end >= start && end - start <= 20) {
+      for (let n = start; n <= end; n += 1) {
+        items.push(n);
+      }
+      return items;
+    }
+  }
+  const singleMatches = reference.matchAll(/Item\s+(\d+)/gi);
+  for (const m of singleMatches) {
+    const n = Number(m[1]);
+    if (Number.isInteger(n)) items.push(n);
+  }
+  return items;
+}
+
+/**
  * Runs both JSON Schema validation and statutory semantic invariants on a schedule object.
  */
 export function verifyDmsScheduleDocument(scheduleDoc, schemaDoc) {
   const errors = validateAgainstJsonSchema(scheduleDoc, schemaDoc);
 
   if (scheduleDoc && typeof scheduleDoc === 'object' && !Array.isArray(scheduleDoc)) {
+    // 1. Promulgated effectiveDate & non-provisional version guard
+    if (
+      typeof scheduleDoc.effectiveDate === 'string' &&
+      !PROMULGATED_COCT_MPBL_EFFECTIVE_DATES.includes(scheduleDoc.effectiveDate)
+    ) {
+      errors.push(
+        `$.effectiveDate: "${scheduleDoc.effectiveDate}" is not a promulgated CoCT MPBL commencement date (expected one of: ${PROMULGATED_COCT_MPBL_EFFECTIVE_DATES.join(', ')})`
+      );
+    }
+    if (typeof scheduleDoc.version === 'string' && /provisional/i.test(scheduleDoc.version)) {
+      errors.push(`$.version: "${scheduleDoc.version}" must not reference a provisional/unpromulgated schedule`);
+    }
+
+    // 2. Zone code integrity, Schedule 3 item range & cross-family collision checks, and golden assertions
     if (scheduleDoc.zones && typeof scheduleDoc.zones === 'object') {
+      const itemOwnership = new Map(); // itemNumber -> { family, zoneCode, path }
+
       for (const [key, zone] of Object.entries(scheduleDoc.zones)) {
-        if (zone && typeof zone === 'object' && zone.code !== key) {
+        if (!zone || typeof zone !== 'object') continue;
+        if (zone.code !== key) {
           errors.push(`$.zones.${key}.code: expected "${key}", got "${zone.code}"`);
+        }
+
+        const expectedRange = ZONE_FAMILY_ITEM_RANGES[key];
+        if (expectedRange) {
+          const checkCitation = (ref, pathLabel) => {
+            const citedItems = extractItemNumbers(ref);
+            if (citedItems.length === 0) {
+              errors.push(`${pathLabel}: could not extract CoCT DMS Schedule 3 item number from "${ref}"`);
+              return;
+            }
+            for (const itemNum of citedItems) {
+              if (itemNum < expectedRange.minItem || itemNum > expectedRange.maxItem) {
+                errors.push(
+                  `${pathLabel}: cited DMS Item ${itemNum} is outside ${expectedRange.family} statutory range (Items ${expectedRange.minItem}-${expectedRange.maxItem})`
+                );
+              }
+              const existing = itemOwnership.get(itemNum);
+              if (existing && existing.family !== expectedRange.family) {
+                errors.push(
+                  `${pathLabel}: DMS Item ${itemNum} collides across zone families (${expectedRange.family}/${key} vs ${existing.family}/${existing.zoneCode} at ${existing.path})`
+                );
+              } else if (!existing) {
+                itemOwnership.set(itemNum, { family: expectedRange.family, zoneCode: key, path: pathLabel });
+              }
+            }
+          };
+
+          if (typeof zone.bylawSection === 'string') {
+            checkCitation(zone.bylawSection, `$.zones.${key}.bylawSection`);
+          }
+          for (const tier of ['primaryUses', 'additionalUses', 'consentUses']) {
+            if (!Array.isArray(zone[tier])) continue;
+            for (let idx = 0; idx < zone[tier].length; idx += 1) {
+              const entry = zone[tier][idx];
+              if (entry && typeof entry.sectionReference === 'string') {
+                checkCitation(entry.sectionReference, `$.zones.${key}.${tier}[${idx}].sectionReference`);
+              }
+            }
+          }
+        }
+      }
+
+      // Golden statutory assertion: SR1 has no coverage cap and includes 2019 third-dwelling & 2025 SSRU rights without fabricated MPBL §35 / 120 m² cap
+      const sr1 = scheduleDoc.zones.SR1;
+      if (sr1 && typeof sr1 === 'object') {
+        if (sr1.maxCoveragePct !== null) {
+          errors.push(`$.zones.SR1.maxCoveragePct: DMS Item 22 imposes no SR1 coverage limit (expected null, got ${JSON.stringify(sr1.maxCoveragePct)})`);
+        }
+        const addUses = Array.isArray(sr1.additionalUses) ? sr1.additionalUses : [];
+        const addUseNames = new Set(addUses.map((u) => (typeof u?.useName === 'string' ? u.useName.toLowerCase() : '')));
+        for (const requiredUse of ['second dwelling', 'third dwelling', 'small-scale rental units']) {
+          if (!addUseNames.has(requiredUse)) {
+            errors.push(`$.zones.SR1.additionalUses: missing required statutory additional use "${requiredUse}"`);
+          }
+        }
+        for (let idx = 0; idx < addUses.length; idx += 1) {
+          const entry = addUses[idx];
+          const serialized = JSON.stringify(entry);
+          if (/MPBL §35/i.test(serialized)) {
+            errors.push(`$.zones.SR1.additionalUses[${idx}]: contains fabricated "MPBL §35" citation`);
+          }
+          if (
+            typeof entry?.useName === 'string' &&
+            entry.useName.toLowerCase() === 'second dwelling' &&
+            Array.isArray(entry.scaleConditions) &&
+            entry.scaleConditions.some((sc) => sc?.metric === 'floor_area_sqm' && sc?.max === 120)
+          ) {
+            errors.push(`$.zones.SR1.additionalUses[${idx}]: contains fabricated 120 m² second-dwelling floor area cap`);
+          }
+        }
+      }
+
+      // Golden statutory assertion: GR6 matches CoCT DMS Item 41 (floor factor 5.0, coverage 60%)
+      const gr6 = scheduleDoc.zones.GR6;
+      if (gr6 && typeof gr6 === 'object') {
+        if (gr6.maxFloorFactor !== 5.0) {
+          errors.push(`$.zones.GR6.maxFloorFactor: expected 5.0 per DMS Item 41, got ${JSON.stringify(gr6.maxFloorFactor)}`);
+        }
+        if (gr6.maxCoveragePct !== 60) {
+          errors.push(`$.zones.GR6.maxCoveragePct: expected 60 per DMS Item 41, got ${JSON.stringify(gr6.maxCoveragePct)}`);
         }
       }
     }
 
+    // 3. Exact 6-band SR1 Item 22 boundaries and statutory parameters
     if (Array.isArray(scheduleDoc.sr1AreaBands)) {
+      if (scheduleDoc.sr1AreaBands.length !== EXPECTED_SR1_ITEM22_BANDS.length) {
+        errors.push(
+          `$.sr1AreaBands: expected exactly ${EXPECTED_SR1_ITEM22_BANDS.length} official CoCT DMS Item 22 bands, got ${scheduleDoc.sr1AreaBands.length}`
+        );
+      }
+
       let expectedMin = 0;
       for (let i = 0; i < scheduleDoc.sr1AreaBands.length; i += 1) {
         const band = scheduleDoc.sr1AreaBands[i];
@@ -175,6 +360,30 @@ export function verifyDmsScheduleDocument(scheduleDoc, schemaDoc) {
         }
         if (band.floorFactor === null && band.maxFloorSpaceSqm === null) {
           errors.push(`$.sr1AreaBands[${i}]: must define floorFactor or maxFloorSpaceSqm`);
+        }
+        if (band.coveragePct !== null) {
+          errors.push(`$.sr1AreaBands[${i}].coveragePct: DMS Item 22 imposes no SR1 coverage limit (expected null, got ${JSON.stringify(band.coveragePct)})`);
+        }
+
+        const golden = EXPECTED_SR1_ITEM22_BANDS[i];
+        if (golden && scheduleDoc.sr1AreaBands.length === EXPECTED_SR1_ITEM22_BANDS.length) {
+          if (band.minAreaSqm !== golden.minAreaSqm || band.maxAreaSqm !== golden.maxAreaSqm) {
+            errors.push(
+              `$.sr1AreaBands[${i}]: expected Item 22 boundary (${golden.minAreaSqm}, ${golden.maxAreaSqm}], got (${band.minAreaSqm}, ${band.maxAreaSqm}]`
+            );
+          }
+          if (band.floorFactor !== golden.floorFactor) {
+            errors.push(`$.sr1AreaBands[${i}].floorFactor: expected ${golden.floorFactor}, got ${band.floorFactor}`);
+          }
+          if (band.maxFloorSpaceSqm !== golden.maxFloorSpaceSqm) {
+            errors.push(`$.sr1AreaBands[${i}].maxFloorSpaceSqm: expected ${golden.maxFloorSpaceSqm}, got ${band.maxFloorSpaceSqm}`);
+          }
+          if (band.maxHeightRoofM !== golden.maxHeightRoofM) {
+            errors.push(`$.sr1AreaBands[${i}].maxHeightRoofM: expected ${golden.maxHeightRoofM}, got ${band.maxHeightRoofM}`);
+          }
+          if (band.streetSetbackM !== golden.streetSetbackM) {
+            errors.push(`$.sr1AreaBands[${i}].streetSetbackM: expected ${golden.streetSetbackM}, got ${band.streetSetbackM}`);
+          }
         }
         expectedMin = band.maxAreaSqm;
       }

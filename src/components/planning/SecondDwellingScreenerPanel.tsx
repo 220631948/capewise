@@ -848,10 +848,12 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 Site Coverage Ceiling
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
-                {evaluation.coveragePct}%
+                {evaluation.coveragePct !== null ? `${evaluation.coveragePct}%` : 'N/a'}
               </p>
               <p className="text-xs text-fg-secondary">
-                Max {evaluation.maxCoverageSqm.toLocaleString('en-ZA')}m² combined footprint
+                {evaluation.maxCoverageSqm !== null
+                  ? `Max ${evaluation.maxCoverageSqm.toLocaleString('en-ZA')}m² combined footprint`
+                  : 'No statutory coverage cap (DMS Item 22)'}
               </p>
             </div>
 

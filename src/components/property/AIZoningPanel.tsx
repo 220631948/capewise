@@ -171,7 +171,15 @@ export function buildAIZoningPrompt(params: {
       `- **Codified Base Zone**: ${resolvedDms.name} (${resolvedDms.code})`,
       `- **Floor Factor**: ${resolvedDms.floorFactor}${resolvedDms.maxFloorSpaceCapM2 ? ` (statutory cap ${resolvedDms.maxFloorSpaceCapM2} sqm)` : ''}`,
       `- **Maximum Height**: ${resolvedDms.maxPermissibleHeightMeters} m wall plate / ${resolvedDms.maxPermissibleHeightRoofMeters} m roof (~${resolvedDms.estimatedStoreys} storeys)`,
-      `- **Maximum Coverage**: ${erfAreaSqm > 0 ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)` : `${resolvedDms.maxCoveragePercent}%`}`,
+      `- **Maximum Coverage**: ${
+        erfAreaSqm > 0
+          ? rights.coveragePct !== null && rights.maxCoverageSqm !== null
+            ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)`
+            : 'N/a (no statutory cap under DMS Item 22)'
+          : resolvedDms.maxCoveragePercent !== null
+            ? `${resolvedDms.maxCoveragePercent}%`
+            : 'N/a (no statutory cap under DMS Item 22)'
+      }`,
       ...(erfAreaSqm > 0
         ? [`- **Maximum Permissible GFA**: ${Math.round(rights.maxGfaSqm)} sqm`]
         : []),
@@ -276,8 +284,12 @@ ${overlaySection}
 
   const coverageValue =
     erfAreaSqm > 0
-      ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm).toLocaleString('en-ZA')} m²)`
-      : `${exactDms.maxCoveragePercent}%`;
+      ? rights.coveragePct !== null && rights.maxCoverageSqm !== null
+        ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm).toLocaleString('en-ZA')} m²)`
+        : 'N/a (no statutory cap under DMS Item 22)'
+      : exactDms.maxCoveragePercent !== null
+        ? `${exactDms.maxCoveragePercent}%`
+        : 'N/a (no statutory cap under DMS Item 22)';
 
   const parkingLine =
     rights.zoningCategory === 'Residential'

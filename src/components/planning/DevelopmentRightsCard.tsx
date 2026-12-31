@@ -453,10 +453,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Site Coverage
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.coveragePct}%
+                {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'N/a'}
               </p>
               <span className="text-[10px] text-surface-400">
-                Max {devRights.maxCoverageSqm.toLocaleString()} m²
+                {devRights.maxCoverageSqm !== null
+                  ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
+                  : 'No statutory cap'}
               </span>
             </div>
           </div>
@@ -538,10 +540,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Coverage
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.coveragePct}%
+                {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'N/a'}
               </p>
               <span className="text-[10px] text-surface-400">
-                Max {devRights.maxCoverageSqm.toLocaleString()} m²
+                {devRights.maxCoverageSqm !== null
+                  ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
+                  : 'No statutory cap'}
               </span>
             </div>
           </div>
@@ -575,10 +579,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               Coverage Ceiling
             </span>
             <p className="text-sm font-bold text-fg-primary mt-0.5">
-              {devRights.coveragePct}%
+              {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'N/a'}
             </p>
             <span className="text-[10px] text-surface-400">
-              Max {devRights.maxCoverageSqm.toLocaleString()} m²
+              {devRights.maxCoverageSqm !== null
+                ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²`
+                : 'No statutory cap'}
             </span>
           </div>
 

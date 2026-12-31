@@ -232,8 +232,8 @@ export interface DrawerTabContext {
     floorFactor: number;
     maxPermissibleBulkM2: number;
     maxHeightM: number;
-    coveragePct: number;
-    maxFootprintM2: number;
+    coveragePct: number | null;
+    maxFootprintM2: number | null;
     secondDwellingAllowed: boolean;
     streetSetbackM: number;
     boundarySetbackM: number;

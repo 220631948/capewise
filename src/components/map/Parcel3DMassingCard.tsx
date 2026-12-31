@@ -294,11 +294,17 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           </div>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl font-extrabold text-surface-900 font-mono">
-              {bulkEnvelope.maxCoveragePercent}%
+              {bulkEnvelope.maxCoveragePercent !== null ? `${bulkEnvelope.maxCoveragePercent}%` : 'N/a'}
             </span>
           </div>
           <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Footprint: <strong className="text-surface-900">{bulkEnvelope.maxCoverageFootprintM2.toLocaleString()} m²</strong>
+            {bulkEnvelope.maxCoverageFootprintM2 !== null ? (
+              <>
+                Footprint: <strong className="text-surface-900">{bulkEnvelope.maxCoverageFootprintM2.toLocaleString()} m²</strong>
+              </>
+            ) : (
+              'No statutory cap (DMS Item 22)'
+            )}
           </p>
         </div>
 
@@ -315,7 +321,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <span className="text-xs text-surface-500 dark:text-surface-400 font-medium">m²</span>
           </div>
           <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Footprint ratio: {(bulkEnvelope.maxCoverageFootprintM2 / Math.max(1, bulkEnvelope.parcelAreaM2) * 100).toFixed(0)}%
+            {bulkEnvelope.maxCoverageFootprintM2 !== null
+              ? `Footprint ratio: ${(bulkEnvelope.maxCoverageFootprintM2 / Math.max(1, bulkEnvelope.parcelAreaM2) * 100).toFixed(0)}%`
+              : 'Footprint ratio: N/a (no cap)'}
           </p>
         </div>
       </div>
@@ -408,7 +416,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                   Max Coverage
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
-                  {Math.round(buildableFootprint.coveragePermittedSqm).toLocaleString()} m²
+                  {buildableFootprint.coveragePermittedSqm !== null
+                    ? `${Math.round(buildableFootprint.coveragePermittedSqm).toLocaleString()} m²`
+                    : 'N/a'}
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">

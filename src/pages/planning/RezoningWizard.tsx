@@ -102,8 +102,14 @@ export function compileRezoningSummaryText(
   proposedBulk: StatutoryBulkEnvelope,
 ): string {
   const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
-  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
+  const coverageDeparture =
+    currentBulk.maxCoveragePercent !== null &&
+    state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
   const setbackDeparture = state.commonBoundarySetbackMeters < 3.0;
+  const currentCoverageLabel =
+    currentBulk.maxCoveragePercent !== null ? `${currentBulk.maxCoveragePercent}%` : 'N/a (no cap)';
+  const proposedCoverageLabel =
+    proposedBulk.maxCoveragePercent !== null ? `${proposedBulk.maxCoveragePercent}%` : 'N/a (no cap)';
 
   const lines = [
     'CAPEWISE STATUTORY PLANNING — REZONING & DEPARTURE SUMMARY (ADVISORY)',
@@ -114,12 +120,12 @@ export function compileRezoningSummaryText(
     `   Suburb:          ${state.suburb}`,
     `   Site Extent:     ${state.extentM2} m²`,
     `   Current Zoning:  ${state.currentZoning}`,
-    `   Current Rights:  Max Height ${currentBulk.maxPermissibleHeightMeters}m | Max Coverage ${currentBulk.maxCoveragePercent}% | Floor Factor ${currentBulk.floorFactor}`,
+    `   Current Rights:  Max Height ${currentBulk.maxPermissibleHeightMeters}m | Max Coverage ${currentCoverageLabel} | Floor Factor ${currentBulk.floorFactor}`,
     '',
     '2. PROPOSED RIGHTS & DEPARTURE SCHEDULE',
-    `   Proposed Zoning: ${state.proposedZoning} (Ref Height ${proposedBulk.maxPermissibleHeightMeters}m | Ref Coverage ${proposedBulk.maxCoveragePercent}% | Ref FAR ${proposedBulk.floorFactor})`,
+    `   Proposed Zoning: ${state.proposedZoning} (Ref Height ${proposedBulk.maxPermissibleHeightMeters}m | Ref Coverage ${proposedCoverageLabel} | Ref FAR ${proposedBulk.floorFactor})`,
     `   Height:          ${state.proposedHeightMeters}m (${heightDeparture ? `Departure Required: +${(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m` : 'Within Permitted Envelope'})`,
-    `   Coverage:        ${state.proposedCoveragePercent}% (${coverageDeparture ? `Departure Required: +${state.proposedCoveragePercent - currentBulk.maxCoveragePercent}%` : 'Within Permitted Envelope'})`,
+    `   Coverage:        ${state.proposedCoveragePercent}% (${coverageDeparture && currentBulk.maxCoveragePercent !== null ? `Departure Required: +${state.proposedCoveragePercent - currentBulk.maxCoveragePercent}%` : currentBulk.maxCoveragePercent === null ? 'No Statutory Coverage Cap (DMS Item 22)' : 'Within Permitted Envelope'})`,
     `   Common Setback:  ${state.commonBoundarySetbackMeters}m (${setbackDeparture ? 'Departure Required (< 3.0m)' : 'Compliant'})`,
     '',
     '3. SPLUMA ACT 16 OF 2013 SECTION 7 ALIGNMENT',
@@ -287,7 +293,9 @@ export const RezoningWizard: React.FC = () => {
 
   // Departures calculation
   const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
-  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
+  const coverageDeparture =
+    currentBulk.maxCoveragePercent !== null &&
+    state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
   const setbackDeparture = state.commonBoundarySetbackMeters < (currentBulk.setbacks?.commonBoundaryMeters ?? 3.0);
 
   const handleErfLookup = async () => {
@@ -394,7 +402,7 @@ export const RezoningWizard: React.FC = () => {
               },
               {
                 label: 'Proposed Coverage',
-                value: `${state.proposedCoveragePercent}% (As-of-right: ${currentBulk.maxCoveragePercent}%${coverageDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+                value: `${state.proposedCoveragePercent}% (As-of-right: ${currentBulk.maxCoveragePercent !== null ? `${currentBulk.maxCoveragePercent}%` : 'N/a'}${coverageDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
               },
               {
                 label: 'Common Boundary Setback',
@@ -739,7 +747,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           <div className="p-4 rounded-xl bg-muted/60 border border-border-default text-xs space-y-1">
             <span className="font-bold text-fg-primary">Current Statutory Rights:</span>
             <p>
-              Max Height: {currentBulk.maxPermissibleHeightMeters}m | Max Coverage: {currentBulk.maxCoveragePercent}% | Floor Factor: {currentBulk.floorFactor}
+              Max Height: {currentBulk.maxPermissibleHeightMeters}m | Max Coverage: {currentBulk.maxCoveragePercent !== null ? `${currentBulk.maxCoveragePercent}%` : 'N/a'} | Floor Factor: {currentBulk.floorFactor}
             </p>
           </div>
         </div>
@@ -847,10 +855,10 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div>
                 <span className="text-xs font-bold text-fg-primary block">Coverage Departure</span>
                 <span className="text-xs text-surface-500">
-                  Current allowable: {currentBulk.maxCoveragePercent}% | Proposed: {state.proposedCoveragePercent}%
+                  Current allowable: {currentBulk.maxCoveragePercent !== null ? `${currentBulk.maxCoveragePercent}%` : 'N/a (no cap)'} | Proposed: {state.proposedCoveragePercent}%
                 </span>
               </div>
-              {coverageDeparture ? (
+              {coverageDeparture && currentBulk.maxCoveragePercent !== null ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (+{(state.proposedCoveragePercent - currentBulk.maxCoveragePercent)}%)
                 </span>

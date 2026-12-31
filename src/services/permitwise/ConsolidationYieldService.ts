@@ -347,7 +347,7 @@ export class ConsolidationYieldService {
 
     // 3. Compute Consolidated Envelope
     let consolidatedPermissibleGfa = 0;
-    let consolidatedMaxCoverageSqm = 0;
+    let consolidatedMaxCoverageSqm: number | null = 0;
     let consolidatedMaxHeightMeters = 0;
     let consolidatedMaxUnits: number;
 
@@ -375,17 +375,25 @@ export class ConsolidationYieldService {
           : 0;
     } else {
       // Split-zoned assemblage: compute area-weighted sub-envelope sum and participating max height
+      let splitCoverageSum = 0;
+      let splitHasUnlimitedCoverage = false;
       for (const p of baselineParcels) {
         const sliceEnvelope = resolveZoneEnvelope(p.zoningCode, p.areaSqm);
         consolidatedPermissibleGfa += sliceEnvelope.permissibleGfaSqm;
-        consolidatedMaxCoverageSqm += sliceEnvelope.maxCoverageSqm;
+        if (sliceEnvelope.maxCoverageSqm === null) {
+          splitHasUnlimitedCoverage = true;
+        } else {
+          splitCoverageSum += sliceEnvelope.maxCoverageSqm;
+        }
         consolidatedMaxHeightMeters = Math.max(
           consolidatedMaxHeightMeters,
           sliceEnvelope.maxHeightMeters,
         );
       }
       consolidatedPermissibleGfa = Math.round(consolidatedPermissibleGfa * 100) / 100;
-      consolidatedMaxCoverageSqm = Math.round(consolidatedMaxCoverageSqm * 100) / 100;
+      consolidatedMaxCoverageSqm = splitHasUnlimitedCoverage
+        ? null
+        : Math.round(splitCoverageSum * 100) / 100;
       consolidatedMaxUnits = totalBaselineUnits;
     }
 
@@ -427,7 +435,10 @@ export class ConsolidationYieldService {
       ? Math.round((gfaLiftSqm / totalBaselinePermissibleGfa) * 10000) / 100
       : 0;
 
-    const baselineCoverageSqm = baselineParcels.reduce((acc, p) => acc + p.maxCoverageSqm, 0);
+    const baselineCoverageSqm = baselineParcels.reduce(
+      (acc, p) => acc + (p.maxCoverageSqm ?? p.areaSqm),
+      0,
+    );
     const footprintExpansionSqm = buildableFootprintExpansionSqm;
     const footprintExpansionPercent = baselineCoverageSqm > 0
       ? Math.round((footprintExpansionSqm / baselineCoverageSqm) * 10000) / 100

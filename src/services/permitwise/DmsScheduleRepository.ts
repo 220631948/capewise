@@ -98,7 +98,7 @@ export interface DmsZoneRules {
   prohibitedUses?: string[];
   statutoryNotice: string;
   maxFloorFactor?: number;
-  maxCoveragePct?: number;
+  maxCoveragePct?: number | null;
   maxHeightM?: number;
   streetSetbackM?: number;
   commonSetbackM?: number;
@@ -112,8 +112,9 @@ export interface DmsSr1AreaBand {
   maxAreaSqm: number | null;
   floorFactor: number | null;
   maxFloorSpaceSqm: number | null;
-  coveragePct: number;
+  coveragePct: number | null;
   maxHeightM: number;
+  maxHeightRoofM?: number;
   streetSetbackM: number;
   commonSetbackM: number;
   rearSetbackM: number;
@@ -135,10 +136,11 @@ export interface ResolvedZoneEnvelope {
   areaSqm: number;
   permissibleGfaSqm: number;
   floorFactor: number;
-  coveragePct: number;
-  coverageRatio: number;
-  maxCoverageSqm: number;
+  coveragePct: number | null;
+  coverageRatio: number | null;
+  maxCoverageSqm: number | null;
   maxHeightMeters: number;
+  maxHeightRoofMeters: number;
   streetSetbackM: number;
   commonSetbackM: number;
   rearSetbackM: number;
@@ -204,8 +206,8 @@ export function validateDmsSchedule(candidate: unknown): DmsScheduleDocument {
     throw new Error('DMS 2015 schedule missing `statutoryDisclaimer`.');
   }
 
-  if (!Array.isArray(doc.sr1AreaBands) || doc.sr1AreaBands.length === 0) {
-    throw new Error('DMS 2015 schedule missing non-empty `sr1AreaBands`.');
+  if (!Array.isArray(doc.sr1AreaBands) || doc.sr1AreaBands.length !== 6) {
+    throw new Error('DMS 2015 schedule must define exactly 6 `sr1AreaBands` per Item 22.');
   }
 
   let prevMax: number | null = 0;
@@ -226,11 +228,14 @@ export function validateDmsSchedule(candidate: unknown): DmsScheduleDocument {
     if (band.floorFactor === null && band.maxFloorSpaceSqm === null) {
       throw new Error(`DMS 2015 sr1AreaBands[${i}] must specify floorFactor or maxFloorSpaceSqm.`);
     }
-    if (!isFinitePositive(band.coveragePct) || band.coveragePct > 100) {
-      throw new Error(`DMS 2015 sr1AreaBands[${i}].coveragePct must be in (0, 100].`);
+    if (band.coveragePct !== null && (!isFinitePositive(band.coveragePct) || band.coveragePct > 100)) {
+      throw new Error(`DMS 2015 sr1AreaBands[${i}].coveragePct must be null or in (0, 100].`);
     }
     if (!isFinitePositive(band.maxHeightM)) {
       throw new Error(`DMS 2015 sr1AreaBands[${i}].maxHeightM must be > 0.`);
+    }
+    if (band.maxHeightRoofM !== undefined && !isFinitePositive(band.maxHeightRoofM)) {
+      throw new Error(`DMS 2015 sr1AreaBands[${i}].maxHeightRoofM must be > 0 when specified.`);
     }
     if (
       !isFiniteNonNegative(band.streetSetbackM) ||
@@ -279,7 +284,10 @@ export function validateDmsSchedule(candidate: unknown): DmsScheduleDocument {
     if (!isFiniteNonNegative(z.maxFloorFactor)) {
       throw new Error(`DMS 2015 zone "${key}" missing valid maxFloorFactor.`);
     }
-    if (!isFinitePositive(z.maxCoveragePct) || z.maxCoveragePct > 100) {
+    if (
+      z.maxCoveragePct !== null &&
+      (!isFinitePositive(z.maxCoveragePct) || z.maxCoveragePct > 100)
+    ) {
       throw new Error(`DMS 2015 zone "${key}" missing valid maxCoveragePct.`);
     }
     if (!isFinitePositive(z.maxHeightM)) {
@@ -430,21 +438,25 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
       }
 
       const permissibleGfaSqm = Math.round(rawGfa * 100) / 100;
-      const coverageRatio = band.coveragePct / 100;
-      const maxCoverageSqm = Math.round(safeArea * coverageRatio * 100) / 100;
+      const coveragePct = band.coveragePct;
+      const coverageRatio = coveragePct !== null ? coveragePct / 100 : null;
+      const maxCoverageSqm =
+        coverageRatio !== null ? Math.round(safeArea * coverageRatio * 100) / 100 : null;
       const floorFactor = safeArea > 0
         ? Math.round((permissibleGfaSqm / safeArea) * 100) / 100
         : (band.floorFactor ?? rules.maxFloorFactor ?? 1.0);
+      const maxHeightRoofMeters = band.maxHeightRoofM ?? band.maxHeightM;
 
       return {
         zoneCode: rules.code,
         areaSqm: safeArea,
         permissibleGfaSqm,
         floorFactor,
-        coveragePct: band.coveragePct,
+        coveragePct,
         coverageRatio,
         maxCoverageSqm,
         maxHeightMeters: band.maxHeightM,
+        maxHeightRoofMeters,
         streetSetbackM: band.streetSetbackM,
         commonSetbackM: band.commonSetbackM,
         rearSetbackM: band.rearSetbackM,
@@ -454,10 +466,12 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
     }
 
     const floorFactor = rules.maxFloorFactor ?? 1.0;
-    const coveragePct = rules.maxCoveragePct ?? 50;
-    const coverageRatio = coveragePct / 100;
+    const coveragePct = rules.maxCoveragePct ?? null;
+    const coverageRatio = coveragePct !== null ? coveragePct / 100 : null;
     const permissibleGfaSqm = Math.round(safeArea * floorFactor * 100) / 100;
-    const maxCoverageSqm = Math.round(safeArea * coverageRatio * 100) / 100;
+    const maxCoverageSqm =
+      coverageRatio !== null ? Math.round(safeArea * coverageRatio * 100) / 100 : null;
+    const maxHeightMeters = rules.maxHeightM ?? 10.0;
 
     return {
       zoneCode: rules.code,
@@ -467,7 +481,8 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
       coveragePct,
       coverageRatio,
       maxCoverageSqm,
-      maxHeightMeters: rules.maxHeightM ?? 10.0,
+      maxHeightMeters,
+      maxHeightRoofMeters: maxHeightMeters,
       streetSetbackM: rules.streetSetbackM ?? 3.5,
       commonSetbackM: rules.commonSetbackM ?? 3.0,
       rearSetbackM: rules.rearSetbackM ?? rules.commonSetbackM ?? 3.0,

@@ -198,7 +198,8 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
 
   const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
 
-  assert.strictEqual(result.departuresRequiredCount, 6, 'All 6 parameters exceed envelope');
+  // SR1 has no statutory coverage cap under DMS Item 22, so 5 of 6 parameters exceed the envelope
+  assert.strictEqual(result.departuresRequiredCount, 5, '5 of 6 parameters exceed SR1 envelope (no statutory coverage cap)');
   assert.strictEqual(result.riskCategory, 'HIGH');
   assert.ok(result.approvalPathway.includes('Municipal Planning Tribunal'));
 
@@ -220,12 +221,25 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   assert.strictEqual(floorDelta.deltaAbs, 0.5);
   assert.strictEqual(floorDelta.deltaPct, 50.0);
 
-  // 3. Coverage delta
+  // 3. Coverage delta (SR1 has no statutory coverage cap under DMS Item 22)
   const coverageDelta = result.deltas.find((d) => d.dimension === 'COVERAGE');
   assert.ok(coverageDelta);
-  assert.strictEqual(coverageDelta.departureRequired, true);
-  assert.strictEqual(coverageDelta.deltaAbs, 10.0);
-  assert.strictEqual(coverageDelta.deltaPct, 20.0);
+  assert.strictEqual(coverageDelta.statutoryLimit, null);
+  assert.strictEqual(coverageDelta.departureRequired, false);
+  assert.strictEqual(coverageDelta.deltaAbs, 0);
+  assert.strictEqual(coverageDelta.deltaPct, 0);
+
+  // Verify coverage departure still triggers on zones with a statutory cap (e.g. GR2 = 60%)
+  const gr2Result = service.evaluateDepartures(VALID_SG26, 'GR2', {
+    ...proposal,
+    proposedCoveragePct: 75,
+  });
+  const gr2CoverageDelta = gr2Result.deltas.find((d) => d.dimension === 'COVERAGE');
+  assert.ok(gr2CoverageDelta);
+  assert.strictEqual(gr2CoverageDelta.statutoryLimit, 60);
+  assert.strictEqual(gr2CoverageDelta.departureRequired, true);
+  assert.strictEqual(gr2CoverageDelta.deltaAbs, 15.0);
+  assert.strictEqual(gr2CoverageDelta.deltaPct, 25.0);
 
   // 4. Street setback delta
   const streetSetbackDelta = result.deltas.find((d) => d.dimension === 'STREET_SETBACK');

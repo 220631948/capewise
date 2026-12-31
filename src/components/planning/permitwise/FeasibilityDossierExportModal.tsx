@@ -739,7 +739,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                       <span className="text-[10px] text-surface-400 block">Max Coverage Footprint</span>
                       <span className="font-bold text-fg-primary">
-                        {dossier.statutoryEnvelope.maxCoverageFootprintM2.toLocaleString()} m²
+                        {dossier.statutoryEnvelope.maxCoverageFootprintM2 !== null
+                          ? `${dossier.statutoryEnvelope.maxCoverageFootprintM2.toLocaleString()} m²`
+                          : 'N/a (No statutory cap)'}
                       </span>
                     </div>
                   </div>

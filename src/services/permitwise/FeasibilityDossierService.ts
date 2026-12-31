@@ -173,8 +173,8 @@ export interface FeasibilityDossierPayload {
     permissibleHeightM: number;
     permissibleGfaM2: number;
     floorFactor: number;
-    maxCoveragePercent: number;
-    maxCoverageFootprintM2: number;
+    maxCoveragePercent: number | null;
+    maxCoverageFootprintM2: number | null;
     streetSetbackM: number;
     commonSetbackM: number;
     isFloorSpaceCapped: boolean;

@@ -679,8 +679,11 @@ export async function buildPropertyReportPdfBytes(
       },
       {
         label: 'Site Coverage Ceiling',
-        value: `${rights.coveragePct}%`,
-        subtext: `Max ${rights.maxCoverageSqm.toLocaleString()} m2`,
+        value: rights.coveragePct !== null ? `${rights.coveragePct}%` : 'N/a',
+        subtext:
+          rights.maxCoverageSqm !== null
+            ? `Max ${rights.maxCoverageSqm.toLocaleString()} m2`
+            : 'No statutory cap',
       },
       {
         label: 'Max Permissible Bulk',

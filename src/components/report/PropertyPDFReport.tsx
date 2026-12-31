@@ -519,10 +519,14 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
-                  {planningSection.developmentRights.coveragePct}%
+                  {planningSection.developmentRights.coveragePct !== null
+                    ? `${planningSection.developmentRights.coveragePct}%`
+                    : 'N/a'}
                 </p>
                 <p className="text-[10px] text-surface-500">
-                  Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
+                  {planningSection.developmentRights.maxCoverageSqm !== null
+                    ? `Max ${planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²`
+                    : 'No statutory cap'}
                 </p>
               </div>
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">

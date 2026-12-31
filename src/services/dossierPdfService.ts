@@ -463,8 +463,17 @@ export async function buildDossierPdfFromPayload(
         { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
         { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
         { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
-        { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
-        { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
+        {
+          label: 'MAX COVERAGE',
+          value: env.maxCoveragePercent !== null ? `${env.maxCoveragePercent}%` : 'N/a',
+        },
+        {
+          label: 'MAX FOOTPRINT',
+          value:
+            env.maxCoverageFootprintM2 !== null
+              ? `${env.maxCoverageFootprintM2.toLocaleString()} m²`
+              : 'N/a (No statutory cap)',
+        },
         { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
       ],
       backgroundColor: palette.surfaceLight,
