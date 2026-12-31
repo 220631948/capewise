@@ -36,7 +36,6 @@ import { JSDOM } from 'jsdom';
 import { CompareProvider, COMPARE_STORAGE_KEY } from '@/contexts/CompareContext';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { DEFAULT_SCROLL_PADDING_BUFFER_PX } from '@/hooks/useScrollPaddingOffset';
-import { CompareTray } from '@/components/compare/CompareTray';
 import { SuburbTable } from '@/components/suburb/SuburbTable';
 
 class FakeResizeObserver {
@@ -188,6 +187,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 describe('scroll-padding adoption across overlays and panels (WCAG 2.2 SC 2.4.11)', () => {
   it('CompareTray sets data-fixed-bottom-bar="true" and dynamically syncs --scroll-padding-bottom on AppScrollContainerContext', async () => {
     await withDom(async ({ dom, container, mount }) => {
+      const { CompareTray } = await import('@/components/compare/CompareTray');
       dom.window.localStorage.setItem(
         COMPARE_STORAGE_KEY,
         JSON.stringify({
