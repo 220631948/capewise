@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
+ *   - 2026-12-31: Bypass shared TTL cache when partialWarning is set (keep inFlight coalescing).
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
@@ -356,8 +357,10 @@ export async function queryGridCapacity(
       provenance: partialWarning ? { ...baseProvenance, partialWarning } : baseProvenance,
     };
 
-    evictCacheIfFull();
-    cache.set(key, { expiresAt: nowDate.getTime() + CACHE_TTL_MS, value: result });
+    if (!partialWarning) {
+      evictCacheIfFull();
+      cache.set(key, { expiresAt: nowDate.getTime() + CACHE_TTL_MS, value: result });
+    }
     return result;
   })();
 
