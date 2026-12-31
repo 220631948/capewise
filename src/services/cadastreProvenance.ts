@@ -139,6 +139,7 @@ function hasSyntheticMarker(obj: Record<string, unknown> | null | undefined): bo
   if (obj.sourceProvenance === CADASTRE_PARCELS_STORE_PROVENANCE) return true;
   if (obj.provenance === CADASTRE_PARCELS_STORE_PROVENANCE) return true;
   if (obj.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) return true;
+  if (obj.recordProvenance === CADASTRE_PARCELS_STORE_PROVENANCE) return true;
   if (obj.status === 'demo') return true;
   return false;
 }

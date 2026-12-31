@@ -43,6 +43,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Filtered synthetic/demo-provenance features (`SYNTHETIC_SEED` /
+ *     `DEMO_FIXTURE_CADASTRE`) out of `geoJsonFeaturesToCadastreSeeds` and
+ *     `hydrateLiveCadastreRecords` in `searchSuggestions` and `searchByErfNumber`,
+ *     and assigned `status: 'demo'` instead of `status: 'live'` for demo features.
  *   - 2026-12-28: Added client-side WGS84 coordinate pin short-circuit via parseCoordinateQuery()
  *     at the start of searchSuggestions so decimal-degree and DMS lookups return a selectable
  *     coordinate-pin ParcelRecord locally without calling searchCCTParcels or geocodeAddress
@@ -85,7 +89,11 @@ import { db } from '@/lib/firebase';
 import centroid from '@turf/centroid';
 
 const turf = { centroid };
-import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import {
+  searchCCTParcels,
+  getLiveErfRecordById,
+  CADASTRE_PARCELS_STORE,
+} from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,
@@ -143,6 +151,9 @@ interface CCTFeatureProperties {
   ZONING?: string;
   zoning?: string;
   SG26_CODE?: string;
+  recordProvenance?: OfflineCadastreRecordProvenance | string;
+  dataProvenance?: string;
+  provenance?: string;
   [key: string]: unknown;
 }
 
