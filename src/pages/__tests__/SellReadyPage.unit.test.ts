@@ -7,6 +7,10 @@
  *   Annexure 6 utility gating, 5-CoC readiness checklist with registry
  *   citations, URL query sync, lazy R199/R450 checkout modal launch with
  *   POPIA notice, and conveyancer Team CTA catalog values.
+ * CHANGE NOTES:
+ *   - 2026-12-31: Expose HTMLFormElement, HTMLInputElement, HTMLButtonElement,
+ *     and DocumentFragment in setupJsdom so @radix-ui/react-switch@1.4.6
+ *     associated-form checks and Radix Dialog portals work in Node JSDOM.
  * ============================================================
  */
 
@@ -36,7 +40,11 @@ function setupJsdom(url: string) {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLFormElement: g.HTMLFormElement,
+    HTMLInputElement: g.HTMLInputElement,
+    HTMLButtonElement: g.HTMLButtonElement,
     SVGElement: g.SVGElement,
+    DocumentFragment: g.DocumentFragment,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
     Element: g.Element,
@@ -54,7 +62,11 @@ function setupJsdom(url: string) {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
   g.SVGElement = dom.window.SVGElement;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
