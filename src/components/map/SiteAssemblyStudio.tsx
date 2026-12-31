@@ -612,7 +612,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   title="Delete Scenario"
                   disabled={deletingScenarioId === scenario.id}
                   onClick={() => handleDeleteScenario(scenario)}
-                  className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                  className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                 />
               </div>
             </div>
@@ -636,7 +636,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           >
             No Parcels in Assembly
           </h4>
-          <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs">
+          <p className="text-xs text-fg-secondary max-w-xs">
             Select parcels on the map canvas and click <span className="font-semibold text-primary-500">"Add to Assembly"</span> or Shift-Click to merge adjacent cadastral erven.
           </p>
         </div>
@@ -669,7 +669,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
               <div>
                 <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
-                <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                <p className="text-[11px] text-fg-secondary">
                   {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
                 </p>
               </div>
@@ -682,7 +682,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               label="Clear site assembly"
               title="Clear Assembly"
               onClick={onClearAssembly}
-              className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+              className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
             />
           </div>
 
@@ -1492,7 +1492,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       focusAfterParcelDelete(parcel.id);
                       onRemoveParcel(parcel.id);
                     }}
-                    className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                    className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                   />
                 </div>
               ))}
