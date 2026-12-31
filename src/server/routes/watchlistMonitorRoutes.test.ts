@@ -688,7 +688,7 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(matchLogs.length, 0);
       assert.deepEqual(
         body.results[0]?.upstreamErrors,
-        ['zoning:upstream_error'],
+        ['coct_property_zoning: CoCT upstream error: Error performing query operation'],
         'HTTP 200 ArcGIS error payload must populate upstreamErrors instead of silently returning zero changes',
       );
     });
