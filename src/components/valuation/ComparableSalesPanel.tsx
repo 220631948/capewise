@@ -380,7 +380,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="p-1 rounded-lg text-surface-400 hover:text-fg-primary transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="p-1 rounded-lg text-fg-secondary hover:text-fg-primary transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close comparable sales panel"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -516,7 +516,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 {summary.municipalValuationVariancePct}%
               </span>
             ) : (
-              <span className="text-base font-bold font-mono text-surface-400">N/A</span>
+              <span className="text-base font-bold font-mono text-fg-secondary">N/A</span>
             )}
           </div>
           <div className="text-[11px] text-surface-500 mt-0.5">

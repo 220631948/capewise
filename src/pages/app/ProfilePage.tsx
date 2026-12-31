@@ -514,7 +514,7 @@ export const ProfilePage = ({
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                      <h2 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h2>
-                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
+                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-fg-secondary hover:text-surface-900" onClick={() => setIsEditing(true)}>
                         <Edit2 className="h-3 w-3" />
                      </Button>
                   </div>
