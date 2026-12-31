@@ -118,6 +118,7 @@ import type { LayerCapabilities } from '../types/LayerCapabilities';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, WCG_SERVICES } from './gisEndpoints';
 
@@ -406,7 +407,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Suburb-level municipal arrears ageing by service type (2025 to September 2026) from the City of Cape Town Open Data Portal. Non-spatial register consumed by /app/services/arrears; fail-closed until endpoint configuration and rights clearance are finalized.',
     sourceId: 'cct-odp-municipal-arrears',
     licenceDatasetId: 'DATA-037',
-    rights: 'unverified',
+    rights: CCT_OPEN_DATA_CONFIG.municipalArrearsDataset.rights,
     metadata: { province: 'Western Cape', sourceLayer: 'cct_municipal_arrears', isRenderable: false, isQueryable: false },
   },
   {
@@ -426,7 +427,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Suburb-level prepaid electricity sales by tariff and month (January 2024 to November 2026) from the City of Cape Town Open Data Portal. Non-spatial register consumed by /app/services/arrears; fail-closed until endpoint configuration and rights clearance are finalized.',
     sourceId: 'cct-odp-prepaid-electricity',
     licenceDatasetId: 'DATA-036',
-    rights: 'unverified',
+    rights: CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset.rights,
     metadata: { province: 'Western Cape', sourceLayer: 'cct_prepaid_electricity', isRenderable: false, isQueryable: false },
   },
   {

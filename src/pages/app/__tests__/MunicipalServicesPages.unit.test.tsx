@@ -547,6 +547,30 @@ describe('Municipal services connectors, registry, and pages', () => {
 
     assertNoLeakedSymbols(env.container.textContent ?? '', 'ArrearsPrepaidPage');
 
+    const recoveryLinks = Array.from(env.container.querySelectorAll('a')).map((anchor) => ({
+      href: anchor.getAttribute('href'),
+      text: anchor.textContent?.trim(),
+      className: anchor.getAttribute('class') ?? '',
+    }));
+    const expectedRecoveryLinks = [
+      { href: '/app/services/billing', text: 'Municipal Billing' },
+      { href: '/app/services/valuations', text: 'Valuation Services' },
+      { href: '/sources', text: 'Data Catalog' },
+    ];
+    for (const expected of expectedRecoveryLinks) {
+      const match = recoveryLinks.find(
+        (link) => link.href === expected.href && link.text === expected.text,
+      );
+      assert.ok(
+        match,
+        `Expected RightsWithheldPanel recovery link "${expected.text}" pointing to ${expected.href}`,
+      );
+      assert.ok(
+        match.className.includes('min-h-[44px]'),
+        `Expected recovery link "${expected.text}" to maintain >=44px touch target height`,
+      );
+    }
+
     // Exercise live ArrearsPanel and PrepaidPanel Chart/Table toggles + CSV export
     await act(async () => {
       root!.render(

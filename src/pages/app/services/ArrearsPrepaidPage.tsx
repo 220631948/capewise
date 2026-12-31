@@ -54,6 +54,9 @@
  * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
  *   flattened ArrearsBucketSeries rows for Recharts stacked bars, fixed
  *   tabular-nums typos, compact inline badges, and plain provenance copy.
+ * - 2026-12-31: Added accessible recovery links (>=44px targets) inside
+ *   RightsWithheldPanel pointing to Municipal Billing, Valuation Services,
+ *   and Data Catalog for direct visitors while datasets remain withheld.
  *
  * AI AGENT NOTES:
  * - Authenticated route (guard 'auth'); no surface-950 anywhere
@@ -66,6 +69,7 @@
  * ============================================================ */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
 import {
@@ -274,7 +278,7 @@ function RightsWithheldPanel({
           Municipal data rights: {rights}
         </Badge>
       </CardHeader>
-      <CardContent className="p-4 pt-2">
+      <CardContent className="p-4 pt-2 space-y-4">
         <div className="flex items-start gap-3">
           <Shield className="h-4 w-4 shrink-0 mt-0.5 text-fg-secondary" aria-hidden="true" />
           <p className="leading-relaxed text-sm text-fg-secondary">
@@ -298,6 +302,28 @@ function RightsWithheldPanel({
             )}
           </p>
         </div>
+        {unreleased && (
+          <div
+            className="border-t border-border-default pt-4 space-y-2"
+            role="group"
+            aria-label="Explore available live municipal data"
+          >
+            <p className="text-xs font-medium text-fg-secondary">
+              Explore live municipal services and published datasets instead:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" asChild className="min-h-[44px]">
+                <Link to="/app/services/billing">Municipal Billing</Link>
+              </Button>
+              <Button variant="outline" asChild className="min-h-[44px]">
+                <Link to="/app/services/valuations">Valuation Services</Link>
+              </Button>
+              <Button variant="outline" asChild className="min-h-[44px]">
+                <Link to="/sources">Data Catalog</Link>
+              </Button>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

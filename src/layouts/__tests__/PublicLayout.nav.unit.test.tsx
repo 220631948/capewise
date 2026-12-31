@@ -27,6 +27,9 @@
  *   Output: DOM and focus assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Updated expectations for readiness-gated /app/services/arrears
+ *     (hidden by default, visible when municipalArrearsReady is true) and added
+ *     eager-bundle import guard for PublicLayout.tsx.
  *   - 2026-12-30: Created unit tests for PublicLayout Explorers menu, mobile drawer, and footer.
  *
  * AI AGENT NOTES:
@@ -36,21 +39,24 @@
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { User } from 'firebase/auth';
-import { PublicLayout } from '../PublicLayout';
+import { PublicLayout, type PublicLayoutProps } from '../PublicLayout';
 import { AuthContext } from '@/contexts/AuthContext';
 import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 
-const EXPECTED_EXPLORER_PATHS = [
+const EXPECTED_READY_EXPLORER_PATHS = [
   '/app/heritage',
   '/app/suburbs',
   '/app/services/billing',
-  '/app/services/arrears',
   '/app/services/valuations',
 ] as const;
+
+const GATED_ARREARS_PATH = '/app/services/arrears';
 
 interface DomEnv {
   dom: JSDOM;
@@ -156,7 +162,7 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     }
   });
 
-  async function renderPublicLayout() {
+  async function renderPublicLayout(props: PublicLayoutProps = {}) {
     env = setupDom();
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(env.container);
@@ -172,7 +178,7 @@ describe('PublicLayout cross-shell explorers navigation', () => {
           <MotionPreferenceProvider>
             <AuthContext.Provider value={makeAuthValue(null)}>
               <Routes>
-                <Route element={<PublicLayout />}>
+                <Route element={<PublicLayout {...props} />}>
                   <Route path="/rates" element={<div>Rates Calculator Content</div>} />
                   <Route path="/app/*" element={<div>App Explorer</div>} />
                 </Route>
@@ -186,7 +192,7 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     return env;
   }
 
-  it('exposes all five public explorers in desktop header dropdown and closes on Escape', async () => {
+  it('exposes the four live public explorers and hides /app/services/arrears in desktop dropdown, closing on Escape', async () => {
     const { dom, container } = await renderPublicLayout();
 
     const trigger = container.querySelector('button[aria-controls="public-explorers-menu"]') as HTMLButtonElement | null;
@@ -202,12 +208,16 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     assert.ok(menu, 'expected Explorers dropdown menu to open');
 
     const menuHrefs = Array.from(menu.querySelectorAll('a')).map((a) => a.getAttribute('href'));
-    for (const expectedPath of EXPECTED_EXPLORER_PATHS) {
+    for (const expectedPath of EXPECTED_READY_EXPLORER_PATHS) {
       assert.ok(
         menuHrefs.includes(expectedPath),
         `desktop Explorers menu must link to ${expectedPath}`,
       );
     }
+    assert.ok(
+      !menuHrefs.includes(GATED_ARREARS_PATH),
+      'desktop Explorers menu must omit /app/services/arrears by default',
+    );
 
     await act(async () => {
       dom.window.document.dispatchEvent(
@@ -220,7 +230,7 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     assert.equal(dom.window.document.activeElement, trigger);
   });
 
-  it('exposes all five public explorers in the mobile drawer Explorers group', async () => {
+  it('exposes the four live public explorers and hides /app/services/arrears in the mobile drawer Explorers group', async () => {
     const { container } = await renderPublicLayout();
 
     const mobileBtn = container.querySelector('button[aria-controls="public-mobile-nav"]') as HTMLButtonElement | null;
@@ -238,15 +248,19 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     const mobileHrefs = Array.from(explorersGroup.querySelectorAll('a')).map((a) =>
       a.getAttribute('href'),
     );
-    for (const expectedPath of EXPECTED_EXPLORER_PATHS) {
+    for (const expectedPath of EXPECTED_READY_EXPLORER_PATHS) {
       assert.ok(
         mobileHrefs.includes(expectedPath),
         `mobile drawer Explorers section must link to ${expectedPath}`,
       );
     }
+    assert.ok(
+      !mobileHrefs.includes(GATED_ARREARS_PATH),
+      'mobile drawer Explorers section must omit /app/services/arrears by default',
+    );
   });
 
-  it('exposes all five public explorers in the grouped footer Explorers column', async () => {
+  it('exposes the four live public explorers and hides /app/services/arrears in the grouped footer Explorers column', async () => {
     const { container } = await renderPublicLayout();
 
     const footer = container.querySelector('footer');
@@ -257,11 +271,75 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     const footerHrefs = Array.from(footerExplorers.querySelectorAll('a')).map((a) =>
       a.getAttribute('href'),
     );
-    for (const expectedPath of EXPECTED_EXPLORER_PATHS) {
+    for (const expectedPath of EXPECTED_READY_EXPLORER_PATHS) {
       assert.ok(
         footerHrefs.includes(expectedPath),
         `footer Explorers column must link to ${expectedPath}`,
       );
     }
+    assert.ok(
+      !footerHrefs.includes(GATED_ARREARS_PATH),
+      'footer Explorers column must omit /app/services/arrears by default',
+    );
+  });
+
+  it('displays /app/services/arrears across desktop dropdown, mobile drawer, and footer when municipalArrearsReady is true', async () => {
+    const { container } = await renderPublicLayout({ municipalArrearsReady: true });
+
+    // Desktop dropdown
+    const trigger = container.querySelector('button[aria-controls="public-explorers-menu"]') as HTMLButtonElement | null;
+    assert.ok(trigger, 'expected desktop Explorers menu trigger button');
+    await act(async () => {
+      trigger.click();
+    });
+    const menu = container.querySelector('#public-explorers-menu');
+    assert.ok(menu, 'expected desktop Explorers menu to open');
+    const menuHrefs = Array.from(menu.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+    assert.ok(
+      menuHrefs.includes(GATED_ARREARS_PATH),
+      'desktop Explorers menu must include /app/services/arrears when municipalArrearsReady is true',
+    );
+
+    // Mobile drawer
+    const mobileBtn = container.querySelector('button[aria-controls="public-mobile-nav"]') as HTMLButtonElement | null;
+    assert.ok(mobileBtn, 'expected mobile menu toggle button');
+    await act(async () => {
+      mobileBtn.click();
+    });
+    const mobileExplorers = container.querySelector('#public-mobile-nav [role="group"][aria-label="Explorers"]');
+    assert.ok(mobileExplorers, 'expected grouped Explorers section in mobile drawer');
+    const mobileHrefs = Array.from(mobileExplorers.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href'),
+    );
+    assert.ok(
+      mobileHrefs.includes(GATED_ARREARS_PATH),
+      'mobile drawer must include /app/services/arrears when municipalArrearsReady is true',
+    );
+
+    // Footer
+    const footerExplorers = container.querySelector('footer [role="group"][aria-label="Explorers"]');
+    assert.ok(footerExplorers, 'expected grouped Explorers column in footer');
+    const footerHrefs = Array.from(footerExplorers.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href'),
+    );
+    assert.ok(
+      footerHrefs.includes(GATED_ARREARS_PATH),
+      'footer Explorers column must include /app/services/arrears when municipalArrearsReady is true',
+    );
+  });
+
+  it('keeps PublicLayout decoupled from routeManifest and mapLayerRegistry', () => {
+    const publicLayoutSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/layouts/PublicLayout.tsx'),
+      'utf8',
+    );
+    assert.ok(
+      !/from\s+['"][^'"]*routeManifest['"]/.test(publicLayoutSource),
+      'PublicLayout.tsx must not import routeManifest.ts',
+    );
+    assert.ok(
+      !/from\s+['"][^'"]*mapLayerRegistry['"]/.test(publicLayoutSource),
+      'PublicLayout.tsx must not import mapLayerRegistry.ts',
+    );
   });
 });

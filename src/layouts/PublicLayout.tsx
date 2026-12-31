@@ -31,6 +31,9 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Gated public explorer navigation in desktop dropdown, mobile
+ *     drawer, and footer via getReadyPublicExplorerRoutes() + lightweight
+ *     getPublicNavReadiness() helper so unreleased datasets are hidden.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
  *     grouped mobile drawer section, and grouped footer columns.
@@ -63,7 +66,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router';
 import { ChevronDown, MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -74,15 +77,30 @@ import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 import {
-  PUBLIC_EXPLORER_ROUTES,
+  getReadyPublicExplorerRoutes,
   PUBLIC_TOOL_ROUTES,
 } from '@/config/publicNavCatalog';
+import { getPublicNavReadiness } from '@/config/publicNavReadiness';
 
-export const PublicLayout: React.FC = () => {
+export interface PublicLayoutProps {
+  /** Optional readiness override for municipal arrears/prepaid explorer visibility. */
+  municipalArrearsReady?: boolean;
+}
+
+export const PublicLayout: React.FC<PublicLayoutProps> = ({
+  municipalArrearsReady,
+}) => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [explorersMenuOpen, setExplorersMenuOpen] = useState(false);
+  const readyExplorerRoutes = useMemo(
+    () =>
+      getReadyPublicExplorerRoutes(
+        getPublicNavReadiness({ municipalArrearsReady }),
+      ),
+    [municipalArrearsReady],
+  );
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
@@ -219,7 +237,7 @@ export const PublicLayout: React.FC = () => {
                     Public Explorers
                   </p>
                   <div className="flex flex-col gap-0.5">
-                    {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
+                    {readyExplorerRoutes.map((explorer) => (
                       <Link
                         key={explorer.fullPath}
                         to={explorer.canonicalTarget}
@@ -335,7 +353,7 @@ export const PublicLayout: React.FC = () => {
                 <span className="px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-fg-secondary">
                   Explorers
                 </span>
-                {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
+                {readyExplorerRoutes.map((explorer) => (
                   <Link
                     key={explorer.fullPath}
                     to={explorer.canonicalTarget}
@@ -410,7 +428,7 @@ export const PublicLayout: React.FC = () => {
                 Explorers
               </span>
               <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-              {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
+              {readyExplorerRoutes.map((explorer) => (
                 <Link
                   key={explorer.fullPath}
                   to={explorer.canonicalTarget}
