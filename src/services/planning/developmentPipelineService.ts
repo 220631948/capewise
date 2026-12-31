@@ -36,6 +36,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-031).
+ *   - 2026-12-31: Consolidated onto shared coctOdpQueryClient with bounded resultOffset
+ *                 pagination, exact-parcel preservation on spatial failure, failedSources
+ *                 reporting, and 30s degraded TTL caching.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
@@ -61,6 +64,7 @@ import {
 } from '../coctOdpQueryClient';
 import type {
   DevelopmentPipelineCase,
+  DevelopmentPipelineProvenance,
   DevelopmentPipelineResult,
   DevelopmentPipelineSummary,
   PipelineCaseCategory,
@@ -490,7 +494,7 @@ export async function queryDevelopmentPipeline(
     }
 
     const partialWarning = warnings.length > 0 ? warnings.join(' ') : undefined;
-    const provenance = {
+    const provenance: DevelopmentPipelineProvenance = {
       ...baseProvenance,
       ...(partialWarning ? { partialWarning } : {}),
       ...(truncated ? { truncated: true } : {}),

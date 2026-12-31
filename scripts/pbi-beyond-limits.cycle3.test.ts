@@ -18,6 +18,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Phase 1 RED scaffold (expanded across Phases 2-5).
+ *   - 2026-12-31: Added regression tests for degraded cache bypass, bounded
+ *                 pagination/truncation disclosure, and exact-parcel merge handling.
+ *   - 2026-12-31: Aliased Express Response type import to ExpressResponse to avoid
+ *                 shadowing global Fetch Response in CodeQL static analysis.
  * ============================================================
  */
 
@@ -1166,7 +1170,7 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
     resetCoctFailoverState();
   });
 
-  it('paginates on exceededTransferLimit (root and GeoJSON properties) and marks truncation at maxPages cap', async () => {
+  it('paginates on exceededTransferLimit (root and GeoJSON properties), deduplicates, sorts by distance, and marks truncation at maxPages cap', async () => {
     resetCoctFailoverState();
     clearDevelopmentPipelineCache();
 
@@ -1186,12 +1190,12 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
             features: [
               {
                 type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.4411, -33.9411] },
+                geometry: { type: 'Point', coordinates: [18.4415, -33.9415] },
                 properties: { SL_PSRM_CASE_KEY: 9001, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
               },
               {
                 type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.4412, -33.9412] },
+                geometry: { type: 'Point', coordinates: [18.4414, -33.9414] },
                 properties: { SL_PSRM_CASE_KEY: 9002, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
               },
             ],
@@ -1205,6 +1209,11 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
             type: 'FeatureCollection',
             properties: { exceededTransferLimit: true },
             features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4414, -33.9414] },
+                properties: { SL_PSRM_CASE_KEY: 9002, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
+              },
               {
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [18.4413, -33.9413] },
@@ -1222,7 +1231,7 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
           features: [
             {
               type: 'Feature',
-              geometry: { type: 'Point', coordinates: [18.4414, -33.9414] },
+              geometry: { type: 'Point', coordinates: [18.4412, -33.9412] },
               properties: { SL_PSRM_CASE_KEY: 9004, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
             },
           ],
@@ -1235,10 +1244,17 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
       { center: [18.441, -33.941], radiusMeters: 500 },
       { fetchImpl: paginatedFetch, maxPages: 4 },
     );
-    assert.deepEqual(offsetsSeen, ['0', '2', '3']);
+    assert.deepEqual(offsetsSeen, ['0', '2', '4']);
     assert.equal(complete.provenance.truncated, undefined);
     assert.equal(complete.provenance.partialWarning, undefined);
     assert.equal(complete.parcelCases.length + complete.nearbyCases.length, 4);
+    assert.equal(complete.nearbyCases[0].caseKey, '9004', 'closest later-page case must sort first');
+    for (let i = 1; i < complete.nearbyCases.length; i++) {
+      assert.ok(
+        (complete.nearbyCases[i - 1].distanceMeters ?? 0) <= (complete.nearbyCases[i].distanceMeters ?? 0),
+        'merged nearbyCases must remain sorted by distance',
+      );
+    }
 
     // Exhausting maxPages sets truncated = true and partialWarning.
     clearDevelopmentPipelineCache();
@@ -1339,6 +1355,7 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
     );
     assert.equal(toolRes.evidence.length, 1);
     assert.equal(toolRes.evidence[0].confidence, 'medium');
+    assert.match(toolRes.evidence[0].assertions[0], /Incomplete coverage/i);
 
     const jsonBlock = toolRes.content.find((c) => c.type === 'json') as
       | { type: 'json'; data: import('@/types/developmentPipeline').DevelopmentPipelineResult }
@@ -1388,7 +1405,7 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
     );
     assert.match(nearbyMarkup, /absence of on-parcel cases is not verified/);
 
-    // Verify grid_capacity agent tool also downgrades confidence to medium on partial outage.
+    // Verify grid_capacity agent tool also downgrades confidence to medium and notes incomplete coverage on partial outage.
     const partialGridFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url.includes('FeatureServer/36')) {
@@ -1406,6 +1423,7 @@ describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagi
     const gridToolRes = await gridTool.handler({ center: [18.462, -33.962] }, toolCtx);
     assert.equal(gridToolRes.evidence.length, 1);
     assert.equal(gridToolRes.evidence[0].confidence, 'medium');
+    assert.match(gridToolRes.evidence[0].assertions[0], /Incomplete coverage/i);
 
     resetCoctFailoverState();
   });

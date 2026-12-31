@@ -33,6 +33,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
+ *   - 2026-12-31: Consolidated onto shared coctOdpQueryClient with 30s degraded TTL,
+ *                 shared circuit breaker failover, and bounded pagination.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
