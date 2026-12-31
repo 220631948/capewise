@@ -106,21 +106,28 @@ export interface StatutoryHurdle {
   mitigationStrategy: string;
 }
 
+export type FeasibilityRecommendationRating =
+  | 'HIGHLY_FEASIBLE'
+  | 'CONDITIONAL_APPROVAL_LIKELY'
+  | 'HIGH_RISK_REVISE_SCOPE'
+  | 'UNVERIFIED_OFFLINE';
+
 export interface StatutoryFeasibilityReport {
-  overallFeasibilityScore: number; // 0 - 100
-  recommendationRating: 'HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE';
+  overallFeasibilityScore: number | null; // 0 - 100, or null when AI review is unavailable/unverified
+  recommendationRating: FeasibilityRecommendationRating;
   summaryCommentary: string;
   recommendedMix: DevelopmentMixItem[];
   statutoryHurdles: StatutoryHurdle[];
   infrastructureImpact: {
     waterSewerCapacity: string;
     electricalGridSupply: string;
-    trafficAndAccessScore: number; // 0 - 100
+    trafficAndAccessScore: number | null; // 0 - 100, or null when unverified
   };
   projectedGdvZar: number;
-  estimatedTimelineMonths: number;
+  estimatedTimelineMonths: number | null;
   generatedAt: string;
   isOfflineFallback?: boolean;
+  aiUnavailableReason?: string;
 }
 
 export interface DevelopmentProformaInputs {

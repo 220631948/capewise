@@ -791,9 +791,9 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
       'Proforma',
       'CoCT Development Charges',
       proforma.developmentChargesZar,
-      '',
-      'Bulk infrastructure levy estimate',
-      '',
+      'Excl. VAT',
+      'FY 2025/26 CoCT MPBL Item 139 six-service advisory estimate (net demand lift)',
+      'Advisory estimate only; formally assessed by CoCT civil engineers',
     ]);
     rows.push([
       'Proforma',
@@ -847,8 +847,54 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
   }
 
   if (payload.aiReport) {
+    const isUnverifiedOffline =
+      Boolean(payload.aiReport.isOfflineFallback) || payload.aiReport.overallFeasibilityScore === null;
     rows.push(['', '', '', '', '', '']);
-    rows.push(['AI Audit', 'Feasibility Score', payload.aiReport.overallFeasibilityScore, payload.aiReport.recommendationRating, `${payload.aiReport.estimatedTimelineMonths} months`, payload.aiReport.isOfflineFallback ? 'CoCT Heuristic Model' : 'AI Statutory Review']);
+    if (isUnverifiedOffline) {
+      rows.push([
+        'AI Audit',
+        'AI Statutory Review Status',
+        'UNVERIFIED',
+        'AI Unavailable (Offline)',
+        'Unverified',
+        'AI review unavailable; deterministic CoCT DMS 2015 & FY 2025/26 MPBL Item 139 facts only — no fabricated scores or engineering approvals',
+      ]);
+      rows.push([
+        'AI Audit',
+        'Water & Sewer Capacity',
+        payload.aiReport.infrastructureImpact.waterSewerCapacity,
+        '',
+        '',
+        'Manual verification required',
+      ]);
+      rows.push([
+        'AI Audit',
+        'Electrical Grid Supply',
+        payload.aiReport.infrastructureImpact.electricalGridSupply,
+        '',
+        '',
+        'Manual verification required',
+      ]);
+      rows.push([
+        'AI Audit',
+        'Traffic & Access Score',
+        payload.aiReport.infrastructureImpact.trafficAndAccessScore ?? 'Unverified',
+        '',
+        '',
+        'Manual verification required',
+      ]);
+    } else {
+      rows.push([
+        'AI Audit',
+        'Feasibility Score',
+        payload.aiReport.overallFeasibilityScore,
+        payload.aiReport.recommendationRating,
+        payload.aiReport.estimatedTimelineMonths !== null
+          ? `${payload.aiReport.estimatedTimelineMonths} months`
+          : 'Unverified',
+        'AI Statutory Review',
+      ]);
+    }
     rows.push(['AI Audit', 'Summary Commentary', payload.aiReport.summaryCommentary, '', '', '']);
     for (const hurdle of payload.aiReport.statutoryHurdles) {
       rows.push([
@@ -974,7 +1020,7 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
         [
           'CoCT Development Charges',
           formatZarPdf(proforma.developmentChargesZar),
-          'Bulk infrastructure DC levy',
+          'FY 2025/26 MPBL Item 139 advisory estimate (excl. VAT)',
         ],
         [
           'Contingency',
@@ -1007,14 +1053,46 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
   }
 
   if (payload.aiReport) {
+    const isUnverifiedOffline =
+      Boolean(payload.aiReport.isOfflineFallback) || payload.aiReport.overallFeasibilityScore === null;
     drawSectionHeading(ctx, 'AI Statutory Planning Feasibility Review');
-    drawKeyValuePairs(ctx, [
-      ['Feasibility Index', `${payload.aiReport.overallFeasibilityScore} / 100 (${payload.aiReport.recommendationRating.replace(/_/g, ' ')})`],
-      ['Estimated Approval Timeline', `~${payload.aiReport.estimatedTimelineMonths} months`],
-    ]);
+
+    if (isUnverifiedOffline) {
+      drawCalloutBox(
+        ctx,
+        'AI REVIEW UNAVAILABLE - UNVERIFIED',
+        'AI statutory feasibility review was unavailable when this dossier was generated. No numeric feasibility score, traffic score, space allocation, or engineering capacity approval has been fabricated. Only deterministic CoCT DMS 2015 envelope parameters and advisory FY 2025/26 MPBL Item 139 Development Charges are shown.',
+      );
+      drawKeyValuePairs(ctx, [
+        ['Feasibility Index', 'Unverified (AI Unavailable)'],
+        ['Estimated Approval Timeline', 'Unverified - manual planning review required'],
+        ['Water & Sewer Capacity', payload.aiReport.infrastructureImpact.waterSewerCapacity],
+        ['Electrical Grid Supply', payload.aiReport.infrastructureImpact.electricalGridSupply],
+        [
+          'Traffic & Access Score',
+          payload.aiReport.infrastructureImpact.trafficAndAccessScore !== null
+            ? `${payload.aiReport.infrastructureImpact.trafficAndAccessScore} / 100`
+            : 'Unverified',
+        ],
+      ]);
+    } else {
+      drawKeyValuePairs(ctx, [
+        [
+          'Feasibility Index',
+          `${payload.aiReport.overallFeasibilityScore} / 100 (${payload.aiReport.recommendationRating.replace(/_/g, ' ')})`,
+        ],
+        [
+          'Estimated Approval Timeline',
+          payload.aiReport.estimatedTimelineMonths !== null
+            ? `~${payload.aiReport.estimatedTimelineMonths} months`
+            : 'Unverified',
+        ],
+      ]);
+    }
+
     drawParagraph(ctx, payload.aiReport.summaryCommentary);
 
-    if (payload.aiReport.recommendedMix.length > 0) {
+    if (!isUnverifiedOffline && payload.aiReport.recommendedMix.length > 0) {
       drawTable(
         ctx,
         ['Recommended Category', 'Allocation %', 'Allocated GLA (m2)'],

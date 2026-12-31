@@ -61,22 +61,39 @@ interface StructuredZoningMetrics {
   capRate: number;
 }
 
-const STRUCTURED_ZONING_METRICS: Record<string, StructuredZoningMetrics> = {
-  SR1: { floorFactor: 1.0, capRate: 8.2 },
-  SR2: { floorFactor: 1.0, capRate: 8.2 },
-  GR1: { floorFactor: 0.9, capRate: 8.8 },
-  GR2: { floorFactor: 1.0, capRate: 8.8 },
-  GR4: { floorFactor: 1.5, capRate: 8.8 },
-  GB1: { floorFactor: 1.5, capRate: 9.8 },
-  GB3: { floorFactor: 3.0, capRate: 9.8 },
-  GB5: { floorFactor: 4.0, capRate: 9.8 },
-  MU1: { floorFactor: 2.0, capRate: 10.4 },
-  MU2: { floorFactor: 2.5, capRate: 10.4 },
-  LB1: { floorFactor: 1.0, capRate: 9.8 },
-  CO1: { floorFactor: 1.2, capRate: 8.2 },
-  OS1: { floorFactor: 0.05, capRate: 6.5 },
-  GI1: { floorFactor: 2.0, capRate: 9.8 },
-  AG: { floorFactor: 0.2, capRate: 6.5 },
+const STRUCTURED_CAP_RATES: Record<string, number> = {
+  SR1: 8.2,
+  SR2: 8.2,
+  GR1: 8.8,
+  GR2: 8.8,
+  GR3: 8.8,
+  GR4: 8.8,
+  GR5: 8.8,
+  GR6: 8.8,
+  GB1: 9.8,
+  GB2: 9.8,
+  GB3: 9.8,
+  GB4: 9.8,
+  GB5: 9.8,
+  GB6: 9.8,
+  GB7: 9.8,
+  MU1: 10.4,
+  MU2: 10.4,
+  MU3: 10.4,
+  LB1: 9.8,
+  LB2: 9.8,
+  CO1: 8.2,
+  CO2: 8.2,
+  OS1: 6.5,
+  OS2: 6.5,
+  OS3: 6.5,
+  GI1: 9.8,
+  GI2: 9.8,
+  AG: 6.5,
+};
+
+const NON_DMS_FLOOR_FACTORS: Record<string, number> = {
+  AG: 0.2,
 };
 
 function parseLeadingNumber(raw?: string): number | undefined {
@@ -121,16 +138,16 @@ export function buildZoningEnvelopeFromCode(rawCode?: string | null): ZoningEnve
     };
   }
 
-  const metrics = STRUCTURED_ZONING_METRICS[code];
+  const fallbackFloorFactor = NON_DMS_FLOOR_FACTORS[code];
   return {
     zoningCode: code,
-    floorFactor: metrics?.floorFactor,
+    floorFactor: fallbackFloorFactor,
     riskTier: DataConfidenceTier.ESTIMATED,
   };
 }
 
 function getStructuredMetrics(code: string, envelopeFloorFactor?: number): StructuredZoningMetrics {
-  const known = STRUCTURED_ZONING_METRICS[code];
+  const knownCapRate = STRUCTURED_CAP_RATES[code];
   const fallbackCapRate =
     code.startsWith('MU')
       ? 10.4
@@ -142,14 +159,18 @@ function getStructuredMetrics(code: string, envelopeFloorFactor?: number): Struc
             ? 6.5
             : 8.2;
 
+  const canonicalFloorFactor = KNOWN_DMS_CODES.has(code)
+    ? parseLeadingNumber(getZoningDetails(code).far)
+    : NON_DMS_FLOOR_FACTORS[code];
+
   const floorFactor =
     typeof envelopeFloorFactor === 'number' && Number.isFinite(envelopeFloorFactor)
       ? envelopeFloorFactor
-      : known?.floorFactor ?? 0;
+      : canonicalFloorFactor ?? 0;
 
   return {
     floorFactor,
-    capRate: known?.capRate ?? fallbackCapRate,
+    capRate: knownCapRate ?? fallbackCapRate,
   };
 }
 

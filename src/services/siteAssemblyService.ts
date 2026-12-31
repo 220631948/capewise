@@ -25,24 +25,29 @@
  *
  * DEPENDENCIES:
  *   - @turf/union, @turf/area, @turf/length (modular; never the barrel)
- *   - @/utils/zoningLookup (getZoningDetails, ZoningRestrictionDetails)
- *   - @/services/geminiService (getGeminiClient)
+ *   - @/services/permitwise/DmsScheduleRepository (getZoneRules, resolveEnvelope, normalizeDmsZoneCode)
+ *   - @/services/planning/DevelopmentChargesService (DevelopmentChargesService, inferDcLandUseFromZoning)
+ *   - @/services/SpatialComputationService (coctFY2025)
  *   - @/types/siteAssembly (AssembledParcel, BulkScenario, StatutoryFeasibilityReport)
  *
  * DATA FLOW:
  *   Input:
  *     Assembled parcels array, base and proposed zoning codes
  *   Output:
- *     Merged GeoJSON feature, calculated BulkScenario objects, AI review JSON
+ *     Merged GeoJSON feature, calculated BulkScenario objects, MPBL Item 139 DC estimates,
+ *     and AI or fail-closed offline review JSON
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated bulk calculations directly to DmsScheduleRepository,
+ *     auto-estimated CoCT FY 2025/26 MPBL Item 139 Development Charges in proforma defaults,
+ *     and replaced fabricated offline fallback scores/approvals with fail-closed unverified notices.
  *   - Uses turf.union with featureCollection handling
- *   - Fallback calculation provides deterministic CoCT municipal statutory calculations
  *   - 2026-09-16 perf: modular @turf/union + @turf/area + @turf/length replace
  *     the @turf/turf barrel (zero call-site changes).
  *
  * AI AGENT NOTES:
- *   - Ensure standard residential tariff (0.0063) vs commercial tariff (0.0126) matches AGENTS.md §5
+ *   - Delegate municipal property rates to SpatialComputationService.coctFY2025().
+ *   - Never fabricate engineering approvals, numeric scores, or unverified MPBL citations offline.
  * ============================================================
  */
 
@@ -52,12 +57,22 @@ import union from '@turf/union';
 import area from '@turf/area';
 import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
+import {
+  getZoneRules,
+  normalizeDmsZoneCode,
+  resolveEnvelope,
+  type DmsZoneRules,
+} from '@/services/permitwise/DmsScheduleRepository';
+import {
+  DevelopmentChargesService,
+  inferDcLandUseFromZoning,
+} from '@/services/planning/DevelopmentChargesService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import {
   assertValidLngLat,
   NULL_ISLAND_EPSILON_EXACT,
 } from '@/utils/coordinateGuards';
+import type { DevelopmentChargesEstimate } from '@/types/planning';
 import type {
   AssembledParcel,
   BulkScenario,
@@ -77,17 +92,106 @@ export const DEFAULT_TARGET_PROFIT_ON_GDV_PERCENT = 20;
  * for a given CoCT zoning code (R32,000/m² Commercial, R28,500/m² otherwise).
  */
 export function getDefaultSalesRatePerSqm(zoningCode: string): number {
-  const zoning = getZoningDetails(zoningCode);
-  return zoning.category === 'Commercial' ? 32000 : 28500;
+  const rules = getZoneRules(zoningCode);
+  return rules?.category === 'COMMERCIAL' ? 32000 : 28500;
+}
+
+function extractScenarioDcDemand(scenario: BulkScenario): {
+  units: number;
+  commercialGlaM2: number;
+} {
+  if (!scenario || scenario.zoningCode === 'NONE' || scenario.permissibleGlaSqm <= 0) {
+    return { units: 0, commercialGlaM2: 0 };
+  }
+
+  const rules = getZoneRules(scenario.zoningCode);
+  if (rules) {
+    if (rules.category === 'MIXED_USE') {
+      return {
+        units: Math.round(scenario.estimatedResidentialUnits * 0.75),
+        commercialGlaM2: Math.round(scenario.permissibleGlaSqm * 0.25),
+      };
+    }
+    if (rules.category === 'RESIDENTIAL') {
+      return {
+        units: scenario.estimatedResidentialUnits,
+        commercialGlaM2: 0,
+      };
+    }
+    return {
+      units: 0,
+      commercialGlaM2: scenario.permissibleGlaSqm,
+    };
+  }
+
+  // Blended multi-zone baseline: separate residential portion from non-residential GLA
+  if (scenario.estimatedResidentialUnits > 0) {
+    const impliedResGla = scenario.estimatedResidentialUnits * 85;
+    return {
+      units: scenario.estimatedResidentialUnits,
+      commercialGlaM2: Math.max(0, Math.round(scenario.permissibleGlaSqm - impliedResGla)),
+    };
+  }
+
+  return {
+    units: 0,
+    commercialGlaM2: scenario.permissibleGlaSqm,
+  };
+}
+
+/**
+ * Estimates indicative CoCT FY 2025/26 MPBL Item 139 Development Charges from the
+ * net additional demand lift between As-Is and Proposed bulk scenarios.
+ */
+export function estimateAssemblyDevelopmentCharges(
+  asIsScenario: BulkScenario,
+  proposedScenario: BulkScenario,
+): DevelopmentChargesEstimate {
+  const landUseCategory = inferDcLandUseFromZoning(proposedScenario.zoningCode);
+  const asIsDemand = extractScenarioDcDemand(asIsScenario);
+  const proposedDemand = extractScenarioDcDemand(proposedScenario);
+
+  if (landUseCategory === 'single_residential' || landUseCategory === 'general_residential') {
+    return DevelopmentChargesService.estimate({
+      landUseCategory,
+      baselineUnits: asIsDemand.units,
+      proposedUnits: proposedDemand.units,
+      baselineCommercialFloorAreaM2: 0,
+      proposedCommercialFloorAreaM2: 0,
+    });
+  }
+
+  if (landUseCategory === 'mixed_use') {
+    return DevelopmentChargesService.estimate({
+      landUseCategory,
+      baselineUnits: asIsDemand.units,
+      proposedUnits: proposedDemand.units,
+      baselineCommercialFloorAreaM2: asIsDemand.commercialGlaM2,
+      proposedCommercialFloorAreaM2: proposedDemand.commercialGlaM2,
+    });
+  }
+
+  return DevelopmentChargesService.estimate({
+    landUseCategory,
+    baselineUnits: 0,
+    proposedUnits: 0,
+    baselineCommercialFloorAreaM2: asIsDemand.commercialGlaM2,
+    proposedCommercialFloorAreaM2: proposedDemand.commercialGlaM2,
+  });
 }
 
 /**
  * Builds default proforma assumptions from the assembled parcels' municipal
- * valuations and the proposed zoning benchmark sales rate.
+ * valuations, proposed zoning benchmark sales rate, and indicative FY 2025/26
+ * CoCT MPBL Item 139 Development Charges derived from net demand lift.
  */
 export function createDefaultProformaInputs(
-  parcels: ReadonlyArray<Pick<AssembledParcel, 'currentValuationZar'>>,
+  parcels: ReadonlyArray<Pick<AssembledParcel, 'currentValuationZar'> & Partial<AssembledParcel>>,
   proposedZoningCode: string,
+  scenarios?: {
+    asIsScenario?: BulkScenario;
+    proposedScenario?: BulkScenario;
+  },
 ): DevelopmentProformaInputs {
   const landAcquisitionCostZar = Math.round(
     parcels.reduce(
@@ -95,11 +199,35 @@ export function createDefaultProformaInputs(
       0,
     ),
   );
+
+  let developmentChargesZar = 0;
+  if (scenarios?.asIsScenario && scenarios?.proposedScenario) {
+    developmentChargesZar = Math.round(
+      estimateAssemblyDevelopmentCharges(scenarios.asIsScenario, scenarios.proposedScenario).netPayableZar,
+    );
+  } else if (parcels.length > 0) {
+    const validAreaParcels = parcels.filter(
+      (p): p is AssembledParcel =>
+        typeof p.areaSqm === 'number' &&
+        Number.isFinite(p.areaSqm) &&
+        p.areaSqm > 0 &&
+        typeof p.currentZoning === 'string',
+    );
+    if (validAreaParcels.length > 0) {
+      const combinedAreaSqm = validAreaParcels.reduce((sum, p) => sum + p.areaSqm, 0);
+      const asIsScenario = calculateBlendedAsIsBulk(validAreaParcels);
+      const proposedScenario = calculateScenarioBulk(combinedAreaSqm, proposedZoningCode);
+      developmentChargesZar = Math.round(
+        estimateAssemblyDevelopmentCharges(asIsScenario, proposedScenario).netPayableZar,
+      );
+    }
+  }
+
   return {
     landAcquisitionCostZar,
     hardConstructionCostPerSqmZar: DEFAULT_HARD_CONSTRUCTION_COST_PER_SQM_ZAR,
     professionalFeesPercent: DEFAULT_PROFESSIONAL_FEES_PERCENT,
-    developmentChargesZar: 0,
+    developmentChargesZar,
     contingencyPercent: DEFAULT_CONTINGENCY_PERCENT,
     salesRatePerSqmZar: getDefaultSalesRatePerSqm(proposedZoningCode),
   };
@@ -297,13 +425,67 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
   }
 }
 
+function deriveAvgUnitSizeSqm(rules: DmsZoneRules): number {
+  if (
+    rules.code === 'GR4' ||
+    rules.code === 'GR5' ||
+    rules.code === 'GR6' ||
+    rules.category === 'MIXED_USE'
+  ) {
+    return 65;
+  }
+  if (rules.code.startsWith('GR')) {
+    return 85;
+  }
+  return 120;
+}
+
+function deriveParkingBaysFromDmsRules(
+  rules: DmsZoneRules,
+  isResidential: boolean,
+  estimatedResidentialUnits: number,
+  permissibleGlaSqm: number,
+): number {
+  const standardRatio = rules.parkingRules?.standardRatio ?? rules.minParkingBaysPerUnit ?? 0;
+  if (!Number.isFinite(standardRatio) || standardRatio <= 0) {
+    return 0;
+  }
+  if (isResidential) {
+    return Math.ceil(estimatedResidentialUnits * standardRatio);
+  }
+  return Math.ceil((permissibleGlaSqm / 100) * standardRatio);
+}
+
 /**
  * Computes statutory As-Is bulk for multi-parcel assemblies with differing zoning classifications,
  * weighting permissible GFA by each constituent parcel extent and determining topological contiguity.
  */
 export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenario {
   if (!parcels || parcels.length === 0) {
-    return calculateScenarioBulk(0, 'SR1');
+    return {
+      id: 'as-is-empty-baseline',
+      name: 'No Assembled Parcels',
+      zoningCode: 'NONE',
+      zoningName: 'No Parcels Selected',
+      far: 0,
+      blendedFar: 0,
+      isContiguous: false,
+      maxHeightMeters: 0,
+      maxCoveragePercent: 0,
+      permissibleGlaSqm: 0,
+      groundFloorFootprintSqm: 0,
+      estimatedStoreys: 0,
+      estimatedResidentialUnits: 0,
+      requiredParkingBays: 0,
+      estimatedGdvZar: 0,
+      monthlyRatesZar: 0,
+      primaryUses: [],
+      setbacks: {
+        street: 'N/A',
+        side: 'N/A',
+        rear: 'N/A',
+      },
+    };
   }
 
   if (parcels.length === 1) {
@@ -316,28 +498,39 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
   let weightedMaxHeight = 0;
   let totalGdvZar = 0;
   let totalMonthlyRatesZar = 0;
+  let totalResidentialUnits = 0;
+  let totalRequiredParkingBays = 0;
   const primaryUsesSet = new Set<string>();
 
   for (const parcel of parcels) {
     const pBulk = calculateScenarioBulk(parcel.areaSqm, parcel.currentZoning);
     totalPermissibleGlaSqm += pBulk.permissibleGlaSqm;
     totalMaxCoverageSqm += pBulk.groundFloorFootprintSqm;
-    weightedMaxHeight += pBulk.maxHeightMeters * ((parcel.areaSqm || 1) / (totalAreaSqm || 1));
+    weightedMaxHeight += pBulk.maxHeightMeters * ((parcel.areaSqm || 0) / Math.max(1, totalAreaSqm));
     totalGdvZar += pBulk.estimatedGdvZar;
     totalMonthlyRatesZar += pBulk.monthlyRatesZar;
+    totalResidentialUnits += pBulk.estimatedResidentialUnits;
+    totalRequiredParkingBays += pBulk.requiredParkingBays;
     pBulk.primaryUses.forEach(u => primaryUsesSet.add(u));
   }
 
-  const blendedFar = totalAreaSqm > 0 ? Number((totalPermissibleGlaSqm / totalAreaSqm).toFixed(2)) : 1.0;
-  const blendedCoveragePercent = totalAreaSqm > 0 ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100) : 50;
+  const blendedFar = totalAreaSqm > 0 ? Number((totalPermissibleGlaSqm / totalAreaSqm).toFixed(2)) : 0;
+  const blendedCoveragePercent = totalAreaSqm > 0 ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100) : 0;
 
   // Topological contiguity check: test whether merging geometries produces a unified single Polygon
   const { mergedGeometry } = mergeParcelGeometries(parcels);
   const isContiguous = mergedGeometry !== null && mergedGeometry.geometry.type === 'Polygon';
 
-  const estimatedStoreys = Math.max(1, Math.min(Math.floor(weightedMaxHeight / 3.2), Math.ceil(totalPermissibleGlaSqm / Math.max(1, totalMaxCoverageSqm))));
-  const estimatedResidentialUnits = Math.max(1, Math.floor(totalPermissibleGlaSqm / 85));
-  const requiredParkingBays = Math.ceil(estimatedResidentialUnits * 1.25);
+  const estimatedStoreys =
+    totalPermissibleGlaSqm > 0
+      ? Math.max(
+          1,
+          Math.min(
+            Math.max(1, Math.floor(weightedMaxHeight / 3.2)),
+            Math.ceil(totalPermissibleGlaSqm / Math.max(1, totalMaxCoverageSqm)),
+          ),
+        )
+      : 0;
 
   return {
     id: 'as-is-blended-baseline',
@@ -352,8 +545,8 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
     permissibleGlaSqm: totalPermissibleGlaSqm,
     groundFloorFootprintSqm: totalMaxCoverageSqm,
     estimatedStoreys,
-    estimatedResidentialUnits,
-    requiredParkingBays,
+    estimatedResidentialUnits: totalResidentialUnits,
+    requiredParkingBays: totalRequiredParkingBays,
     estimatedGdvZar: totalGdvZar,
     monthlyRatesZar: totalMonthlyRatesZar,
     primaryUses: Array.from(primaryUsesSet),
@@ -366,56 +559,115 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
 }
 
 /**
- * Computes statutory bulk parameters for a given land area and zoning code.
+ * Computes statutory bulk parameters for a given land area and zoning code
+ * directly from the canonical 27-zone CoCT DMS 2015 `DmsScheduleRepository`.
  */
 export function calculateScenarioBulk(
   combinedAreaSqm: number,
   zoningCode: string,
   overrides?: Partial<BulkScenario>
 ): BulkScenario {
-  const zoning: ZoningRestrictionDetails = getZoningDetails(zoningCode);
-  const parsedFar = parseFloat(zoning.far) || 1.0;
-  const far = overrides?.far !== undefined ? overrides.far : parsedFar;
+  const safeArea = Number.isFinite(combinedAreaSqm) && combinedAreaSqm > 0 ? combinedAreaSqm : 0;
+  const normalizedCode = normalizeDmsZoneCode(zoningCode);
+  const rules = getZoneRules(normalizedCode);
+  const envelope = resolveEnvelope(normalizedCode, safeArea);
 
-  // Extract height numeric limit from string (e.g. "15.0m to top of roof" -> 15)
-  const heightMatch = zoning.maxHeight.match(/(\d+(\.\d+)?)\s*m/i);
-  const defaultHeight = heightMatch ? parseFloat(heightMatch[1]) : 12.0;
-  const maxHeightMeters = overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : defaultHeight;
+  if (!rules || !envelope) {
+    const far = overrides?.far ?? 0;
+    const maxHeightMeters = overrides?.maxHeightMeters ?? 0;
+    const maxCoveragePercent = overrides?.maxCoveragePercent ?? 0;
+    const permissibleGlaSqm = Math.round(safeArea * far);
+    const groundFloorFootprintSqm = Math.round(safeArea * (maxCoveragePercent / 100));
+    const estimatedStoreys =
+      permissibleGlaSqm > 0 && maxHeightMeters > 0
+        ? Math.max(1, Math.min(Math.floor(maxHeightMeters / 3.2), Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm))))
+        : 0;
+    const ratePerSqm = getDefaultSalesRatePerSqm(normalizedCode);
+    const estimatedGdvZar = Math.round(permissibleGlaSqm * ratePerSqm);
+    const monthlyRatesZar =
+      estimatedGdvZar > 0
+        ? SpatialComputationService.coctFY2025(estimatedGdvZar, normalizedCode || 'UNVERIFIED').monthlyPropertyRatesZar
+        : 0;
 
-  // Extract coverage percentage (e.g. "60%" -> 60)
-  const coverageMatch = zoning.maxCoverage.match(/(\d+)\s*%/);
-  const defaultCoverage = coverageMatch ? parseFloat(coverageMatch[1]) : 60;
-  const maxCoveragePercent = overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : defaultCoverage;
+    return {
+      id: overrides?.id || `scenario-${(normalizedCode || 'unverified').toLowerCase()}`,
+      name: overrides?.name || `Unrecognized Zoning (${normalizedCode || 'UNVERIFIED'})`,
+      zoningCode: normalizedCode || 'UNVERIFIED',
+      zoningName: zoningCode || 'Unrecognized Zoning Code',
+      far,
+      maxHeightMeters,
+      maxCoveragePercent,
+      permissibleGlaSqm,
+      groundFloorFootprintSqm,
+      estimatedStoreys,
+      estimatedResidentialUnits: 0,
+      requiredParkingBays: 0,
+      estimatedGdvZar,
+      monthlyRatesZar,
+      primaryUses: [],
+      setbacks: {
+        street: 'Unverified',
+        side: 'Unverified',
+        rear: 'Unverified',
+      },
+      ...overrides,
+    };
+  }
 
-  // Calculate permissible GLA
-  const permissibleGlaSqm = Math.round(combinedAreaSqm * far);
-  const groundFloorFootprintSqm = Math.round(combinedAreaSqm * (maxCoveragePercent / 100));
-  
+  const far = overrides?.far !== undefined ? overrides.far : envelope.floorFactor;
+  const maxHeightMeters =
+    overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : envelope.maxHeightMeters;
+  const maxCoveragePercent =
+    overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : envelope.coveragePct;
+
+  // Use canonical SR1 band-aware GFA when FAR is not manually overridden
+  const permissibleGlaSqm =
+    overrides?.far !== undefined ? Math.round(safeArea * far) : Math.round(envelope.permissibleGfaSqm);
+  const groundFloorFootprintSqm =
+    overrides?.maxCoveragePercent !== undefined
+      ? Math.round(safeArea * (maxCoveragePercent / 100))
+      : Math.round(envelope.maxCoverageSqm);
+
   // Floor count estimation (assuming ~3.2m floor-to-floor height)
-  const estimatedStoreys = Math.max(1, Math.min(Math.floor(maxHeightMeters / 3.2), Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm))));
+  const estimatedStoreys =
+    permissibleGlaSqm > 0
+      ? Math.max(
+          1,
+          Math.min(
+            Math.max(1, Math.floor(maxHeightMeters / 3.2)),
+            Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm)),
+          ),
+        )
+      : 0;
 
-  // Residential density & parking ratios
-  const isResidential = zoning.category === 'Residential' || zoningCode.startsWith('GR') || zoningCode.startsWith('SR') || zoningCode.startsWith('MU');
-  const avgUnitSizeSqm = zoningCode.startsWith('GR4') || zoningCode.startsWith('MU') ? 65 : 120;
-  const estimatedResidentialUnits = isResidential ? Math.max(1, Math.floor(permissibleGlaSqm / avgUnitSizeSqm)) : 0;
+  // Residential density & DMS-derived parking ratios
+  const isResidential = rules.category === 'RESIDENTIAL' || rules.category === 'MIXED_USE';
+  const avgUnitSizeSqm = deriveAvgUnitSizeSqm(rules);
+  const estimatedResidentialUnits =
+    isResidential && permissibleGlaSqm > 0 ? Math.max(1, Math.floor(permissibleGlaSqm / avgUnitSizeSqm)) : 0;
 
-  // Parking calculation (approx 1.25 bays per residential unit, or 2 bays per 100m² commercial)
-  const requiredParkingBays = isResidential
-    ? Math.ceil(estimatedResidentialUnits * 1.25)
-    : Math.ceil((permissibleGlaSqm / 100) * 2.0);
+  const requiredParkingBays = deriveParkingBaysFromDmsRules(
+    rules,
+    isResidential,
+    estimatedResidentialUnits,
+    permissibleGlaSqm,
+  );
 
   // Economic estimation (Average Cape Town new construction GDV: R28,500/m² residential, R32,000/m² commercial)
-  const ratePerSqm = getDefaultSalesRatePerSqm(zoningCode);
+  const ratePerSqm = getDefaultSalesRatePerSqm(rules.code);
   const estimatedGdvZar = Math.round(permissibleGlaSqm * ratePerSqm);
 
-  // Statutory CoCT property rates calculation (per AGENTS.md §5)
-  const monthlyRatesZar = SpatialComputationService.coctFY2025(estimatedGdvZar, zoningCode).monthlyPropertyRatesZar;
+  // Statutory CoCT property rates calculation via canonical coctFY2025()
+  const monthlyRatesZar =
+    estimatedGdvZar > 0
+      ? SpatialComputationService.coctFY2025(estimatedGdvZar, rules.code).monthlyPropertyRatesZar
+      : 0;
 
   return {
-    id: overrides?.id || `scenario-${zoningCode.toLowerCase()}`,
-    name: overrides?.name || (zoningCode === 'SR1' ? 'Current As-Is Baseline' : `Proposed ${zoningCode} Rezoning`),
-    zoningCode: zoning.code,
-    zoningName: zoning.name,
+    id: overrides?.id || `scenario-${rules.code.toLowerCase()}`,
+    name: overrides?.name || (rules.code === 'SR1' ? 'Current As-Is Baseline' : `Proposed ${rules.code} Rezoning`),
+    zoningCode: rules.code,
+    zoningName: rules.name,
     far,
     maxHeightMeters,
     maxCoveragePercent,
@@ -426,9 +678,13 @@ export function calculateScenarioBulk(
     requiredParkingBays,
     estimatedGdvZar,
     monthlyRatesZar,
-    primaryUses: zoning.primaryUses,
-    setbacks: zoning.setbacks,
-    ...overrides
+    primaryUses: rules.primaryUses.map((u) => u.useName),
+    setbacks: {
+      street: `${envelope.streetSetbackM.toFixed(1)}m`,
+      side: `${envelope.commonSetbackM.toFixed(1)}m`,
+      rear: `${envelope.rearSetbackM.toFixed(1)}m`,
+    },
+    ...overrides,
   };
 }
 
@@ -460,7 +716,9 @@ export function computeScenarioComparison(
 
 /**
  * Generates a structured statutory planning feasibility review using Gemini AI.
- * Includes a deterministic offline fallback model if cloud APIs are unavailable.
+ * Fails closed offline when the AI proxy is unavailable or returns an invalid payload,
+ * emitting zero fabricated scores, zero invented infrastructure approvals, and only
+ * verified deterministic CoCT DMS 2015 and FY 2025/26 MPBL Item 139 facts.
  */
 export async function generateStatutoryFeasibility(
   parcels: AssembledParcel[],
@@ -471,56 +729,58 @@ export async function generateStatutoryFeasibility(
   const combinedArea = parcels.reduce((sum, p) => sum + p.areaSqm, 0);
   const suburb = parcels[0]?.suburb || 'Cape Town Metro';
   const erfNumbers = parcels.map(p => p.erfNumber).join(', ');
+  const dcEstimate = estimateAssemblyDevelopmentCharges(asIs, proposed);
 
-  // Deterministic local fallback model conforming to CoCT Municipal Planning By-Law (2015/2019)
-  const createFallbackReport = (): StatutoryFeasibilityReport => {
-    const isMajorLift = comparison.glaPercentageLift > 100;
-    const isCommercial = proposed.zoningCode.startsWith('GB') || proposed.zoningCode.startsWith('MU');
-
-    const score = isMajorLift ? (isCommercial ? 84 : 76) : 92;
-    const recommendation = score >= 80 ? 'HIGHLY_FEASIBLE' : 'CONDITIONAL_APPROVAL_LIKELY';
+  // Fail-closed offline report: no fabricated scores, approvals, or space allocations
+  const createOfflineFailClosedReport = (reason: string): StatutoryFeasibilityReport => {
+    const dcAmountFormatted = Math.round(dcEstimate.netPayableZar).toLocaleString();
+    const isRezoning = asIs.zoningCode !== proposed.zoningCode;
 
     return {
-      overallFeasibilityScore: score,
-      recommendationRating: recommendation,
-      summaryCommentary: `Assembled site of ${combinedArea.toLocaleString()} m² across Erven [${erfNumbers}] in ${suburb} demonstrates strong statutory alignment for ${proposed.zoningCode} (${proposed.zoningName}). The proposed envelope achieves ${proposed.permissibleGlaSqm.toLocaleString()} m² GLA (+${comparison.glaPercentageLift}% bulk lift) with ${proposed.estimatedResidentialUnits} potential residential units.`,
-      recommendedMix: [
-        { category: 'Residential Apartments', percentage: 65, allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.65) },
-        { category: 'Ground-Floor Retail / Commercial', percentage: 25, allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.25) },
-        { category: 'Communal / Tenant Amenities', percentage: 10, allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.10) }
-      ],
+      overallFeasibilityScore: null,
+      recommendationRating: 'UNVERIFIED_OFFLINE',
+      summaryCommentary: `AI statutory feasibility review is currently unavailable (${reason}). Deterministic CoCT DMS 2015 summary for ${combinedArea.toLocaleString()} m² across Erven [${erfNumbers}] in ${suburb}: ${asIs.zoningCode} (${asIs.permissibleGlaSqm.toLocaleString()} m² GLA) to ${proposed.zoningCode} (${proposed.zoningName}, FAR ${proposed.far}, max height ${proposed.maxHeightMeters}m, ${proposed.permissibleGlaSqm.toLocaleString()} m² GLA, ${comparison.glaDeltaSqm >= 0 ? '+' : ''}${comparison.glaDeltaSqm.toLocaleString()} m² / ${comparison.glaPercentageLift >= 0 ? '+' : ''}${comparison.glaPercentageLift}% lift). Advisory FY 2025/26 CoCT MPBL Item 139 Development Charges estimate: R ${dcAmountFormatted} (excl. VAT). No AI feasibility score, traffic score, or engineering capacity approval has been generated.`,
+      recommendedMix: [],
       statutoryHurdles: [
         {
           title: 'CoCT Municipal Planning By-Law Section 42(a) Rezoning Application',
-          severity: isMajorLift ? 'MEDIUM' : 'LOW',
-          byLawReference: 'CoCT MPBL Item 42(a) & DMS Section 141',
-          description: `Formal land use departure and rezoning from ${asIs.zoningCode} to ${proposed.zoningCode} required through the Spatial Planning & Environment Directorate.`,
-          mitigationStrategy: 'Submit integrated Town Planning Motivation Report demonstrating transit corridor proximity and compliance with the Table Bay / Regional Spatial Development Framework (RSDF).'
+          severity: isRezoning ? 'MEDIUM' : 'LOW',
+          byLawReference: 'CoCT MPBL Section 42(a)',
+          description: isRezoning
+            ? `Rezoning from ${asIs.zoningCode} to ${proposed.zoningCode} requires a formal land-use application under CoCT MPBL Section 42(a). Site-specific merits and spatial policy alignment require manual town-planning verification while AI review is offline.`
+            : `No base-zone change modeled (${proposed.zoningCode}). Confirm title deed restrictions and any departures manually.`,
+          mitigationStrategy:
+            'Request a formal pre-application consultation under CoCT MPBL Section 70 and verify title deed conditions with a conveyancer prior to lodgement.',
         },
         {
-          title: 'Bulk Infrastructure & Development Charges (DC)',
-          severity: isMajorLift ? 'MEDIUM' : 'LOW',
-          byLawReference: 'CoCT Development Charges Policy for Infrastructure (2020)',
-          description: `Bulk services levy payable on the additional ${comparison.glaDeltaSqm.toLocaleString()} m² GLA for water, sanitation, and electrical grid capacity.`,
-          mitigationStrategy: 'Commission water reticulation and electrical grid capacity assessment to negotiate scheduled DC installment payments with the City.'
+          title: 'Bulk Engineering Services & Development Charges (MPBL Item 139)',
+          severity: dcEstimate.netPayableZar > 0 ? 'MEDIUM' : 'LOW',
+          byLawReference: 'CoCT MPBL Item 139 (FY 2025/26 Tariff Schedule)',
+          description: `Advisory FY 2025/26 Development Charges estimate is R ${dcAmountFormatted} (excl. VAT) across the six municipal engineering services on net additional demand. Final liability is formally assessed by City of Cape Town municipal civil engineers.`,
+          mitigationStrategy:
+            'Obtain written bulk water, sanitation, stormwater, and electrical capacity confirmation and formal MPBL Item 139 assessment from the City of Cape Town before committing to land acquisition.',
         },
         {
-          title: 'Traffic Impact Statement (TIS) & Parking Departure',
+          title: 'Off-Street Parking & Access Verification (DMS Item 137)',
           severity: proposed.requiredParkingBays > 40 ? 'MEDIUM' : 'LOW',
-          byLawReference: 'CoCT DMS Chapter 15 — Parking & Access Regulations',
-          description: `Statutory parking requirement is ${proposed.requiredParkingBays} bays. PT1/PT2 public transport zone designation may qualify for reduced parking ratios.`,
-          mitigationStrategy: 'Apply for PT-zone parking concession citing proximity to MyCiTi bus routes and commuter rail stations to reduce underground basement construction cost.'
-        }
+          byLawReference: 'CoCT MPBL Schedule 3 (DMS) Item 137',
+          description: `Deterministic standard-area DMS parking estimate is ${proposed.requiredParkingBays} bays. PT1/PT2 public transport overlay eligibility and traffic impact requirements must be verified manually.`,
+          mitigationStrategy:
+            'Verify applicable PT1/PT2 overlay status and off-street parking ratios under CoCT DMS Item 137 with a transport engineer.',
+        },
       ],
       infrastructureImpact: {
-        waterSewerCapacity: 'Sufficient local reticulation mains; internal booster pump required above 4 storeys.',
-        electricalGridSupply: 'Substation capacity verified within 450m; mini-substation upgrade contribution required.',
-        trafficAndAccessScore: 82
+        waterSewerCapacity:
+          'Unverified — manual City of Cape Town Water & Sanitation reticulation capacity verification required.',
+        electricalGridSupply:
+          'Unverified — manual City of Cape Town / Eskom electrical substation capacity verification required.',
+        trafficAndAccessScore: null,
       },
       projectedGdvZar: proposed.estimatedGdvZar,
-      estimatedTimelineMonths: isMajorLift ? 9 : 6,
+      estimatedTimelineMonths: null,
       generatedAt: new Date().toISOString(),
-      isOfflineFallback: true
+      isOfflineFallback: true,
+      aiUnavailableReason: reason,
     };
   };
 
@@ -536,6 +796,7 @@ Evaluate this statutory multi-parcel site assembly in the City of Cape Town:
 - Current As-Is Zoning: ${asIs.zoningCode} (${asIs.zoningName}), FAR: ${asIs.far}, GLA: ${asIs.permissibleGlaSqm} m²
 - Proposed Rezoning: ${proposed.zoningCode} (${proposed.zoningName}), FAR: ${proposed.far}, Max Height: ${proposed.maxHeightMeters}m, GLA: ${proposed.permissibleGlaSqm} m²
 - Bulk Lift: +${comparison.glaDeltaSqm} m² (+${comparison.glaPercentageLift}%), Yield: ${proposed.estimatedResidentialUnits} units, Required Parking: ${proposed.requiredParkingBays} bays.
+- Advisory FY 2025/26 MPBL Item 139 Development Charges Estimate: R ${Math.round(dcEstimate.netPayableZar)} (excl. VAT).
 
 Generate a structured statutory feasibility review JSON with overallFeasibilityScore (0-100), recommendationRating ('HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE'), summaryCommentary, recommendedMix (array of category, percentage, allocatedGlaSqm), statutoryHurdles (array of title, severity, byLawReference, description, mitigationStrategy), infrastructureImpact (waterSewerCapacity, electricalGridSupply, trafficAndAccessScore), and estimatedTimelineMonths.`,
         responseSchema: {
@@ -587,33 +848,52 @@ Generate a structured statutory feasibility review JSON with overallFeasibilityS
     });
 
     if (!response.ok) {
-      console.warn('[SiteAssemblyService] Upstream Gemini proxy returned non-200; utilizing deterministic CoCT model.');
-      return createFallbackReport();
+      console.warn(`[SiteAssemblyService] Upstream Gemini proxy returned HTTP ${response.status}; failing closed offline.`);
+      return createOfflineFailClosedReport(`HTTP ${response.status}`);
     }
 
     const data = await response.json();
-    if (!data || !data.overallFeasibilityScore) {
-      return createFallbackReport();
+    if (
+      !data ||
+      typeof data.overallFeasibilityScore !== 'number' ||
+      !Number.isFinite(data.overallFeasibilityScore)
+    ) {
+      return createOfflineFailClosedReport('Empty or invalid AI response payload');
     }
+
+    const trafficScore =
+      typeof data.infrastructureImpact?.trafficAndAccessScore === 'number' &&
+      Number.isFinite(data.infrastructureImpact.trafficAndAccessScore)
+        ? data.infrastructureImpact.trafficAndAccessScore
+        : null;
 
     return {
       overallFeasibilityScore: data.overallFeasibilityScore,
-      recommendationRating: data.recommendationRating || 'HIGHLY_FEASIBLE',
-      summaryCommentary: data.summaryCommentary,
-      recommendedMix: data.recommendedMix || [],
-      statutoryHurdles: data.statutoryHurdles || [],
-      infrastructureImpact: data.infrastructureImpact || {
-        waterSewerCapacity: 'Standard municipal connection available',
-        electricalGridSupply: 'Sufficient grid capacity',
-        trafficAndAccessScore: 80
+      recommendationRating: data.recommendationRating || 'CONDITIONAL_APPROVAL_LIKELY',
+      summaryCommentary: data.summaryCommentary || '',
+      recommendedMix: Array.isArray(data.recommendedMix) ? data.recommendedMix : [],
+      statutoryHurdles: Array.isArray(data.statutoryHurdles) ? data.statutoryHurdles : [],
+      infrastructureImpact: {
+        waterSewerCapacity:
+          data.infrastructureImpact?.waterSewerCapacity ||
+          'Unverified — manual City of Cape Town Water & Sanitation verification required.',
+        electricalGridSupply:
+          data.infrastructureImpact?.electricalGridSupply ||
+          'Unverified — manual City of Cape Town / Eskom substation capacity verification required.',
+        trafficAndAccessScore: trafficScore,
       },
       projectedGdvZar: proposed.estimatedGdvZar,
-      estimatedTimelineMonths: data.estimatedTimelineMonths || 6,
+      estimatedTimelineMonths:
+        typeof data.estimatedTimelineMonths === 'number' && Number.isFinite(data.estimatedTimelineMonths)
+          ? data.estimatedTimelineMonths
+          : null,
       generatedAt: new Date().toISOString(),
       isOfflineFallback: false
     };
   } catch (err) {
-    console.warn('[SiteAssemblyService] Network error during Gemini evaluation; using fallback:', err);
-    return createFallbackReport();
+    console.warn('[SiteAssemblyService] Network error during Gemini evaluation; failing closed offline:', err);
+    return createOfflineFailClosedReport(
+      err instanceof Error ? err.message : 'Network error contacting AI service',
+    );
   }
 }
