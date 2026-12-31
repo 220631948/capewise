@@ -328,11 +328,13 @@ async function fetchLiveValuationRollSuburbs(
     }
     return { rows: all, reason: null };
   } catch (err) {
-    const isTimeout =
-      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+    const errName =
+      typeof err === 'object' && err !== null && 'name' in err
+        ? String((err as { name?: unknown }).name)
+        : '';
     return {
       rows: null,
-      reason: isTimeout ? 'timeout' : 'upstream_error',
+      reason: errName === 'TimeoutError' || errName === 'AbortError' ? 'timeout' : 'upstream_error',
     };
   }
 }
