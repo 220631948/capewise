@@ -78,6 +78,7 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
+import { Input } from '@/components/ui/Input';
 import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
 import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
@@ -1134,17 +1135,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Organization Name
                     </label>
-                    <input 
+                    <Input
                       id="tenant-org-name"
                       name="tenantOrgName"
-                      type="text" 
+                      type="text"
+                      purpose="organization"
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
-                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
-                      `}
+                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-colors ${
+                        !orgName.trim() ? 'border-state-error bg-state-error/10' : ''
+                      }`}
                     />
                     {!orgName.trim() && (
                        <span className="text-[10px] text-state-error font-semibold block">Organization Name is mandatory.</span>

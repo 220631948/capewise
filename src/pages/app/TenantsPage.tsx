@@ -406,6 +406,7 @@ export const TenantsPage: React.FC = () => {
                 id="new-tenant-org-name"
                 name="newTenantOrgName"
                 type="text"
+                autoComplete="off"
                 required
                 placeholder="e.g. Cape Town Valuations Office"
                 value={newOrgName}
@@ -423,6 +424,7 @@ export const TenantsPage: React.FC = () => {
                 id="new-tenant-admin-email"
                 name="newTenantAdminEmail"
                 type="email"
+                autoComplete="off"
                 placeholder="e.g. admin@ct-valuations.com"
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
@@ -489,6 +491,7 @@ export const TenantsPage: React.FC = () => {
                 id="edit-tenant-org-name"
                 name="editTenantOrgName"
                 type="text"
+                autoComplete="off"
                 required
                 placeholder="e.g. Cape Town Valuations Office"
                 value={editName}
@@ -506,6 +509,7 @@ export const TenantsPage: React.FC = () => {
                 id="edit-tenant-admin-email"
                 name="editTenantAdminEmail"
                 type="email"
+                autoComplete="off"
                 required
                 placeholder="e.g. admin@ct-valuations.com"
                 value={editEmail}

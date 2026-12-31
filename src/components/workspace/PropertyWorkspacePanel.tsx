@@ -2030,6 +2030,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               ) : (
                 <input 
                   type="email" 
+                  autoComplete="off"
                   placeholder="Enter custom email address..." 
                   value={selectedContactEmail}
                   onChange={(e) => setSelectedContactEmail(e.target.value)}
@@ -2659,6 +2660,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <label className="text-[10px] font-medium text-fg-secondary block">Investor/Client Name</label>
                     <input 
                       type="text" 
+                      autoComplete="off"
                       placeholder="e.g. Redefine Properties Ltd" 
                       value={newLeadName}
                       onChange={(e) => setNewLeadName(e.target.value)}
@@ -2670,6 +2672,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <label className="text-[10px] font-medium text-fg-secondary block">Contact Information</label>
                     <input 
                       type="text" 
+                      autoComplete="off"
                       placeholder="e.g. projects@redefine.co.za / +27..." 
                       value={newLeadContact}
                       onChange={(e) => setNewLeadContact(e.target.value)}

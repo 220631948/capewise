@@ -373,6 +373,7 @@ export const TenantInviteManager: React.FC = () => {
             <input
               id="invite-target-email"
               type="email"
+              autoComplete="off"
               placeholder="analyst@domain.co.za"
               value={targetEmail}
               onChange={(e) => setTargetEmail(e.target.value)}

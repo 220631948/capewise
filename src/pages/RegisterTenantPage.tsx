@@ -58,6 +58,7 @@ import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
@@ -187,12 +188,13 @@ export const RegisterTenantPage: React.FC = () => {
               <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
                 Workspace Name
               </label>
-              <input
+              <Input
                 id="tenantName"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? 'register-tenant-error' : undefined}
                 name="tenantName"
                 type="text"
+                purpose="organization"
                 required
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
