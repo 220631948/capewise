@@ -36,8 +36,6 @@ import { JSDOM } from 'jsdom';
 import { CompareProvider, COMPARE_STORAGE_KEY } from '@/contexts/CompareContext';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { DEFAULT_SCROLL_PADDING_BUFFER_PX } from '@/hooks/useScrollPaddingOffset';
-import { CompareTray } from '@/components/compare/CompareTray';
-import { SuburbTable } from '@/components/suburb/SuburbTable';
 
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
@@ -188,6 +186,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 describe('scroll-padding adoption across overlays and panels (WCAG 2.2 SC 2.4.11)', () => {
   it('CompareTray sets data-fixed-bottom-bar="true" and dynamically syncs --scroll-padding-bottom on AppScrollContainerContext', async () => {
     await withDom(async ({ dom, container, mount }) => {
+      // Dynamically import after JSDOM globals are installed so @radix-ui/utils
+      // evaluates `canUseDOM` as true on first module load.
+      const { CompareTray } = await import('@/components/compare/CompareTray');
       dom.window.localStorage.setItem(
         COMPARE_STORAGE_KEY,
         JSON.stringify({
@@ -363,7 +364,8 @@ describe('scroll-padding adoption across overlays and panels (WCAG 2.2 SC 2.4.11
     });
   });
 
-  it('SuburbTable applies scroll-pad-frozen-cols on its Table scroll wrapper', () => {
+  it('SuburbTable applies scroll-pad-frozen-cols on its Table scroll wrapper', async () => {
+    const { SuburbTable } = await import('@/components/suburb/SuburbTable');
     const html = renderToStaticMarkup(
       <SuburbTable
         suburbs={[
