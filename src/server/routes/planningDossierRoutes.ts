@@ -80,8 +80,16 @@ import {
 } from '../../services/pdf/pdfTextLayout.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.ts';
+import {
+  evaluateLiquorCompliance,
+  type LiquorLicenceType,
+  type LiquorVenueSubtype,
+} from '../../services/permitwise/LiquorComplianceService.ts';
+import { screenLiquorSensitiveSites } from '../../services/permitwise/LiquorSensitiveSiteScreener.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -107,6 +115,13 @@ export interface PlanningDossierDependencies {
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
+    let activeCreditReservation: {
+      db: any;
+      tenantId: string;
+      operationId: string;
+      actorId?: string;
+    } | null = null;
+
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -128,6 +143,47 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (coordLng === 0 && coordLat === 0) {
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      }
+
+      const dbForPreReserve = getDb();
+      const isSuperAdminRequester =
+        (req as any).auth?.identity?.role === 'super_admin' ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+      const actorId = (req as any).auth?.identity?.uid
+        ? String((req as any).auth.identity.uid)
+        : undefined;
+
+      // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
+      if (
+        dbForPreReserve &&
+        !isSuperAdminRequester &&
+        !(req as any).isTokenEntitled &&
+        (req as any).entitlementSource === 'credit_pack' &&
+        typeof dbForPreReserve.runTransaction === 'function'
+      ) {
+        const creditStore = new CreditBalanceStore({ db: dbForPreReserve });
+        const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+        const reserveRes = await creditStore.reserveCredit({
+          tenantId,
+          operationId,
+          units: 1,
+          actorId,
+          correlationId: operationId,
+        });
+        if (!reserveRes.reserved) {
+          return res.status(402).json({
+            error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
+            code: 'QUOTA_EXHAUSTED',
+            creditBalance: reserveRes.remainingBalance,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+        activeCreditReservation = {
+          db: dbForPreReserve,
+          tenantId,
+          operationId,
+          actorId,
+        };
       }
 
       const isProvincialFarmRequest =
@@ -172,8 +228,18 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
             if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
+              if (activeCreditReservation) {
+                const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+                await creditStore.consumeReservation({
+                  tenantId: activeCreditReservation.tenantId,
+                  operationId: activeCreditReservation.operationId,
+                  actorId: activeCreditReservation.actorId,
+                });
+                activeCreditReservation = null;
+              } else {
+                const subStore = new SubscriptionStore({ db });
+                await subStore.recordExportUsage(tenantId);
+              }
             }
           } catch (sealErr) {
             console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
@@ -203,6 +269,118 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         return res.json({
           success: true,
           jurisdictionMode: 'provincial_farm',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
+      }
+
+      if (raw.reportType === 'liquor_siting_dossier') {
+        const timestamp = new Date().toISOString();
+        const licenceType: LiquorLicenceType =
+          raw.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
+        const allowedSubtypes = new Set<LiquorVenueSubtype>([
+          'restaurant_bar',
+          'hotel_lounge',
+          'place_of_entertainment',
+          'tavern',
+          'liquor_shop',
+          'micro_manufacturer_taproom',
+        ]);
+        const venueSubtype: LiquorVenueSubtype | undefined =
+          typeof raw.venueSubtype === 'string' && allowedSubtypes.has(raw.venueSubtype as LiquorVenueSubtype)
+            ? (raw.venueSubtype as LiquorVenueSubtype)
+            : undefined;
+        const compliance = evaluateLiquorCompliance({
+          zoningCode: raw.zoningCode ?? null,
+          licenceType,
+          venueSubtype,
+          proposedTradingWindow:
+            raw.proposedTradingWindow && typeof raw.proposedTradingWindow === 'object'
+              ? {
+                  closingHour24: clampInt(raw.proposedTradingWindow.closingHour24, 23, 0, 28),
+                  sundayTradingRequested: Boolean(raw.proposedTradingWindow.sundayTradingRequested),
+                }
+              : undefined,
+        });
+        const sensitiveScreening =
+          raw.sensitiveScreening && typeof raw.sensitiveScreening === 'object'
+            ? raw.sensitiveScreening
+            : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
+
+        const authReq = req as {
+          auth?: { identity?: { uid?: string; role?: string } };
+          isTokenEntitled?: boolean;
+        };
+
+        const sealed = await buildAndSealLiquorSitingDossier(
+          {
+            parcelId: String(raw.parcelId || `cct-${erfNumber}`),
+            erfNumber,
+            allotmentArea: suburb,
+            zoningCode: compliance.normalizedZoneCode ?? zoningCode,
+            coordinates: [coordLng, coordLat],
+            compliance,
+            sensitiveScreening,
+            generatedAt: timestamp,
+          },
+          {
+            tenantId,
+            valuationZar,
+            monthlyRatesZar: 0,
+            generatedByUserId: authReq.auth?.identity?.uid,
+          },
+        );
+
+        const db = getDb();
+        if (db) {
+          try {
+            const sealStore = new ReportSealStore({ db });
+            await sealStore.saveSeal(sealed.sealRecord);
+            if (authReq.auth?.identity?.role !== 'super_admin' && !authReq.isTokenEntitled) {
+              const subStore = new SubscriptionStore({ db });
+              await subStore.recordExportUsage(tenantId);
+            }
+          } catch (sealErr) {
+            console.warn('[SEAL] Failed to persist liquor siting dossier seal to Firestore:', sealErr);
+          }
+        }
+
+        const dossierId = `CW-WCLA-${sealed.sealRecord.shortCode}`;
+        const safeErfSlug = (erfNumber || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`;
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            reportType: 'liquor_siting_dossier',
+            licenceType,
+            completenessStatus: sensitiveScreening?.completenessStatus ?? 'UNVERIFIED',
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
+        return res.json({
+          success: true,
+          reportType: 'liquor_siting_dossier',
           dossierId,
           sha256Digest: sealed.sealRecord.id.toUpperCase(),
           pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
@@ -456,20 +634,41 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         (req as any).auth?.identity?.role === "super_admin" ||
         Boolean((req as any).auth?.identity?.isSuperAdmin);
 
-      // Atomically deduct subscription quota before persisting seal or returning PDF
+      // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
       if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-        const subStore = new SubscriptionStore({ db });
-        const usage = await subStore.recordExportUsage(tenantId);
-        if (!usage.allowed) {
-          return res.status(402).json({
-            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-            code: 'QUOTA_EXHAUSTED',
-            planId: usage.planId,
-            exportsUsed: usage.exportsUsed,
-            exportQuota: usage.exportQuota,
-            currentPeriodEnd: usage.currentPeriodEnd,
-            upgradeUrl: '/app/settings?tab=billing',
-          });
+        if (!activeCreditReservation) {
+          const subStore = new SubscriptionStore({ db });
+          const usage = await subStore.recordExportUsage(tenantId);
+          if (!usage.allowed) {
+            // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+            const creditStore = new CreditBalanceStore({ db });
+            const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+            const reserveRes = await creditStore.reserveCredit({
+              tenantId,
+              operationId: fallbackOpId,
+              units: 1,
+              actorId,
+              correlationId: fallbackOpId,
+            });
+            if (!reserveRes.reserved) {
+              return res.status(402).json({
+                error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                code: 'QUOTA_EXHAUSTED',
+                planId: usage.planId,
+                exportsUsed: usage.exportsUsed,
+                exportQuota: usage.exportQuota,
+                creditBalance: reserveRes.remainingBalance,
+                currentPeriodEnd: usage.currentPeriodEnd,
+                upgradeUrl: '/app/settings?tab=billing',
+              });
+            }
+            activeCreditReservation = {
+              db,
+              tenantId,
+              operationId: fallbackOpId,
+              actorId,
+            };
+          }
         }
       }
 
@@ -510,6 +709,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
 
+      if (activeCreditReservation) {
+        const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+        await creditStore.consumeReservation({
+          tenantId: activeCreditReservation.tenantId,
+          operationId: activeCreditReservation.operationId,
+          actorId: activeCreditReservation.actorId,
+          correlationId: activeCreditReservation.operationId,
+        });
+        activeCreditReservation = null;
+      }
+
       res.json({
         success: true,
         dossierId,
@@ -528,6 +738,20 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      if (activeCreditReservation) {
+        try {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.reverseReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            reason: 'DOSSIER_GENERATION_FAILED',
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+        } catch (revErr) {
+          console.error('[Billing] Failed to reverse reserved credit after dossier generation error:', revErr);
+        }
+      }
       planningError(res, err);
     }
   };
