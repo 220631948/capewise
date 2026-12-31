@@ -196,8 +196,21 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   const q = query.trim().toLowerCase();
   const scale: Record<string, number> = {};
 
+  // 0. Consulting rooms / medical practitioners (must precede generic guest_rooms check)
+  const consultingMatch = q.match(
+    /(\d+)\s*(?:medical\s*)?(?:consulting\s*rooms?|practitioners?|doctors?|clinicians?|treatment\s*rooms?)/i
+  );
+  if (consultingMatch) {
+    const val = parseInt(consultingMatch[1], 10);
+    if (Number.isFinite(val) && val >= 0) {
+      scale.consulting_rooms = val;
+    }
+  }
+
   // 1. Guest rooms / rooms / bedrooms
-  const roomMatch = q.match(/(\d+)\s*(?:guest\s*rooms?|rooms?|guest\s*bedrooms?|bedrooms?)/i);
+  const roomMatch = !consultingMatch
+    ? q.match(/(\d+)\s*(?:guest\s*rooms?|rooms?|guest\s*bedrooms?|bedrooms?)/i)
+    : null;
   if (roomMatch) {
     const val = parseInt(roomMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
@@ -214,8 +227,8 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
     }
   }
 
-  // 3. Children / kids
-  const childMatch = q.match(/(\d+)\s*(?:children|child|kids?)/i);
+  // 3. Children / kids / learners
+  const childMatch = q.match(/(\d+)\s*(?:children|child|kids?|learners?|toddlers?)/i);
   if (childMatch) {
     const val = parseInt(childMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
@@ -225,7 +238,7 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
 
   // 4. Occupants / paying guests
   const occMatch = q.match(/(\d+)\s*(?:occupants?|paying\s*guests?|guests?|persons?|people)/i);
-  if (occMatch && !roomMatch) {
+  if (occMatch && !roomMatch && !consultingMatch) {
     const val = parseInt(occMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
       scale.occupants = val;
@@ -349,17 +362,58 @@ export class ConsentPrerequisiteService {
         ? { ...(extractedScale || {}), ...(options.scale || {}) }
         : undefined;
 
-    // 3. Match Entitlement Tier
-    const targetUseLower = resolvedStatutoryUse.toLowerCase();
+    // 3. Match Entitlement Tier (with ECD child-count tier routing between Home child care and Place of instruction)
+    let targetUseLower = resolvedStatutoryUse.toLowerCase();
     const primaryEntry = zoneRules.primaryUses.find(
       (u) => u.useName.toLowerCase() === targetUseLower
     );
-    const additionalEntry = zoneRules.additionalUses.find(
+    let additionalEntry = zoneRules.additionalUses.find(
       (u) => u.useName.toLowerCase() === targetUseLower
     );
-    const consentEntry = zoneRules.consentUses.find(
+    let consentEntry = zoneRules.consentUses.find(
       (u) => u.useName.toLowerCase() === targetUseLower
     );
+
+    const suppliedChildren = effectiveScale?.children;
+    let ecdEscalationNote: string | undefined;
+
+    if (
+      typeof suppliedChildren === 'number' &&
+      Number.isFinite(suppliedChildren)
+    ) {
+      const homeChildCareEntry = zoneRules.additionalUses.find(
+        (u) => u.useName.toLowerCase() === 'home child care'
+      );
+      const placeOfInstructionConsent = zoneRules.consentUses.find(
+        (u) => u.useName.toLowerCase() === 'place of instruction'
+      );
+      const homeChildCareMax =
+        homeChildCareEntry?.scaleConditions?.find((c) => c.metric === 'children')?.max ?? 6;
+
+      if (
+        targetUseLower === 'place of instruction' &&
+        !primaryEntry &&
+        consentEntry &&
+        homeChildCareEntry &&
+        suppliedChildren <= homeChildCareMax
+      ) {
+        // <=6 children in SR1/SR2 qualifies as Home child care (Additional Use) without Consent Use
+        targetUseLower = 'home child care';
+        additionalEntry = homeChildCareEntry;
+        consentEntry = undefined;
+      } else if (
+        targetUseLower === 'home child care' &&
+        additionalEntry &&
+        placeOfInstructionConsent &&
+        suppliedChildren > homeChildCareMax
+      ) {
+        // >6 children exceeds Home child care cap and escalates to Place of instruction Consent Use
+        targetUseLower = 'place of instruction';
+        additionalEntry = undefined;
+        consentEntry = placeOfInstructionConsent;
+        ecdEscalationNote = `Exceeds the ${homeChildCareMax}-child Home child care cap (DMS Item 25); escalated to Place of instruction under Section 42(i) Consent Use.`;
+      }
+    }
 
     // Primary Permitted Right (As-of-Right)
     if (primaryEntry) {
@@ -373,8 +427,112 @@ export class ConsentPrerequisiteService {
           repo.version,
           evaluatedAt
         ),
+        conditions: primaryEntry.conditions?.map(sanitizeCopy),
         notes: primaryEntry.description ? sanitizeCopy(primaryEntry.description) : undefined,
       };
+
+      if (primaryEntry.scaleConditions && primaryEntry.scaleConditions.length > 0) {
+        let hasExceededCondition = false;
+        let hasSatisfiedCondition = false;
+        let hasMissingCondition = false;
+        const exceededNotes: string[] = [];
+
+        for (const cond of primaryEntry.scaleConditions) {
+          const val = effectiveScale?.[cond.metric];
+          if (val === undefined || val === null) {
+            hasMissingCondition = true;
+          } else if (cond.max !== undefined && val > cond.max) {
+            hasExceededCondition = true;
+            exceededNotes.push(
+              `${cond.metric.replace(/_/g, ' ')} (${val}) exceeds statutory ceiling of ${cond.max}`
+            );
+          } else {
+            hasSatisfiedCondition = true;
+          }
+        }
+
+        if (hasExceededCondition) {
+          const departurePathway: PrerequisitePathway = {
+            verdict: 'DEPARTURE_REQUIRED',
+            basis: 'USE_SCALE_CEILING',
+            applicationType: {
+              citation: 'Section 42(b) Permanent Departure Application',
+              sourceRef: 'City of Cape Town MPBL s42(b)',
+              statutoryVersion: repo.version,
+              retrievedAt: evaluatedAt,
+            },
+            schemeReference: formatSchemeReference(
+              primaryEntry.sectionReference,
+              zoneRules.code,
+              '(a)',
+              repo.version,
+              evaluatedAt
+            ),
+            notes: `Scale parameter exceeds primary-right ceiling for this use category (${exceededNotes.join('; ')}). Requires regulation departure or site development plan review under MPBL s42(b).`,
+          };
+
+          const combinedPathways = [pathway, departurePathway];
+          const primaryVerdict = selectPrimaryVerdict(combinedPathways);
+
+          return {
+            status: 'CLASSIFIED',
+            correlationId,
+            sg26: options.sg26,
+            zoning: {
+              code: zoneRules.code,
+              name: zoneRules.name,
+              category: zoneRules.category,
+            },
+            concept: {
+              inputQuery: options.intentQuery,
+              resolvedStatutoryUse: primaryEntry.useName,
+              matchedVia,
+            },
+            primaryVerdict,
+            conditionAssessment: 'EXCEEDED',
+            pathways: combinedPathways,
+            checklist: getChecklistForVerdict(primaryVerdict),
+            checklistProvenance: CHECKLIST_PROVENANCE,
+            coverage: {
+              zoneCovered: true,
+              matrixZones: repo.zoneCodes.length,
+              matrixVersion: repo.version,
+            },
+            statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
+            evaluatedAt,
+          };
+        }
+
+        return {
+          status: 'CLASSIFIED',
+          correlationId,
+          sg26: options.sg26,
+          zoning: {
+            code: zoneRules.code,
+            name: zoneRules.name,
+            category: zoneRules.category,
+          },
+          concept: {
+            inputQuery: options.intentQuery,
+            resolvedStatutoryUse: primaryEntry.useName,
+            matchedVia,
+          },
+          primaryVerdict: 'PRIMARY_RIGHT',
+          conditionAssessment: hasSatisfiedCondition
+            ? 'SATISFIED'
+            : hasMissingCondition
+              ? 'NOT_ASSESSABLE'
+              : undefined,
+          pathways: [pathway],
+          coverage: {
+            zoneCovered: true,
+            matrixZones: repo.zoneCodes.length,
+            matrixVersion: repo.version,
+          },
+          statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
+          evaluatedAt,
+        };
+      }
 
       return {
         status: 'CLASSIFIED',
@@ -547,6 +705,12 @@ export class ConsentPrerequisiteService {
 
     // Consent Use Right
     if (consentEntry) {
+      const consentNotes = [
+        ecdEscalationNote,
+        consentEntry.description ? sanitizeCopy(consentEntry.description) : undefined,
+      ]
+        .filter((part): part is string => Boolean(part))
+        .join(' ');
       const consentPathway: PrerequisitePathway = {
         verdict: 'CONSENT_REQUIRED',
         basis: 'USE_CLASSIFICATION',
@@ -564,7 +728,7 @@ export class ConsentPrerequisiteService {
           evaluatedAt
         ),
         conditions: consentEntry.conditions?.map(sanitizeCopy) || [],
-        notes: consentEntry.description ? sanitizeCopy(consentEntry.description) : undefined,
+        notes: consentNotes || undefined,
       };
 
       // Check for scale conditions

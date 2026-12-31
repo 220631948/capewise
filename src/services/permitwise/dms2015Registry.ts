@@ -52,6 +52,32 @@ export type RegulatoryStatus =
   | 'CONSENT_REQUIRED'
   | 'REZONING_REQUIRED';
 
+export type EcdScaleTier =
+  | 'HOME_CHILD_CARE_UP_TO_6'
+  | 'MEDIUM_ECD_7_TO_34'
+  | 'LARGE_ECD_35_PLUS';
+
+export type SocialUseIntentCategory = 'ECD_CRECHE' | 'PRIMARY_CLINIC';
+
+export interface SocialUseScaleParameters {
+  children?: number;
+  consulting_rooms?: number;
+}
+
+/**
+ * Classifies a child-count parameter into the CoCT DMS 2015 / Children's Act
+ * partial care scale tier (<=6 Home child care, 7-34 Medium ECD, 35+ Large ECD).
+ */
+export function classifyEcdChildCountTier(children: number): EcdScaleTier {
+  if (!Number.isFinite(children) || children <= 6) {
+    return 'HOME_CHILD_CARE_UP_TO_6';
+  }
+  if (children <= 34) {
+    return 'MEDIUM_ECD_7_TO_34';
+  }
+  return 'LARGE_ECD_35_PLUS';
+}
+
 export interface LandUseIntentMatch {
   query: string;
   statutoryUseName: string;
@@ -413,6 +439,12 @@ const INTENT_MAPPINGS: Array<{
 }> = [
   {
     keywords: [
+      'ecd',
+      'ecd centre',
+      'ecd center',
+      'early childhood',
+      'early childhood development',
+      'partial care',
       'daycare',
       'day care',
       'crèche',
@@ -427,6 +459,35 @@ const INTENT_MAPPINGS: Array<{
       'training centre',
     ],
     statutoryUseName: 'Place of instruction',
+  },
+  {
+    keywords: [
+      'medical consulting rooms',
+      'medical consulting room',
+      'consulting rooms',
+      'consulting room',
+      'doctor rooms',
+      'medical practice',
+      'gp practice',
+      'dental practice',
+      'dentist',
+      'physiotherapy',
+      'practitioner rooms',
+    ],
+    statutoryUseName: 'Medical consulting rooms',
+  },
+  {
+    keywords: [
+      'clinic',
+      'primary clinic',
+      'health clinic',
+      'medical clinic',
+      'day clinic',
+      'community clinic',
+      'health centre',
+      'health center',
+    ],
+    statutoryUseName: 'Clinic',
   },
   {
     keywords: [
@@ -516,7 +577,6 @@ const INTENT_MAPPINGS: Array<{
     keywords: [
       'office',
       'business',
-      'consulting rooms',
       'coworking',
       'agency',
       'studio',

@@ -1,0 +1,401 @@
+/**
+ * ============================================================
+ * FILE: src/services/permitwise/__tests__/socialUseCapacityScreener.unit.test.ts
+ * PURPOSE:
+ *   Unit and contract tests for PermitWise social use (ECD / Crèche and
+ *   Primary Clinic / Medical Consulting Rooms) compliance, capacity, and
+ *   DMS Item 137 parking rules.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify intent aliases for ecd, clinic, and medical consulting rooms
+ *     resolve to statutory social uses (never Business premises)
+ *   - Verify ConsentPrerequisiteService evaluates children (<=6, 7-34, 35+)
+ *     and consulting_rooms scale conditions across SR1, GR, LB, GB, MU, CO1/CO2
+ *   - Verify calculateSocialFacilityCapacity indoor (1.5 m²/child) and outdoor
+ *     (2.0 m²/child) calculations, capacity warning triggers, and EPSG:4326 /
+ *     Null-Island [0, 0] geometry rejection
+ *   - Verify DevelopmentRightsService.calculateSocialUseParking DMS Item 137
+ *     bay formulas for Place of instruction, Clinic, and Medical consulting rooms
+ *
+ * ARCHITECTURE ROLE:
+ *   Regression test suite for PermitWise social-facility compliance screening.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict
+ *   - @/services/permitwise/dms2015RulesMatrix
+ *   - @/services/permitwise/ConsentPrerequisiteService
+ *   - @/services/ZoningEnvelopeMassingService
+ *   - @/services/planning/DevelopmentRightsService
+ * ============================================================
+ */
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Polygon } from 'geojson';
+import {
+  classifyEcdChildCountTier,
+  matchLandUseIntent,
+} from '@/services/permitwise/dms2015RulesMatrix';
+import {
+  ConsentPrerequisiteService,
+  extractScaleFromQuery,
+} from '@/services/permitwise/ConsentPrerequisiteService';
+import {
+  calculateSocialFacilityCapacity,
+  ECD_MIN_INDOOR_SQM_PER_CHILD,
+  ECD_MIN_OUTDOOR_SQM_PER_CHILD,
+  SpatialBoundaryFailure,
+  SpatialThresholdFailure,
+  ZoningEnvelopeMassingService,
+} from '@/services/ZoningEnvelopeMassingService';
+import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+
+const SAMPLE_SG26 = 'C01600070000102900000';
+
+describe('PermitWise Social Use Intent Aliases & Tier Classification', () => {
+  test('resolves ecd, clinic, and medical consulting rooms without mapping to Business premises', () => {
+    const ecdMatch = matchLandUseIntent('ecd centre', 'SR1');
+    assert.ok(ecdMatch, 'ecd must resolve');
+    assert.strictEqual(ecdMatch.statutoryUseName, 'Place of instruction');
+
+    const clinicMatch = matchLandUseIntent('primary clinic', 'LB1');
+    assert.ok(clinicMatch, 'clinic must resolve');
+    assert.strictEqual(clinicMatch.statutoryUseName, 'Clinic');
+    assert.notStrictEqual(clinicMatch.statutoryUseName, 'Business premises');
+
+    const medRoomsMatch = matchLandUseIntent('medical consulting rooms', 'LB1');
+    assert.ok(medRoomsMatch, 'medical consulting rooms must resolve');
+    assert.strictEqual(medRoomsMatch.statutoryUseName, 'Medical consulting rooms');
+    assert.notStrictEqual(medRoomsMatch.statutoryUseName, 'Business premises');
+
+    const consultingRoomsMatch = matchLandUseIntent('consulting rooms', 'GB1');
+    assert.ok(consultingRoomsMatch, 'consulting rooms must resolve');
+    assert.strictEqual(consultingRoomsMatch.statutoryUseName, 'Medical consulting rooms');
+    assert.notStrictEqual(consultingRoomsMatch.statutoryUseName, 'Business premises');
+  });
+
+  test('classifies ECD child counts into <=6, 7-34, and 35+ tiers', () => {
+    assert.strictEqual(classifyEcdChildCountTier(6), 'HOME_CHILD_CARE_UP_TO_6');
+    assert.strictEqual(classifyEcdChildCountTier(7), 'MEDIUM_ECD_7_TO_34');
+    assert.strictEqual(classifyEcdChildCountTier(15), 'MEDIUM_ECD_7_TO_34');
+    assert.strictEqual(classifyEcdChildCountTier(34), 'MEDIUM_ECD_7_TO_34');
+    assert.strictEqual(classifyEcdChildCountTier(35), 'LARGE_ECD_35_PLUS');
+    assert.strictEqual(classifyEcdChildCountTier(40), 'LARGE_ECD_35_PLUS');
+  });
+
+  test('extractScaleFromQuery extracts children, learners, consulting rooms, and practitioners', () => {
+    assert.deepStrictEqual(extractScaleFromQuery('creche 15 children'), { children: 15 });
+    assert.deepStrictEqual(extractScaleFromQuery('ecd 40 learners'), { children: 40 });
+    assert.deepStrictEqual(extractScaleFromQuery('clinic 4 consulting rooms'), {
+      consulting_rooms: 4,
+    });
+    assert.deepStrictEqual(extractScaleFromQuery('medical consulting rooms 6 practitioners'), {
+      consulting_rooms: 6,
+    });
+  });
+});
+
+describe('ConsentPrerequisiteService Cross-Tier Social Use Evaluation', () => {
+  const service = new ConsentPrerequisiteService();
+
+  test('evaluates SR1 ECD thresholds for 6, 15, and 40 children deterministically', () => {
+    const sixChildren = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Place of instruction',
+      scale: { children: 6 },
+    });
+    assert.strictEqual(sixChildren.primaryVerdict, 'ADDITIONAL_USE');
+    assert.strictEqual(sixChildren.concept.resolvedStatutoryUse, 'Home child care');
+    assert.strictEqual(sixChildren.conditionAssessment, 'SATISFIED');
+
+    const fifteenChildren = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Place of instruction',
+      scale: { children: 15 },
+    });
+    assert.strictEqual(fifteenChildren.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(fifteenChildren.concept.resolvedStatutoryUse, 'Place of instruction');
+    assert.strictEqual(fifteenChildren.conditionAssessment, 'SATISFIED');
+
+    const fortyChildren = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Place of instruction',
+      scale: { children: 40 },
+    });
+    assert.strictEqual(fortyChildren.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(fortyChildren.conditionAssessment, 'EXCEEDED');
+    assert.ok(
+      fortyChildren.pathways.some((p) => p.verdict === 'DEPARTURE_REQUIRED'),
+      '35+ children on SR1 must emit a scale departure pathway alongside consent'
+    );
+  });
+
+  test('evaluates children and consulting_rooms across GR, LB, GB, MU, CO1, and CO2 zones', () => {
+    // GR2: Clinic consent up to 4 rooms, exceeded at 6 rooms
+    const gr2ClinicOk = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'GR2',
+      canonicalUse: 'Clinic',
+      scale: { consulting_rooms: 4 },
+    });
+    assert.strictEqual(gr2ClinicOk.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(gr2ClinicOk.conditionAssessment, 'SATISFIED');
+
+    const gr2ClinicExceeded = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'GR2',
+      canonicalUse: 'Clinic',
+      scale: { consulting_rooms: 6 },
+    });
+    assert.strictEqual(gr2ClinicExceeded.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(gr2ClinicExceeded.conditionAssessment, 'EXCEEDED');
+
+    // LB1: Medical consulting rooms primary up to 6 rooms, departure above 6
+    const lb1MedOk = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'LB1',
+      canonicalUse: 'Medical consulting rooms',
+      scale: { consulting_rooms: 4 },
+    });
+    assert.strictEqual(lb1MedOk.primaryVerdict, 'PRIMARY_RIGHT');
+    assert.strictEqual(lb1MedOk.conditionAssessment, 'SATISFIED');
+
+    const lb1MedExceeded = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'LB1',
+      canonicalUse: 'Medical consulting rooms',
+      scale: { consulting_rooms: 8 },
+    });
+    assert.strictEqual(lb1MedExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(lb1MedExceeded.conditionAssessment, 'EXCEEDED');
+
+    // GB1: Clinic primary up to 12 rooms, departure at 15
+    const gb1ClinicOk = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'GB1',
+      canonicalUse: 'Clinic',
+      scale: { consulting_rooms: 10 },
+    });
+    assert.strictEqual(gb1ClinicOk.primaryVerdict, 'PRIMARY_RIGHT');
+    assert.strictEqual(gb1ClinicOk.conditionAssessment, 'SATISFIED');
+
+    const gb1ClinicExceeded = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'GB1',
+      canonicalUse: 'Clinic',
+      scale: { consulting_rooms: 15 },
+    });
+    assert.strictEqual(gb1ClinicExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(gb1ClinicExceeded.conditionAssessment, 'EXCEEDED');
+
+    // MU1: Place of instruction primary up to 34 children, departure at 40
+    const mu1EcdOk = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'MU1',
+      canonicalUse: 'Place of instruction',
+      scale: { children: 20 },
+    });
+    assert.strictEqual(mu1EcdOk.primaryVerdict, 'PRIMARY_RIGHT');
+    assert.strictEqual(mu1EcdOk.conditionAssessment, 'SATISFIED');
+
+    const mu1EcdExceeded = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'MU1',
+      canonicalUse: 'Place of instruction',
+      scale: { children: 40 },
+    });
+    assert.strictEqual(mu1EcdExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(mu1EcdExceeded.conditionAssessment, 'EXCEEDED');
+
+    // CO1 / CO2: Clinic primary right
+    const co1Clinic = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'CO1',
+      canonicalUse: 'Clinic',
+      scale: { consulting_rooms: 10 },
+    });
+    assert.strictEqual(co1Clinic.primaryVerdict, 'PRIMARY_RIGHT');
+    assert.strictEqual(co1Clinic.conditionAssessment, 'SATISFIED');
+
+    const co2Clinic = service.evaluatePrerequisites({
+      sg26: SAMPLE_SG26,
+      zoningCode: 'CO2',
+      canonicalUse: 'Clinic',
+      scale: { consulting_rooms: 18 },
+    });
+    assert.strictEqual(co2Clinic.primaryVerdict, 'PRIMARY_RIGHT');
+    assert.strictEqual(co2Clinic.conditionAssessment, 'SATISFIED');
+  });
+});
+
+describe('ZoningEnvelopeMassingService Social Facility Capacity & Spatial Validation', () => {
+  test('calculates indoor (1.5 m²/child) and outdoor (2.0 m²/child) capacities deterministically', () => {
+    assert.strictEqual(ECD_MIN_INDOOR_SQM_PER_CHILD, 1.5);
+    assert.strictEqual(ECD_MIN_OUTDOOR_SQM_PER_CHILD, 2.0);
+
+    // 100 m² SR1 parcel (Item 22 <=200 m² band: 80% coverage -> 80 m² footprint, 20 m² open yard)
+    // Indoor cap = floor(80 / 1.5) = 53; Outdoor cap = floor(20 / 2.0) = 10
+    const result = ZoningEnvelopeMassingService.calculateSocialFacilityCapacity({
+      parcelAreaM2: 100,
+      zoningCode: 'SR1',
+      requestedChildren: 30,
+    });
+
+    assert.strictEqual(result.maxIndoorChildren, 53);
+    assert.strictEqual(result.maxOutdoorChildren, 10);
+    assert.strictEqual(result.maxRecommendedChildren, 10);
+    assert.strictEqual(result.exceedsIndoorCapacity, false);
+    assert.strictEqual(result.exceedsOutdoorCapacity, true);
+    assert.strictEqual(result.hasCapacityWarning, true);
+    assert.ok(result.warningMessage && result.warningMessage.includes('2.0'));
+
+    // 500 m² SR1 parcel easily fits 15 children
+    const largeOk = calculateSocialFacilityCapacity({
+      parcelAreaM2: 500,
+      zoningCode: 'SR1',
+      requestedChildren: 15,
+    });
+    assert.strictEqual(largeOk.hasCapacityWarning, false);
+    assert.strictEqual(largeOk.warningMessage, null);
+  });
+
+  test('preserves WGS84 EPSG:4326 validation and rejects Null-Island [0, 0] geometry', () => {
+    const nullIslandPoly: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [0.001, 0],
+          [0.001, 0.001],
+          [0, 0.001],
+          [0, 0],
+        ],
+      ],
+    };
+
+    assert.throws(
+      () =>
+        calculateSocialFacilityCapacity({
+          parcelAreaM2: 500,
+          zoningCode: 'SR1',
+          requestedChildren: 15,
+          geometry: nullIslandPoly,
+        }),
+      SpatialThresholdFailure
+    );
+
+    const outOfBoundsPoly: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [181, -33.9],
+          [181.1, -33.9],
+          [181.1, -33.91],
+          [181, -33.91],
+          [181, -33.9],
+        ],
+      ],
+    };
+
+    assert.throws(
+      () =>
+        calculateSocialFacilityCapacity({
+          parcelAreaM2: 500,
+          zoningCode: 'SR1',
+          requestedChildren: 15,
+          geometry: outOfBoundsPoly,
+        }),
+      SpatialBoundaryFailure
+    );
+
+    const validCapeTownPoly: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.465, -33.985],
+          [18.4655, -33.985],
+          [18.4655, -33.9855],
+          [18.465, -33.9855],
+          [18.465, -33.985],
+        ],
+      ],
+    };
+
+    const validResult = calculateSocialFacilityCapacity({
+      parcelAreaM2: 500,
+      zoningCode: 'SR1',
+      requestedChildren: 15,
+      geometry: validCapeTownPoly,
+    });
+    assert.strictEqual(validResult.hasCapacityWarning, false);
+  });
+});
+
+describe('DevelopmentRightsService DMS Item 137 Social Use Parking', () => {
+  test('computes Place of instruction stop-and-drop (1 per 20 learners) across Standard, PT1, PT2', () => {
+    const std15 = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'PLACE_OF_INSTRUCTION',
+      unitCount: 15,
+      parkingZone: 'Standard',
+    });
+    assert.strictEqual(std15.stopAndDropBays, 1);
+    assert.strictEqual(std15.staffOrPractitionerBays, 1);
+    assert.strictEqual(std15.totalBaysRequired, 2);
+
+    const std40 = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'PLACE_OF_INSTRUCTION',
+      unitCount: 40,
+      parkingZone: 'Standard',
+    });
+    assert.strictEqual(std40.stopAndDropBays, 2);
+    assert.strictEqual(std40.staffOrPractitionerBays, 2);
+    assert.strictEqual(std40.totalBaysRequired, 4);
+
+    const pt2 = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'PLACE_OF_INSTRUCTION',
+      unitCount: 40,
+      parkingZone: 'PT2',
+    });
+    assert.strictEqual(pt2.totalBaysRequired, 0);
+  });
+
+  test('computes Clinic and Medical consulting rooms practitioner bays (2.5-5 bays/room)', () => {
+    const clinicStd = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'CLINIC',
+      unitCount: 4,
+      parkingZone: 'Standard',
+    });
+    assert.strictEqual(clinicStd.totalBaysRequired, 16); // 4 bays/room * 4
+
+    const clinicPt1 = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'CLINIC',
+      unitCount: 4,
+      parkingZone: 'PT1',
+    });
+    assert.strictEqual(clinicPt1.totalBaysRequired, 10); // 2.5 bays/room * 4
+
+    const medStd = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'MEDICAL_CONSULTING_ROOMS',
+      unitCount: 4,
+      parkingZone: 'Standard',
+    });
+    assert.strictEqual(medStd.totalBaysRequired, 20); // 5 bays/room * 4
+
+    const medPt1 = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'MEDICAL_CONSULTING_ROOMS',
+      unitCount: 4,
+      parkingZone: 'PT1',
+    });
+    assert.strictEqual(medPt1.totalBaysRequired, 10); // 2.5 bays/room * 4
+
+    const medPt2 = DevelopmentRightsService.calculateSocialUseParking({
+      useCategory: 'MEDICAL_CONSULTING_ROOMS',
+      unitCount: 4,
+      parkingZone: 'PT2',
+    });
+    assert.strictEqual(medPt2.totalBaysRequired, 0);
+  });
+});

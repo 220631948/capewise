@@ -36,6 +36,8 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added deterministic DMS Item 137 parking bay readout for Clinic,
+ *     Medical consulting rooms, and Place of instruction intent matches.
  *   - 2026-12-30: Updated all three sign-in triggers to navigate to canonical /sign-in
  *     with state.from and a validated returnTo query parameter so active parcel context is preserved.
  *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
@@ -70,6 +72,11 @@ import {
   type ConsentPrerequisiteResult,
   extractScaleFromQuery,
 } from '@/services/permitwise/ConsentPrerequisiteService';
+import {
+  DevelopmentRightsService,
+  type SocialUseParkingCategory,
+  type SocialUseParkingSchedule,
+} from '@/services/planning/DevelopmentRightsService';
 import { Button } from '@/components/ui/Button';
 import {
   Search,
@@ -299,6 +306,49 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     if (!isHospitalityQuery || !hasVerifiedZoning) return [];
     return matchHospitalityIntents(searchQuery, zoneRules.code);
   }, [isHospitalityQuery, hasVerifiedZoning, searchQuery, zoneRules.code]);
+
+  // Deterministic DMS Item 137 parking readout for social-facility queries
+  const socialParkingSchedule = useMemo<SocialUseParkingSchedule | null>(() => {
+    const resolvedUse = (
+      evalResult?.concept.resolvedStatutoryUse ||
+      intentMatch?.statutoryUseName ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!resolvedUse) return null;
+
+    let useCategory: SocialUseParkingCategory | null = null;
+    let defaultUnits = 1;
+    let scaleMetric: 'children' | 'consulting_rooms' = 'consulting_rooms';
+
+    if (resolvedUse === 'clinic') {
+      useCategory = 'CLINIC';
+      defaultUnits = 1;
+      scaleMetric = 'consulting_rooms';
+    } else if (resolvedUse === 'medical consulting rooms') {
+      useCategory = 'MEDICAL_CONSULTING_ROOMS';
+      defaultUnits = 1;
+      scaleMetric = 'consulting_rooms';
+    } else if (resolvedUse === 'place of instruction') {
+      useCategory = 'PLACE_OF_INSTRUCTION';
+      defaultUnits = 20;
+      scaleMetric = 'children';
+    } else {
+      return null;
+    }
+
+    const parsed = extractScaleFromQuery(searchQuery);
+    const parsedUnits = parsed?.[scaleMetric];
+    const unitCount = typeof parsedUnits === 'number' && parsedUnits > 0 ? parsedUnits : defaultUnits;
+
+    return DevelopmentRightsService.calculateSocialUseParking({
+      useCategory,
+      unitCount,
+      parkingZone: 'Standard',
+    });
+  }, [evalResult, intentMatch, searchQuery]);
 
   const matchesUseSearch = (u: DmsUseEntry, q: string, hospitalitySearch: boolean): boolean => {
     if (
@@ -586,6 +636,25 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
             )}
 
+            {socialParkingSchedule && (
+              <div
+                data-testid="permitwise-social-parking-readout"
+                className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-[11px] space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-fg-primary">
+                    DMS Item 137 Parking ({socialParkingSchedule.parkingZone})
+                  </span>
+                  <span className="font-mono font-bold text-primary-600 dark:text-primary-400">
+                    {socialParkingSchedule.totalBaysRequired} bay{socialParkingSchedule.totalBaysRequired === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-fg-secondary">
+                  {socialParkingSchedule.rationale}
+                </p>
+              </div>
+            )}
+
             {/* Ambiguity or Scale Details */}
             {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
               <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-state-warning space-y-1.5">
@@ -763,6 +832,24 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <span>• Application: {intentMatch.applicationType}</span>
               )}
             </div>
+            {socialParkingSchedule && (
+              <div
+                data-testid="permitwise-social-parking-readout"
+                className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-[11px] space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-fg-primary">
+                    DMS Item 137 Parking ({socialParkingSchedule.parkingZone})
+                  </span>
+                  <span className="font-mono font-bold text-primary-600 dark:text-primary-400">
+                    {socialParkingSchedule.totalBaysRequired} bay{socialParkingSchedule.totalBaysRequired === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-fg-secondary">
+                  {socialParkingSchedule.rationale}
+                </p>
+              </div>
+            )}
             {hospitalityMatches.length > 0 && (
               <div className="pt-2 border-t border-border-default space-y-1.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">

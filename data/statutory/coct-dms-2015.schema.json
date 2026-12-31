@@ -94,7 +94,7 @@
       "properties": {
         "metric": {
           "type": "string",
-          "enum": ["guest_rooms", "bedrooms", "floor_area_sqm", "children", "occupants"]
+          "enum": ["guest_rooms", "bedrooms", "floor_area_sqm", "children", "occupants", "consulting_rooms"]
         },
         "max": {
           "type": "number",
