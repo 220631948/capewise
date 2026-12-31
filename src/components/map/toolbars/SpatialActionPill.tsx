@@ -426,7 +426,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               onClick={onClearSelection}
               aria-label="Clear spatial selection"
               title="Clear selection"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-surface-400 hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-3.5 h-3.5" />
             </button>
