@@ -31,6 +31,9 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired buildAuthRouteUrl and state.from into desktop Sign In, Get Started,
+ *     and mobile Sign In links on non-root/non-auth public routes, omitting returnTo on bare /,
+ *     and preserving existing location.search/location.state on auth routes.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
  *     grouped mobile drawer section, and grouped footer columns.
@@ -77,43 +80,50 @@ import {
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
 } from '@/config/publicNavCatalog';
+import { buildAuthRouteUrl, isExcludedReturnPath } from '@/utils/returnPath';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [explorersMenuOpen, setExplorersMenuOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
-  const explorersMenuRef = useRef<HTMLDivElement | null>(null);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
   const explorersTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const toolsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMobileNavOpen(false);
-    setExplorersMenuOpen(false);
+    setOpenMenu(null);
   }, [location.pathname]);
 
   useEffect(() => {
-    if (!explorersMenuOpen) return;
+    if (!openMenu) return;
 
     const handlePointerDown = (event: MouseEvent) => {
       if (
-        explorersMenuRef.current &&
-        !explorersMenuRef.current.contains(event.target as Node)
+        desktopNavRef.current &&
+        !desktopNavRef.current.contains(event.target as Node)
       ) {
-        setExplorersMenuOpen(false);
+        setOpenMenu(null);
       }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        setExplorersMenuOpen(false);
-        explorersTriggerRef.current?.focus();
+        const closing = openMenu;
+        setOpenMenu(null);
+        if (closing === 'explorers') {
+          explorersTriggerRef.current?.focus();
+        } else if (closing === 'tools') {
+          toolsTriggerRef.current?.focus();
+        }
       }
     };
 
@@ -123,7 +133,7 @@ export const PublicLayout: React.FC = () => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [explorersMenuOpen]);
+  }, [openMenu]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -155,6 +165,24 @@ export const PublicLayout: React.FC = () => {
     },
     deps: [user, mobileNavOpen],
   });
+
+  const isAuthRoute = isExcludedReturnPath(location.pathname);
+  const isBareLandingRoute = location.pathname === '/';
+  const signInLinkTo = isAuthRoute
+    ? `/sign-in${location.search}`
+    : isBareLandingRoute
+      ? '/sign-in'
+      : buildAuthRouteUrl('/sign-in', { returnTo: location });
+  const signUpLinkTo = isAuthRoute
+    ? `/sign-up${location.search}`
+    : isBareLandingRoute
+      ? '/sign-up'
+      : buildAuthRouteUrl('/sign-up', { returnTo: location });
+  const authLinkState = isAuthRoute
+    ? location.state
+    : isBareLandingRoute
+      ? undefined
+      : { from: location };
 
   const hudInsetStyle =
     headerChromeHeight !== null
@@ -190,26 +218,26 @@ export const PublicLayout: React.FC = () => {
               <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden lg:flex items-center gap-1 xl:gap-3 text-[11px] xl:text-xs font-bold text-fg-primary uppercase tracking-wide font-mono min-w-0">
+          <nav ref={desktopNavRef} aria-label="Primary" className="hidden lg:flex items-center gap-3 xl:gap-5 text-[11px] xl:text-xs font-bold text-fg-primary uppercase tracking-wide font-mono min-w-0">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
-            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <div ref={explorersMenuRef} className="relative">
+            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <div className="relative">
               <button
                 ref={explorersTriggerRef}
                 type="button"
-                onClick={() => setExplorersMenuOpen((prev) => !prev)}
-                aria-expanded={explorersMenuOpen}
+                onClick={() => setOpenMenu((prev) => (prev === 'explorers' ? null : 'explorers'))}
+                aria-expanded={openMenu === 'explorers'}
                 aria-haspopup="true"
                 aria-controls="public-explorers-menu"
-                className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center gap-1 whitespace-nowrap rounded uppercase tracking-wider cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+                className="inline-flex min-h-[44px] py-1.5 px-2 items-center gap-1 whitespace-nowrap rounded uppercase tracking-wider cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
               >
                 <span>Explorers</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-150 ${explorersMenuOpen ? 'rotate-180' : ''}`}
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${openMenu === 'explorers' ? 'rotate-180' : ''}`}
                   aria-hidden="true"
                 />
               </button>
-              {explorersMenuOpen && (
+              {openMenu === 'explorers' && (
                 <div
                   id="public-explorers-menu"
                   aria-label="Municipal and suburb explorers"
@@ -223,7 +251,7 @@ export const PublicLayout: React.FC = () => {
                       <Link
                         key={explorer.fullPath}
                         to={explorer.canonicalTarget}
-                        onClick={() => setExplorersMenuOpen(false)}
+                        onClick={() => setOpenMenu(null)}
                         className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                       >
                         <span className="text-xs font-bold text-fg-primary">
@@ -238,17 +266,53 @@ export const PublicLayout: React.FC = () => {
                 </div>
               )}
             </div>
-            {PUBLIC_TOOL_ROUTES.map((tool) => (
-              <Link
-                key={tool.fullPath}
-                to={tool.canonicalTarget}
-                className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+            <div className="relative">
+              <button
+                ref={toolsTriggerRef}
+                type="button"
+                onClick={() => setOpenMenu((prev) => (prev === 'tools' ? null : 'tools'))}
+                aria-expanded={openMenu === 'tools'}
+                aria-haspopup="true"
+                aria-controls="public-tools-menu"
+                className="inline-flex min-h-[44px] py-1.5 px-2 items-center gap-1 whitespace-nowrap rounded uppercase tracking-wider cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
               >
-                {tool.shortLabel}
-              </Link>
-            ))}
-            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
-            <Link to="/developers" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Developers</Link>
+                <span>Tools</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${openMenu === 'tools' ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {openMenu === 'tools' && (
+                <div
+                  id="public-tools-menu"
+                  aria-label="Public interactive tools"
+                  className="absolute left-0 top-full mt-2 w-72 rounded-xl border border-border-default bg-elevated p-2 shadow-2xl z-50 normal-case tracking-normal font-sans"
+                >
+                  <p className="px-3 py-1.5 text-[11px] font-mono font-bold uppercase tracking-widest text-fg-secondary">
+                    Public Tools
+                  </p>
+                  <div className="flex flex-col gap-0.5">
+                    {PUBLIC_TOOL_ROUTES.map((tool) => (
+                      <Link
+                        key={tool.fullPath}
+                        to={tool.canonicalTarget}
+                        onClick={() => setOpenMenu(null)}
+                        className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        <span className="text-xs font-bold text-fg-primary">
+                          {tool.label}
+                        </span>
+                        <span className="text-[11px] font-normal text-fg-secondary line-clamp-1">
+                          {tool.description}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/developers" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Developers</Link>
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <MotionToggle surface="public" />
@@ -274,10 +338,10 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to="/sign-in">Sign In</Link>
+                  <Link to={signInLinkTo} state={authLinkState}>Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to="/sign-up">Get Started</Link>
+                  <Link to={signUpLinkTo} state={authLinkState}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -314,31 +378,6 @@ export const PublicLayout: React.FC = () => {
               >
                 Live Map
               </Link>
-              {PUBLIC_TOOL_ROUTES.map((tool) => (
-                <Link
-                  key={tool.fullPath}
-                  to={tool.canonicalTarget}
-                  onClick={() => setMobileNavOpen(false)}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  {tool.label}
-                </Link>
-              ))}
-              <Link
-                to="/sources"
-                onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                Catalog
-              </Link>
-              <Link
-                to="/developers"
-                onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                Developers
-              </Link>
-
               <div className="mt-2 pt-2 border-t border-border-subtle flex flex-col gap-1" role="group" aria-label="Explorers">
                 <span className="px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-fg-secondary">
                   Explorers
@@ -354,11 +393,40 @@ export const PublicLayout: React.FC = () => {
                   </Link>
                 ))}
               </div>
-
+              <div className="mt-2 pt-2 border-t border-border-subtle flex flex-col gap-1" role="group" aria-label="Public Tools">
+                <span className="px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-fg-secondary">
+                  Public Tools
+                </span>
+                {PUBLIC_TOOL_ROUTES.map((tool) => (
+                  <Link
+                    key={tool.fullPath}
+                    to={tool.canonicalTarget}
+                    onClick={() => setMobileNavOpen(false)}
+                    className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    {tool.label}
+                  </Link>
+                ))}
+              </div>
               <div className="mt-2 pt-2 border-t border-border-subtle flex flex-col gap-1">
+                <Link
+                  to="/sources"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Catalog
+                </Link>
+                <Link
+                  to="/developers"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Developers
+                </Link>
                 {!user ? (
                   <Link
-                    to="/sign-in"
+                    to={signInLinkTo}
+                    state={authLinkState}
                     onClick={() => setMobileNavOpen(false)}
                     className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >

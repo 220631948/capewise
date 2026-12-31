@@ -936,7 +936,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-semibold border border-border-default">
             {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
           </div>
-          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-semibold border border-primary-100">
+          <div className="px-3.5 py-1.5 bg-primary-tint text-fg-primary-tint rounded-xl text-xs font-semibold border border-primary-tint">
             Workspace: {formatWorkspaceLabel({ tenantName: tenant?.name || profile?.tenantName, tenantId: tenant?.id || profile?.tenantId, fallback: 'Unassigned workspace' })}
           </div>
         </div>
@@ -1020,35 +1020,35 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             >
               <TabsTrigger
                 value="general"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Building2 aria-hidden="true" className="w-4 h-4" />
                 General Identity
               </TabsTrigger>
               <TabsTrigger
                 value="security"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Shield aria-hidden="true" className="w-4 h-4" />
                 Security Policies
               </TabsTrigger>
               <TabsTrigger
                 value="privacy"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 Privacy & Analytics
               </TabsTrigger>
               <TabsTrigger
                 value="api"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Key aria-hidden="true" className="w-4 h-4" />
                 API & Developer
               </TabsTrigger>
               <TabsTrigger
                 value="customization"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
@@ -1056,7 +1056,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
               <TabsTrigger
                 value="billing"
                 data-testid="settings-tab-billing"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <CreditCard aria-hidden="true" className="w-4 h-4" />
                 Billing &amp; Plans
@@ -1150,7 +1150,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                 {isPersonalWorkspace && (
                   <HeadingSection>
-                    <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="rounded-2xl border border-primary-tint bg-primary-tint p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <SectionHeading className="text-sm font-bold text-fg-primary">
                           Upgrade Personal Workspace to Organization
@@ -1780,7 +1780,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-muted/50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-border-default'}
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-default'}
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
@@ -1808,7 +1808,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       </div>
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
+                          <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-fg-primary-tint bg-primary-tint rounded-lg cursor-pointer hover:bg-primary-tint-strong transition shadow-xs border border-primary-tint">
                             <Upload className="w-3 h-3 mr-1.5" />
                             Upload PNG
                             <input 
