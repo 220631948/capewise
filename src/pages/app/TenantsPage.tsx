@@ -260,7 +260,7 @@ export const TenantsPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={fetchTenants}
-            className="p-2 bg-elevated border border-border-default text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
+            className="p-2 bg-elevated border border-border-control text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
             title="Refresh list"
             aria-label="Refresh tenants list"
           >
@@ -311,13 +311,13 @@ export const TenantsPage: React.FC = () => {
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     Querying multi-tenant entries...
                   </td>
                 </tr>
               ) : filteredTenants.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     No organizations match the search criteria.
                   </td>
                 </tr>
@@ -334,7 +334,7 @@ export const TenantsPage: React.FC = () => {
                       </div>
                       <span id={itemIds.headingId}>{tenant.name}</span>
                     </td>
-                    <td className="py-4 px-4 font-mono text-surface-400 dark:text-surface-500 text-[11px]">
+                    <td className="py-4 px-4 font-mono text-fg-secondary dark:text-surface-500 text-[11px]">
                       {tenant.id}
                     </td>
                     <td className="py-4 px-4">
@@ -352,7 +352,7 @@ export const TenantsPage: React.FC = () => {
                         {tenant.tier?.toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-fg-secondary dark:text-surface-500">
                       {toFirestoreDate(tenant.createdAt, { allowString: true })?.toLocaleDateString() ?? 'N/A'}
                     </td>
                     <td className="py-4 px-4 text-right">
@@ -360,7 +360,7 @@ export const TenantsPage: React.FC = () => {
                         <button
                           onClick={() => handleEditClick(tenant)}
                           aria-labelledby={editAction.labelledBy}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-default text-[10px] font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-control text-[10px] font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
                         >
                           <Edit2 className="w-3 h-3" aria-hidden="true" />
                           <span id={editAction.labelId}>Edit</span>
@@ -399,7 +399,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleCreateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-org-name" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -416,7 +416,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-admin-email" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email (Optional)
               </label>
               <input
@@ -432,7 +432,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-tier" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
@@ -453,7 +453,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-control rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -482,7 +482,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleUpdateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-org-name" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -499,7 +499,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-admin-email" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email
               </label>
               <input
@@ -516,7 +516,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-tier" className="text-fg-secondary dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
@@ -537,7 +537,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-control rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
