@@ -39,6 +39,7 @@ import {
   evaluateStatutoryCurrency,
   sanitizePublicVerification,
   handleReportVerification,
+  handleArtifactLookup,
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from '../src/services/reports/ReportVerificationService.ts';
@@ -322,11 +323,115 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     const getBlock = serverSrc.slice(getIdx, getIdx + 1200);
     assert.ok(getBlock.includes('planningLimiter'), 'GET verification route must be rate-limited via planningLimiter');
 
+    // Assert POST direct PDF artifact lookup route is mounted with rate limiter
+    const lookupIdx = serverSrc.indexOf('app.post("/api/reports/verify/artifact"');
+    assert.notEqual(lookupIdx, -1, 'POST /api/reports/verify/artifact must be mounted');
+    const lookupBlock = serverSrc.slice(lookupIdx, lookupIdx + 400);
+    assert.ok(lookupBlock.includes('planningLimiter'), 'POST artifact lookup route must be rate-limited via planningLimiter');
+
     // Assert POST artifact verification route is mounted with rate limiter
     const postIdx = serverSrc.indexOf('app.post("/api/reports/verify/:sealId/artifact"');
     assert.notEqual(postIdx, -1, 'POST /api/reports/verify/:sealId/artifact must be mounted');
     const postBlock = serverSrc.slice(postIdx, postIdx + 1200);
     assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
+  });
+
+  await t.test('11. POST /api/reports/verify/artifact Direct PDF Digest Lookup & POPIA Sanitization', async () => {
+    // 11a. Matching PDF digest returns 200 verified with artifactVerified: true and strips PII
+    {
+      let statusCode = 200;
+      let responseBody: any = null;
+
+      const mockReq: any = {
+        body: { artifactSha256: SAMPLE_PDF_SHA256.toUpperCase() },
+      };
+      const mockRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          responseBody = body;
+          return this;
+        },
+      };
+      const mockDeps: ReportVerificationDeps = {
+        getSeal: async () => null,
+        getSealByPdfBinarySha256: async (sha) => (sha === SAMPLE_PDF_SHA256 ? MOCK_SEAL_RECORD : null),
+      };
+
+      await handleArtifactLookup(mockReq, mockRes, mockDeps);
+
+      assert.strictEqual(statusCode, 200);
+      assert.strictEqual(responseBody.status, 'verified');
+      assert.strictEqual(responseBody.artifactVerified, true);
+      assert.strictEqual(responseBody.shortCode, 'CW-A1B2C3D4');
+
+      const serialized = JSON.stringify(responseBody);
+      assert.strictEqual(serialized.includes('tenant-secret-uuid-999'), false, 'Must not leak tenantId');
+      assert.strictEqual(serialized.includes('user-secret-firebase-uid'), false, 'Must not leak userId');
+      assert.strictEqual(serialized.includes('Private Owner PII'), false, 'Must not leak ownerName');
+    }
+
+    // 11b. Altered or unregistered PDF digest returns 404 ARTIFACT_NOT_FOUND with shortcode guidance
+    {
+      let statusCode = 200;
+      let responseBody: any = null;
+
+      const mockReq: any = {
+        body: { artifactSha256: TAMPERED_PDF_SHA256 },
+      };
+      const mockRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          responseBody = body;
+          return this;
+        },
+      };
+      const mockDeps: ReportVerificationDeps = {
+        getSeal: async () => null,
+        getSealByPdfBinarySha256: async () => null,
+      };
+
+      await handleArtifactLookup(mockReq, mockRes, mockDeps);
+
+      assert.strictEqual(statusCode, 404);
+      assert.strictEqual(responseBody.status, 'unregistered');
+      assert.strictEqual(responseBody.code, 'ARTIFACT_NOT_FOUND');
+      assert.ok(String(responseBody.guidance || '').toLowerCase().includes('shortcode'));
+    }
+
+    // 11c. Missing or malformed digest returns 400 MISSING_ARTIFACT_PAYLOAD
+    {
+      let statusCode = 200;
+      let responseBody: any = null;
+
+      const mockReq: any = {
+        body: { artifactSha256: 'too-short' },
+      };
+      const mockRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          responseBody = body;
+          return this;
+        },
+      };
+      const mockDeps: ReportVerificationDeps = {
+        getSeal: async () => null,
+        getSealByPdfBinarySha256: async () => null,
+      };
+
+      await handleArtifactLookup(mockReq, mockRes, mockDeps);
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(responseBody.code, 'MISSING_ARTIFACT_PAYLOAD');
+    }
   });
 
 });

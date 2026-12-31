@@ -55,6 +55,7 @@ export type AuditAction =
   | 'billing.webhook'
   | 'dossier.seal'
   | 'dossier.export'
+  | 'survey.inspection.delete'
   | 'system.bootstrap'
   | string;
 
