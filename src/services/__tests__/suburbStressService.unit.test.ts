@@ -133,6 +133,44 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(snap.rows[0].suburb, 'WOODSTOCK');
     assert.equal(snap.rows[0].propertyCount, 4120);
     assert.equal(snap.rows[0].gvDeltaPct, 20.0);
+    assert.equal(snap.rows[0].stressScore, null);
+    assert.equal(snap.rows[0].stressTier, 'UNSCORED');
+  });
+
+  it('returns UNSCORED and null stressScore when C3 and arrears are null regardless of high GV growth', () => {
+    const row = buildSuburbStressRow({
+      suburb: 'CLAREMONT',
+      propertyCount: 2_500,
+      gv2022MedianZar: 2_000_000,
+      gv2025MedianZar: 2_500_000,
+      c3OpenCount: null,
+      waterUsageIndex: null,
+      arrearsSharePct: null,
+      provenance: 'live-arcgis-valuation-roll',
+    });
+
+    assert.equal(row.gvDeltaPct, 25.0);
+    assert.equal(row.c3Per100Properties, null);
+    assert.equal(row.arrearsSharePct, null);
+    assert.equal(row.stressScore, null);
+    assert.equal(row.stressTier, 'UNSCORED');
+  });
+
+  it('computes scored stress tiers when C3 or arrears inputs are present', () => {
+    const row = buildSuburbStressRow({
+      suburb: 'WOODSTOCK',
+      propertyCount: 4_000,
+      gv2022MedianZar: 2_000_000,
+      gv2025MedianZar: 2_400_000,
+      c3OpenCount: 1_200,
+      waterUsageIndex: null,
+      arrearsSharePct: 18.0,
+      provenance: 'live-arcgis-valuation-roll',
+    });
+
+    assert.equal(row.c3Per100Properties, 30.0);
+    assert.equal(row.stressScore, 76);
+    assert.equal(row.stressTier, 'HIGH');
   });
 
   it('classifies DOMException TimeoutError and AbortError as unavailableReason timeout', async () => {

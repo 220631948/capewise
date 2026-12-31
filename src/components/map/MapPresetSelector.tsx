@@ -464,7 +464,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => (isOpen ? closeMenu(true) : setIsOpen(true))}
-        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         id="preset-selector-trigger"
         aria-haspopup="dialog"
         aria-expanded={isOpen}

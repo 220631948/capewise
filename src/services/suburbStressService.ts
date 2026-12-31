@@ -40,6 +40,8 @@
  *   - 2026-12-30: Replaced unverified baseline figures and wrong field names
  *     with live paginated OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL /
  *     GV2025_VAL schema matching suburbRegistryService.ts; fail closed on outage.
+ *   - 2026-12-31: Separated valuation growth from infrastructure stress; added
+ *     UNSCORED StressTier when C3 and arrears inputs are both null.
  *   - 2026-12-31: Classify both AbortError and TimeoutError from
  *     AbortSignal.timeout() as unavailableReason 'timeout'.
  *
@@ -74,7 +76,7 @@ export const INDUSTRIAL_QUARANTINE_SUBURBS: ReadonlySet<string> = new Set([
   'SACK\'S CIRCLE INDUSTRIAL',
 ]);
 
-export type StressTier = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'SUPPRESSED' | 'QUARANTINED';
+export type StressTier = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNSCORED' | 'SUPPRESSED' | 'QUARANTINED';
 
 export interface SuburbStressRow {
   suburb: string;
@@ -174,7 +176,7 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
       : null;
 
   let stressScore: number | null = null;
-  let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'LOW';
+  let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'UNSCORED';
 
   if (!quarantined && (c3Per100Properties !== null || raw.arrearsSharePct !== null)) {
     let score = 20;
@@ -185,10 +187,6 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
     else if (stressScore >= 50) stressTier = 'ELEVATED';
     else if (stressScore >= 30) stressTier = 'MODERATE';
     else stressTier = 'LOW';
-  } else if (!quarantined && gvDeltaPct !== null) {
-    // When C3/arrears joins are absent, rank neutrally by valuation roll movement only
-    stressScore = null;
-    stressTier = gvDeltaPct >= 20 ? 'ELEVATED' : gvDeltaPct >= 10 ? 'MODERATE' : 'LOW';
   }
 
   return {

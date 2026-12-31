@@ -252,7 +252,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   setIsMinimized(false);
                   useOverlayRegistry.getState().requestHudExclusiveExpand('time-series');
                 }}
-                className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary bg-muted/80 hover:bg-muted/80 rounded-full transition-colors border border-border-default/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary bg-muted/80 hover:bg-muted/80 rounded-full transition-colors border border-border-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 aria-label="Expand HUD — Time-Series"
               >
                 <span>Expand HUD</span>
@@ -292,7 +292,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   onClick={() => setShowSettings(!showSettings)}
                   className={cn(
                     "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    showSettings ? "bg-primary-500/20 border-primary-500/40 text-primary-600 dark:text-primary-300" : "bg-muted border-border-default text-fg-secondary hover:text-fg-primary"
+                    showSettings ? "bg-primary-500/20 border-primary-500/40 text-primary-600 dark:text-primary-300" : "bg-muted border-border-control text-fg-secondary hover:text-fg-primary"
                   )}
                   title="Configure Filter Strategy & Target Mode"
                   aria-label="Configure Filter Strategy and Target Mode"
@@ -302,7 +302,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 <button
                   onClick={() => setIsMinimized(true)}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted border border-border-default text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted border border-border-control text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                   title="Minimize Overlay"
                   aria-label="Minimize Overlay"
                 >
@@ -312,7 +312,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {onClose && (
                   <button
                     onClick={onClose}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted border border-border-default text-fg-secondary hover:text-state-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted border border-border-control text-fg-secondary hover:text-state-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                     title="Close Overlay"
                     aria-label="Close Overlay"
                   >
@@ -526,7 +526,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       "min-h-[44px] px-3 flex items-center justify-center rounded-xl text-xs tabular-nums font-mono whitespace-nowrap transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       activeYear === epoch.year
                         ? "bg-primary-500/20 text-primary-700 dark:text-primary-300 border-primary-500/50 font-bold"
-                        : "bg-muted text-fg-secondary border-border-default hover:text-fg-primary hover:bg-muted"
+                        : "bg-muted text-fg-secondary border-border-control hover:text-fg-primary hover:bg-muted"
                     )}
                     title={epoch.description}
                   >
