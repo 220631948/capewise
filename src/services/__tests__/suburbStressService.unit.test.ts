@@ -133,5 +133,182 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(snap.rows[0].suburb, 'WOODSTOCK');
     assert.equal(snap.rows[0].propertyCount, 4120);
     assert.equal(snap.rows[0].gvDeltaPct, 20.0);
+    assert.equal(snap.rows[0].stressScore, null);
+    assert.equal(snap.rows[0].stressTier, 'UNAVAILABLE');
+    assert.equal(snap.dimensionProvenance.valuations.status, 'live');
+    assert.equal(snap.dimensionProvenance.c3ServiceRequests.status, 'unavailable');
+    assert.equal(snap.dimensionProvenance.waterBilling.status, 'unavailable');
+  });
+
+  it('never assigns ELEVATED or MODERATE stress from gvDeltaPct alone when C3 and arrears are null', () => {
+    const highGrowth = buildSuburbStressRow({
+      suburb: 'CAMPS BAY',
+      propertyCount: 1850,
+      gv2022MedianZar: 10_000_000,
+      gv2025MedianZar: 13_500_000,
+      c3OpenCount: null,
+      waterUsageIndex: 105,
+      arrearsSharePct: null,
+      provenance: 'live-arcgis-valuation-roll',
+    });
+
+    assert.equal(highGrowth.gvDeltaPct, 35.0);
+    assert.equal(highGrowth.c3Per100Properties, null);
+    assert.equal(highGrowth.stressScore, null);
+    assert.equal(highGrowth.stressTier, 'UNAVAILABLE');
+
+    const moderateGrowth = buildSuburbStressRow({
+      suburb: 'RONDEBOSCH',
+      propertyCount: 2400,
+      gv2022MedianZar: 4_000_000,
+      gv2025MedianZar: 4_520_000,
+      c3OpenCount: null,
+      waterUsageIndex: null,
+      arrearsSharePct: null,
+      provenance: 'live-arcgis-valuation-roll',
+    });
+
+    assert.equal(moderateGrowth.gvDeltaPct, 13.0);
+    assert.equal(moderateGrowth.stressScore, null);
+    assert.equal(moderateGrowth.stressTier, 'UNAVAILABLE');
+  });
+
+  it('joins live DATA-038 service requests and DATA-034 water billing when reachable', async () => {
+    resetSuburbStressCache();
+    const snap = await getSuburbStressSnapshot(
+      {},
+      {
+        fetchImpl: async (url) => {
+          const href = String(url);
+          if (href.includes('arcgis.com/sharing/rest/content/items')) {
+            return new Response('{}', { status: 404 });
+          }
+          if (href.includes('Valuations_Suburbs_for_2022_and_2025')) {
+            return new Response(
+              JSON.stringify({
+                features: [
+                  {
+                    attributes: {
+                      OFFICIAL_SUBURB: 'WOODSTOCK',
+                      NUM_RES_PROP: 2000,
+                      GV2022_VAL: 2_000_000,
+                      GV2025_VAL: 2_500_000,
+                    },
+                  },
+                  {
+                    attributes: {
+                      OFFICIAL_SUBURB: 'CLAREMONT',
+                      NUM_RES_PROP: 3000,
+                      GV2022_VAL: 4_000_000,
+                      GV2025_VAL: 4_400_000,
+                    },
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          if (href.includes('Service_Requests_')) {
+            return new Response(
+              JSON.stringify({
+                features: [
+                  { attributes: { SUBURB: 'Woodstock', c3_count: 600 } },
+                  { attributes: { SUBURB: 'Claremont', c3_count: 150 } },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          if (href.includes('Suburb_Level_Water_Billing_')) {
+            return new Response(
+              JSON.stringify({
+                features: [
+                  { attributes: { SUBURB: 'Woodstock', avg_consumption_kl: 15 } },
+                  { attributes: { SUBURB: 'Claremont', avg_consumption_kl: 25 } },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('{}', { status: 404 });
+        },
+      },
+    );
+
+    assert.equal(snap.provenance, 'live-arcgis-valuation-roll');
+    assert.equal(snap.dimensionProvenance.valuations.status, 'live');
+    assert.equal(snap.dimensionProvenance.c3ServiceRequests.status, 'live');
+    assert.equal(snap.dimensionProvenance.waterBilling.status, 'live');
+    assert.equal(snap.dimensionProvenance.arrears.status, 'unavailable');
+
+    const woodstock = snap.rows.find((r) => r.suburb === 'WOODSTOCK');
+    const claremont = snap.rows.find((r) => r.suburb === 'CLAREMONT');
+    assert.ok(woodstock);
+    assert.ok(claremont);
+    assert.equal(woodstock.c3OpenCount, 600);
+    assert.equal(woodstock.c3Per100Properties, 30.0);
+    assert.equal(woodstock.waterUsageIndex, 75);
+    assert.equal(woodstock.stressTier, 'ELEVATED');
+    assert.equal(woodstock.stressScore, 53);
+
+    assert.equal(claremont.c3OpenCount, 150);
+    assert.equal(claremont.c3Per100Properties, 5.0);
+    assert.equal(claremont.waterUsageIndex, 125);
+    assert.equal(claremont.stressTier, 'LOW');
+  });
+
+  it('preserves explicit nulls and dimension provenance when secondary feeds fail', async () => {
+    resetSuburbStressCache();
+    const snap = await getSuburbStressSnapshot(
+      {},
+      {
+        fetchImpl: async (url) => {
+          const href = String(url);
+          if (href.includes('arcgis.com/sharing/rest/content/items')) {
+            return new Response('{}', { status: 404 });
+          }
+          if (href.includes('Valuations_Suburbs_for_2022_and_2025')) {
+            return new Response(
+              JSON.stringify({
+                features: [
+                  {
+                    attributes: {
+                      OFFICIAL_SUBURB: 'NEWLANDS',
+                      NUM_RES_PROP: 1500,
+                      GV2022_VAL: 5_000_000,
+                      GV2025_VAL: 6_500_000,
+                    },
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          if (href.includes('Service_Requests_')) {
+            return new Response('Service Unavailable', { status: 503 });
+          }
+          if (href.includes('Suburb_Level_Water_Billing_')) {
+            return new Response(
+              JSON.stringify({ error: { code: 500, message: 'Query failed' } }),
+              { status: 200 },
+            );
+          }
+          return new Response('{}', { status: 404 });
+        },
+      },
+    );
+
+    assert.equal(snap.provenance, 'live-arcgis-valuation-roll');
+    assert.equal(snap.dimensionProvenance.valuations.status, 'live');
+    assert.equal(snap.dimensionProvenance.c3ServiceRequests.status, 'unavailable');
+    assert.equal(snap.dimensionProvenance.c3ServiceRequests.reason, 'http_503');
+    assert.equal(snap.dimensionProvenance.waterBilling.status, 'unavailable');
+    assert.equal(snap.dimensionProvenance.waterBilling.reason, 'arcgis_error_500');
+    assert.equal(snap.rows[0].gvDeltaPct, 30.0);
+    assert.equal(snap.rows[0].c3OpenCount, null);
+    assert.equal(snap.rows[0].c3Per100Properties, null);
+    assert.equal(snap.rows[0].waterUsageIndex, null);
+    assert.equal(snap.rows[0].stressScore, null);
+    assert.equal(snap.rows[0].stressTier, 'UNAVAILABLE');
   });
 });

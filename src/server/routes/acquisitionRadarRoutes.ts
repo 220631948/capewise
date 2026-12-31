@@ -9,26 +9,59 @@
  */
 
 import { Router, type Request, type Response, type RequestHandler } from 'express';
-import { getAcquisitionRadar } from '../../services/planning/acquisitionRadarService.ts';
+import {
+  getAcquisitionRadarPreview,
+  getLiveAcquisitionRadar,
+  type AcquisitionRadarResult,
+} from '../../services/planning/acquisitionRadarService.ts';
+
+export interface AcquisitionRadarRouteDeps {
+  getLiveRadar?: (opts: { suburb?: string; limit?: number }) => Promise<AcquisitionRadarResult>;
+}
 
 export function handleAcquisitionRadarPreview(req: Request, res: Response): Response {
   const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const result = getAcquisitionRadar({ suburb, authenticated: false });
+  const result = getAcquisitionRadarPreview({ suburb });
   res.setHeader('Cache-Control', 'public, max-age=300');
   return res.status(200).json({ data: result });
 }
 
-export function handleAcquisitionRadarFull(req: Request, res: Response): Response {
-  const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
-  const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
-  const result = getAcquisitionRadar({ suburb, authenticated: true, limit });
-  return res.status(200).json({ data: result });
+export async function handleAcquisitionRadarFull(
+  req: Request,
+  res: Response,
+  deps: AcquisitionRadarRouteDeps = {},
+): Promise<Response> {
+  try {
+    const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
+    const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+    const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
+    const loadLive = deps.getLiveRadar ?? getLiveAcquisitionRadar;
+    const result = await loadLive({ suburb, limit });
+
+    if (result.dataStatus === 'upstream-unavailable') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(503).json({
+        code: 'UPSTREAM_UNAVAILABLE',
+        message: 'Live City of Cape Town acquisition radar datasets are temporarily unavailable.',
+        data: result,
+      });
+    }
+
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.status(200).json({ data: result });
+  } catch {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(500).json({
+      code: 'ACQUISITION_RADAR_ERROR',
+      message: 'Live acquisition radar rankings could not be assembled.',
+    });
+  }
 }
 
 export function createAcquisitionRadarRouter(
   requireAuthMiddleware: RequestHandler,
   previewLimiter?: RequestHandler,
+  deps: AcquisitionRadarRouteDeps = {},
 ): Router {
   const router = Router();
   if (previewLimiter) {
@@ -41,7 +74,7 @@ export function createAcquisitionRadarRouter(
     });
   }
   router.get('/api/planning/acquisition-radar', requireAuthMiddleware, (req, res) => {
-    handleAcquisitionRadarFull(req, res);
+    void handleAcquisitionRadarFull(req, res, deps);
   });
   return router;
 }

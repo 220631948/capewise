@@ -13,6 +13,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillars 1 & 4.
+ *   - 2026-12-30: Handled HTTP 503 upstream-unavailable snapshots cleanly,
+ *     added neutral UNAVAILABLE stress badge styling, explicit C3/100
+ *     unavailable indicator, and clear provenance notices on both tabs.
  * ============================================================
  */
 
@@ -47,6 +50,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
   const [radarResult, setRadarResult] = useState<AcquisitionRadarResult | null>(null);
   const [includeIndustrial, setIncludeIndustrial] = useState(false);
   const [stressError, setStressError] = useState<string | null>(null);
+  const [stressOutageReason, setStressOutageReason] = useState<string | null>(null);
   const [radarError, setRadarError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(0);
@@ -92,20 +96,41 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
     const base = getApiBaseUrl();
     setIsLoading(true);
     setStressError(null);
+    setStressOutageReason(null);
     setRadarError(null);
 
     Promise.allSettled([
       fetch(
         `${base}/api/suburbs/stress?includeIndustrial=${includeIndustrial ? 'true' : 'false'}&includeSuppressed=true`,
         { signal: controller.signal },
-      ).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
+      ).then(async (r) => {
+        if (r.ok) {
+          return { status: r.status, body: (await r.json()) as { data?: SuburbStressSnapshot } };
+        }
+        if (r.status === 503) {
+          try {
+            const body = (await r.json()) as { data?: SuburbStressSnapshot };
+            return { status: 503, body };
+          } catch {
+            return { status: 503, body: {} as { data?: SuburbStressSnapshot } };
+          }
+        }
+        throw new Error(`HTTP ${r.status}`);
+      }),
       fetch(`${base}/api/planning/acquisition-radar/preview`, {
         signal: controller.signal,
       }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
     ]).then(([stressRes, radarRes]) => {
       if (controller.signal.aborted) return;
       if (stressRes.status === 'fulfilled') {
-        setStressSnapshot((stressRes.value as { data?: SuburbStressSnapshot }).data ?? null);
+        const snapshot = stressRes.value.body.data ?? null;
+        if (stressRes.value.status === 503 || snapshot?.provenance === 'upstream-unavailable') {
+          setStressSnapshot(snapshot);
+          setStressOutageReason(snapshot?.unavailableReason ?? 'http_503');
+        } else {
+          setStressSnapshot(snapshot);
+          setStressOutageReason(null);
+        }
       } else {
         setStressError('Suburb valuation roll benchmarks could not be loaded.');
       }
@@ -201,10 +226,22 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
       {/* Controls Bar */}
       {activeTab === 'stress' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
-          <span className="tabular-nums">
-            Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
-            {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial quarantined` : ''}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="tabular-nums">
+              Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
+              {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial quarantined` : ''}
+            </span>
+            {stressSnapshot?.dimensionProvenance && (
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="rounded-full border border-border-control bg-elevated px-2 py-0.5 text-fg-secondary">
+                  C3 feed: {stressSnapshot.dimensionProvenance.c3ServiceRequests.status}
+                </span>
+                <span className="rounded-full border border-border-control bg-elevated px-2 py-0.5 text-fg-secondary">
+                  Water feed: {stressSnapshot.dimensionProvenance.waterBilling.status}
+                </span>
+              </span>
+            )}
+          </div>
           <label className="inline-flex min-h-6 items-center gap-2 cursor-pointer text-fg-primary">
             <input
               type="checkbox"
@@ -219,9 +256,12 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
 
       {activeTab === 'radar' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex flex-wrap items-center gap-1.5">
             <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Public preview: top 3 opportunity pockets per suburb</span>
+            <span className="rounded-full border border-border-control bg-elevated px-2 py-0.5 text-[10px] font-medium text-fg-secondary">
+              {radarResult?.dataStatus === 'live' ? 'Live CoCT feeds' : 'Demo seed preview'}
+            </span>
           </span>
           <span className="tabular-nums">
             {pluralize(displayedRadarItems.length, 'signal', 'signals')}
@@ -243,13 +283,16 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
             <span>{activeError}</span>
           </div>
         ) : activeTab === 'stress' ? (
-          stressSnapshot?.provenance === 'upstream-unavailable' && breakMode === 'live' ? (
+          (stressOutageReason !== null || stressSnapshot?.provenance === 'upstream-unavailable') &&
+          breakMode === 'live' ? (
             <div className="p-6 text-xs text-state-warning flex items-center gap-2 bg-state-warning-bg" role="status">
               <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Live City of Cape Town valuation roll service is temporarily unavailable
-                {stressSnapshot.unavailableReason ? ` (${stressSnapshot.unavailableReason})` : ''}.
-                No fallback estimates are shown.
+                {stressOutageReason ?? stressSnapshot?.unavailableReason
+                  ? ` (${stressOutageReason ?? stressSnapshot?.unavailableReason})`
+                  : ''}
+                . No fallback estimates are shown.
               </span>
             </div>
           ) : pagedStressRows.length === 0 ? (
@@ -299,7 +342,13 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                       {row.gvDeltaPct === null ? '—' : `${row.gvDeltaPct >= 0 ? '+' : ''}${row.gvDeltaPct.toFixed(1)}%`}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
-                      {row.c3Per100Properties === null ? '—' : row.c3Per100Properties.toFixed(1)}
+                      {row.suppressed ? (
+                        '—'
+                      ) : row.c3Per100Properties === null ? (
+                        <span className="font-sans text-fg-secondary">Unavailable</span>
+                      ) : (
+                        row.c3Per100Properties.toFixed(1)
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-right whitespace-nowrap">
                       <span
@@ -423,8 +472,10 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
       {/* Attribution Footer */}
       <div className="px-4 py-2.5 border-t border-border-default text-[10px] text-fg-secondary leading-relaxed">
         {activeTab === 'stress'
-          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. No fabricated fallback figures are shown during upstream outages.'
-          : 'Illustrative preview rankings — live cross-layer join against City of Cape Town valuation roll, development pipeline, property disposal, and substation capacity records is not yet active on this endpoint. No Deeds Office title or ownership data is implied.'}
+          ? (stressSnapshot?.attribution ??
+            'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Service_Requests, Suburb_Level_Water_Billing; Policy 27781 v3). 2024 Household Survey microdata excluded. No fabricated fallback figures are shown during upstream outages.')
+          : (radarResult?.disclaimer ??
+            'Illustrative preview rankings (demo-seed) — static examples for public layout preview only. Live cross-layer joins across City of Cape Town valuation roll, development pipeline, property disposal, and substation capacity records are available on the authenticated endpoint. No Deeds Office title or ownership data is implied.')}
       </div>
 
       {/* Dev-only break-ui toggle (completely tree-shaken in production builds) */}

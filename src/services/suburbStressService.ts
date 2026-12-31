@@ -40,6 +40,10 @@
  *   - 2026-12-30: Replaced unverified baseline figures and wrong field names
  *     with live paginated OFFICIAL_SUBURB / NUM_RES_PROP / GV2022_VAL /
  *     GV2025_VAL schema matching suburbRegistryService.ts; fail closed on outage.
+ *   - 2026-12-30: Decoupled gvDeltaPct from stressTier (emit UNAVAILABLE when
+ *     C3 and arrears inputs are null), added dimension-level provenance, and
+ *     wired live DATA-038 (serviceRequests) and DATA-034 (suburbWaterBilling)
+ *     joins via Hub item resolution and failover helper.
  *
  * AI AGENT NOTES:
  *   - Never reintroduce hardcoded suburb valuation numbers as fallback data.
@@ -49,6 +53,7 @@
 
 import {
   COCT_AGOL_LAYERS,
+  fetchWithCoctFailover,
   resolveCoctHubServiceUrl,
 } from '../registry/gisEndpoints.ts';
 
@@ -72,7 +77,29 @@ export const INDUSTRIAL_QUARANTINE_SUBURBS: ReadonlySet<string> = new Set([
   'SACK\'S CIRCLE INDUSTRIAL',
 ]);
 
-export type StressTier = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'SUPPRESSED' | 'QUARANTINED';
+export type StressTier =
+  | 'LOW'
+  | 'MODERATE'
+  | 'ELEVATED'
+  | 'HIGH'
+  | 'UNAVAILABLE'
+  | 'SUPPRESSED'
+  | 'QUARANTINED';
+
+export type DimensionFeedStatus = 'live' | 'unavailable';
+
+export interface DimensionFeedProvenance {
+  datasetId: 'DATA-033' | 'DATA-038' | 'DATA-034' | 'DATA-037';
+  status: DimensionFeedStatus;
+  reason: string | null;
+}
+
+export interface SuburbStressDimensionProvenance {
+  valuations: DimensionFeedProvenance;
+  c3ServiceRequests: DimensionFeedProvenance;
+  waterBilling: DimensionFeedProvenance;
+  arrears: DimensionFeedProvenance;
+}
 
 export interface SuburbStressRow {
   suburb: string;
@@ -109,6 +136,7 @@ export interface SuburbStressSnapshot {
   minSampleFloor: number;
   suppressionThreshold: number;
   provenance: 'live-arcgis-valuation-roll' | 'upstream-unavailable';
+  dimensionProvenance: SuburbStressDimensionProvenance;
   unavailableReason: string | null;
   retrievedAt: string;
   attribution: string;
@@ -172,7 +200,7 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
       : null;
 
   let stressScore: number | null = null;
-  let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'LOW';
+  let stressTier: StressTier = quarantined ? 'QUARANTINED' : 'UNAVAILABLE';
 
   if (!quarantined && (c3Per100Properties !== null || raw.arrearsSharePct !== null)) {
     let score = 20;
@@ -183,10 +211,6 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
     else if (stressScore >= 50) stressTier = 'ELEVATED';
     else if (stressScore >= 30) stressTier = 'MODERATE';
     else stressTier = 'LOW';
-  } else if (!quarantined && gvDeltaPct !== null) {
-    // When C3/arrears joins are absent, rank neutrally by valuation roll movement only
-    stressScore = null;
-    stressTier = gvDeltaPct >= 20 ? 'ELEVATED' : gvDeltaPct >= 10 ? 'MODERATE' : 'LOW';
   }
 
   return {
@@ -208,10 +232,43 @@ export function buildSuburbStressRow(raw: RawSuburbMetric): SuburbStressRow {
   };
 }
 
+function defaultDimensionProvenance(
+  allRows: ReadonlyArray<SuburbStressRow>,
+  hasLive: boolean,
+  unavailableReason: string | null,
+): SuburbStressDimensionProvenance {
+  const hasC3 = allRows.some((r) => r.c3OpenCount !== null);
+  const hasWater = allRows.some((r) => r.waterUsageIndex !== null);
+  const hasArrears = allRows.some((r) => r.arrearsSharePct !== null);
+  return {
+    valuations: {
+      datasetId: 'DATA-033',
+      status: hasLive ? 'live' : 'unavailable',
+      reason: hasLive ? null : (unavailableReason ?? 'upstream_unavailable'),
+    },
+    c3ServiceRequests: {
+      datasetId: 'DATA-038',
+      status: hasC3 ? 'live' : 'unavailable',
+      reason: hasC3 ? null : (hasLive ? 'feed_unavailable' : (unavailableReason ?? 'upstream_unavailable')),
+    },
+    waterBilling: {
+      datasetId: 'DATA-034',
+      status: hasWater ? 'live' : 'unavailable',
+      reason: hasWater ? null : (hasLive ? 'feed_unavailable' : (unavailableReason ?? 'upstream_unavailable')),
+    },
+    arrears: {
+      datasetId: 'DATA-037',
+      status: hasArrears ? 'live' : 'unavailable',
+      reason: hasArrears ? null : 'not_joined',
+    },
+  };
+}
+
 export function filterSuburbStressRows(
   allRows: ReadonlyArray<SuburbStressRow>,
   opts: SuburbStressQueryOptions = {},
   unavailableReason: string | null = null,
+  dimensionProvenance?: SuburbStressDimensionProvenance,
 ): SuburbStressSnapshot {
   const minSampleFloor =
     typeof opts.minSample === 'number' && Number.isFinite(opts.minSample) && opts.minSample >= 0
@@ -245,6 +302,16 @@ export function filterSuburbStressRows(
 
   const sliced = filtered.slice(0, limit);
   const hasLive = allRows.some((r) => r.provenance === 'live-arcgis-valuation-roll');
+  const resolvedProvenance =
+    dimensionProvenance ?? defaultDimensionProvenance(allRows, hasLive, unavailableReason);
+
+  const liveDatasets: string[] = ['Valuations_Suburbs_for_2022_and_2025 (DATA-033)'];
+  if (resolvedProvenance.c3ServiceRequests.status === 'live') {
+    liveDatasets.push('Service_Requests (DATA-038)');
+  }
+  if (resolvedProvenance.waterBilling.status === 'live') {
+    liveDatasets.push('Suburb_Level_Water_Billing (DATA-034)');
+  }
 
   return {
     rows: sliced,
@@ -255,21 +322,57 @@ export function filterSuburbStressRows(
     minSampleFloor,
     suppressionThreshold: SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
     provenance: hasLive ? 'live-arcgis-valuation-roll' : 'upstream-unavailable',
+    dimensionProvenance: resolvedProvenance,
     unavailableReason: hasLive ? null : (unavailableReason ?? 'upstream_unavailable'),
     retrievedAt: new Date().toISOString(),
-    attribution: 'City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3; 2024 Household Survey microdata excluded)',
+    attribution: `City of Cape Town Open Data Portal (${liveDatasets.join(', ')}; Policy 27781 v3; 2024 Household Survey microdata excluded)`,
   };
+}
+
+interface CachedSuburbStressPayload {
+  rows: SuburbStressRow[];
+  dimensionProvenance: SuburbStressDimensionProvenance;
+  expiresAtMs: number;
+}
+
+interface SuburbStressLoadResult {
+  rows: SuburbStressRow[];
+  reason: string | null;
+  dimensionProvenance: SuburbStressDimensionProvenance;
 }
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 5;
-let cachedRows: { rows: SuburbStressRow[]; expiresAtMs: number } | null = null;
-let inFlightLoad: Promise<{ rows: SuburbStressRow[]; reason: string | null }> | null = null;
+let cachedRows: CachedSuburbStressPayload | null = null;
+let inFlightLoad: Promise<SuburbStressLoadResult> | null = null;
 
 function parseFinitePositiveOrNull(raw: unknown): number | null {
   const n = typeof raw === 'number' ? raw : Number(raw);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseFiniteNonNegativeOrNull(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function classifyFetchError(err: unknown): string {
+  if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+    return 'timeout';
+  }
+  return 'upstream_error';
+}
+
+function extractSuburbKey(attrs: Record<string, unknown>, includeOfficial = false): string {
+  const raw =
+    attrs.SUBURB ??
+    attrs.Suburb ??
+    attrs.suburb ??
+    attrs.SUBURB_NAME ??
+    (includeOfficial ? attrs.OFFICIAL_SUBURB : undefined);
+  return typeof raw === 'string' ? raw.trim().toUpperCase() : '';
 }
 
 async function fetchLiveValuationRollSuburbs(
@@ -289,7 +392,11 @@ async function fetchLiveValuationRollSuburbs(
       const queryUrl =
         `${layerBase}?where=1%3D1&outFields=${SUBURB_STRESS_OUT_FIELDS}` +
         `&returnGeometry=false&resultOffset=${offset}&resultRecordCount=${PAGE_SIZE}&f=json`;
-      const res = await fetchImpl(queryUrl, { signal: AbortSignal.timeout(6_000) });
+      const res = await fetchWithCoctFailover(
+        queryUrl,
+        { signal: AbortSignal.timeout(6_000) },
+        fetchImpl,
+      );
       if (!res.ok) {
         return { rows: null, reason: `http_${res.status}` };
       }
@@ -330,7 +437,199 @@ async function fetchLiveValuationRollSuburbs(
   } catch (err) {
     return {
       rows: null,
-      reason: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
+      reason: classifyFetchError(err),
+    };
+  }
+}
+
+async function fetchLiveServiceRequestsBySuburb(
+  fetchImpl: typeof fetch,
+): Promise<{ counts: Map<string, number> | null; provenance: DimensionFeedProvenance }> {
+  try {
+    const serviceUrl = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+      fetchImpl,
+    );
+    const layerBase = `${serviceUrl.replace(/\/0$/, '')}/0/query`;
+    const outStats = encodeURIComponent(
+      JSON.stringify([
+        {
+          statisticType: 'count',
+          onStatisticField: 'OBJECTID',
+          outStatisticFieldName: 'c3_count',
+        },
+      ]),
+    );
+    const queryUrl =
+      `${layerBase}?where=1%3D1&groupByFieldsForStatistics=SUBURB` +
+      `&outStatistics=${outStats}&returnGeometry=false&resultRecordCount=${PAGE_SIZE}&f=json`;
+    const res = await fetchWithCoctFailover(
+      queryUrl,
+      { signal: AbortSignal.timeout(6_000) },
+      fetchImpl,
+    );
+    if (!res.ok) {
+      return {
+        counts: null,
+        provenance: { datasetId: 'DATA-038', status: 'unavailable', reason: `http_${res.status}` },
+      };
+    }
+    const json = (await res.json()) as {
+      error?: { code?: number; message?: string };
+      features?: Array<{ attributes?: Record<string, unknown> }>;
+    };
+    if (json.error) {
+      return {
+        counts: null,
+        provenance: {
+          datasetId: 'DATA-038',
+          status: 'unavailable',
+          reason: `arcgis_error_${json.error.code ?? 'unknown'}`,
+        },
+      };
+    }
+    const features = Array.isArray(json.features) ? json.features : [];
+    const counts = new Map<string, number>();
+    for (const f of features) {
+      const attrs = f.attributes ?? {};
+      const suburb = extractSuburbKey(attrs, false);
+      if (!suburb) continue;
+      const explicitCount =
+        parseFiniteNonNegativeOrNull(attrs.c3_count) ??
+        parseFiniteNonNegativeOrNull(attrs.C3_COUNT) ??
+        parseFiniteNonNegativeOrNull(attrs.COUNT) ??
+        parseFiniteNonNegativeOrNull(attrs.count) ??
+        parseFiniteNonNegativeOrNull(attrs.OPEN_COUNT);
+      if (explicitCount !== null) {
+        counts.set(suburb, (counts.get(suburb) ?? 0) + Math.floor(explicitCount));
+      } else if (attrs.NOTIFICATION_TYPE !== undefined || attrs.STATUS !== undefined) {
+        counts.set(suburb, (counts.get(suburb) ?? 0) + 1);
+      }
+    }
+    if (counts.size === 0) {
+      return {
+        counts: null,
+        provenance: { datasetId: 'DATA-038', status: 'unavailable', reason: 'empty_upstream' },
+      };
+    }
+    return {
+      counts,
+      provenance: { datasetId: 'DATA-038', status: 'live', reason: null },
+    };
+  } catch (err) {
+    return {
+      counts: null,
+      provenance: { datasetId: 'DATA-038', status: 'unavailable', reason: classifyFetchError(err) },
+    };
+  }
+}
+
+async function fetchLiveWaterBillingIndexBySuburb(
+  fetchImpl: typeof fetch,
+): Promise<{ indexBySuburb: Map<string, number> | null; provenance: DimensionFeedProvenance }> {
+  try {
+    const serviceUrl = await resolveCoctHubServiceUrl(
+      'suburbWaterBilling',
+      COCT_AGOL_LAYERS.suburbWaterBilling.serviceUrl,
+      fetchImpl,
+    );
+    const layerBase = `${serviceUrl.replace(/\/0$/, '')}/0/query`;
+    const outStats = encodeURIComponent(
+      JSON.stringify([
+        {
+          statisticType: 'avg',
+          onStatisticField: 'CONSUMPTION_KL',
+          outStatisticFieldName: 'avg_consumption_kl',
+        },
+      ]),
+    );
+    const queryUrl =
+      `${layerBase}?where=1%3D1&groupByFieldsForStatistics=SUBURB` +
+      `&outStatistics=${outStats}&returnGeometry=false&resultRecordCount=${PAGE_SIZE}&f=json`;
+    const res = await fetchWithCoctFailover(
+      queryUrl,
+      { signal: AbortSignal.timeout(6_000) },
+      fetchImpl,
+    );
+    if (!res.ok) {
+      return {
+        indexBySuburb: null,
+        provenance: { datasetId: 'DATA-034', status: 'unavailable', reason: `http_${res.status}` },
+      };
+    }
+    const json = (await res.json()) as {
+      error?: { code?: number; message?: string };
+      features?: Array<{ attributes?: Record<string, unknown> }>;
+    };
+    if (json.error) {
+      return {
+        indexBySuburb: null,
+        provenance: {
+          datasetId: 'DATA-034',
+          status: 'unavailable',
+          reason: `arcgis_error_${json.error.code ?? 'unknown'}`,
+        },
+      };
+    }
+    const features = Array.isArray(json.features) ? json.features : [];
+    const consumptionSamples = new Map<string, number[]>();
+    for (const f of features) {
+      const attrs = f.attributes ?? {};
+      const suburb = extractSuburbKey(attrs, false);
+      if (!suburb) continue;
+      const val =
+        parseFinitePositiveOrNull(attrs.avg_consumption_kl) ??
+        parseFinitePositiveOrNull(attrs.AVG_CONSUMPTION_KL) ??
+        parseFinitePositiveOrNull(attrs.CONSUMPTION_KL) ??
+        parseFinitePositiveOrNull(attrs.WATER_USAGE_INDEX);
+      if (val === null) continue;
+      const existing = consumptionSamples.get(suburb);
+      if (existing) {
+        existing.push(val);
+      } else {
+        consumptionSamples.set(suburb, [val]);
+      }
+    }
+    if (consumptionSamples.size === 0) {
+      return {
+        indexBySuburb: null,
+        provenance: { datasetId: 'DATA-034', status: 'unavailable', reason: 'empty_upstream' },
+      };
+    }
+
+    const suburbAverages = new Map<string, number>();
+    const residentialValues: number[] = [];
+    for (const [suburb, values] of consumptionSamples.entries()) {
+      const avg = values.reduce((acc, v) => acc + v, 0) / values.length;
+      suburbAverages.set(suburb, avg);
+      if (!isIndustrialQuarantined(suburb)) {
+        residentialValues.push(avg);
+      }
+    }
+
+    const baselinePool = (residentialValues.length > 0 ? residentialValues : [...suburbAverages.values()]).sort(
+      (a, b) => a - b,
+    );
+    const mid = Math.floor(baselinePool.length / 2);
+    const median =
+      baselinePool.length % 2 === 1
+        ? baselinePool[mid]
+        : (baselinePool[mid - 1] + baselinePool[mid]) / 2;
+
+    const indexBySuburb = new Map<string, number>();
+    for (const [suburb, avg] of suburbAverages.entries()) {
+      indexBySuburb.set(suburb, Math.round((avg / median) * 100));
+    }
+
+    return {
+      indexBySuburb,
+      provenance: { datasetId: 'DATA-034', status: 'live', reason: null },
+    };
+  } catch (err) {
+    return {
+      indexBySuburb: null,
+      provenance: { datasetId: 'DATA-034', status: 'unavailable', reason: classifyFetchError(err) },
     };
   }
 }
@@ -343,38 +642,74 @@ export async function getSuburbStressSnapshot(
   const useCache = !deps.fetchImpl;
 
   if (useCache && cachedRows && cachedRows.expiresAtMs > nowMs) {
-    return filterSuburbStressRows(cachedRows.rows, opts);
+    return filterSuburbStressRows(cachedRows.rows, opts, null, cachedRows.dimensionProvenance);
   }
 
   if (useCache && inFlightLoad) {
     const res = await inFlightLoad;
-    return filterSuburbStressRows(res.rows, opts, res.reason);
+    return filterSuburbStressRows(res.rows, opts, res.reason, res.dimensionProvenance);
   }
 
-  const loadPromise = (async (): Promise<{ rows: SuburbStressRow[]; reason: string | null }> => {
-    const live = await fetchLiveValuationRollSuburbs(deps.fetchImpl ?? fetch);
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  const loadPromise = (async (): Promise<SuburbStressLoadResult> => {
+    const live = await fetchLiveValuationRollSuburbs(fetchImpl);
     if (!live.rows) {
-      return { rows: [], reason: live.reason };
+      const reason = live.reason ?? 'upstream_unavailable';
+      return {
+        rows: [],
+        reason,
+        dimensionProvenance: {
+          valuations: { datasetId: 'DATA-033', status: 'unavailable', reason },
+          c3ServiceRequests: { datasetId: 'DATA-038', status: 'unavailable', reason },
+          waterBilling: { datasetId: 'DATA-034', status: 'unavailable', reason },
+          arrears: { datasetId: 'DATA-037', status: 'unavailable', reason: 'not_joined' },
+        },
+      };
     }
-    const built = live.rows.map(buildSuburbStressRow);
+
+    const [c3Res, waterRes] = await Promise.all([
+      fetchLiveServiceRequestsBySuburb(fetchImpl),
+      fetchLiveWaterBillingIndexBySuburb(fetchImpl),
+    ]);
+
+    const joined = live.rows.map((raw) => ({
+      ...raw,
+      c3OpenCount: c3Res.counts?.get(raw.suburb) ?? null,
+      waterUsageIndex: waterRes.indexBySuburb?.get(raw.suburb) ?? null,
+      arrearsSharePct: null,
+    }));
+
+    const built = joined.map(buildSuburbStressRow);
+    const dimensionProvenance: SuburbStressDimensionProvenance = {
+      valuations: { datasetId: 'DATA-033', status: 'live', reason: null },
+      c3ServiceRequests: c3Res.provenance,
+      waterBilling: waterRes.provenance,
+      arrears: { datasetId: 'DATA-037', status: 'unavailable', reason: 'not_joined' },
+    };
+
     if (useCache) {
-      cachedRows = { rows: built, expiresAtMs: Date.now() + CACHE_TTL_MS };
+      cachedRows = {
+        rows: built,
+        dimensionProvenance,
+        expiresAtMs: Date.now() + CACHE_TTL_MS,
+      };
     }
-    return { rows: built, reason: null };
+    return { rows: built, reason: null, dimensionProvenance };
   })();
 
   if (useCache) {
     inFlightLoad = loadPromise;
     try {
       const res = await loadPromise;
-      return filterSuburbStressRows(res.rows, opts, res.reason);
+      return filterSuburbStressRows(res.rows, opts, res.reason, res.dimensionProvenance);
     } finally {
       inFlightLoad = null;
     }
   }
 
   const res = await loadPromise;
-  return filterSuburbStressRows(res.rows, opts, res.reason);
+  return filterSuburbStressRows(res.rows, opts, res.reason, res.dimensionProvenance);
 }
 
 export function resetSuburbStressCache(): void {
