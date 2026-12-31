@@ -47,16 +47,12 @@ import test from 'node:test';
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { AddDealDialog } from '../AddDealDialog';
-import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { DealMemoPDFReport } from '../dossier/DealMemoPDFReport';
 import {
   enrichDealWithStructuredZoning,
   resolveDossierZoningInfo,
   UNVERIFIED_ZONING_CODE,
 } from '../dealZoningUtils';
-import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
-import { PIPELINE_STAGES, PipelineFunnel } from '@/pages/app/DealsPage';
 import { AuthContext } from '@/contexts/AuthContext';
 import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -223,7 +219,10 @@ test('enrichDealWithStructuredZoning falls back to UNVERIFIED for legacy deals w
 
 test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefined only when Unverified', async () => {
   const { dom, container, cleanup } = setupDom();
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { AddDealDialog }] = await Promise.all([
+    import('react-dom/client'),
+    import('../AddDealDialog'),
+  ]);
   const root = createRoot(container);
   const capturedPayloads: Array<Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>> = [];
 
@@ -306,7 +305,10 @@ test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefine
 
 test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and never render General Residential 4, 15m, or 60% when zoningEnvelope is absent', async () => {
   const { dom, container, cleanup } = setupDom();
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { DealDossierDrawer }] = await Promise.all([
+    import('react-dom/client'),
+    import('../dossier/DealDossierDrawer'),
+  ]);
   const root = createRoot(container);
 
   const dealWithoutEnvelope: DealRecord = {
@@ -386,7 +388,10 @@ test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and 
 
 test('ExportChoiceDialog hides PDF when excluded via supportedFormats and keeps PDF by default', async () => {
   const { dom, container, cleanup } = setupDom();
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { ExportChoiceDialog }] = await Promise.all([
+    import('react-dom/client'),
+    import('@/components/export/ExportChoiceDialog'),
+  ]);
   const root = createRoot(container);
 
   try {
@@ -451,7 +456,10 @@ test('ExportChoiceDialog hides PDF when excluded via supportedFormats and keeps 
 
 test('PipelineFunnel labels fixture counts and totals with DEMO when isUsingFixtures is true', async () => {
   const { container, cleanup } = setupDom();
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { PIPELINE_STAGES, PipelineFunnel }] = await Promise.all([
+    import('react-dom/client'),
+    import('@/pages/app/DealsPage'),
+  ]);
   const root = createRoot(container);
 
   const fixtureDeals = [

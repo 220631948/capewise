@@ -30,7 +30,6 @@ import { JSDOM } from 'jsdom';
 import { RouteErrorBoundary } from '../RouteErrorBoundary';
 import { RootErrorBoundary } from '../RootErrorBoundary';
 import { MapErrorBoundary } from '../../map/MapErrorBoundary';
-import { OmniSearchErrorBoundary } from '../../search/OmniSearchErrorBoundary';
 import { DrawerErrorBoundary } from '../../map/DrawerErrorBoundary';
 
 type CapturedCall = { error: unknown; context?: unknown };
@@ -490,7 +489,8 @@ describe('Local Error Boundaries (Map, OmniSearch, Drawer)', () => {
     assert.ok(container.querySelector('[data-testid="map-ok"]'));
   });
 
-  test('OmniSearchErrorBoundary reports to Sentry, hides raw error.message, and retries in place', () => {
+  test('OmniSearchErrorBoundary reports to Sentry, hides raw error.message, and retries in place', async () => {
+    const { OmniSearchErrorBoundary } = await import('../../search/OmniSearchErrorBoundary');
     const { calls, reportError } = createReporter();
     const rawMsg = 'Algolia internal index exception XYZ';
     let shouldCrash = true;

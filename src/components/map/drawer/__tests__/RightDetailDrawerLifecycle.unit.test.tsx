@@ -48,13 +48,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TabsContent } from '@/components/ui/Tabs';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerShell } from '../DrawerShell';
-import { CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from '../types';
-import { EnvironmentTab } from '../EnvironmentTab';
-import { RightDetailDrawer } from '../../RightDetailDrawer';
 import { CompareProvider } from '@/contexts/CompareContext';
 import type { ParcelRecord } from '@/types/domain';
 
@@ -109,7 +104,10 @@ function setupDom() {
   };
 }
 
-test('resolveValidDrawerTab falls back synchronously to overview for unavailable tabs', () => {
+test('resolveValidDrawerTab falls back synchronously to overview for unavailable tabs', async () => {
+  const { cleanup } = setupDom();
+  const { CANONICAL_DRAWER_TABS } = await import('../DrawerTabBar');
+  cleanup();
   const freeholdTabs = CANONICAL_DRAWER_TABS;
   const sectionalTabs: DrawerTab[] = [
     ...CANONICAL_DRAWER_TABS,
@@ -139,6 +137,11 @@ test('resolveValidDrawerTab falls back synchronously to overview for unavailable
 
 test('DrawerShell renders overview content with no blank frame when activeTab is unavailable', async () => {
   const { container, cleanup } = setupDom();
+  const [{ TabsContent }, { DrawerShell }, { CANONICAL_DRAWER_TABS }] = await Promise.all([
+    import('@/components/ui/Tabs'),
+    import('../DrawerShell'),
+    import('../DrawerTabBar'),
+  ]);
   const root = createRoot(container);
 
   const drawingTabs: DrawerTab[] = [
@@ -201,6 +204,7 @@ test('DrawerShell renders overview content with no blank frame when activeTab is
 
 test('EnvironmentTab clears wildfireAssessment on parcel switch, aborts prior fetch, and clears on missing coords/failure', async () => {
   const { container, cleanup } = setupDom();
+  const { EnvironmentTab } = await import('../EnvironmentTab');
   const root = createRoot(container);
 
   const prevFetch = globalThis.fetch;
@@ -386,6 +390,7 @@ test('RightDetailDrawer mounts RightDetailDrawerContent with key={singleParcelKe
 
 test('RightDetailDrawer multi-parcel mode wires Create Portfolio Deal, Site Assembly, and Close actions', async () => {
   const { container, cleanup } = setupDom();
+  const { RightDetailDrawer } = await import('../../RightDetailDrawer');
   const root = createRoot(container);
 
   const selectedParcels: ParcelRecord[] = [
