@@ -39,6 +39,9 @@
  *     Reactive state snapshots to all subscribed UI and map-layer consumers.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added isKnownWesternCapeLocation and filterKnownWesternCapeLocations
+ *     defensive guards so malformed ?location=... deep links outside known Western
+ *     Cape municipalities and suburbs never wipe out rendered map parcels.
  *   - 2026-12-24: Consolidated parcel filter state (municipalities, zoning,
  *     parcel types, site area, optional valuation) and unavailable-attribute
  *     indicators into the existing external store while preserving the
@@ -167,6 +170,144 @@ export const WESTERN_CAPE_PROVINCE_BOUNDS: [[number, number], [number, number]] 
   [17.8, -34.85],
   [23.6, -32.4],
 ];
+
+const KNOWN_WESTERN_CAPE_LOCATIONS = new Set<string>([
+  // Metro, local, and district municipalities in the Western Cape
+  ...DEFAULT_MUNICIPALITIES.map((m) => m.toLowerCase()),
+  'cape town',
+  'beaufort west',
+  'bergrivier',
+  'bitou',
+  'cape agulhas',
+  'cederberg',
+  'hessequa',
+  'kannaland',
+  'laingsburg',
+  'langeberg',
+  'matzikama',
+  'oudtshoorn',
+  'prince albert',
+  'swellendam',
+  'theewaterskloof',
+  'witzenberg',
+  'cape winelands',
+  'central karoo',
+  'garden route',
+  'overberg',
+  'west coast',
+  // Canonical Cape Town and Western Cape suburbs / areas
+  'athlone',
+  'bantry bay',
+  'bellville',
+  'bergvliet',
+  'bloubergstrand',
+  'bo-kaap',
+  'brackenfell',
+  'camps bay',
+  'cape town cbd',
+  'cape town city centre',
+  'cape town city centre (cbd)',
+  'cbd',
+  'century city',
+  'claremont',
+  'claremont upper',
+  'clifton',
+  'constantia',
+  'diep river',
+  'durbanville',
+  'edgemead',
+  'fish hoek',
+  'foreshore',
+  'franschhoek',
+  'fresnaye',
+  'gardens',
+  'goodwood',
+  "gordon's bay",
+  'gordons bay',
+  'green point',
+  'hermanus',
+  'hout bay',
+  'kalk bay',
+  'kenilworth',
+  'khayelitsha',
+  'kommetjie',
+  'kraaifontein',
+  'kuils river',
+  'lansdowne',
+  'llandudno',
+  'meadowridge',
+  'milnerton',
+  'mitchells plain',
+  'mouille point',
+  'mowbray',
+  'muizenberg',
+  'newlands',
+  'noordhoek',
+  'observatory',
+  'oranjezicht',
+  'paarl',
+  'parklands',
+  'parow',
+  'pinelands',
+  'plumstead',
+  'retreat',
+  'rondebosch',
+  'rosebank',
+  'salt river',
+  'sea point',
+  "simon's town",
+  'simons town',
+  'somerset west',
+  'strand',
+  'sunningdale',
+  'table view',
+  'tamboerskloof',
+  'tokai',
+  'tyger valley',
+  'vredehoek',
+  'waterfront',
+  'wellington',
+  'woodstock',
+  'wynberg',
+  'zonnebloem',
+]);
+
+/**
+ * Returns true if the given location string matches a known Western Cape
+ * municipality or Cape Town / Western Cape suburb (case-insensitive).
+ * Rejects street addresses and unrecognized free text so malformed deep links
+ * cannot wipe out rendered parcels.
+ */
+export function isKnownWesternCapeLocation(location: string): boolean {
+  if (typeof location !== 'string') return false;
+  const normalized = location.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!normalized) return false;
+  return KNOWN_WESTERN_CAPE_LOCATIONS.has(normalized);
+}
+
+/**
+ * Filters a list of location values to known Western Cape municipalities and
+ * suburbs, warning once per unrecognized entry.
+ */
+export function filterKnownWesternCapeLocations(
+  locations: readonly string[],
+  sourceLabel = 'mapFilterStore',
+): string[] {
+  const valid: string[] = [];
+  for (const raw of locations) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (isKnownWesternCapeLocation(trimmed)) {
+      valid.push(trimmed);
+    } else {
+      console.warn(
+        `[${sourceLabel}] Ignoring unrecognized location filter outside known Western Cape municipalities/suburbs: "${trimmed}"`,
+      );
+    }
+  }
+  return valid;
+}
 
 export const EMPTY_MAP_FILTERS: UnifiedMapFilters = {
   locations: [],
