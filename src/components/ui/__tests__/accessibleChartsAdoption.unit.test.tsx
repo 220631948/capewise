@@ -37,6 +37,7 @@
 
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
@@ -223,9 +224,11 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
 
   test('AnalyticsPage wraps all 4 Recharts charts with 3 sibling sr-only tables and 1 table-free donut chart', () => {
     const html = renderToStaticMarkup(
-      <ProfileContext.Provider value={mockProfileContext}>
-        <AnalyticsPage />
-      </ProfileContext.Provider>,
+      <MemoryRouter>
+        <ProfileContext.Provider value={mockProfileContext}>
+          <AnalyticsPage />
+        </ProfileContext.Provider>
+      </MemoryRouter>,
     );
 
     assert.equal(countMatches(html, /role="img"/g), 4, 'should render 4 role="img" chart containers');
