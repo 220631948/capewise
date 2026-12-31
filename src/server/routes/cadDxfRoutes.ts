@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
+ *   - 2026-12-31: Remove SR1 zoning coercion, validate zoning via
+ *     resolveExactDmsZoningParams, and raise ring vertex limit to 5,000.
  * ============================================================
  */
 
@@ -42,21 +44,29 @@ import {
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
-import { getDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
-
-function normalizeZoningCodeInput(raw: string): string {
-  const trimmed = raw.trim();
-  const parenMatch = /\(([A-Z]{2,4}\d?)\)/i.exec(trimmed);
-  if (parenMatch) return parenMatch[1].toUpperCase();
-  return getDmsZoningParams(trimmed).code;
-}
+import { resolveExactDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
 
 const cadDxfRequestSchema = z.object({
   ring: z
     .array(z.tuple([z.number().finite(), z.number().finite()]))
     .min(3)
-    .max(500),
-  zoningCode: z.string().trim().min(1).max(120).default('SR1').transform(normalizeZoningCodeInput),
+    .max(5000),
+  zoningCode: z
+    .string()
+    .trim()
+    .min(1, 'zoningCode is required.')
+    .max(120)
+    .transform((raw, ctx) => {
+      const resolved = resolveExactDmsZoningParams(raw);
+      if (!resolved) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Unrecognized DMS 2015 zoning code "${raw}".`,
+        });
+        return z.NEVER;
+      }
+      return resolved.code;
+    }),
   erfNumber: z.string().trim().max(64).nullable().optional(),
   sg26Code: z.string().trim().max(32).nullable().optional(),
   suburb: z.string().trim().max(80).nullable().optional(),
@@ -81,7 +91,7 @@ export function handleCadDxfPreview(req: Request, res: Response): Response {
   if (!parsed.success) {
     return res.status(400).json({
       code: 'INVALID_CAD_REQUEST',
-      message: 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and zoningCode.',
+      message: 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and codified DMS 2015 zoningCode.',
       issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
@@ -112,7 +122,7 @@ export function handleCadDxfMassing(req: Request, res: Response): Response {
   if (!parsed.success) {
     return res.status(400).json({
       code: 'INVALID_CAD_REQUEST',
-      message: 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and zoningCode.',
+      message: 'Provide a valid EPSG:4326 polygon ring (3-5000 [lng, lat] vertices) and codified DMS 2015 zoningCode.',
       issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
