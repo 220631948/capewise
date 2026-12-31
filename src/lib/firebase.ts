@@ -5,14 +5,15 @@
  * PURPOSE:
  *   Central Firebase bootstrap for CapeWise. Initializes the Firebase app,
  *   auth (browserLocalPersistence / inMemoryPersistence), a Firestore singleton
- *   (with memoryLocalCache and emulator support), storage, and the Google
- *   sign-in provider with Google Workspace scopes, plus user bootstrap
- *   document helpers and token accessors.
+ *   (with memoryLocalCache and emulator support), storage, baseline Google
+ *   Sign-In (profile and email only), incremental Google Meet-only OAuth
+ *   consent, sign-out token revocation, and user bootstrap document helpers.
  *
  * RESPONSIBILITIES:
  *   - Initialize Firebase app, auth, Firestore (singleton), and storage
- *   - Configure GoogleAuthProvider scopes and cached token accessors
- *   - Provide Google sign-in/out, initial user document provisioning, and doc read helper
+ *   - Configure baseline GoogleAuthProvider (profile/email only) and incremental Meet-only provider
+ *   - Provide Google sign-in, incremental Meet OAuth access, best-effort token revocation on sign-out,
+ *     initial user document provisioning, and doc read helper
  *
  * ARCHITECTURE ROLE:
  *   Core platform initialization module; most other lib/context modules import
@@ -20,7 +21,9 @@
  *
  * KEY ELEMENTS:
  *   - app, auth, db, storage
- *   - signInWithGoogle, signOutUser, ensureUserDocuments, getDocWithRetry
+ *   - GOOGLE_MEET_SPACE_SCOPE, GOOGLE_OAUTH_REVOKE_ENDPOINT
+ *   - signInWithGoogle, requestGoogleMeetAccess, revokeGoogleAccessToken, signOutUser
+ *   - ensureUserDocuments, getDocWithRetry
  *   - getCurrentIdToken, getCachedGoogleAccessToken
  *
  * DEPENDENCIES:
@@ -64,10 +67,6 @@ import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
 import { getDoc } from '@/lib/safeFirestore';
 import { isAdminEmail } from './adminEmails';
-import {
-  BASELINE_GOOGLE_SCOPES,
-  revokeGoogleAccessToken,
-} from './googleWorkspaceScopes';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 const getEnv = (key: string): string | undefined => {
@@ -167,32 +166,33 @@ try {
   }
 }
 
+export const GOOGLE_MEET_SPACE_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created';
+export const GOOGLE_OAUTH_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
+
+// Baseline Google Sign-In requests only identity scopes (profile and email).
 const googleProvider = new GoogleAuthProvider();
-for (const scope of BASELINE_GOOGLE_SCOPES) {
-  googleProvider.addScope(scope);
-}
+googleProvider.addScope('profile');
+googleProvider.addScope('email');
 googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
+// Dedicated Meet-only incremental consent provider invoked only when the user
+// explicitly starts a Google Meet room creation flow.
+const googleMeetProvider = new GoogleAuthProvider();
+googleMeetProvider.addScope('profile');
+googleMeetProvider.addScope('email');
+googleMeetProvider.addScope(GOOGLE_MEET_SPACE_SCOPE);
+googleMeetProvider.setCustomParameters({
+  prompt: 'select_account consent',
+  include_granted_scopes: 'false',
+});
+
 let cachedGoogleAccessToken: string | null = null;
 let cachedFirebaseIdToken: string | null = null;
-let grantedGoogleScopes = new Set<string>();
-
-export function getBaselineGoogleScopes(): readonly string[] {
-  return BASELINE_GOOGLE_SCOPES;
-}
 
 export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
-}
-
-export function getGrantedGoogleScopes(): string[] {
-  return Array.from(grantedGoogleScopes);
-}
-
-export function hasGrantedGoogleScopes(scopes: readonly string[]): boolean {
-  return Boolean(cachedGoogleAccessToken) && scopes.every((scope) => grantedGoogleScopes.has(scope));
 }
 
 export function getCurrentIdToken(): string | null {
@@ -299,74 +299,52 @@ const defaultLayerPreferencesFor = (user: User): LayerPreferences => ({
 export function signInWithGoogle() {
   const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
   return signInWithPopup(auth, googleProvider, resolver).then(async (result) => {
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    cachedGoogleAccessToken = credential?.accessToken ?? null;
-    grantedGoogleScopes = new Set<string>(BASELINE_GOOGLE_SCOPES);
+    // Baseline sign-in requests only profile and email; Meet OAuth access is
+    // requested incrementally via requestGoogleMeetAccess().
+    cachedGoogleAccessToken = null;
     await ensureUserDocuments(result.user).catch(e => console.warn("Failed to sync user docs:", e));
     return result.user;
   });
 }
 
-export async function requestGoogleWorkspaceScopes(
-  scopes: readonly string[],
-  options?: { loginHint?: string | null }
-): Promise<{ accessToken: string | null; grantedScopes: string[] }> {
-  const uniqueScopes = Array.from(new Set(scopes.map((s) => s.trim()).filter(Boolean)));
-  if (uniqueScopes.length > 0 && hasGrantedGoogleScopes(uniqueScopes)) {
-    return {
-      accessToken: cachedGoogleAccessToken,
-      grantedScopes: getGrantedGoogleScopes(),
-    };
-  }
-
-  const incrementalProvider = new GoogleAuthProvider();
-  for (const scope of BASELINE_GOOGLE_SCOPES) {
-    incrementalProvider.addScope(scope);
-  }
-  for (const scope of uniqueScopes) {
-    incrementalProvider.addScope(scope);
-  }
-
-  const customParams: Record<string, string> = {
-    include_granted_scopes: 'true',
-    prompt: 'consent',
-  };
-  const loginHint = options?.loginHint ?? auth.currentUser?.email ?? null;
-  if (loginHint) {
-    customParams.login_hint = loginHint;
-  }
-  incrementalProvider.setCustomParameters(customParams);
-
+export async function requestGoogleMeetAccess(): Promise<string | null> {
   const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
-  const result = await signInWithPopup(auth, incrementalProvider, resolver);
+  const result = await signInWithPopup(auth, googleMeetProvider, resolver);
   const credential = GoogleAuthProvider.credentialFromResult(result);
-  const accessToken = credential?.accessToken ?? null;
-  cachedGoogleAccessToken = accessToken;
-
-  if (accessToken) {
-    for (const scope of BASELINE_GOOGLE_SCOPES) {
-      grantedGoogleScopes.add(scope);
-    }
-    for (const scope of uniqueScopes) {
-      grantedGoogleScopes.add(scope);
-    }
-  }
-
-  return {
-    accessToken,
-    grantedScopes: getGrantedGoogleScopes(),
-  };
+  cachedGoogleAccessToken = credential?.accessToken ?? null;
+  return cachedGoogleAccessToken;
 }
 
-export async function signOutUser(options?: { tokenToRevoke?: string | null; fetchImpl?: typeof fetch }) {
-  const tokenToRevoke = options?.tokenToRevoke ?? cachedGoogleAccessToken;
+export async function revokeGoogleAccessToken(
+  token?: string | null,
+  fetchImpl: typeof fetch | undefined = globalThis.fetch
+): Promise<void> {
+  const tokenToRevoke = typeof (token ?? cachedGoogleAccessToken) === 'string'
+    ? String(token ?? cachedGoogleAccessToken).trim()
+    : '';
+  if (!tokenToRevoke || typeof fetchImpl !== 'function') {
+    return;
+  }
   try {
-    if (tokenToRevoke) {
-      await revokeGoogleAccessToken(tokenToRevoke, { fetchImpl: options?.fetchImpl });
-    }
-  } finally {
-    cachedGoogleAccessToken = null;
-    grantedGoogleScopes.clear();
+    await fetchImpl(GOOGLE_OAUTH_REVOKE_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ token: tokenToRevoke }).toString(),
+    });
+  } catch (err) {
+    console.warn('[Firebase] Best-effort Google OAuth token revocation failed:', err);
+  }
+}
+
+export async function signOutUser(tokenOverride?: string | null) {
+  const tokenToRevoke = tokenOverride ?? cachedGoogleAccessToken;
+  cachedGoogleAccessToken = null;
+  try {
+    await revokeGoogleAccessToken(tokenToRevoke);
+  } catch {
+    // Best-effort revocation must never block Firebase sign-out.
   }
   await signOut(auth);
 }

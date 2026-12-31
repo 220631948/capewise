@@ -1,47 +1,60 @@
 /**
  * ============================================================
- * FILE: src/server/utils/surveyPhotoSanitizer.ts
+ * FILE: src/server/survey/surveyPhotoSanitizer.ts
  * PURPOSE:
- *   Validates magic bytes and re-encodes QField survey photos into
- *   clean, metadata-free JPEG buffers for POPIA Section 14 and 19
- *   compliance (stripping EXIF, GPS, IPTC, ICC profile, and XMP).
+ *   Magic-byte image signature validation and asynchronous EXIF/GPS-stripping
+ *   JPEG re-encoding for QField offline survey photos (POPIA Section 14 & 19).
  *
  * RESPONSIBILITIES:
- *   - Verify magic bytes for JPEG, PNG, and WebP payloads
- *   - Reject non-image, truncated, corrupt, oversized, or pixel-bomb payloads
- *   - Auto-orient pixels according to EXIF orientation and re-encode to
- *     clean JPEG bytes with all metadata segments stripped
- *   - Compute SHA-256 hash over the sanitized JPEG output buffer
+ *   - Validate raw photo buffers against JPEG, PNG, and WebP magic-byte signatures.
+ *   - Reject non-image, empty, or corrupt binary payloads with SurveyPhotoValidationError.
+ *   - Re-encode validated photos asynchronously via sharp into stripped JPEG buffers
+ *     (auto-orienting before removing all EXIF, GPS, XMP, and IPTC metadata).
+ *   - Compute SHA-256 digests over the sanitized JPEG bytes.
  *
  * ARCHITECTURE ROLE:
- *   Security and privacy boundary invoked by POST /api/survey/import-package
- *   before any photo bytes are written to tenant storage.
+ *   Sanitization gate invoked by POST /api/survey/import-package before any
+ *   survey photo reaches Azure Blob Storage.
  *
  * KEY ELEMENTS:
- *   - detectSupportedImageFormat(buffer)
- *   - sanitizeSurveyPhoto(rawBuffer, maxUncompressedBytes)
  *   - SurveyPhotoValidationError
+ *   - detectImageMimeFromMagicBytes(buffer)
+ *   - sanitizeSurveyPhoto(rawBuffer)
  *
  * DEPENDENCIES:
- *   - sharp, crypto
+ *   - crypto (createHash)
+ *   - sharp (asynchronous libvips worker-thread re-encoding)
  *
  * AI AGENT NOTES:
- *   - Uses sharp asynchronously on libuv worker threads so concurrent
- *     Express requests remain non-blocking.
- *   - Never call .withMetadata() or .keepMetadata() on the output pipeline.
+ *   - Never call .keepMetadata() or .withMetadata() on sharp output; default
+ *     behavior strips EXIF, GPS, XMP, and IPTC segments.
+ *   - Keep all image decoding/re-encoding asynchronous to preserve event-loop responsiveness.
  * ============================================================
  */
 
 import crypto from 'crypto';
 import sharp from 'sharp';
 
-export type SupportedSurveyPhotoFormat = 'jpeg' | 'png' | 'webp';
-
 export const DEFAULT_MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
 export const MAX_PHOTO_INPUT_PIXELS = 25_000_000;
-const SANITIZED_JPEG_QUALITY = 85;
+
+export type SupportedSurveyPhotoMime = 'image/jpeg' | 'image/png' | 'image/webp';
+
+const MIME_TO_SHARP_FORMAT: Record<SupportedSurveyPhotoMime, 'jpeg' | 'png' | 'webp'> = {
+  'image/jpeg': 'jpeg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+export interface SanitizedSurveyPhoto {
+  buffer: Buffer;
+  sha256Hash: string;
+  sourceMime: SupportedSurveyPhotoMime;
+}
 
 export class SurveyPhotoValidationError extends Error {
+  readonly statusCode = 400;
+
   constructor(message: string) {
     super(message);
     this.name = 'SurveyPhotoValidationError';
@@ -49,17 +62,17 @@ export class SurveyPhotoValidationError extends Error {
 }
 
 /**
- * Inspect the leading magic bytes of a raw buffer and return its verified
- * image format ('jpeg', 'png', or 'webp'), or null if unsupported/invalid.
+ * Inspect leading magic bytes to verify the payload is a supported image format
+ * (JPEG, PNG, or WebP). Returns null for unrecognized or truncated inputs.
  */
-export function detectSupportedImageFormat(buffer: Buffer): SupportedSurveyPhotoFormat | null {
+export function detectImageMimeFromMagicBytes(buffer: Buffer): SupportedSurveyPhotoMime | null {
   if (!Buffer.isBuffer(buffer) || buffer.length < 3) {
     return null;
   }
 
   // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return 'jpeg';
+    return 'image/jpeg';
   }
 
   // PNG: 89 50 4E 47 0D 0A 1A 0A
@@ -74,7 +87,7 @@ export function detectSupportedImageFormat(buffer: Buffer): SupportedSurveyPhoto
     buffer[6] === 0x1a &&
     buffer[7] === 0x0a
   ) {
-    return 'png';
+    return 'image/png';
   }
 
   // WebP: RIFF....WEBP
@@ -89,27 +102,20 @@ export function detectSupportedImageFormat(buffer: Buffer): SupportedSurveyPhoto
     buffer[10] === 0x42 &&
     buffer[11] === 0x50
   ) {
-    return 'webp';
+    return 'image/webp';
   }
 
   return null;
 }
 
-export interface SanitizedSurveyPhotoResult {
-  buffer: Buffer;
-  sha256Hash: string;
-  sourceFormat: SupportedSurveyPhotoFormat;
-}
-
 /**
- * Validate magic bytes, decode with decompression-bomb protection, auto-orient
- * pixels, and re-encode into a stripped JPEG buffer with zero EXIF, GPS, IPTC,
- * ICC profile, or XMP metadata.
+ * Validate magic bytes and asynchronously re-encode a survey photo to a clean
+ * JPEG buffer with all EXIF, GPS, XMP, and IPTC metadata stripped.
  */
 export async function sanitizeSurveyPhoto(
   rawBuffer: Buffer,
   maxUncompressedBytes: number = DEFAULT_MAX_PHOTO_UNCOMPRESSED_BYTES
-): Promise<SanitizedSurveyPhotoResult> {
+): Promise<SanitizedSurveyPhoto> {
   if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
     throw new SurveyPhotoValidationError('Survey photo payload is empty.');
   }
@@ -120,10 +126,10 @@ export async function sanitizeSurveyPhoto(
     );
   }
 
-  const detectedFormat = detectSupportedImageFormat(rawBuffer);
-  if (!detectedFormat) {
+  const sourceMime = detectImageMimeFromMagicBytes(rawBuffer);
+  if (!sourceMime) {
     throw new SurveyPhotoValidationError(
-      'Unsupported survey photo format. Only verified JPEG, PNG, and WebP images are accepted.'
+      'Invalid survey photo format: only valid JPEG, PNG, and WebP images are accepted.'
     );
   }
 
@@ -134,7 +140,7 @@ export async function sanitizeSurveyPhoto(
     }).metadata();
 
     if (
-      metadata.format !== detectedFormat ||
+      metadata.format !== MIME_TO_SHARP_FORMAT[sourceMime] ||
       !metadata.width ||
       !metadata.height ||
       metadata.width <= 0 ||
@@ -145,20 +151,19 @@ export async function sanitizeSurveyPhoto(
       );
     }
 
-    // Re-encode pixels into a clean JPEG buffer. Calling .rotate() applies any
-    // EXIF orientation transform to pixels before omitting all metadata segments
-    // (EXIF, GPS, IPTC, ICC profile, XMP, and comments).
+    // Auto-orient using EXIF orientation and flatten alpha before re-encoding;
+    // sharp strips all EXIF/GPS/XMP/IPTC metadata by default when withMetadata/keepMetadata is omitted.
     const sanitizedBuffer = await sharp(rawBuffer, {
       failOn: 'error',
       limitInputPixels: MAX_PHOTO_INPUT_PIXELS,
     })
       .rotate()
       .flatten({ background: { r: 255, g: 255, b: 255 } })
-      .jpeg({ quality: SANITIZED_JPEG_QUALITY })
+      .jpeg({ quality: 85 })
       .toBuffer();
 
-    if (sanitizedBuffer.length === 0 || detectSupportedImageFormat(sanitizedBuffer) !== 'jpeg') {
-      throw new SurveyPhotoValidationError('Failed to produce a valid sanitized JPEG image.');
+    if (!sanitizedBuffer || sanitizedBuffer.length === 0) {
+      throw new SurveyPhotoValidationError('Failed to re-encode survey photo.');
     }
 
     const sha256Hash = crypto.createHash('sha256').update(sanitizedBuffer).digest('hex');
@@ -166,13 +171,13 @@ export async function sanitizeSurveyPhoto(
     return {
       buffer: sanitizedBuffer,
       sha256Hash,
-      sourceFormat: detectedFormat,
+      sourceMime,
     };
   } catch (err: unknown) {
     if (err instanceof SurveyPhotoValidationError) {
       throw err;
     }
-    const reason = err instanceof Error ? err.message : 'image decoding failed';
-    throw new SurveyPhotoValidationError(`Invalid or corrupt survey photo: ${reason}`);
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new SurveyPhotoValidationError(`Corrupt or unreadable survey photo: ${detail}`);
   }
 }

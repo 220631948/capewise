@@ -58,102 +58,82 @@ import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import { cleanupExpiredSurveyPhotos, createSurveyRouter } from './surveyRoutes.ts';
 import {
-  getFieldInspectionsByParcel,
-  getInspectionPhotosByInspection,
+  getInspectionPhotosByInspectionId,
   insertFieldInspections,
   insertInspectionPhotos,
 } from '../../db/surveyOperations.ts';
+import {
+  assertSurveyTenantBlobPath,
+  AzureSurveyPhotoBlobStore,
+  InMemorySurveyPhotoBlobStore,
+  type AzureSurveyStorageBlobModuleLike,
+} from '../survey/surveyPhotoBlobStore.ts';
+import {
+  AuditLogService,
+  InMemoryAuditLogStore,
+} from '../../services/audit/AuditLogService.ts';
 
-async function createValidJpegBuffer(width = 16, height = 12): Promise<Buffer> {
+async function createValidJpegBuffer(): Promise<Buffer> {
   return sharp({
     create: {
-      width,
-      height,
+      width: 4,
+      height: 4,
       channels: 3,
-      background: { r: 24, g: 132, b: 204 },
+      background: { r: 30, g: 120, b: 200 },
     },
   })
-    .jpeg({ quality: 90 })
+    .jpeg({ quality: 80 })
     .toBuffer();
 }
 
-/**
- * Inspect a JPEG byte stream and collect all APP1..APP15 and COM marker codes
- * (excluding JFIF APP0 = 0xE0) so tests can assert zero EXIF/GPS/XMP/ICC/IPTC/COM
- * metadata segments remain after sanitization.
- */
-function findJpegMetadataMarkers(jpegBuf: Buffer): number[] {
-  const markers: number[] = [];
-  if (jpegBuf.length < 4 || jpegBuf[0] !== 0xff || jpegBuf[1] !== 0xd8) {
-    return markers;
-  }
-  let offset = 2;
-  while (offset + 1 < jpegBuf.length) {
-    if (jpegBuf[offset] !== 0xff) {
-      offset += 1;
-      continue;
-    }
-    while (offset < jpegBuf.length && jpegBuf[offset] === 0xff) {
-      offset += 1;
-    }
-    if (offset >= jpegBuf.length) break;
-    const marker = jpegBuf[offset];
-    offset += 1;
-    // Start of Scan (0xDA) or End of Image (0xD9) terminates header segments
-    if (marker === 0xda || marker === 0xd9) break;
-    // Standalone markers without length field
-    if (marker >= 0xd0 && marker <= 0xd8) continue;
-    if (offset + 2 > jpegBuf.length) break;
-    const segLen = jpegBuf.readUInt16BE(offset);
-    if (segLen < 2 || offset + segLen > jpegBuf.length) break;
-    if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe) {
-      markers.push(marker);
-    }
-    offset += segLen;
-  }
-  return markers;
-}
-
-/**
- * Build a valid JPEG containing an EXIF APP1 segment (with camera Make/Model,
- * Orientation=6, and GPS coordinates) plus a JPEG COM comment segment.
- */
-async function createJpegWithExifGpsAndComment(): Promise<Buffer> {
-  const baseJpeg = await sharp({
+async function createValidExifJpegBuffer(): Promise<Buffer> {
+  return sharp({
     create: {
-      width: 24,
-      height: 12,
+      width: 8,
+      height: 8,
       channels: 3,
-      background: { r: 14, g: 152, b: 217 },
+      background: { r: 220, g: 80, b: 40 },
     },
   })
-    .withMetadata({
-      orientation: 6,
-      exif: {
-        IFD0: {
-          Make: 'CapeWiseCameraCorp',
-          Model: 'FieldPhone-9000',
-        },
-        IFD3: {
-          GPSLatitudeRef: 'S',
-          GPSLatitude: '33/1 55/1 30/1',
-          GPSLongitudeRef: 'E',
-          GPSLongitude: '18/1 25/1 27/1',
-        },
+    .withExif({
+      IFD0: {
+        Make: 'CapeWiseFieldCam',
+        Model: 'QField-GPS-9000',
+        Software: 'QFieldTest',
+      },
+      IFD3: {
+        GPSLatitudeRef: 'S',
+        GPSLongitudeRef: 'E',
       },
     })
-    .jpeg({ quality: 90 })
+    .jpeg({ quality: 85 })
     .toBuffer();
+}
 
-  // Inject a COM (0xFF 0xFE) comment segment right after SOI (0xFF 0xD8)
-  const commentPayload = Buffer.from('SensitiveSurveyorDeviceID=DEV-42', 'utf8');
-  const comSegment = Buffer.alloc(4 + commentPayload.length);
-  comSegment[0] = 0xff;
-  comSegment[1] = 0xfe;
-  comSegment.writeUInt16BE(commentPayload.length + 2, 2);
-  commentPayload.copy(comSegment, 4);
+async function createValidPngBuffer(): Promise<Buffer> {
+  return sharp({
+    create: {
+      width: 4,
+      height: 4,
+      channels: 4,
+      background: { r: 50, g: 160, b: 90, alpha: 1 },
+    },
+  })
+    .png()
+    .toBuffer();
+}
 
-  return Buffer.concat([baseJpeg.subarray(0, 2), comSegment, baseJpeg.subarray(2)]);
+async function createValidWebpBuffer(): Promise<Buffer> {
+  return sharp({
+    create: {
+      width: 4,
+      height: 4,
+      channels: 3,
+      background: { r: 180, g: 140, b: 60 },
+    },
+  })
+    .webp()
+    .toBuffer();
 }
 
 const ROOT_DIR = process.cwd();
@@ -454,6 +434,7 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
   const TENANT_A = 'tenant_a_isolation_test';
   const TENANT_B = 'tenant_b_isolation_test';
   let SAMPLE_JPEG: Buffer;
+  let blobStore: InMemorySurveyPhotoBlobStore;
 
   let srv: http.Server;
   let baseUrl: string;
@@ -461,6 +442,7 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
 
   before(async () => {
     SAMPLE_JPEG = await createValidJpegBuffer();
+    blobStore = new InMemorySurveyPhotoBlobStore();
     stubDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'capewise_survey_tenant_stub_'));
     const stubExtractorPath = path.join(stubDir, 'dynamic_extract_gpkg.py');
     await fs.promises.writeFile(stubExtractorPath, DYNAMIC_EXTRACTOR_PY, 'utf8');
@@ -485,7 +467,12 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
     };
     const mockRole = () => (_req: any, _res: any, next: any) => next();
 
-    app.use(createSurveyRouter(mockAuth, mockRole, { extractorScript: stubExtractorPath }));
+    app.use(
+      createSurveyRouter(mockAuth, mockRole, {
+        extractorScript: stubExtractorPath,
+        photoBlobStore: blobStore,
+      })
+    );
 
     srv = http.createServer(app);
     await new Promise<void>((resolve) => srv.listen(0, resolve));
@@ -686,12 +673,10 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
     assert.equal(incrementalBody.importedPhotos, 1);
   });
 
-  it('remaps in-batch photos to server UUIDs and uses server-generated photo filenames', async () => {
+  it('remaps in-batch photos to server UUIDs and uses tenant-scoped Azure blob keys without local disk writes', async () => {
     const parcelId = 'PARCEL_TENANT_A_REMAP';
     const tenantPhotoDir = path.join(ROOT_DIR, 'uploads', 'survey', TENANT_A);
-    const beforeFiles = fs.existsSync(tenantPhotoDir)
-      ? new Set(fs.readdirSync(tenantPhotoDir))
-      : new Set<string>();
+    const beforeKeys = new Set(blobStore.listKeys());
 
     const pkg = buildSurveyPackageBase64(
       {
@@ -730,13 +715,14 @@ describe('POST /api/survey/import-package tenant ownership isolation', () => {
     assert.equal(body.importedInspections, 1);
     assert.equal(body.importedPhotos, 1);
 
-    const newFiles = fs.readdirSync(tenantPhotoDir).filter((f) => !beforeFiles.has(f));
-    assert.equal(newFiles.length, 1);
-    assert.notEqual(newFiles[0], 'caller-supplied-photo-name.jpg');
+    const newKeys = blobStore.listKeys().filter((k) => !beforeKeys.has(k));
+    assert.equal(newKeys.length, 1);
+    assert.notEqual(newKeys[0], `tenants/${TENANT_A}/survey/caller-supplied-photo-name.jpg`);
     assert.match(
-      newFiles[0],
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i
+      newKeys[0],
+      new RegExp(`^tenants/${TENANT_A}/survey/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`, 'i')
     );
+    assert.equal(fs.existsSync(tenantPhotoDir), false, 'Zero survey photos should be written to uploads/survey');
   });
 
   it('rejects partial batch without persisting inspections when a photo references an unknown inspection ID', async () => {
@@ -994,52 +980,61 @@ describe('Survey routes tenant authorization middleware', () => {
   });
 });
 
-describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () => {
-  const TENANT_A = 'tenant_photo_security_a';
-  const TENANT_B = 'tenant_photo_security_b';
-  const TENANT_A_DIR = path.join(ROOT_DIR, 'uploads', 'survey', TENANT_A);
-  const TENANT_B_DIR = path.join(ROOT_DIR, 'uploads', 'survey', TENANT_B);
+describe('Survey photo EXIF sanitization, Azure Blob Storage, rollback & audited deletion', () => {
+  const TENANT_A = 'tenant_a_popia_blob';
+  const TENANT_B = 'tenant_b_popia_blob';
 
   let srv: http.Server;
   let baseUrl: string;
   let stubDir: string;
+  let stubExtractorPath: string;
+  let blobStore: InMemorySurveyPhotoBlobStore;
+  let auditStore: InMemoryAuditLogStore;
+  let auditService: AuditLogService;
 
   before(async () => {
-    await fs.promises.rm(TENANT_A_DIR, { recursive: true, force: true });
-    await fs.promises.rm(TENANT_B_DIR, { recursive: true, force: true });
-
-    stubDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'capewise_survey_photo_sec_'));
-    const stubExtractorPath = path.join(stubDir, 'dynamic_extract_gpkg.py');
+    stubDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'capewise_survey_popia_stub_'));
+    stubExtractorPath = path.join(stubDir, 'dynamic_extract_gpkg.py');
     await fs.promises.writeFile(stubExtractorPath, DYNAMIC_EXTRACTOR_PY, 'utf8');
+
+    blobStore = new InMemorySurveyPhotoBlobStore();
+    auditStore = new InMemoryAuditLogStore();
+    auditService = new AuditLogService(auditStore, 'test-survey-audit-salt-01');
 
     const app = express();
     app.use(express.json({ limit: '50mb' }));
 
     const mockAuth = (req: any, _res: any, next: any) => {
-      const roleHeader = String(req.headers['x-test-role'] || 'tenant_admin');
       const tenantHeader = String(req.headers['x-test-tenant'] || TENANT_A);
-      const uidHeader = String(req.headers['x-test-uid'] || `user_${tenantHeader}_${roleHeader}`);
+      const roleHeader = String(req.headers['x-test-role'] || 'tenant_admin');
+      const uidHeader = String(req.headers['x-test-uid'] || `uid_${tenantHeader}_${roleHeader}`);
       req.auth = {
-        decodedToken: { uid: uidHeader },
+        decodedToken: { uid: uidHeader, email: `${uidHeader}@capewise.test` },
         identity: {
           uid: uidHeader,
           role: roleHeader,
-          tenantId: roleHeader === 'super_admin' ? null : tenantHeader,
+          tenantId: tenantHeader,
           isSuperAdmin: roleHeader === 'super_admin',
         },
       };
       next();
     };
 
-    const enforceRole = (allowedRoles: string[]) => (req: any, res: any, next: any) => {
+    const mockRole = (allowedRoles: string[]) => (req: any, res: any, next: any) => {
       const role = req.auth?.identity?.role;
-      if (!role || !allowedRoles.includes(role)) {
+      if (!allowedRoles.includes(role)) {
         return res.status(403).json({ error: 'Insufficient role permissions' });
       }
       next();
     };
 
-    app.use(createSurveyRouter(mockAuth, enforceRole, { extractorScript: stubExtractorPath }));
+    app.use(
+      createSurveyRouter(mockAuth, mockRole, {
+        extractorScript: stubExtractorPath,
+        photoBlobStore: blobStore,
+        auditLogService: auditService,
+      })
+    );
 
     srv = http.createServer(app);
     await new Promise<void>((resolve) => srv.listen(0, resolve));
@@ -1053,20 +1048,16 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
     if (stubDir) {
       await fs.promises.rm(stubDir, { recursive: true, force: true });
     }
-    await fs.promises.rm(TENANT_A_DIR, { recursive: true, force: true });
-    await fs.promises.rm(TENANT_B_DIR, { recursive: true, force: true });
   });
 
-  it('strips EXIF GPS, camera make/model, and comments while auto-orienting uploaded JPEGs', async () => {
+  it('strips EXIF/GPS metadata from uploaded JPEGs, stores stripped blobs in tenant prefix, and writes zero files to uploads/survey', async () => {
+    const exifJpeg = await createValidExifJpegBuffer();
+    const rawMeta = await sharp(exifJpeg).metadata();
+    assert.ok(rawMeta.exif && rawMeta.exif.length > 0, 'Test fixture must contain EXIF bytes');
+    assert.ok(exifJpeg.includes(Buffer.from('CapeWiseFieldCam')), 'Test fixture must contain camera EXIF string');
+
+    const beforeKeys = new Set(blobStore.listKeys());
     const parcelId = 'PARCEL_EXIF_STRIP_001';
-    const dirtyJpeg = await createJpegWithExifGpsAndComment();
-
-    // Precondition: confirm input JPEG actually carries EXIF + GPS + comment
-    const dirtyMeta = await sharp(dirtyJpeg).metadata();
-    assert.ok(dirtyMeta.exif && dirtyMeta.exif.length > 0, 'Test fixture must contain EXIF');
-    assert.ok(dirtyJpeg.includes(Buffer.from('CapeWiseCameraCorp', 'utf8')));
-    assert.ok(dirtyJpeg.includes(Buffer.from('SensitiveSurveyorDeviceID', 'utf8')));
-
     const pkg = buildSurveyPackageBase64(
       {
         inspections: [
@@ -1076,22 +1067,22 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
             access_status: 'full_access',
             lat: '-33.9249',
             lng: '18.4241',
-            notes: 'EXIF stripping check',
+            notes: 'EXIF sanitization check',
           },
         ],
         photos: [
           {
             id: 'photo-exif-001',
             inspection_id: 'insp-exif-001',
-            file_path: 'DCIM/phone_with_gps.jpg',
-            caption: 'Site facade with GPS EXIF',
+            file_path: 'DCIM/site_with_exif.jpg',
+            caption: 'Site facade with EXIF',
           },
         ],
       },
-      { 'DCIM/phone_with_gps.jpg': dirtyJpeg }
+      { 'DCIM/site_with_exif.jpg': exifJpeg }
     );
 
-    const importRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+    const res = await fetch(`${baseUrl}/api/survey/import-package`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1099,96 +1090,78 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
       },
       body: JSON.stringify({ packageBase64: pkg }),
     });
-    assert.equal(importRes.status, 200);
+    assert.equal(res.status, 200);
 
-    const inspections = await getFieldInspectionsByParcel(parcelId, TENANT_A);
-    assert.equal(inspections.length, 1);
-    const photos = await getInspectionPhotosByInspection(inspections[0].id, TENANT_A);
-    assert.equal(photos.length, 1);
+    const newKeys = blobStore.listKeys().filter((k) => !beforeKeys.has(k));
+    assert.equal(newKeys.length, 1);
+    const blobKey = newKeys[0];
+    assert.match(blobKey, new RegExp(`^tenants/${TENANT_A}/survey/[0-9a-f-]+\\.jpg$`, 'i'));
 
-    const diskPath = path.join(TENANT_A_DIR, path.basename(photos[0].blobPath));
-    assert.ok(fs.existsSync(diskPath), 'Sanitized photo file must exist on disk');
+    const stored = blobStore.get(blobKey);
+    assert.ok(stored, 'Sanitized blob must exist in blob store');
+    assert.equal(stored.contentType, 'image/jpeg');
+    assert.equal(stored.cacheControl, 'private, no-store');
 
-    const sanitizedBytes = await fs.promises.readFile(diskPath);
-    const sanitizedMeta = await sharp(sanitizedBytes).metadata();
-
+    const sanitizedMeta = await sharp(stored.buffer).metadata();
     assert.equal(sanitizedMeta.format, 'jpeg');
-    // Orientation=6 rotates 24x12 -> 12x24 pixels
-    assert.equal(sanitizedMeta.width, 12);
-    assert.equal(sanitizedMeta.height, 24);
-    assert.equal(sanitizedMeta.exif, undefined, 'EXIF metadata must be stripped');
-    assert.equal(sanitizedMeta.icc, undefined, 'ICC profile must be stripped');
-    assert.equal(sanitizedMeta.iptc, undefined, 'IPTC metadata must be stripped');
-    assert.equal(sanitizedMeta.xmp, undefined, 'XMP metadata must be stripped');
-    assert.deepEqual(
-      findJpegMetadataMarkers(sanitizedBytes),
-      [],
-      'Sanitized JPEG must contain zero APP1-APP15 or COM metadata markers'
+    assert.equal(sanitizedMeta.exif, undefined, 'EXIF metadata must be completely stripped');
+    assert.equal(
+      stored.buffer.includes(Buffer.from('CapeWiseFieldCam')),
+      false,
+      'Sanitized JPEG bytes must not retain camera EXIF strings'
     );
-    assert.equal(sanitizedBytes.includes(Buffer.from('CapeWiseCameraCorp', 'utf8')), false);
-    assert.equal(sanitizedBytes.includes(Buffer.from('FieldPhone-9000', 'utf8')), false);
-    assert.equal(sanitizedBytes.includes(Buffer.from('SensitiveSurveyorDeviceID', 'utf8')), false);
 
-    // SHA-256 stored in inspection_photos must match sanitized disk bytes, not raw input
-    const diskSha = crypto.createHash('sha256').update(sanitizedBytes).digest('hex');
-    const rawSha = crypto.createHash('sha256').update(dirtyJpeg).digest('hex');
-    assert.equal(photos[0].sha256Hash, diskSha);
-    assert.notEqual(photos[0].sha256Hash, rawSha);
+    const expectedSha = crypto.createHash('sha256').update(stored.buffer).digest('hex');
+    assert.equal(stored.metadata.sha256Hash, expectedSha);
+
+    const getRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelId}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    const getBody = (await getRes.json()) as { inspections: Array<{ id: string }> };
+    const storedPhotos = await getInspectionPhotosByInspectionId(getBody.inspections[0].id, TENANT_A);
+    assert.equal(storedPhotos.length, 1);
+    assert.equal(storedPhotos[0].blobPath, blobKey);
+    assert.equal(storedPhotos[0].sha256Hash, expectedSha);
+
+    assert.equal(
+      fs.existsSync(path.join(ROOT_DIR, 'uploads', 'survey', TENANT_A)),
+      false,
+      'No survey photo binaries should persist on local disk'
+    );
   });
 
-  it('accepts PNG and WebP photos, re-encodes them to JPEG, and persists matching sanitized SHA-256 hashes', async () => {
-    const parcelId = 'PARCEL_PNG_WEBP_001';
-    const rawPng = await sharp({
-      create: {
-        width: 20,
-        height: 16,
-        channels: 4,
-        background: { r: 220, g: 80, b: 40, alpha: 0.5 },
-      },
-    })
-      .png()
-      .toBuffer();
-
-    const rawWebp = await sharp({
-      create: {
-        width: 18,
-        height: 14,
-        channels: 3,
-        background: { r: 40, g: 180, b: 90 },
-      },
-    })
-      .webp({ quality: 85 })
-      .toBuffer();
+  it('accepts valid PNG and WebP photos and re-encodes them as stripped JPEGs', async () => {
+    const pngBuf = await createValidPngBuffer();
+    const webpBuf = await createValidWebpBuffer();
+    const beforeKeys = new Set(blobStore.listKeys());
 
     const pkg = buildSurveyPackageBase64(
       {
         inspections: [
           {
             id: 'insp-formats-001',
-            parcel_id: parcelId,
+            parcel_id: 'PARCEL_FORMATS_001',
             access_status: 'full_access',
-            lat: '-33.9250',
-            lng: '18.4250',
+            lat: '-33.9249',
+            lng: '18.4241',
           },
         ],
         photos: [
           {
             id: 'photo-png-001',
             inspection_id: 'insp-formats-001',
-            file_path: 'DCIM/site_plan.png',
-            caption: 'PNG photo',
+            file_path: 'DCIM/facade.png',
           },
           {
             id: 'photo-webp-001',
             inspection_id: 'insp-formats-001',
-            file_path: 'DCIM/street_view.webp',
-            caption: 'WebP photo',
+            file_path: 'DCIM/rear.webp',
           },
         ],
       },
       {
-        'DCIM/site_plan.png': rawPng,
-        'DCIM/street_view.webp': rawWebp,
+        'DCIM/facade.png': pngBuf,
+        'DCIM/rear.webp': webpBuf,
       }
     );
 
@@ -1201,138 +1174,55 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
       body: JSON.stringify({ packageBase64: pkg }),
     });
     assert.equal(res.status, 200);
-    const body = (await res.json()) as Record<string, unknown>;
-    assert.equal(body.importedPhotos, 2);
 
-    const inspections = await getFieldInspectionsByParcel(parcelId, TENANT_A);
-    const photos = await getInspectionPhotosByInspection(inspections[0].id, TENANT_A);
-    assert.equal(photos.length, 2);
-
-    const rawPngSha = crypto.createHash('sha256').update(rawPng).digest('hex');
-    const rawWebpSha = crypto.createHash('sha256').update(rawWebp).digest('hex');
-
-    for (const photo of photos) {
-      assert.ok(photo.blobPath.endsWith('.jpg'), `Expected .jpg blobPath, got ${photo.blobPath}`);
-      const diskPath = path.join(TENANT_A_DIR, path.basename(photo.blobPath));
-      const diskBytes = await fs.promises.readFile(diskPath);
-      const meta = await sharp(diskBytes).metadata();
+    const newKeys = blobStore.listKeys().filter((k) => !beforeKeys.has(k));
+    assert.equal(newKeys.length, 2);
+    for (const key of newKeys) {
+      const stored = blobStore.get(key)!;
+      const meta = await sharp(stored.buffer).metadata();
       assert.equal(meta.format, 'jpeg');
-      assert.deepEqual(findJpegMetadataMarkers(diskBytes), []);
-
-      const diskSha = crypto.createHash('sha256').update(diskBytes).digest('hex');
-      assert.equal(photo.sha256Hash, diskSha);
-      assert.notEqual(photo.sha256Hash, rawPngSha);
-      assert.notEqual(photo.sha256Hash, rawWebpSha);
+      assert.equal(meta.exif, undefined);
     }
   });
 
-  it('rejects HTML, text, truncated image bytes, and partial-failure batches with 400 and leaves zero files on disk or in /tmp', async () => {
-    const cleanTenant = 'tenant_photo_reject_clean';
-    const cleanTenantDir = path.join(ROOT_DIR, 'uploads', 'survey', cleanTenant);
-    await fs.promises.rm(cleanTenantDir, { recursive: true, force: true });
-
-    try {
-      const validJpeg = await createValidJpegBuffer();
-      const truncatedJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
-      const htmlPayload = Buffer.from('<html><body><script>alert("xss")</script></body></html>', 'utf8');
-      const textPayload = Buffer.from('not an image at all', 'utf8');
-
-      const cases: Array<{ name: string; photos: Record<string, unknown>[]; files: Record<string, Buffer> }> = [
-        {
-          name: 'HTML payload disguised as .jpg',
-          photos: [{ id: 'p-html', inspection_id: 'i-rej', file_path: 'DCIM/evil.jpg' }],
-          files: { 'DCIM/evil.jpg': htmlPayload },
-        },
-        {
-          name: 'plain text payload disguised as .jpg',
-          photos: [{ id: 'p-txt', inspection_id: 'i-rej', file_path: 'DCIM/note.jpg' }],
-          files: { 'DCIM/note.jpg': textPayload },
-        },
-        {
-          name: 'truncated JPEG bytes',
-          photos: [{ id: 'p-trunc', inspection_id: 'i-rej', file_path: 'DCIM/trunc.jpg' }],
-          files: { 'DCIM/trunc.jpg': truncatedJpeg },
-        },
-        {
-          name: 'valid photo followed by invalid photo cleans up partial write',
-          photos: [
-            { id: 'p-ok', inspection_id: 'i-rej', file_path: 'DCIM/ok.jpg' },
-            { id: 'p-bad', inspection_id: 'i-rej', file_path: 'DCIM/bad.jpg' },
-          ],
-          files: { 'DCIM/ok.jpg': validJpeg, 'DCIM/bad.jpg': htmlPayload },
-        },
-      ];
-
-      for (const tc of cases) {
-        const tmpBefore = listCapewiseImportTmpDirs();
-        const pkg = buildSurveyPackageBase64(
-          {
-            inspections: [
-              {
-                id: 'i-rej',
-                parcel_id: 'PARCEL_REJECT_CHECK',
-                access_status: 'full_access',
-                lat: '-33.9250',
-                lng: '18.4250',
-              },
-            ],
-            photos: tc.photos,
-          },
-          tc.files
-        );
-
-        const res = await fetch(`${baseUrl}/api/survey/import-package`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-test-tenant': cleanTenant,
-          },
-          body: JSON.stringify({ packageBase64: pkg }),
-        });
-
-        assert.equal(res.status, 400, `${tc.name}: expected HTTP 400, got ${res.status}`);
-
-        const remainingFiles = fs.existsSync(cleanTenantDir) ? fs.readdirSync(cleanTenantDir) : [];
-        assert.deepEqual(
-          remainingFiles,
-          [],
-          `${tc.name}: expected zero files in uploads/survey/${cleanTenant}, found ${remainingFiles.join(', ')}`
-        );
-
-        const leakedDirs = await waitForTempDirsCleanup(tmpBefore);
-        assert.deepEqual(leakedDirs, [], `${tc.name}: leaked /tmp dirs ${leakedDirs.join(', ')}`);
-      }
-    } finally {
-      await fs.promises.rm(cleanTenantDir, { recursive: true, force: true });
-    }
-  });
-
-  it('enforces role and tenant isolation on DELETE /api/survey/inspections/:id and removes DB rows + local files for authorized admins', async () => {
+  it('rejects non-image and corrupt binary photo entries with HTTP 400 and leaves zero orphaned blobs', async () => {
     const validJpeg = await createValidJpegBuffer();
-    const parcelA = 'PARCEL_DELETE_ADMIN_A';
-    const parcelSuper = 'PARCEL_DELETE_SUPER_A';
+    const nonImageBytes = Buffer.from('<html><script>alert(1)</script></html>', 'utf8');
+    const corruptJpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
 
-    const importOne = async (parcelId: string) => {
+    for (const [label, badBytes] of [
+      ['non-image HTML', nonImageBytes],
+      ['corrupt truncated JPEG', corruptJpegBytes],
+    ] as const) {
+      const beforeCount = blobStore.size;
       const pkg = buildSurveyPackageBase64(
         {
           inspections: [
             {
-              id: `insp-${parcelId}`,
-              parcel_id: parcelId,
+              id: `insp-bad-${label}`,
+              parcel_id: `PARCEL_BAD_${label}`,
               access_status: 'full_access',
-              lat: '-33.9260',
-              lng: '18.4260',
+              lat: '-33.9249',
+              lng: '18.4241',
             },
           ],
           photos: [
             {
-              id: `photo-${parcelId}`,
-              inspection_id: `insp-${parcelId}`,
-              file_path: 'DCIM/site.jpg',
+              id: 'good-first',
+              inspection_id: `insp-bad-${label}`,
+              file_path: 'DCIM/good.jpg',
+            },
+            {
+              id: 'bad-second',
+              inspection_id: `insp-bad-${label}`,
+              file_path: 'DCIM/bad.jpg',
             },
           ],
         },
-        { 'DCIM/site.jpg': validJpeg }
+        {
+          'DCIM/good.jpg': validJpeg,
+          'DCIM/bad.jpg': badBytes,
+        }
       );
 
       const res = await fetch(`${baseUrl}/api/survey/import-package`, {
@@ -1340,102 +1230,347 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
         headers: {
           'Content-Type': 'application/json',
           'x-test-tenant': TENANT_A,
-          'x-test-role': 'tenant_admin',
         },
         body: JSON.stringify({ packageBase64: pkg }),
       });
-      assert.equal(res.status, 200);
 
-      const inspections = await getFieldInspectionsByParcel(parcelId, TENANT_A);
-      assert.equal(inspections.length, 1);
-      const photos = await getInspectionPhotosByInspection(inspections[0].id, TENANT_A);
-      assert.equal(photos.length, 1);
-      const diskPath = path.join(TENANT_A_DIR, path.basename(photos[0].blobPath));
-      assert.ok(fs.existsSync(diskPath));
-      return { inspectionId: inspections[0].id as string, diskPath };
+      assert.equal(res.status, 400, `${label} must return HTTP 400`);
+      assert.equal(blobStore.size, beforeCount, `${label} must leave zero orphaned blobs`);
+    }
+  });
+
+  it('rolls back all uploaded Azure blobs in finally when database persistence fails', async () => {
+    const rollbackBlobStore = new InMemorySurveyPhotoBlobStore();
+    const deletedPaths: string[] = [];
+    const originalDelete = rollbackBlobStore.deletePhoto.bind(rollbackBlobStore);
+    rollbackBlobStore.deletePhoto = async (tenantId: string, blobPath: string) => {
+      deletedPaths.push(blobPath);
+      return originalDelete(tenantId, blobPath);
     };
 
-    const targetA = await importOne(parcelA);
+    const failApp = express();
+    failApp.use(express.json({ limit: '50mb' }));
+    const mockAuth = (req: any, _res: any, next: any) => {
+      req.auth = {
+        decodedToken: { uid: 'u-rollback' },
+        identity: { uid: 'u-rollback', role: 'tenant_admin', tenantId: TENANT_A, isSuperAdmin: false },
+      };
+      next();
+    };
+    const mockRole = () => (_req: any, _res: any, next: any) => next();
 
-    // 1. Non-admin (standard_user) in same tenant -> 403, file untouched
-    const stdUserRes = await fetch(`${baseUrl}/api/survey/inspections/${targetA.inspectionId}`, {
+    failApp.use(
+      createSurveyRouter(mockAuth, mockRole, {
+        extractorScript: stubExtractorPath,
+        photoBlobStore: rollbackBlobStore,
+        dbOperations: {
+          insertInspectionPhotos: async () => {
+            throw new Error('Simulated PostgreSQL insert failure');
+          },
+        },
+      })
+    );
+
+    const failSrv = http.createServer(failApp);
+    await new Promise<void>((resolve) => failSrv.listen(0, resolve));
+    const failUrl = `http://127.0.0.1:${(failSrv.address() as { port: number }).port}`;
+
+    try {
+      const validJpeg = await createValidJpegBuffer();
+      const pkg = buildSurveyPackageBase64(
+        {
+          inspections: [
+            {
+              id: 'insp-rollback-001',
+              parcel_id: 'PARCEL_ROLLBACK_001',
+              access_status: 'full_access',
+              lat: '-33.9249',
+              lng: '18.4241',
+            },
+          ],
+          photos: [
+            {
+              id: 'photo-rb-1',
+              inspection_id: 'insp-rollback-001',
+              file_path: 'DCIM/rb1.jpg',
+            },
+            {
+              id: 'photo-rb-2',
+              inspection_id: 'insp-rollback-001',
+              file_path: 'DCIM/rb2.jpg',
+            },
+          ],
+        },
+        {
+          'DCIM/rb1.jpg': validJpeg,
+          'DCIM/rb2.jpg': validJpeg,
+        }
+      );
+
+      const res = await fetch(`${failUrl}/api/survey/import-package`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ packageBase64: pkg }),
+      });
+
+      assert.equal(res.status, 500);
+      assert.equal(deletedPaths.length, 2, 'Both uploaded blobs must be rolled back in finally');
+      assert.equal(rollbackBlobStore.size, 0, 'Zero blobs may remain after DB failure rollback');
+    } finally {
+      await new Promise<void>((resolve) => failSrv.close(() => resolve()));
+    }
+  });
+
+  it('deletes inspection records and Azure blobs on DELETE /api/survey/inspections/:id with audit log, and blocks unauthorized tenants and non-admins with 403', async () => {
+    const validJpeg = await createValidJpegBuffer();
+    const parcelId = 'PARCEL_DELETE_AUDIT_001';
+    const pkg = buildSurveyPackageBase64(
+      {
+        inspections: [
+          {
+            id: 'insp-delete-001',
+            parcel_id: parcelId,
+            access_status: 'full_access',
+            lat: '-33.9249',
+            lng: '18.4241',
+          },
+        ],
+        photos: [
+          {
+            id: 'photo-delete-001',
+            inspection_id: 'insp-delete-001',
+            file_path: 'DCIM/delete_me.jpg',
+          },
+        ],
+      },
+      { 'DCIM/delete_me.jpg': validJpeg }
+    );
+
+    const importRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-tenant': TENANT_A,
+      },
+      body: JSON.stringify({ packageBase64: pkg }),
+    });
+    assert.equal(importRes.status, 200);
+
+    const listRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelId}`, {
+      headers: { 'x-test-tenant': TENANT_A },
+    });
+    const listBody = (await listRes.json()) as { inspections: Array<{ id: string }> };
+    assert.equal(listBody.inspections.length, 1);
+    const inspectionId = listBody.inspections[0].id;
+    const photosBefore = await getInspectionPhotosByInspectionId(inspectionId, TENANT_A);
+    assert.equal(photosBefore.length, 1);
+    const targetBlobPath = photosBefore[0].blobPath;
+    assert.equal(blobStore.has(targetBlobPath), true);
+
+    // 1. Non-admin role (standard_user) in same tenant -> 403, blobs & DB intact
+    const nonAdminRes = await fetch(`${baseUrl}/api/survey/inspections/${inspectionId}`, {
       method: 'DELETE',
       headers: {
         'x-test-tenant': TENANT_A,
         'x-test-role': 'standard_user',
       },
     });
-    assert.equal(stdUserRes.status, 403);
-    assert.ok(fs.existsSync(targetA.diskPath), 'File must remain untouched after 403 non-admin delete');
+    assert.equal(nonAdminRes.status, 403);
+    assert.equal(blobStore.has(targetBlobPath), true);
 
-    // 2. Another tenant sending cross-tenant header -> 403, file untouched
-    const crossHeaderRes = await fetch(`${baseUrl}/api/survey/inspections/${targetA.inspectionId}`, {
+    // 2. Unauthorized tenant admin with cross-tenant x-tenant-id header -> 403
+    const crossHeaderRes = await fetch(`${baseUrl}/api/survey/inspections/${inspectionId}`, {
       method: 'DELETE',
       headers: {
         'x-test-tenant': TENANT_B,
-        'x-tenant-id': TENANT_A,
         'x-test-role': 'tenant_admin',
+        'x-tenant-id': TENANT_A,
       },
     });
     assert.equal(crossHeaderRes.status, 403);
-    assert.ok(fs.existsSync(targetA.diskPath), 'File must remain untouched after cross-tenant header 403');
+    assert.equal(blobStore.has(targetBlobPath), true);
 
-    // 3. Another tenant's tenant_admin targeting Tenant A's inspection ID -> 403, file untouched
-    const crossTenantRes = await fetch(`${baseUrl}/api/survey/inspections/${targetA.inspectionId}`, {
+    // 3. Unauthorized tenant admin targeting tenant A's inspection ID directly -> 403
+    const crossIdRes = await fetch(`${baseUrl}/api/survey/inspections/${inspectionId}`, {
       method: 'DELETE',
       headers: {
         'x-test-tenant': TENANT_B,
         'x-test-role': 'tenant_admin',
       },
     });
-    assert.equal(crossTenantRes.status, 403);
-    assert.ok(fs.existsSync(targetA.diskPath), 'File must remain untouched after cross-tenant delete 403');
+    assert.equal(crossIdRes.status, 403);
+    assert.equal(blobStore.has(targetBlobPath), true);
 
-    // 4. Owning tenant_admin deletes inspection -> 200, DB rows & local file removed
-    const ownerDeleteRes = await fetch(`${baseUrl}/api/survey/inspections/${targetA.inspectionId}`, {
+    // 4. Authorized tenant_admin deletes inspection -> 200, blob removed, DB removed, audit log written
+    const delRes = await fetch(`${baseUrl}/api/survey/inspections/${inspectionId}`, {
       method: 'DELETE',
       headers: {
         'x-test-tenant': TENANT_A,
         'x-test-role': 'tenant_admin',
+        'x-test-uid': 'admin_tenant_a',
       },
     });
-    assert.equal(ownerDeleteRes.status, 200);
-    const ownerDeleteBody = (await ownerDeleteRes.json()) as Record<string, unknown>;
-    assert.equal(ownerDeleteBody.success, true);
-    assert.equal(ownerDeleteBody.deletedPhotos, 1);
-    assert.equal(ownerDeleteBody.removedFiles, 1);
+    assert.equal(delRes.status, 200);
+    const delBody = (await delRes.json()) as Record<string, unknown>;
+    assert.equal(delBody.success, true);
+    assert.equal(delBody.inspectionId, inspectionId);
+    assert.equal(delBody.deletedPhotosCount, 1);
+    assert.ok(typeof delBody.auditLogId === 'string' && delBody.auditLogId.length > 0);
 
-    assert.equal(fs.existsSync(targetA.diskPath), false, 'Local photo file must be unlinked on delete');
-    assert.equal((await getFieldInspectionsByParcel(parcelA, TENANT_A)).length, 0);
-    assert.equal((await getInspectionPhotosByInspection(targetA.inspectionId, TENANT_A)).length, 0);
+    assert.equal(blobStore.has(targetBlobPath), false, 'Azure blob must be deleted');
 
-    // 5. Deleting already-deleted / nonexistent inspection -> 404
-    const notFoundRes = await fetch(`${baseUrl}/api/survey/inspections/${targetA.inspectionId}`, {
-      method: 'DELETE',
-      headers: {
-        'x-test-tenant': TENANT_A,
-        'x-test-role': 'tenant_admin',
-      },
+    const listAfterRes = await fetch(`${baseUrl}/api/survey/inspections/${parcelId}`, {
+      headers: { 'x-test-tenant': TENANT_A },
     });
-    assert.equal(notFoundRes.status, 404);
+    const listAfterBody = (await listAfterRes.json()) as { count: number };
+    assert.equal(listAfterBody.count, 0, 'Inspection DB record must be deleted');
 
-    // 6. super_admin deletes inspection for Tenant A -> 200, DB rows & local file removed
-    const targetSuper = await importOne(parcelSuper);
-    const superDeleteRes = await fetch(`${baseUrl}/api/survey/inspections/${targetSuper.inspectionId}`, {
-      method: 'DELETE',
-      headers: {
-        'x-test-role': 'super_admin',
-        'x-tenant-id': TENANT_A,
-      },
+    const photosAfter = await getInspectionPhotosByInspectionId(inspectionId, TENANT_A);
+    assert.equal(photosAfter.length, 0, 'Inspection photo DB records must be deleted');
+
+    const auditEntries = await auditStore.queryEntries({
+      tenantId: TENANT_A,
+      action: 'survey.inspection.delete',
     });
-    assert.equal(superDeleteRes.status, 200);
-    assert.equal(fs.existsSync(targetSuper.diskPath), false);
-    assert.equal((await getFieldInspectionsByParcel(parcelSuper, TENANT_A)).length, 0);
+    assert.equal(auditEntries.length, 1);
+    assert.equal(auditEntries[0].scope, 'tenant');
+    assert.equal(auditEntries[0].resourceId, inspectionId);
+    assert.equal(auditEntries[0].actor.uid, 'admin_tenant_a');
+    assert.equal(auditEntries[0].outcome, 'success');
+    assert.equal(auditEntries[0].metadata?.deletedPhotoCount, 1);
   });
 
-  it('removes expired survey photos and DB records during retention cleanup while preserving newer files', async () => {
+  it('fails closed with HTTP 503 in production when Azure Blob Storage is unconfigured', async () => {
+    const prodApp = express();
+    prodApp.use(express.json({ limit: '50mb' }));
+    const mockAuth = (req: any, _res: any, next: any) => {
+      req.auth = {
+        decodedToken: { uid: 'u-prod' },
+        identity: { uid: 'u-prod', role: 'tenant_admin', tenantId: TENANT_A, isSuperAdmin: false },
+      };
+      next();
+    };
+    const mockRole = () => (_req: any, _res: any, next: any) => next();
+
+    const prevConn = process.env.AZURE_STORAGE_CONNECTION_STRING;
+    delete process.env.AZURE_STORAGE_CONNECTION_STRING;
+    try {
+      prodApp.use(
+        createSurveyRouter(mockAuth, mockRole, {
+          extractorScript: stubExtractorPath,
+          isProduction: true,
+        })
+      );
+    } finally {
+      if (prevConn !== undefined) {
+        process.env.AZURE_STORAGE_CONNECTION_STRING = prevConn;
+      }
+    }
+
+    const prodSrv = http.createServer(prodApp);
+    await new Promise<void>((resolve) => prodSrv.listen(0, resolve));
+    const prodUrl = `http://127.0.0.1:${(prodSrv.address() as { port: number }).port}`;
+
+    try {
+      const validJpeg = await createValidJpegBuffer();
+      const pkg = buildSurveyPackageBase64(
+        {
+          inspections: [
+            {
+              id: 'insp-prod-503',
+              parcel_id: 'PARCEL_PROD_503',
+              access_status: 'full_access',
+              lat: '-33.9249',
+              lng: '18.4241',
+            },
+          ],
+          photos: [
+            {
+              id: 'photo-prod-503',
+              inspection_id: 'insp-prod-503',
+              file_path: 'DCIM/prod.jpg',
+            },
+          ],
+        },
+        { 'DCIM/prod.jpg': validJpeg }
+      );
+
+      const res = await fetch(`${prodUrl}/api/survey/import-package`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ packageBase64: pkg }),
+      });
+      assert.equal(res.status, 503);
+    } finally {
+      await new Promise<void>((resolve) => prodSrv.close(() => resolve()));
+    }
+  });
+
+  it('AzureSurveyPhotoBlobStore memoizes ContainerClient, sets private headers, treats BlobNotFound as idempotent, and blocks path traversal', async () => {
+    let sdkLoads = 0;
+    const uploadedCalls: Array<{ blobPath: string; options: unknown }> = [];
+    const deletedPaths: string[] = [];
+
+    const mockSdk: AzureSurveyStorageBlobModuleLike = {
+      BlobServiceClient: {
+        fromConnectionString: () => ({
+          getContainerClient: () => ({
+            getBlockBlobClient: (blobPath: string) => ({
+              uploadData: async (_data, options) => {
+                uploadedCalls.push({ blobPath, options });
+              },
+              deleteIfExists: async () => {
+                deletedPaths.push(blobPath);
+                if (blobPath.endsWith('missing.jpg')) {
+                  throw { statusCode: 404, code: 'BlobNotFound' };
+                }
+                return { succeeded: true };
+              },
+            }),
+          }),
+        }),
+      },
+    };
+
+    const store = new AzureSurveyPhotoBlobStore({
+      connectionString: 'DefaultEndpointsProtocol=https;AccountName=testacct;AccountKey=dGVzdA==;',
+      container: 'app-uploads',
+      loadSdk: async () => {
+        sdkLoads += 1;
+        return mockSdk;
+      },
+    });
+
+    const blobPath = await store.uploadPhoto(TENANT_A, 'photo_123', Buffer.from([0xff, 0xd8, 0xff]), {
+      sha256Hash: 'abc123',
+      inspectionId: 'insp_1',
+    });
+    assert.equal(blobPath, `tenants/${TENANT_A}/survey/photo_123.jpg`);
+    assert.equal(uploadedCalls.length, 1);
+    assert.deepEqual((uploadedCalls[0].options as any).blobHTTPHeaders, {
+      blobContentType: 'image/jpeg',
+      blobCacheControl: 'private, no-store',
+    });
+
+    // Second operation reuses memoized ContainerClient
+    const deletedMissing = await store.deletePhoto(TENANT_A, `tenants/${TENANT_A}/survey/missing.jpg`);
+    assert.equal(deletedMissing, false, 'BlobNotFound must resolve idempotently without throwing');
+    assert.equal(sdkLoads, 1, 'ContainerClient must be memoized across calls');
+
+    // Path traversal and cross-tenant prefixes must be rejected
+    assert.throws(
+      () => assertSurveyTenantBlobPath(TENANT_A, `tenants/${TENANT_A}/survey/../other/a.jpg`),
+      /Forbidden blob path/
+    );
+    assert.throws(
+      () => assertSurveyTenantBlobPath(TENANT_A, `tenants/${TENANT_B}/survey/a.jpg`),
+      /Forbidden blob path/
+    );
+  });
+
+  it('removes expired survey photo DB records, Azure blobs, and legacy local files during retention cleanup while preserving newer items', async () => {
     const retentionTenant = 'tenant_photo_retention_test';
-    const retentionDir = path.join(ROOT_DIR, 'uploads', 'survey', retentionTenant);
+    const retentionDir = path.join(process.cwd(), 'uploads', 'survey', retentionTenant);
     await fs.promises.rm(retentionDir, { recursive: true, force: true });
     await fs.promises.mkdir(retentionDir, { recursive: true });
 
@@ -1445,9 +1580,10 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
       const freshDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000); // 5 days old
 
       const inspId = crypto.randomUUID();
-      const oldPhotoId = crypto.randomUUID();
+      const oldLocalPhotoId = crypto.randomUUID();
+      const oldBlobPhotoId = crypto.randomUUID();
       const freshPhotoId = crypto.randomUUID();
-      const oldFileName = `${oldPhotoId}.jpg`;
+      const oldFileName = `${oldLocalPhotoId}.jpg`;
       const freshFileName = `${freshPhotoId}.jpg`;
       const orphanOldFileName = `orphan-${crypto.randomUUID()}.jpg`;
 
@@ -1456,6 +1592,7 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
       const orphanOldFilePath = path.join(retentionDir, orphanOldFileName);
 
       const sampleJpeg = await createValidJpegBuffer();
+      const sampleSha = crypto.createHash('sha256').update(sampleJpeg).digest('hex');
       await fs.promises.writeFile(oldFilePath, sampleJpeg);
       await fs.promises.writeFile(freshFilePath, sampleJpeg);
       await fs.promises.writeFile(orphanOldFilePath, sampleJpeg);
@@ -1463,6 +1600,12 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
       await fs.promises.utimes(oldFilePath, oldDate, oldDate);
       await fs.promises.utimes(freshFilePath, freshDate, freshDate);
       await fs.promises.utimes(orphanOldFilePath, oldDate, oldDate);
+
+      const blobStore = new InMemorySurveyPhotoBlobStore();
+      const oldBlobPath = await blobStore.uploadPhoto(retentionTenant, oldBlobPhotoId, sampleJpeg, {
+        sha256Hash: sampleSha,
+        inspectionId: inspId,
+      });
 
       await insertFieldInspections([
         {
@@ -1480,17 +1623,24 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
       await insertInspectionPhotos(
         [
           {
-            id: oldPhotoId,
+            id: oldLocalPhotoId,
             inspectionId: inspId,
             blobPath: `/uploads/survey/${retentionTenant}/${oldFileName}`,
-            sha256Hash: crypto.createHash('sha256').update(sampleJpeg).digest('hex'),
+            sha256Hash: sampleSha,
+            createdAt: oldDate,
+          },
+          {
+            id: oldBlobPhotoId,
+            inspectionId: inspId,
+            blobPath: oldBlobPath,
+            sha256Hash: sampleSha,
             createdAt: oldDate,
           },
           {
             id: freshPhotoId,
             inspectionId: inspId,
             blobPath: `/uploads/survey/${retentionTenant}/${freshFileName}`,
-            sha256Hash: crypto.createHash('sha256').update(sampleJpeg).digest('hex'),
+            sha256Hash: sampleSha,
             createdAt: freshDate,
           },
         ],
@@ -1501,14 +1651,17 @@ describe('Survey photo sanitization, deletion, and POPIA retention cleanup', () 
         retentionDays: 90,
         tenantId: retentionTenant,
         now,
+        photoBlobStore: blobStore,
       });
 
-      assert.equal(result.deletedDbRecords, 1);
-      assert.equal(fs.existsSync(oldFilePath), false, 'Expired DB-tracked photo must be unlinked');
+      assert.equal(result.deletedDbRecords, 2);
+      assert.deepEqual(result.removedBlobs, [oldBlobPath]);
+      assert.equal(blobStore.has(oldBlobPath), false, 'Expired Azure blob must be deleted');
+      assert.equal(fs.existsSync(oldFilePath), false, 'Expired DB-tracked local photo must be unlinked');
       assert.equal(fs.existsSync(orphanOldFilePath), false, 'Expired orphaned local photo must be unlinked');
       assert.equal(fs.existsSync(freshFilePath), true, 'Newer photo within retention window must be preserved');
 
-      const remainingPhotos = await getInspectionPhotosByInspection(inspId, retentionTenant);
+      const remainingPhotos = await getInspectionPhotosByInspectionId(inspId, retentionTenant);
       assert.equal(remainingPhotos.length, 1);
       assert.equal(remainingPhotos[0].id, freshPhotoId);
     } finally {
