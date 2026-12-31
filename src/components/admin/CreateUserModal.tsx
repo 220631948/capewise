@@ -137,7 +137,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             label="Close dialog"
             onClick={onClose}
             iconClassName="w-5 h-5"
-            className="text-surface-400 hover:text-surface-600"
+            className="text-fg-secondary hover:text-surface-600"
           />
         </div>
 
