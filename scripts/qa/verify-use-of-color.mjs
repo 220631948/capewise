@@ -5,12 +5,14 @@
  * PURPOSE:
  *   Automated WCAG 2.2 SC 1.4.1 (Use of Color) and Technique G183
  *   verification script. Checks:
- *     1. G183 link tokens (--link-prose, --link-prose-hover) and
- *        @utility inline-prose-link in src/index.css across :root,
- *        .dark, and .public-editorial (>=3.0:1 vs prose, >=4.5:1 vs bg).
- *     2. Inline prose <Link>/<a> elements lacking resting underlines and
- *        falling below 3.0:1 link-to-prose contrast (or missing hover /
- *        focus-visible underline).
+ *     1. Link tokens (--link-prose, --link-prose-hover) in src/index.css
+ *        across :root (G183 >=3.0:1 vs prose, AA >=4.5:1 vs bg) and
+ *        .dark / .public-editorial (AA >=4.5:1 across bg-canvas,
+ *        bg-elevated, and bg-muted).
+ *     2. Inline prose <Link>/<a> elements lacking resting underlines
+ *        (mandatory in dark/editorial contexts; light-only links must
+ *        meet >=3.0:1 link-to-prose contrast plus hover & focus-visible
+ *        underlines).
  *     3. Standalone color-only bg-state-* status dots (rounded-full +
  *        dot sizing) lacking adjacent visible text or distinct icon shapes.
  *
@@ -40,6 +42,9 @@
  *   Output: structured violation list; CLI exits 0 on pass, 1 on violations
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Removed obsolete @utility inline-prose-link check, expanded
+ *     .dark and .public-editorial --link-prose AA checks to bg-canvas/bg-elevated/bg-muted,
+ *     and replaced dark color-only G183 link checks with a resting underline requirement.
  *   - 2026-12-27: Initial authoring for WCAG 2.2 SC 1.4.1 / G183 remediation.
  *
  * AI AGENT NOTES:
@@ -116,36 +121,16 @@ export function verifyCssLinkTokens(cssText) {
   const { root, dark, editorial } = parseCssTokenTables(cssText);
   const errors = [];
 
-  const utilityMatch = cssText.match(/@utility\s+inline-prose-link\s*\{([\s\S]*?)\n\}/);
-  if (!utilityMatch) {
-    errors.push('src/index.css: missing @utility inline-prose-link declaration');
-  } else {
-    const body = utilityMatch[1];
-    if (!/var\(--link-prose\)/.test(body)) {
-      errors.push('src/index.css: @utility inline-prose-link must consume var(--link-prose)');
-    }
-    if (!/&:hover[\s\S]*text-decoration-line\s*:\s*underline/.test(body)) {
-      errors.push('src/index.css: @utility inline-prose-link must apply underline on :hover');
-    }
-    if (!/&:focus-visible[\s\S]*text-decoration-line\s*:\s*underline/.test(body)) {
-      errors.push('src/index.css: @utility inline-prose-link must apply underline on :focus-visible');
-    }
-    if (!/&:focus-visible[\s\S]*(outline|box-shadow)[\s\S]*var\(--focus-ring\)/.test(body)) {
-      errors.push('src/index.css: @utility inline-prose-link must apply visible var(--focus-ring) on :focus-visible');
-    }
-  }
-
   const checks = [
     [':root link-to-prose (--link-prose vs surface-500)', root['link-prose'], root['surface-500'], 3.0],
     [':root link-to-bg (--link-prose vs surface-50)', root['link-prose'], root['surface-50'], 4.5],
     [':root link-to-bg (--link-prose vs bg-elevated)', root['link-prose'], root['bg-elevated'], 4.5],
-    ['.dark link-to-prose (--link-prose vs surface-700)', dark['link-prose'], dark['surface-700'], 3.0],
-    ['.dark link-to-prose (--link-prose vs fg-primary)', dark['link-prose'], dark['fg-primary'], 3.0],
-    ['.dark link-to-bg (--link-prose vs surface-50)', dark['link-prose'], dark['surface-50'], 4.5],
-    ['.public-editorial link-to-prose (--link-prose vs color-surface-200)', editorial['link-prose'], editorial['color-surface-200'], 3.0],
-    ['.public-editorial link-to-prose (--link-prose vs fg-primary)', editorial['link-prose'], editorial['fg-primary'], 3.0],
-    ['.public-editorial link-to-bg (--link-prose vs bg-elevated)', editorial['link-prose'], editorial['bg-elevated'], 4.5],
+    ['.dark link-to-bg (--link-prose vs bg-canvas)', dark['link-prose'], dark['bg-canvas'], 4.5],
+    ['.dark link-to-bg (--link-prose vs bg-elevated)', dark['link-prose'], dark['bg-elevated'], 4.5],
+    ['.dark link-to-bg (--link-prose vs bg-muted)', dark['link-prose'], dark['bg-muted'], 4.5],
     ['.public-editorial link-to-bg (--link-prose vs bg-canvas)', editorial['link-prose'], editorial['bg-canvas'], 4.5],
+    ['.public-editorial link-to-bg (--link-prose vs bg-elevated)', editorial['link-prose'], editorial['bg-elevated'], 4.5],
+    ['.public-editorial link-to-bg (--link-prose vs bg-muted)', editorial['link-prose'], editorial['bg-muted'], 4.5],
   ];
 
   for (const [label, fg, bg, min] of checks) {
@@ -289,18 +274,32 @@ export function scanSourceForColorOnlyViolations(code, filename, tokenTables) {
         ts.isJsxElement(parentJsx) &&
         hasSiblingProseText(parentJsx, node)
       ) {
-        const usesSharedUtility = /\binline-prose-link\b/.test(classText);
         const hasRestingUnderline = RESTING_UNDERLINE_RE.test(classText);
         const isButtonLike = BUTTON_LIKE_LINK_RE.test(classText);
 
-        if (!usesSharedUtility && !hasRestingUnderline && !isButtonLike) {
+        if (!hasRestingUnderline && !isButtonLike) {
           const parentClassText = getClassNameText(parentJsx.openingElement, sourceFile);
-          const themesToCheck = isEditorialContext ? ['editorial'] : ['light', 'dark'];
+          const hasDarkContext =
+            isEditorialContext ||
+            /\bdark:/.test(classText) ||
+            /\bdark:/.test(parentClassText) ||
+            /\bdark\b/.test(code);
 
           let flagged = false;
-          for (const themeName of themesToCheck) {
-            const linkHex = resolveColorToken(classText, themeName, tokenTables);
-            const proseHex = resolveColorToken(parentClassText, themeName, tokenTables);
+          if (hasDarkContext) {
+            violations.push({
+              rule: 'low-contrast-inline-link',
+              file: filename,
+              line,
+              message:
+                'Dark/editorial inline prose links must include a resting underline (e.g. InlineLink or underline) for WCAG 2.2 SC 1.4.1 instead of relying on color-only G183 contrast.',
+            });
+            flagged = true;
+          }
+
+          if (!flagged) {
+            const linkHex = resolveColorToken(classText, 'light', tokenTables);
+            const proseHex = resolveColorToken(parentClassText, 'light', tokenTables);
             if (linkHex && proseHex) {
               const ratio = contrastRatio(linkHex, proseHex);
               if (Number.isFinite(ratio) && ratio < 3.0) {
@@ -308,10 +307,9 @@ export function scanSourceForColorOnlyViolations(code, filename, tokenTables) {
                   rule: 'low-contrast-inline-link',
                   file: filename,
                   line,
-                  message: `Non-underlined inline prose link fails G183 (${themeName}: ${ratio.toFixed(2)}:1 < 3.0:1, link=${linkHex} vs prose=${proseHex}). Use .inline-prose-link or a resting underline.`,
+                  message: `Non-underlined inline prose link fails G183 (light: ${ratio.toFixed(2)}:1 < 3.0:1, link=${linkHex} vs prose=${proseHex}). Use InlineLink or a resting underline.`,
                 });
                 flagged = true;
-                break;
               }
             }
           }
@@ -322,7 +320,7 @@ export function scanSourceForColorOnlyViolations(code, filename, tokenTables) {
               file: filename,
               line,
               message:
-                'Non-underlined inline prose link must use .inline-prose-link or provide both hover:underline and focus-visible:underline with >= 3.0:1 link-to-prose contrast.',
+                'Non-underlined inline prose link must use InlineLink or a resting underline (or in light-only contexts provide both hover:underline and focus-visible:underline with >= 3.0:1 link-to-prose contrast).',
             });
           }
         }
@@ -353,7 +351,7 @@ function main() {
 
   console.log('--- CapeWise WCAG 2.2 SC 1.4.1 / G183 Use of Color Verification ---');
   if (cssErrors.length === 0) {
-    console.log('  ✔ CSS G183 link tokens & @utility inline-prose-link: PASS');
+    console.log('  ✔ CSS link tokens (:root G183/AA, .dark & .public-editorial AA): PASS');
   } else {
     for (const err of cssErrors) console.log(`  ✖ ${err}`);
   }
