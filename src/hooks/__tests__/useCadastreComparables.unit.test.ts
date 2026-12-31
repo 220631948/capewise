@@ -441,9 +441,22 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          if (timeoutObservedSignal?.aborted) {
+            reject(new DOMException('Timeout', 'TimeoutError'));
+            return;
+          }
+          // AbortSignal.timeout() uses an unreffed timer in Node.js; hold a
+          // reffed timer (mirroring an in-flight network socket) until abort
+          // fires so the event loop does not exit before timeoutMs elapses.
+          const keepAlive = setTimeout(() => {
+            reject(new Error('Expected queryFeatureServer timeoutMs to abort fetch'));
+          }, 5_000);
           timeoutObservedSignal?.addEventListener(
             'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
+            () => {
+              clearTimeout(keepAlive);
+              reject(new DOMException('Timeout', 'TimeoutError'));
+            },
             { once: true }
           );
         });
