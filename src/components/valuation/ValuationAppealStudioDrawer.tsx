@@ -406,7 +406,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       <div className="text-base font-semibold text-state-error mt-1">
                         R {analysis.currentRoll.marketValueZar.toLocaleString()}
                       </div>
-                      <div className="text-[10px] text-state-error/80 dark:text-state-error mt-0.5">
+                      <div className="text-[10px] text-state-error mt-0.5">
                         Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString()}/mo
                       </div>
                     </div>
@@ -666,7 +666,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_A_RESIDENTIAL'
                             ? 'border-primary-500 bg-primary-500 text-white'
-                            : 'border-border-default bg-elevated text-fg-secondary'
+                            : 'border-border-control bg-elevated text-fg-secondary'
                         }`}
                       >
                         Form A: Residential
@@ -677,7 +677,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_B_COMMERCIAL'
                             ? 'border-primary-500 bg-primary-500 text-white'
-                            : 'border-border-default bg-elevated text-fg-secondary'
+                            : 'border-border-control bg-elevated text-fg-secondary'
                         }`}
                       >
                         Form B: Commercial
@@ -750,7 +750,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         </span>
                       </div>
 
-                      <p className="text-[11px] text-state-success/90 dark:text-state-success">
+                      <p className="text-[11px] text-state-success">
                         2-page certified MPRA Section 49 Objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
                       </p>
 
