@@ -439,11 +439,13 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       const guard = evaluateUpstreamResponseCacheability(parsed, response.headers);
 
       if (guard.jsonError?.isError) {
-        const codeSuffix = guard.jsonError.errorCode
-          ? ` (code=${guard.jsonError.errorCode})`
+        const safeCode = guard.jsonError.errorCode
+          ? guard.jsonError.errorCode.replace(/[\r\n]/g, '')
           : '';
+        const safeTargetUrl = targetUrl.replace(/[\r\n]/g, '');
+        const codeSuffix = safeCode ? ` (code=${safeCode})` : '';
         console.warn(
-          `[CCT_CADASTRE_PROXY] Upstream HTTP 200 JSON error envelope${codeSuffix} for ${targetUrl}. Bypassing cache.`
+          `[CCT_CADASTRE_PROXY] Upstream HTTP 200 JSON error envelope${codeSuffix} for ${safeTargetUrl}. Bypassing cache.`
         );
         reportMessage('CCT cadastre upstream returned HTTP 200 ArcGIS JSON error', {
           route: '/api/cct-cadastre',

@@ -833,11 +833,13 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           const guard = evaluateUpstreamResponseCacheability(parsed, response.headers);
 
           if (guard.jsonError?.isError) {
-            const codeSuffix = guard.jsonError.errorCode
-              ? ` (code=${guard.jsonError.errorCode})`
+            const safeCode = guard.jsonError.errorCode
+              ? guard.jsonError.errorCode.replace(/[\r\n]/g, '')
               : '';
+            const safeUrl = url.replace(/[\r\n]/g, '');
+            const codeSuffix = safeCode ? ` (code=${safeCode})` : '';
             console.warn(
-              `[PROXY] Upstream HTTP 200 JSON error envelope${codeSuffix} for ${url}. Bypassing cache.`
+              `[PROXY] Upstream HTTP 200 JSON error envelope${codeSuffix} for ${safeUrl}. Bypassing cache.`
             );
           }
 
