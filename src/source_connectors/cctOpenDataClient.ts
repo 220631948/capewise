@@ -120,8 +120,10 @@ import {
 } from '../services/offlineCadastreService';
 import {
   CADASTRE_PARCELS_STORE_PROVENANCE,
-  type CadastreParcelRecord,
-} from '../fixtures/cadastreDemoFixtures';
+  OfflineCadastreRecordProvenance,
+  isSyntheticFeatureOrRecord,
+} from '../services/cadastreProvenance';
+import type { CadastreParcelRecord } from '../fixtures/cadastreDemoFixtures';
 
 export type { CadastreParcelRecord };
 
@@ -177,6 +179,14 @@ class LruCache<K, V> {
 
 const erfRecordCache = new LruCache<string, any>(300);
 const geoJsonQueryCache = new LruCache<string, any>(200);
+
+/**
+ * Clears in-memory Tier-1 LRU query caches (primarily for deterministic test isolation).
+ */
+export function clearCctConnectorCaches(): void {
+  erfRecordCache.clear();
+  geoJsonQueryCache.clear();
+}
 
 // ============================================================
 // REPROJECTION & SPATIAL INVARIANT UTILITIES (Lo19/Lo27 -> EPSG:4326)
@@ -1141,11 +1151,11 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   try {
     const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
-    geoJsonQueryCache.set(cacheKey, normalized);
     if (normalized?.features?.length > 0) {
+      geoJsonQueryCache.set(cacheKey, normalized);
       writeThroughLiveFeatures(normalized.features, 'cct-search');
+      return normalized;
     }
-    return normalized;
   } catch (error) {
     if (
       options.signal?.aborted ||
@@ -1154,8 +1164,9 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
     ) {
       throw error;
     }
-    return { type: "FeatureCollection", features: [] };
   }
+
+  return { type: "FeatureCollection", features: [] };
 }
 
 export type StatutoryParcelProvenance = 'live-cadastre' | typeof CADASTRE_PARCELS_STORE_PROVENANCE;
@@ -1251,7 +1262,63 @@ export async function resolveParcelByErf(
   const cleanTerm = erfQuery.trim().replace(/^erf\s*/i, '').trim();
   if (!cleanTerm) return null;
 
+  const searchFn = deps.searchFn ?? searchCCTParcels;
+  let featureCollection: { type?: string; features?: any[] } | null | undefined = null;
+  try {
+    featureCollection = await searchFn(cleanTerm);
+  } catch {
+    featureCollection = null;
+  }
+  const features = Array.isArray(featureCollection?.features) ? featureCollection.features : [];
+
+  for (const feature of features) {
+    const coords = extractFeatureCentroidLngLat(feature);
+    if (!coords) continue;
+
+    const isDemo = isSyntheticFeatureOrRecord(feature);
+    const props = (feature.properties ?? {}) as Record<string, any>;
+    const rawErf = props.PRTY_NMBR ?? props.TAG_VALUE ?? props.ERF_NMBR ?? cleanTerm;
+    const erfNumber = String(rawErf).trim() || cleanTerm;
+    const objectId = props.OBJECTID ?? feature.id ?? null;
+    const parcelId = objectId !== null && objectId !== undefined && String(objectId).trim()
+      ? (isDemo ? `wcgp-${String(objectId).trim()}` : `cct-${String(objectId).trim()}`)
+      : `erf-${erfNumber}`;
+    const suburb = String(
+      props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || props.WARD_NAME || 'Cape Town'
+    ).trim();
+    const municipality = String(props.MUNICNAME || 'City of Cape Town').trim();
+    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props.area_sqm);
+    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const zoningDescription = typeof props.ZONING === 'string' && props.ZONING.trim() ? props.ZONING.trim() : null;
+
+    return {
+      parcelId,
+      erfNumber,
+      sg26Code: typeof props.SG26_CODE === 'string' && props.SG26_CODE.trim() ? props.SG26_CODE.trim() : null,
+      suburb,
+      municipality,
+      address: formatParcelAddress(props, erfNumber, suburb),
+      zoningCode: normalizeZoningCode(zoningDescription),
+      zoningDescription,
+      extentM2,
+      // CoCT Property FeatureServer omits municipal valuation fields; never fabricate a default.
+      municipalValuationZar: null,
+      coordinates: coords,
+      center: { lng: coords[0], lat: coords[1] },
+      provenance: isDemo ? CADASTRE_PARCELS_STORE_PROVENANCE : 'live-cadastre',
+      isDemoFixture: isDemo,
+      sourceLabel: isDemo
+        ? 'CapeWise Demo Fixture Cadastre (Non-Authoritative)'
+        : 'City of Cape Town Open Data Portal (Live Cadastre)',
+    };
+  }
+
+  // Tier-2 fallback: consulted only when live query returned no valid features and
+  // a caller/test explicitly injected deps.tier2Store (never defaults to demo fixtures).
   const store = deps.tier2Store ?? [];
+  if (store.length === 0) {
+    return null;
+  }
   const normalizedLower = cleanTerm.toLowerCase();
   const tier2Hit = store.find(
     (p) =>
@@ -1283,55 +1350,13 @@ export async function resolveParcelByErf(
     };
   }
 
-  const searchFn = deps.searchFn ?? searchCCTParcels;
-  const featureCollection = await searchFn(cleanTerm);
-  const features = Array.isArray(featureCollection?.features) ? featureCollection.features : [];
-
-  for (const feature of features) {
-    const coords = extractFeatureCentroidLngLat(feature);
-    if (!coords) continue;
-
-    const props = (feature.properties ?? {}) as Record<string, any>;
-    const rawErf = props.PRTY_NMBR ?? props.TAG_VALUE ?? props.ERF_NMBR ?? cleanTerm;
-    const erfNumber = String(rawErf).trim() || cleanTerm;
-    const objectId = props.OBJECTID ?? feature.id ?? null;
-    const parcelId = objectId !== null && objectId !== undefined && String(objectId).trim()
-      ? `cct-${String(objectId).trim()}`
-      : `erf-${erfNumber}`;
-    const suburb = String(
-      props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || props.WARD_NAME || 'Cape Town'
-    ).trim();
-    const municipality = String(props.MUNICNAME || 'City of Cape Town').trim();
-    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props.area_sqm);
-    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
-    const zoningDescription = typeof props.ZONING === 'string' && props.ZONING.trim() ? props.ZONING.trim() : null;
-
-    return {
-      parcelId,
-      erfNumber,
-      sg26Code: typeof props.SG26_CODE === 'string' && props.SG26_CODE.trim() ? props.SG26_CODE.trim() : null,
-      suburb,
-      municipality,
-      address: formatParcelAddress(props, erfNumber, suburb),
-      zoningCode: normalizeZoningCode(zoningDescription),
-      zoningDescription,
-      extentM2,
-      // CoCT Property FeatureServer omits municipal valuation fields; never fabricate a default.
-      municipalValuationZar: null,
-      coordinates: coords,
-      center: { lng: coords[0], lat: coords[1] },
-      provenance: 'live-cadastre',
-      isDemoFixture: false,
-      sourceLabel: 'City of Cape Town Open Data Portal (Live Cadastre)',
-    };
-  }
-
   return null;
 }
 
 export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {
   const validLng = isValidWgs84(lng, lat) ? lng : 18.4241;
   const validLat = isValidWgs84(lng, lat) ? lat : -33.9249;
+
 
   const generatedId = objectId || String(Math.floor(100000 + Math.random() * 900000));
   const erfNum = Math.floor(10000 + Math.random() * 80000);
@@ -1402,6 +1427,9 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
     address: address,
     center: { lat: validLat, lng: validLng },
     status: 'demo',
+    dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+    isDemoFixture: true,
     zoning: zoning,
     zoningCategory: zoning.split(' ')[0],
     zoningScheme: "DMS 2015",
@@ -1419,7 +1447,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
         ZONING: zoning,
         LU_PRTY_USE_DESC: "Residential",
         MARKET_VALUATION: valuationZar,
-        ADRS_STRT_NAME: address
+        ADRS_STRT_NAME: address,
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true
       }
     },
     zoningFeature: {
@@ -1427,7 +1458,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       geometry: parcelGeometry,
       properties: {
         INT_ZONE_DESC: zoning,
-        SCHEME: "DMS 2015"
+        SCHEME: "DMS 2015",
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true
       }
     },
     properties: {
@@ -1436,7 +1470,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       Town_name: suburb,
       MUNICNAME: "City of Cape Town",
       ZONING: zoning,
-      MARKET_VALUATION: valuationZar
+      MARKET_VALUATION: valuationZar,
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true
     },
     provenance: {
       sourceId: 'synthetic-fixture-fallback',
@@ -1446,7 +1483,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       fetchedAt: new Date().toISOString(),
       verifiedAt: null,
       verificationStatus: 'demo-unverified',
-      displayMode: 'demo-geometry'
+      displayMode: 'demo-geometry',
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true
     }
   };
 }

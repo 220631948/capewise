@@ -75,10 +75,13 @@
  * ============================================================
  */
 
-export enum OfflineCadastreRecordProvenance {
-  SYNTHETIC_SEED = 'synthetic_seed',
-  LIVE_SYNCED_CACHE = 'live_synced_cache',
-}
+import {
+  LAUNDERED_TIER2_FIXTURE_FINGERPRINTS,
+  OfflineCadastreRecordProvenance,
+  isSyntheticFeatureOrRecord,
+} from './cadastreProvenance';
+
+export { OfflineCadastreRecordProvenance };
 
 export interface OfflineParcelMetadata {
   id: string;
@@ -165,6 +168,8 @@ export interface CadastreSeedInput {
   center: { lng: number; lat: number };
   coordinates?: number[][][] | number[][][][];
   recordProvenance?: OfflineCadastreRecordProvenance;
+  dataProvenance?: string;
+  isDemoFixture?: boolean;
   syncedAt?: number;
 }
 
@@ -363,13 +368,52 @@ function isAllowedRecordProvenance(
   return false;
 }
 
+const LAUNDERED_TIER2_CENTROID_TOLERANCE_DEG = 0.0005;
+
 /**
- * Returns true if a record loaded from IndexedDB is a legacy wcgp-* seed fixture
- * or lacks explicit verified provenance or a finite syncedAt timestamp.
+ * Returns true if a record matches one of the six hardcoded `CADASTRE_PARCELS_STORE`
+ * fixtures that were previously laundered into IndexedDB v2 under `cct-<OBJECTID>` IDs.
+ * Requires BOTH the `cct-<OBJECTID>` ID AND either a fixture address or centroid match
+ * so legitimate live municipal parcels sharing the same numeric OBJECTID are preserved.
+ */
+function isLaunderedTier2FixtureRecord(
+  rec: Pick<OfflineParcelMetadata, 'id' | 'address' | 'center'> | null | undefined
+): boolean {
+  if (!rec || typeof rec.id !== 'string') return false;
+  const fp = LAUNDERED_TIER2_FIXTURE_FINGERPRINTS.get(rec.id);
+  if (!fp) return false;
+
+  const recAddressNorm =
+    typeof rec.address === 'string' && rec.address.trim().length > 0
+      ? normalizeStreetName(rec.address)
+      : '';
+  const fpAddressNorm = normalizeStreetName(fp.address);
+  const addressMatches = recAddressNorm.length > 0 && recAddressNorm === fpAddressNorm;
+
+  const center = rec.center;
+  const centroidMatches =
+    Boolean(center) &&
+    typeof center.lng === 'number' &&
+    typeof center.lat === 'number' &&
+    Number.isFinite(center.lng) &&
+    Number.isFinite(center.lat) &&
+    Math.abs(center.lng - fp.center.lng) <= LAUNDERED_TIER2_CENTROID_TOLERANCE_DEG &&
+    Math.abs(center.lat - fp.center.lat) <= LAUNDERED_TIER2_CENTROID_TOLERANCE_DEG;
+
+  return addressMatches || centroidMatches;
+}
+
+/**
+ * Returns true if a record loaded from IndexedDB is a legacy wcgp-* seed fixture,
+ * a laundered Tier-2 cct-* fixture row, or lacks explicit verified provenance or a
+ * finite syncedAt timestamp.
  */
 function shouldPurgeOnWarmLoad(rec: OfflineParcelMetadata | null | undefined): boolean {
   if (!rec) return true;
   if (LEGACY_SYNTHETIC_SEED_IDS.has(rec.id)) {
+    return true;
+  }
+  if (isLaunderedTier2FixtureRecord(rec)) {
     return true;
   }
   const hasVerifiedProvenance =
@@ -1570,7 +1614,7 @@ export async function getOfflineRecordById(
   const nowMs = Date.now();
 
   const acceptRecord = (rec: OfflineParcelMetadata | null | undefined): OfflineParcelMetadata | null => {
-    if (!rec || !isAllowedRecordProvenance(rec, allowSynthetic)) {
+    if (!rec || isLaunderedTier2FixtureRecord(rec) || !isAllowedRecordProvenance(rec, allowSynthetic)) {
       return null;
     }
     if (excludeStale && isOfflineRecordStale(rec, nowMs)) {
@@ -2099,7 +2143,9 @@ export async function hydrateLiveCadastreRecords(
       rec &&
       typeof rec === 'object' &&
       !LEGACY_SYNTHETIC_SEED_IDS.has(rec.id) &&
-      !hasSyntheticOrDemoProvenance(rec)
+      !hasSyntheticOrDemoProvenance(rec) &&
+      !isSyntheticFeatureOrRecord(rec) &&
+      !isLaunderedTier2FixtureRecord(rec)
   );
   if (liveOnlyRecords.length === 0) return 0;
   const syncedAt =
@@ -2177,6 +2223,7 @@ export function geoJsonFeaturesToCadastreSeeds(
 
   for (const raw of features) {
     if (!raw || typeof raw !== 'object') continue;
+    if (isSyntheticFeatureOrRecord(raw)) continue;
     const f = raw as {
       id?: string | number;
       geometry?: { type?: string; coordinates?: unknown };
@@ -2209,9 +2256,7 @@ export function geoJsonFeaturesToCadastreSeeds(
 
     const idKey = String(rawObjectId ?? erfNumber).trim();
     const id = idKey.startsWith('cct-') || idKey.startsWith('wcgp-') ? idKey : `cct-${idKey}`;
-    if (LEGACY_SYNTHETIC_SEED_IDS.has(id)) {
-      continue;
-    }
+    if (LEGACY_SYNTHETIC_SEED_IDS.has(id)) continue;
 
     const suburb =
       String(
@@ -2258,6 +2303,8 @@ export function geoJsonFeaturesToCadastreSeeds(
       Array.isArray(f.geometry.coordinates)
         ? (f.geometry.coordinates as number[][][] | number[][][][])
         : undefined;
+
+    if (isLaunderedTier2FixtureRecord({ id, address, center })) continue;
 
     seeds.push({
       id,

@@ -296,11 +296,14 @@ test('searchCCTParcels and getLiveErfRecord stay live-only even in demo mode; ex
   }) as typeof fetch;
 
   try {
-    const [{ searchCCTParcels, getLiveErfRecord, resolveParcelByErf }, { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE }] =
-      await Promise.all([
-        import('@/source_connectors/cctOpenDataClient'),
-        import('@/fixtures/cadastreDemoFixtures'),
-      ]);
+    const [
+      { searchCCTParcels, getLiveErfRecord, resolveParcelByErf, clearCctConnectorCaches },
+      { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE },
+    ] = await Promise.all([
+      import('@/source_connectors/cctOpenDataClient'),
+      import('@/fixtures/cadastreDemoFixtures'),
+    ]);
+    clearCctConnectorCaches();
 
     const searchResult = await searchCCTParcels('Claremont Demo Check');
     assert.ok(requestedUrls.length >= 1, 'Demo mode searchCCTParcels must still query live endpoint rather than short-circuiting');

@@ -67,7 +67,7 @@ export interface CadastreParcelRecord {
  * DEMO_FIXTURE_CADASTRE — never as an authoritative cadastre match. Plugging in a real
  * cadastre feed replaces this constant, not the badge logic.
  */
-export const CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE' as const;
+export { CADASTRE_PARCELS_STORE_PROVENANCE } from '../services/cadastreProvenance';
 
 export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
   // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).
