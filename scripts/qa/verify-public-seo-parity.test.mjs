@@ -36,12 +36,15 @@
  *   - node:test, node:assert/strict, node:fs, node:path, node:url
  *   - fast-xml-parser, typescript
  *   - src/config/appRouteTable.ts
+ *   - src/config/publicNavCatalog.ts
  *
  * DATA FLOW:
  *   Input: Static repository config and source files
  *   Output: Pass/fail drift-guard assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Updated PublicLayout footer check to resolve catalog-backed
+ *     PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from src/config/publicNavCatalog.ts.
  *   - 2026-12-30: Created to prevent sitemap, robots.txt, Firebase Hosting
  *     X-Robots-Tag, and landing page auth-gating drift for public routes.
  * ============================================================
@@ -55,6 +58,10 @@ import { fileURLToPath } from 'node:url';
 import { XMLParser } from 'fast-xml-parser';
 import ts from 'typescript';
 import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
+import {
+  PUBLIC_EXPLORER_ROUTES,
+  PUBLIC_TOOL_ROUTES,
+} from '../../src/config/publicNavCatalog.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -433,10 +440,26 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
 
     const footerSection = publicLayoutSrc.split('<footer')[1] ?? '';
     assert.ok(footerSection.length > 0, 'PublicLayout.tsx must render a <footer>');
+
+    const footerTargets = new Set();
+    for (const match of footerSection.matchAll(/to=["']([^"']+)["']/g)) {
+      footerTargets.add(match[1]);
+    }
+    if (footerSection.includes('PUBLIC_EXPLORER_ROUTES.map')) {
+      for (const entry of PUBLIC_EXPLORER_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    }
+    if (footerSection.includes('PUBLIC_TOOL_ROUTES.map')) {
+      for (const entry of PUBLIC_TOOL_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    }
+
     for (const footerTarget of ['/second-dwelling', '/str-screener', '/app/suburbs', '/app/heritage']) {
       assert.ok(
-        footerSection.includes(`to="${footerTarget}"`) || footerSection.includes(`to='${footerTarget}'`),
-        `PublicLayout.tsx footer must link to ${footerTarget}`,
+        footerTargets.has(footerTarget),
+        `PublicLayout.tsx footer must link to ${footerTarget} directly or via publicNavCatalog`,
       );
     }
   });
