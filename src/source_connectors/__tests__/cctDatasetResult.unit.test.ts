@@ -77,7 +77,10 @@ describe('cctOpenDataClient typed CctDatasetResult contract', () => {
     const result = await queryCctValuationSuburbs();
     assert.equal(result.state, 'UNAVAILABLE');
     assert.equal(result.data, null);
-    assert.equal(result.error, 'Service temporarily down');
+    assert.ok(
+      result.error && result.error.includes('Service temporarily down'),
+      `Expected ArcGIS error message, got: ${result.error}`,
+    );
   });
 
   it('queryCctValuationSuburbs returns LIVE with empty array on healthy HTTP 200 with zero features', async () => {

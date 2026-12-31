@@ -47,6 +47,10 @@
  *     `queryCctBuildingPlanApprovalTrend` to return typed `CctDatasetResult`
  *     objects so UI consumers distinguish outages, partial outages, and healthy
  *     empty responses.
+ *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
+ *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
+ *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
+ *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -503,7 +507,24 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
     targetUrl = proxyUrl.toString();
   }
 
-  return await fetchJson(targetUrl, options);
+  const data = await fetchJson(targetUrl, options);
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    const errPayload = data.error as { code?: number | string; message?: string; details?: unknown[] } | string;
+    if (typeof errPayload === 'object' && errPayload !== null) {
+      const codePart = errPayload.code != null ? ` ${errPayload.code}` : '';
+      const msgPart =
+        typeof errPayload.message === 'string' && errPayload.message.trim().length > 0
+          ? errPayload.message.trim()
+          : 'ArcGIS query failed';
+      const detailsPart =
+        Array.isArray(errPayload.details) && errPayload.details.length > 0
+          ? ` (${errPayload.details.map(String).join('; ')})`
+          : '';
+      throw new Error(`[CCT Connector] ArcGIS error${codePart}: ${msgPart}${detailsPart}`);
+    }
+    throw new Error(`[CCT Connector] ArcGIS error: ${String(errPayload)}`);
+  }
+  return data;
 }
 
 function normalizeGeoJSON(data: any) {
@@ -528,9 +549,9 @@ export const ZONING_OUT_FIELDS =
 export const STREET_ADDRESS_OUT_FIELDS =
   'OBJECTID,ADR_NO,ADR_NO_PRF,ADR_NO_SFX,STR_NAME,FULL_ADR,OFC_SBRB_NAME,LU_ADR_STS_KEY,LU_ADR_TYPE_KEY';
 
-export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL';
+export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
-export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE';
+export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
 export const SUBURB_WARDS_MAX_ALLOWABLE_OFFSET = 0.0002;
 
@@ -802,12 +823,11 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
 /** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
 export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
   const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
-  try {
-    const data = await proxiedFetch(url);
-    return data ?? { type: 'FeatureCollection', features: [] };
-  } catch {
-    return { type: 'FeatureCollection', features: [] };
+  const data = await proxiedFetch(url);
+  if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new Error('[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards');
   }
+  return data;
 }
 
 // ============================================================
