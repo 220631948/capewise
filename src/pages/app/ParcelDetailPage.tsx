@@ -163,6 +163,11 @@ const BulkServicesDcEstimator = lazy(() =>
     default: m.BulkServicesDcEstimator,
   }))
 );
+const InclusionaryIncentiveCalculator = lazy(() =>
+  import('@/components/planning/InclusionaryIncentiveCalculator').then((m) => ({
+    default: m.InclusionaryIncentiveCalculator,
+  }))
+);
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
 );
@@ -248,7 +253,31 @@ const ParcelDetailPageContent = () => {
   const isAuthenticated = Boolean(user);
   const signInState = { from: location };
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState('summary');
+  const requestedTab = useMemo(() => {
+    const param = new URLSearchParams(location.search).get('tab');
+    const validTabs = new Set([
+      'summary',
+      'zoning',
+      'str_hospitality',
+      'tax_udz',
+      'bulk_services_dc',
+      'inclusionary',
+      'risk',
+      'market',
+      'future_ml',
+      'context',
+      'provenance',
+      'workspace',
+    ]);
+    return param && validTabs.has(param) ? param : null;
+  }, [location.search]);
+  const [activeTab, setActiveTab] = useState(requestedTab ?? 'summary');
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
@@ -506,6 +535,7 @@ const ParcelDetailPageContent = () => {
     { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
+    { id: 'inclusionary', label: 'Inclusionary Calculator' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
@@ -768,10 +798,10 @@ const ParcelDetailPageContent = () => {
             <div
               role="region"
               aria-label="Guest parcel preview options"
-              className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
+              className="rounded-lg border border-primary-tint bg-primary-tint p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
             >
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-primary-900">
+                <p className="text-sm font-semibold text-fg-primary-tint">
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
@@ -790,7 +820,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
@@ -798,7 +828,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
@@ -1043,7 +1073,7 @@ const ParcelDetailPageContent = () => {
                 <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
                 <div>
                   <p className="font-bold">Authoritative Zoning Record</p>
-                  <p className="opacity-90">Extracted from CCT Development Management Scheme (DMS). Use for contextual analysis only.</p>
+                  <p>Extracted from CCT Development Management Scheme (DMS). Use for contextual analysis only.</p>
                 </div>
               </div>
               
@@ -1154,11 +1184,11 @@ const ParcelDetailPageContent = () => {
                         })}
                       </div>
                       
-                      <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
-                        <h3 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
+                      <div className="mt-8 p-4 rounded-lg border border-primary-tint bg-primary-tint">
+                        <h3 className="text-xs font-bold text-fg-primary-tint uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
                         </h3>
-                        <p className="text-[11px] text-primary-800 leading-relaxed italic">
+                        <p className="text-[11px] text-fg-secondary leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
                       </div>
@@ -1423,6 +1453,32 @@ const ParcelDetailPageContent = () => {
                           allotmentArea: parcelData.allotmentArea,
                           zoning: parcelData.zoning,
                           areaSqm: parcelData.properties?.SHAPE_Area,
+                        }
+                      : null
+                  }
+                />
+              </Suspense>
+          </TabsContent>
+          <TabsContent value="inclusionary" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <InclusionaryIncentiveCalculator
+                  parcel={
+                    parcelData
+                      ? {
+                          erfNumber: parcelData.erfNumber,
+                          suburb: parcelData.suburb,
+                          allotmentArea: parcelData.allotmentArea,
+                          zoning: parcelData.zoning,
+                          areaSqm: parcelData.properties?.SHAPE_Area ?? parcelData.areaSqm ?? null,
+                          coordinates:
+                            parcelData.center &&
+                            typeof parcelData.center.lng === 'number' &&
+                            typeof parcelData.center.lat === 'number'
+                              ? [parcelData.center.lng, parcelData.center.lat]
+                              : typeof parcelData.centroidLng === 'number' &&
+                                  typeof parcelData.centroidLat === 'number'
+                                ? [parcelData.centroidLng, parcelData.centroidLat]
+                                : null,
                         }
                       : null
                   }
