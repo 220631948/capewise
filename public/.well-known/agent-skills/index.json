@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "0.2.0",
+  "name": "capewise-agent-skills",
+  "generatedAt": "2026-12-30T12:00:00Z",
+  "skills": [
+    {
+      "id": "capewise-llms-guide",
+      "url": "https://capewise-fd-dev.web.app/llms.txt",
+      "mediaType": "text/plain",
+      "digest": "sha256:af0e9fcc7f79ab59bb0d6f675ca66d999dca5b7106e255e1870354ca093209f4",
+      "description": "CapeWise public/authenticated geospatial endpoints, spatial invariants, and data rights."
+    },
+    {
+      "id": "capewise-mcp-v2",
+      "url": "https://capewise-fd-dev.web.app/.well-known/mcp.json",
+      "mediaType": "application/json",
+      "digest": "sha256:742d969384b6df16e5dba8d64dc216c608a3749511594cbb98a5e9de3929cae1",
+      "description": "CapeWise Outbound MCP v2 Streamable HTTP discovery metadata."
+    },
+    {
+      "id": "capewise-api-catalog",
+      "url": "https://capewise-fd-dev.web.app/.well-known/api-catalog",
+      "mediaType": "application/linkset+json",
+      "digest": "sha256:2556c5f5fb169902b6a51e3b10bbcffc0355872350ceac29fbe948e68402c2ef",
+      "description": "RFC 9727 Linkset API catalog."
+    }
+  ]
+}
