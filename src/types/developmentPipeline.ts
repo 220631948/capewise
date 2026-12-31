@@ -79,6 +79,8 @@ export interface DevelopmentPipelineProvenance {
   retrievedAt: string;
   sourcesQueried: string[];
   partialWarning?: string;
+  truncated?: boolean;
+  failedSources?: string[];
 }
 
 export interface DevelopmentPipelineResult {

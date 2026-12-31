@@ -117,13 +117,24 @@ export function createGridCapacityTool(
         };
       }
 
+      const isDegraded = Boolean(
+        result.provenance.partialWarning ||
+        result.provenance.truncated ||
+        (result.provenance.failedSources && result.provenance.failedSources.length > 0),
+      );
+
       const summary =
-        result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE'
+        (result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE'
           ? `Electrical grid capacity: NO_MAPPED_CAPACITY_ZONE at [${center[0].toFixed(4)}, ${center[1].toFixed(4)}]. ${result.supplyAreaNote}`
           : `Electrical grid capacity: ${result.transmissionZones.length} transmission zone(s), ${result.distributionZones.length} distribution zone(s) intersecting [${center[0].toFixed(4)}, ${center[1].toFixed(4)}].` +
             (result.distributionZones[0]
               ? ` Primary DX: ${result.distributionZones[0].mainSubstation ?? 'unnamed'} (${result.distributionZones[0].voltageLabel ?? 'n/a'}, installed ${result.distributionZones[0].installedMva ?? 'n/a'} MVA, firm ${result.distributionZones[0].firmMva ?? 'n/a'} MVA).`
-              : '');
+              : '')) +
+        (result.provenance.partialWarning
+          ? ` Note: ${result.provenance.partialWarning}`
+          : isDegraded
+            ? ' Note: Results reflect partial or truncated register coverage.'
+            : '');
 
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:grid_capacity`,
@@ -132,7 +143,7 @@ export function createGridCapacityTool(
         toolName: 'grid_capacity',
         capturedAt: result.provenance.retrievedAt,
         geometryType: 'polygon',
-        confidence: result.provenance.partialWarning ? 'medium' : 'high',
+        confidence: isDegraded ? 'medium' : 'high',
         tier: 1,
         assertions: [summary],
       };

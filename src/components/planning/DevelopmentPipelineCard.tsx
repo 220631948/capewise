@@ -106,6 +106,20 @@ export const DevelopmentPipelineCard: React.FC<DevelopmentPipelineCardProps> = (
  const activeRadius = radiusMeters ?? (result.radiusMeters as PipelineRadiusOption);
  const isOfficial = result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER';
  const isUnavailable = result.evidenceTier === 'UPSTREAM_UNAVAILABLE';
+ const failedSources = result.provenance.failedSources ?? [];
+ const exactLookupFailed = failedSources.some((src) => src.includes(':exact'));
+ const hasIncompleteCoverage = Boolean(
+   result.provenance.partialWarning ||
+   result.provenance.truncated ||
+   failedSources.length > 0,
+ );
+ const coverageWarningText =
+   result.provenance.partialWarning ??
+   (result.provenance.truncated
+     ? 'Upstream municipal register results exceeded the pagination limit; returned cases may be truncated.'
+     : failedSources.length > 0
+       ? 'One or more municipal register queries could not be reached; coverage may be incomplete.'
+       : undefined);
 
  const statusConfig = isUnavailable
     ? {
@@ -126,6 +140,16 @@ export const DevelopmentPipelineCard: React.FC<DevelopmentPipelineCardProps> = (
  iconColor: 'text-primary-600 dark:text-primary-400',
  description:
             'Active and recently updated Building Development Management (BDM) and Land Use Management (LUM) applications recorded on the City open-data register.',
+        }
+ : hasIncompleteCoverage
+      ? {
+ badgeText: 'Partial register coverage',
+ badgeClass:
+            'bg-state-warning/10 text-fg-primary border-state-warning/40',
+ icon: Info,
+ iconColor: 'text-state-warning',
+ description:
+            'One or more City of Cape Town pipeline register queries failed or were truncated, so empty parcel or nearby results could not be fully verified.',
         }
  : {
  badgeText: 'No active cases recorded',
@@ -197,9 +221,9 @@ export const DevelopmentPipelineCard: React.FC<DevelopmentPipelineCardProps> = (
         </div>
       )}
 
-      {result.provenance.partialWarning && (
+      {coverageWarningText && (
         <p className="rounded-lg border border-state-warning/40 bg-state-warning/10 px-3 py-2 text-xs text-fg-primary">
-          {result.provenance.partialWarning}
+          {coverageWarningText}
         </p>
       )}
 
@@ -215,6 +239,10 @@ export const DevelopmentPipelineCard: React.FC<DevelopmentPipelineCardProps> = (
                   <CaseRow key={`parcel-${item.category}-${item.caseKey}`} item={item} showDistance={false} />
                 ))}
               </ul>
+            ) : exactLookupFailed || hasIncompleteCoverage ? (
+              <p className="text-xs text-fg-primary">
+                Exact parcel lookup was incomplete because one or more municipal register queries failed or were truncated; absence of on-parcel cases is not verified.
+              </p>
             ) : (
               <p className="text-xs text-fg-secondary">
                 No submitted cases matched this exact parcel record.

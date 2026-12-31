@@ -129,12 +129,22 @@ export function createDevelopmentPipelineTool(
         };
       }
 
+      const isDegraded = Boolean(
+        result.provenance.partialWarning ||
+        result.provenance.truncated ||
+        (result.provenance.failedSources && result.provenance.failedSources.length > 0),
+      );
+
       const summary =
         `Development pipeline (${result.radiusMeters}m radius): ` +
         `${result.summary.parcelBdmCount} parcel BDM, ${result.summary.parcelLumCount} parcel LUM; ` +
         `${result.summary.nearbyBdmCount} nearby BDM, ${result.summary.nearbyLumCount} nearby LUM ` +
         `(${result.summary.inCirculationCount} in circulation).` +
-        (result.provenance.partialWarning ? ` Note: ${result.provenance.partialWarning}` : '');
+        (result.provenance.partialWarning
+          ? ` Note: ${result.provenance.partialWarning}`
+          : isDegraded
+            ? ' Note: Results reflect partial or truncated register coverage.'
+            : '');
 
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:development_pipeline`,
@@ -143,7 +153,7 @@ export function createDevelopmentPipelineTool(
         toolName: 'development_pipeline',
         capturedAt: result.provenance.retrievedAt,
         geometryType: 'point',
-        confidence: result.provenance.partialWarning ? 'medium' : 'high',
+        confidence: isDegraded ? 'medium' : 'high',
         tier: 1,
         assertions: [summary],
       };

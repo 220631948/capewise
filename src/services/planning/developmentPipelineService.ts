@@ -49,6 +49,16 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import {
+  COCT_AGSEXT_FAILOVER_BASE,
+  COCT_ODP_SPLIT_SERVERS,
+} from '../../registry/gisEndpoints';
+import {
+  DEGRADED_CACHE_TTL_MS,
+  createTwoTierTtlCache,
+  queryCoctOdpLayer,
+  type CoctOdpQueryResult,
+} from '../coctOdpQueryClient';
 import type {
   DevelopmentPipelineCase,
   DevelopmentPipelineResult,
@@ -57,17 +67,23 @@ import type {
 } from '../../types/developmentPipeline';
 
 export const ODP_SPLIT_11_HOSTS = [
-  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_11/FeatureServer',
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_11/FeatureServer',
+  `${COCT_AGSEXT_FAILOVER_BASE}/ODP_SPLIT_11/FeatureServer`,
+  COCT_ODP_SPLIT_SERVERS.split11,
 ] as const;
 
 const BDM_LAYER_ID = 1;
 const LUM_LAYER_ID = 2;
+const BDM_SPATIAL_SOURCE = 'ODP_SPLIT_11/FeatureServer/1:spatial';
+const LUM_SPATIAL_SOURCE = 'ODP_SPLIT_11/FeatureServer/2:spatial';
+const BDM_EXACT_SOURCE = 'ODP_SPLIT_11/FeatureServer/1:exact';
+const LUM_EXACT_SOURCE = 'ODP_SPLIT_11/FeatureServer/2:exact';
 const OUT_FIELDS =
   'OBJECTID,SL_PSRM_CASE_KEY,CASE_CAT,CASE_TYPE,CASE_STS,UPD_DATE,SL_LAND_PRCL_SG_KEY';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
+const DEFAULT_SPATIAL_MAX_PAGES = 5;
+const DEFAULT_EXACT_MAX_PAGES = 3;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 256;
 const DEFAULT_RADIUS_METERS = 250;
@@ -95,6 +111,7 @@ export interface DevelopmentPipelineDependencies {
   now?: () => Date;
   timeoutMs?: number;
   hosts?: readonly string[];
+  maxPages?: number;
 }
 
 export interface DevelopmentPipelineQuery {
@@ -104,17 +121,14 @@ export interface DevelopmentPipelineQuery {
   radiusMeters?: number | null;
 }
 
-interface CacheEntry {
-  expiresAt: number;
-  value: DevelopmentPipelineResult;
-}
-
-const cache = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<DevelopmentPipelineResult>>();
+const cache = createTwoTierTtlCache<DevelopmentPipelineResult>({
+  healthyTtlMs: CACHE_TTL_MS,
+  degradedTtlMs: DEGRADED_CACHE_TTL_MS,
+  maxEntries: CACHE_MAX_ENTRIES,
+});
 
 export function clearDevelopmentPipelineCache(): void {
   cache.clear();
-  inFlight.clear();
 }
 
 function parsePositiveInt(value: unknown): number | null {
@@ -169,90 +183,10 @@ function cacheKeyFor(center: [number, number], parcelKey: number | null, radiusM
   return `${parcelKey ?? 'nokey'}|${rLng},${rLat}|${radiusMeters}`;
 }
 
-function evictCacheIfFull(): void {
-  if (cache.size < CACHE_MAX_ENTRIES) return;
-  const oldestKey = cache.keys().next().value;
-  if (oldestKey !== undefined) cache.delete(oldestKey);
-}
-
 interface RawGeoJsonFeature {
   type?: string;
   geometry?: { type?: string; coordinates?: unknown } | null;
   properties?: Record<string, unknown> | null;
-}
-
-interface LayerFetchOutcome {
-  ok: boolean;
-  features: RawGeoJsonFeature[];
-  reason?: 'timeout' | 'upstream_error' | 'invalid_response';
-  errorMessage?: string;
-}
-
-async function fetchLayerWithFailover(
-  layerId: number,
-  params: URLSearchParams,
-  deps: Required<Pick<DevelopmentPipelineDependencies, 'fetchImpl' | 'timeoutMs' | 'hosts'>>,
-): Promise<LayerFetchOutcome> {
-  let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
-  let lastMessage = 'All City of Cape Town hosts failed.';
-
-  for (const host of deps.hosts) {
-    const url = `${host}/${layerId}/query?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs);
-    try {
-      const res = await deps.fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        lastReason = 'upstream_error';
-        lastMessage = `HTTP ${res.status} from ${new URL(host).hostname}`;
-        continue;
-      }
-      const text = await res.text();
-      if (text.length > MAX_RESPONSE_BYTES) {
-        lastReason = 'invalid_response';
-        lastMessage = 'Response exceeded maximum byte limit.';
-        continue;
-      }
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        lastReason = 'invalid_response';
-        lastMessage = 'Malformed JSON response from upstream register.';
-        continue;
-      }
-      if (!json || typeof json !== 'object') {
-        lastReason = 'invalid_response';
-        lastMessage = 'Unexpected response shape from upstream register.';
-        continue;
-      }
-      const payload = json as { error?: { code?: number; message?: string }; features?: unknown };
-      // Esri ArcGIS frequently signals errors inside HTTP 200 JSON bodies.
-      if (payload.error) {
-        lastReason = 'upstream_error';
-        lastMessage = payload.error.message ?? `Esri error ${payload.error.code ?? 'unknown'}`;
-        continue;
-      }
-      if (!Array.isArray(payload.features)) {
-        lastReason = 'invalid_response';
-        lastMessage = 'Missing features array in upstream response.';
-        continue;
-      }
-      return { ok: true, features: payload.features as RawGeoJsonFeature[] };
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      lastReason = isAbort ? 'timeout' : 'upstream_error';
-      lastMessage = err instanceof Error ? err.message : String(err);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  return { ok: false, features: [], reason: lastReason, errorMessage: lastMessage };
 }
 
 function normaliseFeature(
@@ -260,6 +194,7 @@ function normaliseFeature(
   category: PipelineCaseCategory,
   center: [number, number],
   parcelKey: number | null,
+  fromExactQuery = false,
 ): DevelopmentPipelineCase | null {
   const props = raw.properties ?? {};
   const caseKeyRaw = props.SL_PSRM_CASE_KEY ?? props.OBJECTID;
@@ -275,6 +210,7 @@ function normaliseFeature(
 
   const isExactParcel =
     (parcelKey !== null && featParcelKey !== null && featParcelKey === parcelKey) ||
+    (fromExactQuery && parcelKey !== null && featParcelKey === null) ||
     (parcelKey === null && distanceMeters !== null && distanceMeters <= PARCEL_PROXIMITY_FALLBACK_M);
 
   const rawType = typeof props.CASE_TYPE === 'string' && props.CASE_TYPE.trim() !== '' ? props.CASE_TYPE.trim() : null;
@@ -341,13 +277,14 @@ export async function queryDevelopmentPipeline(
       : null;
 
   const nowDate = (deps.now ?? (() => new Date()))();
+  const nowMs = nowDate.getTime();
   const key = cacheKeyFor(center, parcelKey, radiusMeters);
-  const cached = cache.get(key);
-  if (cached && cached.expiresAt > nowDate.getTime()) {
-    return { ...cached.value, parcelSg26 };
+  const cached = cache.get(key, nowMs);
+  if (cached) {
+    return { ...cached, parcelSg26 };
   }
 
-  const existing = inFlight.get(key);
+  const existing = cache.getInFlight(key);
   if (existing) {
     const shared = await existing;
     return { ...shared, parcelSg26 };
@@ -357,6 +294,8 @@ export async function queryDevelopmentPipeline(
     fetchImpl: deps.fetchImpl ?? fetch,
     timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     hosts: deps.hosts ?? ODP_SPLIT_11_HOSTS,
+    spatialMaxPages: deps.maxPages ?? DEFAULT_SPATIAL_MAX_PAGES,
+    exactMaxPages: deps.maxPages ?? DEFAULT_EXACT_MAX_PAGES,
   };
 
   const task = (async (): Promise<DevelopmentPipelineResult> => {
@@ -373,7 +312,13 @@ export async function queryDevelopmentPipeline(
       f: 'geojson',
     });
 
-    const exactTasks: Array<Promise<{ category: PipelineCaseCategory; res: LayerFetchOutcome }>> = [];
+    const exactTasks: Array<
+      Promise<{
+        category: PipelineCaseCategory;
+        source: string;
+        res: CoctOdpQueryResult<RawGeoJsonFeature>;
+      }>
+    > = [];
     if (parcelKey !== null) {
       const exactParams = new URLSearchParams({
         where: `SL_LAND_PRCL_SG_KEY=${parcelKey}`,
@@ -383,20 +328,58 @@ export async function queryDevelopmentPipeline(
         f: 'geojson',
       });
       exactTasks.push(
-        fetchLayerWithFailover(BDM_LAYER_ID, exactParams, resolvedDeps).then((res) => ({
+        queryCoctOdpLayer<RawGeoJsonFeature>({
+          hosts: resolvedDeps.hosts,
+          layerId: BDM_LAYER_ID,
+          params: exactParams,
+          fetchImpl: resolvedDeps.fetchImpl,
+          timeoutMs: resolvedDeps.timeoutMs,
+          maxResponseBytes: MAX_RESPONSE_BYTES,
+          maxPages: resolvedDeps.exactMaxPages,
+          nowMs,
+        }).then((res) => ({
           category: 'BDM',
+          source: BDM_EXACT_SOURCE,
           res,
         })),
-        fetchLayerWithFailover(LUM_LAYER_ID, exactParams, resolvedDeps).then((res) => ({
+        queryCoctOdpLayer<RawGeoJsonFeature>({
+          hosts: resolvedDeps.hosts,
+          layerId: LUM_LAYER_ID,
+          params: exactParams,
+          fetchImpl: resolvedDeps.fetchImpl,
+          timeoutMs: resolvedDeps.timeoutMs,
+          maxResponseBytes: MAX_RESPONSE_BYTES,
+          maxPages: resolvedDeps.exactMaxPages,
+          nowMs,
+        }).then((res) => ({
           category: 'LUM',
+          source: LUM_EXACT_SOURCE,
           res,
         })),
       );
     }
 
     const [bdmRes, lumRes, ...exactResults] = await Promise.all([
-      fetchLayerWithFailover(BDM_LAYER_ID, spatialParams, resolvedDeps),
-      fetchLayerWithFailover(LUM_LAYER_ID, spatialParams, resolvedDeps),
+      queryCoctOdpLayer<RawGeoJsonFeature>({
+        hosts: resolvedDeps.hosts,
+        layerId: BDM_LAYER_ID,
+        params: spatialParams,
+        fetchImpl: resolvedDeps.fetchImpl,
+        timeoutMs: resolvedDeps.timeoutMs,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        maxPages: resolvedDeps.spatialMaxPages,
+        nowMs,
+      }),
+      queryCoctOdpLayer<RawGeoJsonFeature>({
+        hosts: resolvedDeps.hosts,
+        layerId: LUM_LAYER_ID,
+        params: spatialParams,
+        fetchImpl: resolvedDeps.fetchImpl,
+        timeoutMs: resolvedDeps.timeoutMs,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        maxPages: resolvedDeps.spatialMaxPages,
+        nowMs,
+      }),
       ...exactTasks,
     ]);
 
@@ -410,7 +393,20 @@ export async function queryDevelopmentPipeline(
       sourcesQueried: ['ODP_SPLIT_11/FeatureServer/1', 'ODP_SPLIT_11/FeatureServer/2'],
     };
 
-    if (!bdmRes.ok && !lumRes.ok) {
+    const failedSources: string[] = [];
+    if (!bdmRes.ok) failedSources.push(BDM_SPATIAL_SOURCE);
+    if (!lumRes.ok) failedSources.push(LUM_SPATIAL_SOURCE);
+    for (const ex of exactResults) {
+      if (!ex.res.ok) failedSources.push(ex.source);
+    }
+
+    const anyExactOk = exactResults.some((ex) => ex.res.ok);
+    if (!bdmRes.ok && !lumRes.ok && !anyExactOk) {
+      const firstReason =
+        bdmRes.reason ??
+        lumRes.reason ??
+        exactResults.find((ex) => ex.res.reason)?.res.reason ??
+        'upstream_error';
       return {
         evidenceTier: 'UPSTREAM_UNAVAILABLE',
         parcelSg26,
@@ -421,15 +417,19 @@ export async function queryDevelopmentPipeline(
         nearbyCases: [],
         summary: summariseCases([], []),
         statutoryNotice: DEVELOPMENT_PIPELINE_STATUTORY_NOTICE,
-        provenance: baseProvenance,
-        unavailableReason: bdmRes.reason ?? lumRes.reason ?? 'upstream_error',
+        provenance: { ...baseProvenance, failedSources },
+        unavailableReason: firstReason,
       };
     }
 
     const dedup = new Map<string, DevelopmentPipelineCase>();
-    const ingest = (features: RawGeoJsonFeature[], category: PipelineCaseCategory) => {
+    const ingest = (
+      features: RawGeoJsonFeature[],
+      category: PipelineCaseCategory,
+      fromExactQuery = false,
+    ) => {
       for (const feat of features) {
-        const parsed = normaliseFeature(feat, category, center, parcelKey);
+        const parsed = normaliseFeature(feat, category, center, parcelKey, fromExactQuery);
         if (!parsed) continue;
         const id = `${parsed.category}:${parsed.caseKey}`;
         const prev = dedup.get(id);
@@ -439,10 +439,10 @@ export async function queryDevelopmentPipeline(
       }
     };
 
-    if (bdmRes.ok) ingest(bdmRes.features, 'BDM');
-    if (lumRes.ok) ingest(lumRes.features, 'LUM');
+    if (bdmRes.ok) ingest(bdmRes.features, 'BDM', false);
+    if (lumRes.ok) ingest(lumRes.features, 'LUM', false);
     for (const ex of exactResults) {
-      if (ex.res.ok) ingest(ex.res.features, ex.category);
+      if (ex.res.ok) ingest(ex.res.features, ex.category, true);
     }
 
     const parcelCases: DevelopmentPipelineCase[] = [];
@@ -458,9 +458,44 @@ export async function queryDevelopmentPipeline(
     nearbyCases.sort((a, b) => (a.distanceMeters ?? 999_999) - (b.distanceMeters ?? 999_999));
     const boundedNearby = nearbyCases.slice(0, MAX_NEARBY_CASES);
 
-    let partialWarning: string | undefined;
-    if (!bdmRes.ok) partialWarning = 'Submitted BDM Cases layer was unreachable; showing LUM cases only.';
-    if (!lumRes.ok) partialWarning = 'Submitted Land Use Cases layer was unreachable; showing BDM cases only.';
+    const truncated =
+      bdmRes.truncated ||
+      lumRes.truncated ||
+      exactResults.some((ex) => ex.res.truncated);
+
+    const warnings: string[] = [];
+    if (!bdmRes.ok && !lumRes.ok) {
+      warnings.push(
+        'Nearby spatial pipeline queries (BDM and LUM) were unreachable; showing exact parcel results only.',
+      );
+    } else if (!bdmRes.ok) {
+      warnings.push('Submitted BDM Cases layer was unreachable; showing LUM cases only.');
+    } else if (!lumRes.ok) {
+      warnings.push('Submitted Land Use Cases layer was unreachable; showing BDM cases only.');
+    }
+
+    const failedExactCategories = exactResults
+      .filter((ex) => !ex.res.ok)
+      .map((ex) => ex.category);
+    if (failedExactCategories.length > 0) {
+      warnings.push(
+        `Exact parcel lookup (${failedExactCategories.join(' & ')}) was unreachable; on-parcel case counts may be incomplete.`,
+      );
+    }
+
+    if (truncated) {
+      warnings.push(
+        'Upstream municipal register results exceeded the pagination limit; returned cases may be truncated.',
+      );
+    }
+
+    const partialWarning = warnings.length > 0 ? warnings.join(' ') : undefined;
+    const provenance = {
+      ...baseProvenance,
+      ...(partialWarning ? { partialWarning } : {}),
+      ...(truncated ? { truncated: true } : {}),
+      ...(failedSources.length > 0 ? { failedSources } : {}),
+    };
 
     const totalFound = parcelCases.length + boundedNearby.length;
     const result: DevelopmentPipelineResult = {
@@ -473,18 +508,18 @@ export async function queryDevelopmentPipeline(
       nearbyCases: boundedNearby,
       summary: summariseCases(parcelCases, boundedNearby),
       statutoryNotice: DEVELOPMENT_PIPELINE_STATUTORY_NOTICE,
-      provenance: partialWarning ? { ...baseProvenance, partialWarning } : baseProvenance,
+      provenance,
     };
 
-    evictCacheIfFull();
-    cache.set(key, { expiresAt: nowDate.getTime() + CACHE_TTL_MS, value: result });
+    const degraded = Boolean(partialWarning || truncated || failedSources.length > 0);
+    cache.set(key, result, nowMs, { degraded });
     return result;
   })();
 
-  inFlight.set(key, task);
+  cache.setInFlight(key, task);
   try {
     return await task;
   } finally {
-    inFlight.delete(key);
+    cache.deleteInFlight(key);
   }
 }
