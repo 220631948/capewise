@@ -62,6 +62,11 @@ import {
   resolveExactDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+import {
+  DMS_SECONDARY_DWELLING_CITATION,
+  OFFICIAL_ZONING_CERTIFICATE_LABEL,
+  OFFICIAL_ZONING_CERTIFICATE_LOWER,
+} from '@/services/statutoryCitationConstants';
 
 export const AI_ZONING_MAX_PROMPT_CHARS = 7800;
 
@@ -182,7 +187,7 @@ export function buildAIZoningPrompt(params: {
 
     if (rights.secondaryDwelling?.permitted) {
       lines.push(
-        `- **Secondary Dwelling (MPBL §35)**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
+        `- **Secondary Dwelling (${DMS_SECONDARY_DWELLING_CITATION})**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
       );
     }
     if (rights.zoningCategory === 'Residential') {
@@ -194,7 +199,7 @@ export function buildAIZoningPrompt(params: {
     lines.push(
       '',
       'Statutory DMS 2015 Lookup Status:',
-      `- Zoning designation "${zoningCode || 'Unknown'}" is not codified in the deterministic DMS base-zone table. Do not substitute SR1 or commercial bulk limits; advise formal Section 13 zoning certificate verification.`,
+      `- Zoning designation "${zoningCode || 'Unknown'}" is not codified in the deterministic DMS base-zone table. Do not substitute SR1 or commercial bulk limits; advise formal ${OFFICIAL_ZONING_CERTIFICATE_LOWER} verification.`,
     );
   }
 
@@ -252,7 +257,7 @@ export function buildDeterministicDmsFallback(params: {
 #### Unmapped DMS 2015 Base Zone
 - **Deterministic parameters unavailable**: Zoning code \`${zoningCode || 'Unspecified'}\` is not codified in CapeWise's deterministic DMS 2015 base-zone schedule.
 - **Fail-closed safeguard**: Floor factor, maximum height, coverage limits, setbacks, and permitted/consent uses are intentionally withheld to avoid substituting unrelated residential or commercial parameters.
-- **Recommended action**: Obtain a formal **Section 13 Zoning Certificate** from the City of Cape Town Land Use Management office and consult the applicable chapter of the City of Cape Town Municipal Planning By-Law (DMS 2015) before making development decisions.
+- **Recommended action**: Obtain a formal **${OFFICIAL_ZONING_CERTIFICATE_LABEL}** from the City of Cape Town Land Use Management office and consult the applicable chapter of the City of Cape Town Municipal Planning By-Law (DMS 2015) before making development decisions.
 ${overlaySection}
 *${DMS_STATUTORY_DISCLAIMER}*`;
   }
@@ -285,7 +290,7 @@ ${overlaySection}
       : `- **On-Site Parking**: Governed by City of Cape Town DMS Chapter 15 non-residential parking ratios for ${exactDms.category} (${exactDms.code}) and applicable PT1/PT2 zone concessions.`;
 
   const secondaryDwellingBlock = rights.secondaryDwelling?.permitted
-    ? `\n- **Secondary Dwelling Right (MPBL §35)**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
+    ? `\n- **Secondary Dwelling Right (${DMS_SECONDARY_DWELLING_CITATION})**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
     : '';
 
   const overlayBlock =

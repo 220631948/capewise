@@ -48,6 +48,7 @@ import {
   resolveZoneEnvelope,
 } from './dms2015RulesMatrix';
 import { evaluateAssembly } from './CadastralAssemblyService';
+import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from '../statutoryCitationConstants';
 import type {
   AssemblyEvaluationResult,
   AssemblyParcelSummary,
@@ -468,7 +469,7 @@ export class ConsolidationYieldService {
     }
     if (unmappedZoningCodes.size > 0) {
       advisories.push(
-        `UNMAPPED_ZONING_FALLBACK: Unrecognized zoning code(s) (${Array.from(unmappedZoningCodes).join(', ')}) are not mapped in the CoCT DMS 2015 schedule. Indicative fallback envelope parameters were applied for estimation only and do not represent verified statutory entitlements; confirm zoning via a City of Cape Town Section 13 zoning certificate.`,
+        `UNMAPPED_ZONING_FALLBACK: Unrecognized zoning code(s) (${Array.from(unmappedZoningCodes).join(', ')}) are not mapped in the CoCT DMS 2015 schedule. Indicative fallback envelope parameters were applied for estimation only and do not represent verified statutory entitlements; confirm zoning via a City of Cape Town ${OFFICIAL_ZONING_CERTIFICATE_LOWER}.`,
       );
     }
     if (missingZoningCount > 0) {

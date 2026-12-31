@@ -50,6 +50,7 @@ import {
   type HospitalityParkingSchedule,
   type HospitalityParkingUseCategory,
 } from '../planning/DevelopmentRightsService';
+import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from '../statutoryCitationConstants';
 
 export type StrParkingZone = 'Standard' | 'PT1' | 'PT2';
 
@@ -97,7 +98,7 @@ export interface StrComplianceEvaluation {
 }
 
 export const STR_STATUTORY_SAFE_HARBOR_NOTICE =
-  'Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal Section 13 zoning certificate or professional town planning advice. Verify restrictive title deed conditions, body corporate conduct rules, and overlay zones before operating.';
+  `Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal ${OFFICIAL_ZONING_CERTIFICATE_LOWER} or professional town planning advice. Verify restrictive title deed conditions, body corporate conduct rules, and overlay zones before operating.`;
 
 function mapUseCategoryToParkingKey(
   category: StrApplicableUseCategory

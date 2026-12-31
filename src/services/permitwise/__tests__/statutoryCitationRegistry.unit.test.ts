@@ -87,6 +87,15 @@ describe('statutoryCitationRegistry', () => {
 
     const titleDeed = getStatutoryCitation('MPBL_TITLE_DEED_CONVEYANCER');
     assert.ok(titleDeed.sectionRef.includes('MPBL Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)'));
+
+    const zoningCert = getStatutoryCitation('MPBL_SECTION_137_ZONING_CERTIFICATE');
+    assert.strictEqual(zoningCert.sectionRef, 'MPBL Section 137');
+    assert.ok(zoningCert.checklistLabel.includes('Section 137 Zoning Certificate'));
+    assert.deepStrictEqual([...zoningCert.mpblSections], [137]);
+
+    const secondaryDwelling = getStatutoryCitation('DMS_ITEM_21B_53_SECONDARY_DWELLING');
+    assert.strictEqual(secondaryDwelling.sectionRef, 'DMS Item 21(b) and Item 53');
+    assert.ok(secondaryDwelling.fullCitation.includes('Item 21(b) and Item 53'));
   });
 
   test('registry contains zero banned statutory citations or false claims', () => {
@@ -116,9 +125,10 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(!Number.isNaN(Date.parse(chk.retrievedAt)));
 
     const allowed = getAllowedMpblSections();
-    for (const expectedSection of [35, 38, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99]) {
+    for (const expectedSection of [35, 38, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]) {
       assert.ok(allowed.has(expectedSection), `Expected MPBL section ${expectedSection} to be allowlisted`);
     }
+    assert.ok(!allowed.has(13), 'MPBL section 13 must not be allowlisted for zoning certificates');
     assert.ok(!allowed.has(161), 'Nonexistent MPBL section 161 must not be allowlisted');
     assert.ok(!allowed.has(39), 'MPBL section 39 must not be allowlisted');
 

@@ -197,6 +197,17 @@ describe('buildDeterministicDmsFallback', () => {
       });
       assert.ok(output.includes(`(${code})`), `fallback must reference mapped code ${code}`);
       assert.ok(!output.includes('Unmapped Zoning Code'));
+      assert.ok(!output.includes('Section 13 Zoning Certificate'));
+      assert.ok(!output.includes('Section 13 zoning certificate'));
+      assert.ok(!output.includes('Secondary Dwelling (MPBL §35)'));
+      assert.ok(!output.includes('Secondary Dwelling Right (MPBL §35)'));
+      assert.ok(output.includes('MPBL Section 137 zoning certificates'));
+      if (code === 'SR1') {
+        assert.ok(
+          output.includes('DMS Item 21(b) and Item 53'),
+          'SR1 deterministic fallback must cite DMS Item 21(b) and Item 53 for secondary dwellings',
+        );
+      }
     }
   });
 
@@ -212,10 +223,33 @@ describe('buildDeterministicDmsFallback', () => {
         output.includes('Statutory Verification Required — Unmapped Zoning Code'),
         `expected fail-closed heading for ${code}`,
       );
-      assert.ok(output.includes('Section 13 Zoning Certificate'));
+      assert.ok(output.includes('Section 137 Zoning Certificate'));
+      assert.ok(!output.includes('Section 13 Zoning Certificate'));
+      assert.ok(!output.includes('Section 13 zoning certificate'));
+      assert.ok(!output.includes('Secondary Dwelling (MPBL §35)'));
       assert.ok(!output.includes('18.0 m to 38.0 m'), `must not fabricate height for ${code}`);
       assert.ok(!output.includes('Dwelling house'), `must not default ${code} to SR1`);
     }
+  });
+
+  it('cites DMS Item 21(b) and Item 53 for SR1 prompts and MPBL Section 137 for unmapped prompts', () => {
+    const sr1Prompt = buildAIZoningPrompt({
+      zoningCode: 'SR1',
+      zoningCategory: 'Single Residential',
+      municipality: 'Claremont',
+      parcelData: { erfNumber: '101', properties: { SHAPE_Area: 600 } },
+    });
+    assert.ok(sr1Prompt.includes('Secondary Dwelling (DMS Item 21(b) and Item 53)'));
+    assert.ok(!sr1Prompt.includes('Secondary Dwelling (MPBL §35)'));
+
+    const unmappedPrompt = buildAIZoningPrompt({
+      zoningCode: 'AG',
+      zoningCategory: 'Agricultural',
+      municipality: 'Cape Town',
+      parcelData: { erfNumber: '301', properties: { SHAPE_Area: 5000 } },
+    });
+    assert.ok(unmappedPrompt.includes('MPBL Section 137 zoning certificate'));
+    assert.ok(!unmappedPrompt.includes('Section 13 zoning certificate'));
   });
 });
 

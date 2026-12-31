@@ -83,7 +83,7 @@ Adopt Option B. CapeWise enforces:
 2. **PII Scrubbing**:
    - Compulsory execution of `scrubParcelData()` removing `ownerName`, `ownerCategory`, `identityNumber`, and phone contacts prior to prompt serialization.
 3. **Advisory Language Mandate**:
-   - AI instructions forbid phrases like "Approved", "Compliant", "Safe to proceed", or "Legally allowed". Output must state necessary municipal verification steps (e.g., Section 13 Zoning Certificate, DAMS portal).
+   - AI instructions forbid phrases like "Approved", "Compliant", "Safe to proceed", or "Legally allowed". Output must state necessary municipal verification steps (e.g., MPBL Section 137 Zoning Certificate, DAMS portal).
 
 ## 8. Consequences
 

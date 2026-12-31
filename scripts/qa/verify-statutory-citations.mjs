@@ -52,6 +52,8 @@ export const MPBL_MAX_SECTION = 142;
 
 export const REGISTRY_REL_PATH = 'src/services/permitwise/statutoryCitationRegistry.ts';
 export const PERMITWISE_DIR_REL_PATH = 'src/services/permitwise';
+export const SRC_DIR_REL_PATH = 'src';
+export const PRODUCT_DOCS_DIR_REL_PATH = 'docs/product';
 
 /**
  * Known invalid statutory citations and false legal claims that must never
@@ -98,7 +100,28 @@ export const BANNED_STATUTORY_PATTERNS = [
     label: 'MPBL s39 (not formal pre-application consultation; use MPBL Section 70)',
     regex: /\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*39\b/i,
   },
+  {
+    id: 'misapplied-section-13-zoning-certificate',
+    label:
+      'Section 13 zoning certificate (MPBL Section 13 governs MSDF amendments; use MPBL Section 137 for official zoning certificates)',
+    regex: /\b(?:MPBL\s*(?:2015\s*)?)?(?:Section|§|s\.?)\s*13\s+zoning\s+certificates?\b/i,
+  },
+  {
+    id: 'misapplied-mpbl-35-secondary-dwelling',
+    label:
+      'Secondary Dwelling paired with MPBL §35 (use DMS Item 21(b) and Item 53 for secondary dwelling rights)',
+    regex:
+      /\bsecondary\s+dwelling\b.{0,80}\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*35\b|\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*35\b.{0,80}\bsecondary\s+dwelling\b/i,
+  },
 ];
+
+/**
+ * Strip HTML comments (`<!-- ... -->`) in Markdown files while preserving
+ * newline counts so line numbers remain accurate.
+ */
+export function stripHtmlCommentsPreserveLines(source) {
+  return source.replace(/<!--[\s\S]*?-->/g, (match) => match.replace(/[^\n]/g, ''));
+}
 
 /**
  * Strip JS/TS line and block comments while preserving newline counts so line
@@ -243,11 +266,22 @@ export function extractMpblSectionsFromLine(line) {
 }
 
 /**
- * Scan source text for banned statutory patterns and invalid/unallowlisted MPBL section numbers.
+ * Scan source text for banned statutory patterns and (when enabled) invalid/unallowlisted MPBL section numbers.
  */
-export function scanContentForStatutoryViolations(relPath, content, allowedMpblSections) {
+export function scanContentForStatutoryViolations(
+  relPath,
+  content,
+  allowedMpblSections,
+  options = {},
+) {
+  const {
+    checkMpblAllowlist = true,
+    isMarkdown = relPath.toLowerCase().endsWith('.md'),
+  } = options;
   const violations = [];
-  const stripped = stripCommentsPreserveLines(content);
+  const stripped = isMarkdown
+    ? stripHtmlCommentsPreserveLines(content)
+    : stripCommentsPreserveLines(content);
   const lines = stripped.split(/\r?\n/);
 
   lines.forEach((line, idx) => {
@@ -266,26 +300,28 @@ export function scanContentForStatutoryViolations(relPath, content, allowedMpblS
       }
     }
 
-    const mpblRefs = extractMpblSectionsFromLine(line);
-    for (const ref of mpblRefs) {
-      if (ref.section < MPBL_MIN_SECTION || ref.section > MPBL_MAX_SECTION) {
-        violations.push({
-          file: relPath,
-          line: lineNum,
-          kind: 'OUT_OF_RANGE_MPBL_SECTION',
-          ruleId: 'mpbl-section-range',
-          message: `MPBL section ${ref.section} is outside valid range ${MPBL_MIN_SECTION}..${MPBL_MAX_SECTION} ("${ref.raw}")`,
-          text: line.trim().slice(0, 140),
-        });
-      } else if (!allowedMpblSections.has(ref.section)) {
-        violations.push({
-          file: relPath,
-          line: lineNum,
-          kind: 'UNALLOWLISTED_MPBL_SECTION',
-          ruleId: 'mpbl-section-allowlist',
-          message: `MPBL section ${ref.section} is not allowlisted in statutoryCitationRegistry.ts ("${ref.raw}")`,
-          text: line.trim().slice(0, 140),
-        });
+    if (checkMpblAllowlist) {
+      const mpblRefs = extractMpblSectionsFromLine(line);
+      for (const ref of mpblRefs) {
+        if (ref.section < MPBL_MIN_SECTION || ref.section > MPBL_MAX_SECTION) {
+          violations.push({
+            file: relPath,
+            line: lineNum,
+            kind: 'OUT_OF_RANGE_MPBL_SECTION',
+            ruleId: 'mpbl-section-range',
+            message: `MPBL section ${ref.section} is outside valid range ${MPBL_MIN_SECTION}..${MPBL_MAX_SECTION} ("${ref.raw}")`,
+            text: line.trim().slice(0, 140),
+          });
+        } else if (!allowedMpblSections.has(ref.section)) {
+          violations.push({
+            file: relPath,
+            line: lineNum,
+            kind: 'UNALLOWLISTED_MPBL_SECTION',
+            ruleId: 'mpbl-section-allowlist',
+            message: `MPBL section ${ref.section} is not allowlisted in statutoryCitationRegistry.ts ("${ref.raw}")`,
+            text: line.trim().slice(0, 140),
+          });
+        }
       }
     }
   });
@@ -294,10 +330,10 @@ export function scanContentForStatutoryViolations(relPath, content, allowedMpblS
 }
 
 /**
- * Discover production source files under `src/services/permitwise/` (excluding tests).
+ * Discover production source files under a directory (excluding tests).
  */
-export function discoverPermitwiseSourceFiles(repoRoot = REPO_ROOT) {
-  const dir = resolve(repoRoot, PERMITWISE_DIR_REL_PATH);
+function discoverCodeFilesUnder(repoRoot, relDir) {
+  const dir = resolve(repoRoot, relDir);
   if (!existsSync(dir)) return [];
 
   const results = [];
@@ -306,7 +342,7 @@ export function discoverPermitwiseSourceFiles(repoRoot = REPO_ROOT) {
       const fullPath = join(currentDir, entry);
       const stat = statSync(fullPath);
       if (stat.isDirectory()) {
-        if (entry === '__tests__') continue;
+        if (entry === '__tests__' || entry === 'node_modules') continue;
         walk(fullPath);
       } else if (/\.[cm]?[jt]sx?$/.test(entry) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(entry)) {
         results.push(relative(repoRoot, fullPath).replace(/\\/g, '/'));
@@ -316,6 +352,54 @@ export function discoverPermitwiseSourceFiles(repoRoot = REPO_ROOT) {
 
   walk(dir);
   return results.sort();
+}
+
+/**
+ * Discover production source files under `src/services/permitwise/` (excluding tests).
+ */
+export function discoverPermitwiseSourceFiles(repoRoot = REPO_ROOT) {
+  return discoverCodeFilesUnder(repoRoot, PERMITWISE_DIR_REL_PATH);
+}
+
+/**
+ * Discover all production source files under `src/` (excluding tests).
+ */
+export function discoverProductionSourceFiles(repoRoot = REPO_ROOT) {
+  return discoverCodeFilesUnder(repoRoot, SRC_DIR_REL_PATH);
+}
+
+/**
+ * Discover all Markdown product documentation files under `docs/product/`.
+ */
+export function discoverProductDocFiles(repoRoot = REPO_ROOT) {
+  const dir = resolve(repoRoot, PRODUCT_DOCS_DIR_REL_PATH);
+  if (!existsSync(dir)) return [];
+
+  const results = [];
+  const walk = (currentDir) => {
+    for (const entry of readdirSync(currentDir)) {
+      const fullPath = join(currentDir, entry);
+      const stat = statSync(fullPath);
+      if (stat.isDirectory()) {
+        walk(fullPath);
+      } else if (/\.md$/i.test(entry)) {
+        results.push(relative(repoRoot, fullPath).replace(/\\/g, '/'));
+      }
+    }
+  };
+
+  walk(dir);
+  return results.sort();
+}
+
+/**
+ * Discover all production source files under `src/` and Markdown docs under `docs/product/`.
+ */
+export function discoverStatutoryScanFiles(repoRoot = REPO_ROOT) {
+  return [
+    ...discoverProductionSourceFiles(repoRoot),
+    ...discoverProductDocFiles(repoRoot),
+  ];
 }
 
 /**
@@ -330,6 +414,10 @@ export function runSelfTest(allowedMpblSections) {
     { name: 'CoCT Transport By-Law', sample: "const s = 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law';" },
     { name: 'uncompensated land surrender', sample: "const s = 'requiring uncompensated land surrender prior to approval';" },
     { name: 'out-of-range MPBL Section 999', sample: "const s = 'MPBL Section 999';" },
+    { name: 'Section 13 zoning certificate', sample: "const s = 'Obtain a formal Section 13 zoning certificate from CoCT';" },
+    { name: 'MPBL Section 13 zoning certificates', sample: "const s = 'confirmed via MPBL Section 13 zoning certificates';" },
+    { name: 'Secondary Dwelling (MPBL §35)', sample: "const s = 'Secondary Dwelling (MPBL §35): Primary right';" },
+    { name: 'MPBL §35 Secondary Dwelling', sample: "const s = 'Municipal Planning By-Law (MPBL §35) Secondary Dwelling Rights';" },
   ];
 
   const badResults = badSamples.map(({ name, sample }) => {
@@ -343,6 +431,11 @@ export function runSelfTest(allowedMpblSections) {
     "const c = 'Constitution Section 25(2)-(3), Roads Ordinance 19 of 1976, and MPBL Sections 49, 50, and 66';",
     "const d = 'CoCT MPBL Schedule 3 (DMS) Item 126 & National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)';",
     "const e = 'MPBL Section 70 and MPBL Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)';",
+    "const f = 'Obtain an official MPBL Section 137 Zoning Certificate from the City of Cape Town';",
+    "const g = 'Secondary Dwelling (DMS Item 21(b) and Item 53): Primary right';",
+    "const h = 'MPBL §35 gives legal force to the Development Management Scheme (Schedule 3)';",
+    "const i = 'SARS Section 13quat accelerated tax depreciation';",
+    "// Explanatory comment mentioning Section 13 zoning certificate and Secondary Dwelling (MPBL §35)",
   ].join('\n');
 
   const validHits = scanContentForStatutoryViolations('synthetic-good.ts', validSample, allowedMpblSections);
@@ -398,12 +491,17 @@ export function verifyStatutoryCitations(repoRoot = REPO_ROOT) {
   const { allowed: allowedMpblSections, outOfRange: registryOutOfRange } =
     extractAllowedMpblSectionsFromRegistry(registrySource);
 
-  const scannedFiles = discoverPermitwiseSourceFiles(repoRoot);
+  const scannedFiles = discoverStatutoryScanFiles(repoRoot);
   const violations = [];
 
   for (const relPath of scannedFiles) {
     const content = readFileSync(resolve(repoRoot, relPath), 'utf8');
-    violations.push(...scanContentForStatutoryViolations(relPath, content, allowedMpblSections));
+    const isPermitwise = relPath.startsWith(`${PERMITWISE_DIR_REL_PATH}/`);
+    violations.push(
+      ...scanContentForStatutoryViolations(relPath, content, allowedMpblSections, {
+        checkMpblAllowlist: isPermitwise,
+      }),
+    );
   }
 
   const selfTest = runSelfTest(allowedMpblSections);
@@ -443,7 +541,7 @@ function main() {
   const result = verifyStatutoryCitations(REPO_ROOT);
   const allowedList = [...result.allowedMpblSections].sort((a, b) => a - b).join(', ');
 
-  console.log(`[citations:statutory] Checking ${PERMITWISE_DIR_REL_PATH}/ (HEAD ${gitHead})`);
+  console.log(`[citations:statutory] Checking ${SRC_DIR_REL_PATH}/ and ${PRODUCT_DOCS_DIR_REL_PATH}/ (HEAD ${gitHead})`);
   console.log(`Check 1/4 - Registry allowlist (${REGISTRY_REL_PATH})`);
   console.log(`  Allowlisted MPBL sections (${result.allowedMpblSections.size}): [${allowedList}]`);
   if (result.error) {
@@ -456,7 +554,7 @@ function main() {
     console.log(`  PASS - All allowlisted MPBL sections are within ${MPBL_MIN_SECTION}..${MPBL_MAX_SECTION}`);
   }
 
-  console.log(`\nCheck 2/4 - Scan PermitWise production modules (${result.scannedFiles.length} file(s))`);
+  console.log(`\nCheck 2/4 - Scan production modules (${SRC_DIR_REL_PATH}/) and product docs (${PRODUCT_DOCS_DIR_REL_PATH}/) (${result.scannedFiles.length} file(s))`);
   if (result.violations.length === 0) {
     console.log('  PASS - 0 statutory citation violations found');
   } else {

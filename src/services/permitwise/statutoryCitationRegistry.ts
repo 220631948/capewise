@@ -34,6 +34,12 @@ import {
   getStatutorySchemeVersion,
   type StatutorySchemeVersion,
 } from './statutoryVersions';
+import {
+  DMS_SECONDARY_DWELLING_CITATION,
+  DMS_SECONDARY_DWELLING_FULL_CITATION,
+  MPBL_SECTION_137_ZONING_CERTIFICATE_REF,
+  OFFICIAL_ZONING_CERTIFICATE_LABEL,
+} from '../statutoryCitationConstants';
 
 export type StatutoryCitationKey =
   | 'NHRA_SECTION_27'
@@ -60,7 +66,9 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_2_CRITERIA'
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
+  | 'MPBL_SECTION_137_ZONING_CERTIFICATE'
   | 'DMS_SCHEDULE_3_SDP'
+  | 'DMS_ITEM_21B_53_SECONDARY_DWELLING'
   | 'DMS_ITEM_137_PARKING';
 
 export interface StatutoryCitationEntry {
@@ -417,6 +425,19 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [99],
   },
+  MPBL_SECTION_137_ZONING_CERTIFICATE: {
+    key: 'MPBL_SECTION_137_ZONING_CERTIFICATE',
+    statuteName: 'City of Cape Town Municipal Planning By-Law (2015)',
+    sectionRef: MPBL_SECTION_137_ZONING_CERTIFICATE_REF,
+    fullCitation: `City of Cape Town Municipal Planning By-Law (2015) ${MPBL_SECTION_137_ZONING_CERTIFICATE_REF}`,
+    noticePrefix: MPBL_SECTION_137_ZONING_CERTIFICATE_REF,
+    checklistLabel: OFFICIAL_ZONING_CERTIFICATE_LABEL,
+    sourceRef: `CoCT MPBL 2015 ${MPBL_SECTION_137_ZONING_CERTIFICATE_REF}`,
+    verificationNote:
+      'Primary source: MPBL Section 137 governs official municipal zoning certificates issued by the City of Cape Town (not Section 13, which governs MSDF amendments).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [137],
+  },
   DMS_SCHEDULE_3_SDP: {
     key: 'DMS_SCHEDULE_3_SDP',
     statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
@@ -427,6 +448,19 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'CoCT MPBL Schedule 3 Condition Clause',
     verificationNote:
       'Primary source: Development Management Scheme (Schedule 3 to MPBL) Site Development Plan provisions.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_21B_53_SECONDARY_DWELLING: {
+    key: 'DMS_ITEM_21B_53_SECONDARY_DWELLING',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: DMS_SECONDARY_DWELLING_CITATION,
+    fullCitation: DMS_SECONDARY_DWELLING_FULL_CITATION,
+    noticePrefix: DMS_SECONDARY_DWELLING_CITATION,
+    checklistLabel: 'Secondary Dwelling Development Rules',
+    sourceRef: DMS_SECONDARY_DWELLING_FULL_CITATION,
+    verificationNote:
+      'Primary source: DMS Schedule 3 Item 21(b) (additional use rights in SR1) and Item 53 (second dwelling development rules) govern secondary dwellings.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

@@ -43,10 +43,18 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
     assert.strictEqual(result.selfTest.ok, true);
     assert.strictEqual(result.packageRegistration.ok, true);
     assert.ok(result.scannedFiles.length > 0);
+    assert.ok(
+      result.scannedFiles.some((f) => f === 'src/components/property/AIZoningPanel.tsx'),
+      'Expected repo-wide scan to include src/components/property/AIZoningPanel.tsx'
+    );
+    assert.ok(
+      result.scannedFiles.some((f) => f === 'docs/product/decisions/ADR-0004-ai-evidence-contract.md'),
+      'Expected repo-wide scan to include docs/product/decisions/ADR-0004-ai-evidence-contract.md'
+    );
   });
 
   test('fails closed on negative fixtures containing banned citations and false claims', () => {
-    const allowed = new Set([42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99]);
+    const allowed = new Set([35, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]);
 
     const negativeCases = [
       { label: 'MPBL §161', code: "const s = 'City of Cape Town Municipal Planning By-Law MPBL §161';" },
@@ -57,6 +65,10 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
       { label: 'MPBL §42(e)', code: "const s = 'MPBL §42(e): Bulk infrastructure moratorium';" },
       { label: 'MPBL s39', code: "const s = 'pre-application consultation under MPBL s39';" },
       { label: 'MPBL 2015 s38', code: "const s = 'CoCT MPBL 2015 s38';" },
+      { label: 'Section 13 zoning certificate', code: "const s = 'Obtain a Section 13 zoning certificate';" },
+      { label: 'MPBL Section 13 zoning certificates', code: "const s = 'confirmed via MPBL Section 13 zoning certificates';" },
+      { label: 'Secondary Dwelling (MPBL §35)', code: "const s = 'Secondary Dwelling (MPBL §35): Primary right';" },
+      { label: 'MPBL §35 Secondary Dwelling', code: "const s = 'Municipal Planning By-Law (MPBL §35) Secondary Dwelling Rights';" },
       { label: 'out-of-range MPBL Section 143', code: "const s = 'MPBL Section 143';" },
       { label: 'unallowlisted MPBL Section 12', code: "const s = 'MPBL Section 12';" },
     ];
@@ -68,6 +80,27 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
         `Expected gate to detect negative fixture "${label}"`
       );
     }
+
+    const mdViolations = scanContentForStatutoryViolations(
+      'docs/product/sample.md',
+      'Users must obtain a Section 13 Zoning Certificate via https://example.com',
+      allowed,
+      { checkMpblAllowlist: false }
+    );
+    assert.strictEqual(mdViolations.length, 1, 'Expected Markdown scanner to detect Section 13 Zoning Certificate');
+  });
+
+  test('ignores code comments and accepts verified Section 137, DMS Item 21(b)/53, and general MPBL §35 references', () => {
+    const allowed = new Set([35, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]);
+    const validCode = [
+      "// Explanatory comment about Section 13 zoning certificate and Secondary Dwelling (MPBL §35)",
+      "const a = 'Obtain an official MPBL Section 137 Zoning Certificate';",
+      "const b = 'Secondary Dwelling (DMS Item 21(b) and Item 53): Primary right';",
+      "const c = 'MPBL §35 gives legal force to the Development Management Scheme';",
+      "const d = 'SARS Section 13quat UDZ tax incentive';",
+    ].join('\n');
+    const violations = scanContentForStatutoryViolations('valid.ts', validCode, allowed);
+    assert.deepStrictEqual(violations, []);
   });
 
   test('extractAllowedMpblSectionsFromRegistry flags out-of-range section numbers', () => {
@@ -80,7 +113,7 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
   });
 
   test('built-in self-test passes and CLI exits 0 on clean codebase', () => {
-    const allowed = new Set([42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99]);
+    const allowed = new Set([35, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]);
     const selfTest = runSelfTest(allowed);
     assert.strictEqual(selfTest.ok, true);
     assert.strictEqual(selfTest.positiveControlOk, true);

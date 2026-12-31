@@ -17,7 +17,7 @@ CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirem
 
 Property due diligence in Cape Town frequently stumbles on two statutory friction points:
 1. **Heritage Protection Overlay Zones (HPOZ)**: Discovering late that a site is inside an HPOZ or adjacent to one triggers Section 34 of the National Heritage Resources Act (NHRA Act 25 of 1999), requiring Heritage Western Cape / City approval for any structural changes to buildings older than 60 years.
-2. **Municipal Planning By-Law (MPBL §35) Secondary Dwelling Rights**: Determining whether a property can build a second dwelling ("granny flat") or rental unit by primary right without expensive rezoning or consent applications.
+2. **Development Management Scheme (DMS Item 21(b) and Item 53) Secondary Dwelling Rights**: Determining whether a property can build a second dwelling ("granny flat") or rental unit by primary right without expensive rezoning or consent applications.
 
 The **Planning Scheme & Heritage Spatial Register Package** integrates authoritative statutory data directly into the map canvas, inspector drawers, and due diligence dossiers.
 

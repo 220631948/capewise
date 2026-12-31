@@ -63,6 +63,7 @@ import buffer from '@turf/buffer';
 import area from '@turf/area';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 import { dmsScheduleRepository } from './permitwise/DmsScheduleRepository';
+import { OFFICIAL_ZONING_CERTIFICATE_PLURAL } from './statutoryCitationConstants';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -191,7 +192,7 @@ export interface BuildableFootprintResult {
 // ============================================================================
 
 export const DMS_STATUTORY_DISCLAIMER =
-  'Statutory advisory notice: Figures are simulated in accordance with the City of Cape Town Development Management Scheme (DMS). Formal development rights, departures, and overlays must be confirmed via Section 13 zoning certificates issued by the City of Cape Town.';
+  `Statutory advisory notice: Figures are simulated in accordance with the City of Cape Town Development Management Scheme (DMS). Formal development rights, departures, and overlays must be confirmed via ${OFFICIAL_ZONING_CERTIFICATE_PLURAL} issued by the City of Cape Town.`;
 
 export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
   // --- Single Residential Zones ---
