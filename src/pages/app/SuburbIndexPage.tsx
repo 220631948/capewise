@@ -207,7 +207,7 @@ export const SuburbIndexPage: React.FC = () => {
           )}
           <footer
             aria-label="Data provenance attribution"
-            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-surface-600 dark:text-surface-400 flex flex-wrap items-center justify-between gap-2"
+            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-2"
           >
             <span>
               Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.
