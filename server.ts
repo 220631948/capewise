@@ -513,10 +513,9 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import {
-  PermitWiseScreeningOrchestrator,
-  createStoreParcelEvidenceAdapter,
-} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { FirestoreSpatialEvidenceLedgerStore } from './src/services/permitwise/SpatialEvidenceLedger.ts';
+import { createPersistedParcelEvidenceAdapter } from './src/services/permitwise/PersistedParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -526,6 +525,7 @@ import {
 import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
 import {
   handleReportVerification,
+  handleArtifactLookup,
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
@@ -619,7 +619,7 @@ async function dispatchCommercialReceiptEmailSafely(params: {
     );
   }
 }
-import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
+import { canManageBilling } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
@@ -661,6 +661,7 @@ import {
   TenantInviteService,
   FirestoreTenantInviteStore,
   TenantInviteError,
+  createFirestoreCustomRoleResolver,
 } from './src/services/tenancy/TenantInviteService.ts';
 import {
   buildInvitePreviewResponse,
@@ -1156,8 +1157,18 @@ async function startServer() {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
   };
 
+  const CANONICAL_ROLE_DISPLAY_NAMES: Record<string, string> = {
+    super_admin: 'Super Admin',
+    tenant_admin: 'Tenant Admin',
+    standard_user: 'Standard User',
+  };
+
   const getTenantInviteService = (): TenantInviteService => {
-    return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
+    const db = getDb();
+    return new TenantInviteService(
+      new FirestoreTenantInviteStore(db),
+      createFirestoreCustomRoleResolver(db)
+    );
   };
 
   // PBI-032/PBI-039: Commercial payment gateway instance.
@@ -2209,6 +2220,7 @@ async function startServer() {
           resourceId: invite.code,
           metadata: {
             role: invite.role,
+            ...(invite.customRoleId ? { customRoleId: invite.customRoleId, customRoleName: invite.customRoleName ?? null } : {}),
             maxUses: invite.maxUses,
             targetEmail: invite.targetEmail || null,
           },
@@ -2218,6 +2230,7 @@ async function startServer() {
       }
 
       const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
+      const roleName = invite.customRoleName || CANONICAL_ROLE_DISPLAY_NAMES[invite.role] || invite.role;
       return res.status(201).json({
         success: true,
         invite,
@@ -2226,6 +2239,9 @@ async function startServer() {
         expiresAt: invite.expiresAt,
         maxUses: invite.maxUses,
         role: invite.role,
+        roleName,
+        customRoleId: invite.customRoleId ?? null,
+        customRoleName: invite.customRoleName ?? null,
         tenantId: invite.tenantId,
       });
     } catch (err) {
@@ -2356,11 +2372,13 @@ async function startServer() {
       const db = getDb()!;
       const { decodedToken, identity } = (req as AuthedRequest).auth;
       const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-      const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+      const requestedRoleRaw =
+        typeof req.body?.role === 'string' && req.body.role.trim() !== ''
+          ? req.body.role.trim()
+          : 'standard_user';
       const resolvedTenantId = getAuthorizedTenantId(res);
 
-    const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
-    if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
+    if (requestedRoleRaw === 'super_admin' && !identity.isSuperAdmin) {
       return res.status(403).json({ error: 'Cannot invite super_admin role', code: 'ROLE_ESCALATION_FORBIDDEN' });
     }
 
@@ -2397,12 +2415,13 @@ async function startServer() {
       const invite = await inviteService.createInvite(requester, {
         tenantId: resolvedTenantId,
         tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : resolvedTenantId,
-        role: normalizedRequestedRole,
+        role: requestedRoleRaw,
         maxUses: 1,
         expiresInHours: 72,
         targetEmail: emailRaw,
       });
 
+      const roleName = invite.customRoleName || CANONICAL_ROLE_DISPLAY_NAMES[invite.role] || invite.role;
       const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
         ? req.headers.origin
         : (process.env.APP_BASE_URL || 'https://capewise.co.za');
@@ -2415,7 +2434,7 @@ async function startServer() {
         toEmail: emailRaw,
         tenantId: resolvedTenantId,
         tenantName: invite.tenantName,
-        role: invite.role,
+        role: roleName,
         claimUrl,
         invitedByEmail: decodedToken.email ?? null,
         expiresAt: invite.expiresAt,
@@ -2437,6 +2456,7 @@ async function startServer() {
           metadata: {
             targetEmail: emailRaw,
             role: invite.role,
+            ...(invite.customRoleId ? { customRoleId: invite.customRoleId, customRoleName: invite.customRoleName ?? null } : {}),
             deliveryChannel: dispatch.channel,
           },
         });
@@ -2450,6 +2470,10 @@ async function startServer() {
         code: invite.code,
         inviteUrl,
         claimUrl,
+        role: invite.role,
+        roleName,
+        customRoleId: invite.customRoleId ?? null,
+        customRoleName: invite.customRoleName ?? null,
         emailDispatched: dispatch.dispatched,
         deliveryChannel: dispatch.channel,
         expiresAt: invite.expiresAt,
@@ -5901,7 +5925,7 @@ async function startServer() {
   app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
-  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  app.use(createSurveyRouter(requireAuth(), adminRequireRole, { getAuditLogService }));
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
@@ -6953,6 +6977,41 @@ async function startServer() {
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const ledgerRecordToReportSealRecord = (memMatch: {
+    sha256Digest: string;
+    canonicalPayload: string;
+    metadata?: {
+      shortCode?: string;
+      parcelId?: string;
+      sg26Code?: string;
+      erfNumber?: string;
+      suburb?: string;
+      valuationZar?: number;
+      monthlyRatesZar?: number;
+      zoningCode?: string;
+      coordinates?: [number, number];
+      pdfBinarySha256?: string;
+    };
+    createdAt: string;
+    tenantId: string;
+  }): ReportSealRecord => ({
+    id: memMatch.sha256Digest,
+    shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+    parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+    erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+    allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+    valuationZar: memMatch.metadata?.valuationZar || 0,
+    monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+    zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+    coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+    tenantId: memMatch.tenantId,
+    generatedAt: memMatch.createdAt,
+    expiresAt: null,
+    reportType: 'due_diligence_dossier',
+    canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+    pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+  });
+
   const reportSealVerificationDeps: ReportVerificationDeps = {
     getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
@@ -6970,23 +7029,26 @@ async function startServer() {
       const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
 
       if (memMatch) {
-        return {
-          id: memMatch.sha256Digest,
-          shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
-          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
-          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
-          valuationZar: memMatch.metadata?.valuationZar || 0,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
-          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
-          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
-          tenantId: memMatch.tenantId,
-          generatedAt: memMatch.createdAt,
-          expiresAt: null,
-          reportType: 'due_diligence_dossier',
-          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
-          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
-        } as ReportSealRecord;
+        return ledgerRecordToReportSealRecord(memMatch);
+      }
+
+      return null;
+    },
+    getSealByPdfBinarySha256: async (pdfBinarySha256: string) => {
+      const db = getDb();
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByPdfBinarySha256(pdfBinarySha256);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
+        }
+      }
+
+      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByPdfBinarySha256(pdfBinarySha256);
+      if (memMatch) {
+        return ledgerRecordToReportSealRecord(memMatch);
       }
 
       return null;
@@ -6995,6 +7057,11 @@ async function startServer() {
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
     await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13A. Public Direct PDF Digest Lookup API
+  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+    await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
@@ -7084,10 +7151,27 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves parcel evidence via persisted spatial evidence ledger with live
+  // CoCT SG26 hydration, fail-closed provenance, and background TTL refresh.
   // ---------------------------------------------------------------------------
-  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+  const spatialEvidenceLedger = new FirestoreSpatialEvidenceLedgerStore({
+    getDb: () => getDb() as any,
+  });
+  let permitWiseScreeningOrchestrator!: PermitWiseScreeningOrchestrator;
+  const persistedParcelEvidenceAdapter = createPersistedParcelEvidenceAdapter({
+    ledger: spatialEvidenceLedger,
+    onScheduleRefresh: (sg26) => {
+      void PermitwiseJobService.enqueueParcelEvidenceRefresh(sg26, {
+        parcelRefreshHandler: async (targetSg26) => {
+          await permitWiseScreeningOrchestrator.screenParcel(targetSg26, {
+            forceRefresh: true,
+          });
+        },
+      }).catch(() => {});
+    },
+  });
+  permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: persistedParcelEvidenceAdapter,
   });
 
   // ---------------------------------------------------------------------------
@@ -8903,8 +8987,45 @@ async function startServer() {
       });
 
       const { tenantId, tenantName, role } = invite;
+      let resolvedCustomRoleId: string | null = null;
+      let resolvedCustomRoleName: string | null = null;
+      let resolvedCrudPermissions: string[] | null = null;
+      let customRoleFallbackNotice: string | null = null;
 
-      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+      if (typeof invite.customRoleId === 'string' && invite.customRoleId.trim()) {
+        const requestedCustomRoleId = invite.customRoleId.trim();
+        try {
+          const customRoleSnap = await db
+            .collection('tenants')
+            .doc(tenantId)
+            .collection('roles')
+            .doc(requestedCustomRoleId)
+            .get();
+          if (customRoleSnap.exists) {
+            const customRoleData = customRoleSnap.data() || {};
+            resolvedCustomRoleId = requestedCustomRoleId;
+            resolvedCustomRoleName =
+              typeof customRoleData.name === 'string' && customRoleData.name.trim()
+                ? customRoleData.name.trim()
+                : (invite.customRoleName || requestedCustomRoleId);
+            resolvedCrudPermissions = Array.isArray(customRoleData.permissions)
+              ? customRoleData.permissions.filter((p: unknown): p is string => typeof p === 'string')
+              : [];
+          } else {
+            customRoleFallbackNotice =
+              'The custom role assigned to this invitation is no longer active. You have been assigned the Standard User role.';
+            console.warn(
+              `[API Invite] Custom role "${requestedCustomRoleId}" missing in tenant "${tenantId}" during redemption for UID ${uid}; falling back to standard_user.`
+            );
+          }
+        } catch (customRoleErr) {
+          customRoleFallbackNotice =
+            'The custom role assigned to this invitation could not be loaded. You have been assigned the Standard User role.';
+          console.warn('[API Invite] Failed to resolve custom role during redemption:', customRoleErr);
+        }
+      }
+
+      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}${resolvedCustomRoleId ? ` (customRoleId: ${resolvedCustomRoleId})` : ''}`);
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8927,6 +9048,9 @@ async function startServer() {
         photoURL: decodedToken.picture || null,
         role,
         roles: [role],
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
+        ...(resolvedCrudPermissions !== null ? { crudPermissions: resolvedCrudPermissions } : {}),
         tenantId,
         workspaceType: 'organization',
         status: 'active',
@@ -8940,6 +9064,8 @@ async function startServer() {
         uid,
         fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         role,
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
         tenantId,
         tenantName,
         workspaceType: 'organization',
@@ -9031,6 +9157,11 @@ async function startServer() {
         tenantId,
         tenantName,
         role,
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
+        ...(customRoleFallbackNotice
+          ? { customRoleFallback: true, notice: customRoleFallbackNotice }
+          : {}),
         upgradedFromPersonalWorkspace: isPersonalWorkspaceUpgrade,
         customToken
       });

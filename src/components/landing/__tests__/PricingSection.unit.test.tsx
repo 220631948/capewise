@@ -50,8 +50,6 @@ async function withPricingDom(
     matches: true,
     media: '(prefers-reduced-motion: reduce)',
     onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
     addEventListener: () => {},
     removeEventListener: () => {},
     dispatchEvent: () => false,
