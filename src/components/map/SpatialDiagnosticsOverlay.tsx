@@ -404,7 +404,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           useOverlayRegistry.getState().requestHudExclusiveExpand('diagnostics-overlay');
         }}
         className={cn(
-          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 text-xs font-semibold text-fg-secondary hover:text-state-success shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-control text-xs font-semibold text-fg-secondary hover:text-state-success shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           className ? className : "absolute top-4 right-4 z-[var(--z-dock,40)]"
         )}
         title="Telemetry & GIS Performance Logs"
