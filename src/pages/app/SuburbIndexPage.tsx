@@ -34,6 +34,10 @@
  *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Split /app/suburbs into top-level Suburb Directory (default)
+ *     and Stress & Radar tabs synced with ?view=directory|intelligence, deferred
+ *     mounting/fetching SuburbStressAndRadarPanel until selected, and wired
+ *     searchQuery + onClearSearch into the intelligence tab.
  *   - 2026-12-26: Integrated shared useSuburbDirectory hook while keeping
  *     SuburbTable unconditional and non-blocking inline provenance banner.
  *   - 2026-12-25: Replaced blocking terms modal gate with inline dismissible
@@ -63,7 +67,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   SuburbTable,
@@ -72,15 +76,33 @@ import {
   readSuburbTermsAcknowledged,
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
 import { SuburbStressAndRadarPanel } from '@/components/suburb/SuburbStressAndRadarPanel';
 
+export type SuburbIndexView = 'directory' | 'intelligence';
+
+function parseSuburbIndexView(raw: string | null): SuburbIndexView {
+  return raw === 'intelligence' ? 'intelligence' : 'directory';
+}
+
 export const SuburbIndexPage: React.FC = () => {
   useRouteMeta({ title: 'Suburb Valuation Table — CapeWise GIS' });
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const initialSearchParam = searchParams.get('search')?.trim() ?? '';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlSearchParam = searchParams.get('search')?.trim() ?? '';
+  const activeView: SuburbIndexView = parseSuburbIndexView(searchParams.get('view'));
+
+  const [hasVisitedDirectory, setHasVisitedDirectory] = useState<boolean>(
+    () => activeView === 'directory',
+  );
+
+  useEffect(() => {
+    if (activeView === 'directory' && !hasVisitedDirectory) {
+      setHasVisitedDirectory(true);
+    }
+  }, [activeView, hasVisitedDirectory]);
 
   const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(() =>
     readSuburbTermsAcknowledged(),
@@ -100,18 +122,47 @@ export const SuburbIndexPage: React.FC = () => {
     toggleSort,
     setCurrentPage,
   } = useSuburbDirectory({
-    initialSearch: initialSearchParam,
+    initialSearch: urlSearchParam,
     initialSortBy: 'medianValueZar',
     initialSortDir: 'desc',
     pageSize: 20,
+    enabled: hasVisitedDirectory,
   });
 
   useEffect(() => {
-    const param = searchParams.get('search')?.trim() ?? '';
-    if (param) {
-      setSearchQuery(param);
+    if (urlSearchParam) {
+      setSearchQuery(urlSearchParam);
     }
-  }, [searchParams, setSearchQuery]);
+  }, [urlSearchParam, setSearchQuery]);
+
+  const handleViewChange = useCallback(
+    (nextValue: string) => {
+      const nextView: SuburbIndexView = parseSuburbIndexView(nextValue);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('view', nextView);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery('');
+    if (searchParams.has('search')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('search');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [searchParams, setSearchParams, setSearchQuery]);
 
   const handleDismissBanner = () => {
     setIsBannerDismissed(true);
@@ -129,9 +180,13 @@ export const SuburbIndexPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
+    <Tabs
+      value={activeView}
+      onValueChange={handleViewChange}
+      className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50"
+    >
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center text-sm text-surface-500 mb-1">
@@ -154,6 +209,27 @@ export const SuburbIndexPage: React.FC = () => {
               </Button>
             </div>
           </div>
+
+          <TabsList
+            variant="underline"
+            aria-label="Suburb workspace views"
+            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
+          >
+            <TabsTrigger
+              value="directory"
+              variant="underline"
+              className="px-1 py-3 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              Suburb Directory
+            </TabsTrigger>
+            <TabsTrigger
+              value="intelligence"
+              variant="underline"
+              className="px-1 py-3 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              Stress &amp; Radar
+            </TabsTrigger>
+          </TabsList>
         </div>
       </header>
 
@@ -162,68 +238,79 @@ export const SuburbIndexPage: React.FC = () => {
           {!isBannerDismissed && (
             <SuburbTermsOfUseBanner onDismiss={handleDismissBanner} />
           )}
-          <SuburbStressAndRadarPanel />
-          <SuburbTable
-            suburbs={suburbs}
-            isLoading={isLoading}
-            error={error}
-            sortBy={tableSortBy}
-            sortDir={sortDir}
-            onSort={handleSort}
-            searchQuery={searchQuery}
-            onSearchChange={handleSearchChange}
-          />
-          {/* Server-side pagination. The table shows one page of the roll;
-              without these controls only the first 20 suburbs were reachable. */}
-          {!isLoading && !error && (
-            <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-surface-500">
-                Page {currentPage} of {totalPages}
-                {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="min-h-[44px] text-xs"
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="min-h-[44px] text-xs"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </Button>
-              </div>
-            </nav>
-          )}
-          <footer
-            aria-label="Data provenance attribution"
-            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-2"
-          >
-            <span>
-              Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.
-            </span>
-            <a
-              href={COCT_OPEN_DATA_TERMS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
+
+          <TabsContent value="directory" className="mt-0 space-y-6">
+            <SuburbTable
+              suburbs={suburbs}
+              isLoading={isLoading}
+              error={error}
+              sortBy={tableSortBy}
+              sortDir={sortDir}
+              onSort={handleSort}
+              searchQuery={searchQuery}
+              onSearchChange={handleSearchChange}
+            />
+            {/* Server-side pagination. The table shows one page of the roll;
+                without these controls only the first 20 suburbs were reachable. */}
+            {!isLoading && !error && (
+              <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs text-surface-500">
+                  Page {currentPage} of {totalPages}
+                  {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] text-xs"
+                    disabled={currentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] text-xs"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </nav>
+            )}
+            <footer
+              aria-label="Data provenance attribution"
+              className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-2"
             >
-              City of Cape Town Open Data Terms of Use
-            </a>
-          </footer>
+              <span>
+                Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.
+              </span>
+              <a
+                href={COCT_OPEN_DATA_TERMS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
+              >
+                City of Cape Town Open Data Terms of Use
+              </a>
+            </footer>
+          </TabsContent>
+
+          <TabsContent value="intelligence" className="mt-0 space-y-6">
+            {activeView === 'intelligence' && (
+              <SuburbStressAndRadarPanel
+                searchQuery={searchQuery}
+                onClearSearch={handleClearSearch}
+              />
+            )}
+          </TabsContent>
         </div>
       </div>
-    </div>
+    </Tabs>
   );
 };
 

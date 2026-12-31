@@ -12,12 +12,16 @@
  *   strictly gated behind `import.meta.env.DEV`.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Decoupled Stress 360° and Acquisition Radar fetch/loading/error/retry
+ *     lifecycles, wired searchQuery forwarding and Radar suburb filtering with Clear search,
+ *     mapped raw unavailableReason codes to plain-language copy with 44px Retry controls,
+ *     and rewrote internal/statistical jargon into plain user-facing language.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillars 1 & 4.
  * ============================================================
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, TrendingUp, Activity, Lock } from 'lucide-react';
+import { ShieldAlert, TrendingUp, Activity, Lock, RefreshCw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { formatZar as formatZarCached } from '@/utils/formatters';
@@ -26,6 +30,38 @@ import type { AcquisitionRadarItem, AcquisitionRadarResult } from '@/services/pl
 import type { BreakUiMode } from '@/utils/breakUiFixtures';
 
 const BREAK_MODES: ReadonlyArray<BreakUiMode> = ['live', 'worst', 'empty', 'one', '1000'];
+
+export interface SuburbStressAndRadarPanelProps {
+  searchQuery?: string;
+  onClearSearch?: () => void;
+}
+
+/**
+ * Maps backend `unavailableReason` codes from `suburbStressService` into
+ * plain user-facing sentences without exposing raw status or error identifiers.
+ */
+export function formatStressUnavailableReason(reason: string | null | undefined): string {
+  if (!reason) {
+    return 'The City of Cape Town valuation service is temporarily unavailable.';
+  }
+  const normalized = reason.trim().toLowerCase();
+  if (normalized === 'timeout') {
+    return 'The City of Cape Town valuation service took too long to respond.';
+  }
+  if (normalized === 'empty_upstream') {
+    return 'The City of Cape Town valuation service returned no suburb records.';
+  }
+  if (normalized.startsWith('http_')) {
+    return 'The City of Cape Town valuation service returned an unexpected server response.';
+  }
+  if (normalized.startsWith('arcgis_error_')) {
+    return 'The City of Cape Town valuation service reported a temporary data error.';
+  }
+  if (normalized === 'upstream_error') {
+    return 'The City of Cape Town valuation service could not be reached right now.';
+  }
+  return 'The City of Cape Town valuation service is temporarily unavailable.';
+}
 
 function formatZar(val: number | null): string {
   if (val === null || !Number.isFinite(val)) return '—';
@@ -36,21 +72,37 @@ function pluralize(count: number, singular: string, plural: string): string {
   return `${count.toLocaleString('en-ZA')} ${count === 1 ? singular : plural}`;
 }
 
-export const SuburbStressAndRadarPanel: React.FC = () => {
+export const SuburbStressAndRadarPanel: React.FC<SuburbStressAndRadarPanelProps> = ({
+  searchQuery = '',
+  onClearSearch,
+}) => {
+  const normalizedSearch = searchQuery.trim();
   const [activeTab, setActiveTab] = useState<'stress' | 'radar'>('stress');
   const [breakMode, setBreakMode] = useState<BreakUiMode>('live');
   const [breakFixtures, setBreakFixtures] = useState<{
     stress: SuburbStressRow[];
     radar: AcquisitionRadarItem[];
   } | null>(null);
+
+  // Independent Stress 360° state
   const [stressSnapshot, setStressSnapshot] = useState<SuburbStressSnapshot | null>(null);
-  const [radarResult, setRadarResult] = useState<AcquisitionRadarResult | null>(null);
   const [includeIndustrial, setIncludeIndustrial] = useState(false);
+  const [isStressLoading, setIsStressLoading] = useState(true);
   const [stressError, setStressError] = useState<string | null>(null);
+  const [stressRetryNonce, setStressRetryNonce] = useState(0);
+
+  // Independent Acquisition Radar state
+  const [radarResult, setRadarResult] = useState<AcquisitionRadarResult | null>(null);
+  const [isRadarLoading, setIsRadarLoading] = useState(true);
   const [radarError, setRadarError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [radarRetryNonce, setRadarRetryNonce] = useState(0);
+
   const [page, setPage] = useState(0);
   const PAGE_SIZE = 25;
+
+  useEffect(() => {
+    setPage(0);
+  }, [normalizedSearch, includeIndustrial]);
 
   useEffect(() => {
     if (!import.meta.env?.DEV) return;
@@ -87,50 +139,95 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
     };
   }, [breakMode]);
 
+  // Independent Stress 360° fetch lifecycle
   useEffect(() => {
     const controller = new AbortController();
     const base = getApiBaseUrl();
-    setIsLoading(true);
-    setStressError(null);
-    setRadarError(null);
-
-    Promise.allSettled([
-      fetch(
-        `${base}/api/suburbs/stress?includeIndustrial=${includeIndustrial ? 'true' : 'false'}&includeSuppressed=true`,
-        { signal: controller.signal },
-      ).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
-      fetch(`${base}/api/planning/acquisition-radar/preview`, {
-        signal: controller.signal,
-      }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
-    ]).then(([stressRes, radarRes]) => {
-      if (controller.signal.aborted) return;
-      if (stressRes.status === 'fulfilled') {
-        setStressSnapshot((stressRes.value as { data?: SuburbStressSnapshot }).data ?? null);
-      } else {
-        setStressError('Suburb valuation roll benchmarks could not be loaded.');
-      }
-      if (radarRes.status === 'fulfilled') {
-        setRadarResult((radarRes.value as { data?: AcquisitionRadarResult }).data ?? null);
-      } else {
-        setRadarError('Acquisition radar preview could not be loaded.');
-      }
-      setIsLoading(false);
+    const params = new URLSearchParams({
+      includeIndustrial: includeIndustrial ? 'true' : 'false',
+      includeSuppressed: 'true',
     });
+    if (normalizedSearch) {
+      params.set('search', normalizedSearch);
+    }
+
+    setIsStressLoading(true);
+    setStressError(null);
+
+    fetch(`${base}/api/suburbs/stress?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        setStressSnapshot((payload as { data?: SuburbStressSnapshot }).data ?? null);
+        setIsStressLoading(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setStressError('Suburb stress benchmarks could not be loaded right now. Please try again.');
+        setIsStressLoading(false);
+      });
 
     return () => controller.abort();
-  }, [includeIndustrial]);
+  }, [includeIndustrial, normalizedSearch, stressRetryNonce]);
 
+  // Independent Acquisition Radar fetch lifecycle (never re-fetched on Stress filter toggles)
+  useEffect(() => {
+    const controller = new AbortController();
+    const base = getApiBaseUrl();
+
+    setIsRadarLoading(true);
+    setRadarError(null);
+
+    fetch(`${base}/api/planning/acquisition-radar/preview`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        setRadarResult((payload as { data?: AcquisitionRadarResult }).data ?? null);
+        setIsRadarLoading(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setRadarError('Acquisition radar preview could not be loaded right now. Please try again.');
+        setIsRadarLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [radarRetryNonce]);
+
+  const activeIsLoading = activeTab === 'stress' ? isStressLoading : isRadarLoading;
   const activeError = activeTab === 'stress' ? stressError : radarError;
 
+  const handleRetryActiveTab = () => {
+    if (activeTab === 'stress') {
+      setStressRetryNonce((n) => n + 1);
+    } else {
+      setRadarRetryNonce((n) => n + 1);
+    }
+  };
+
+  const handleRetryStress = () => {
+    setStressRetryNonce((n) => n + 1);
+  };
+
   const displayedStressRows = useMemo<SuburbStressRow[]>(() => {
-    if (breakFixtures !== null) return breakFixtures.stress;
+    if (breakFixtures !== null) {
+      if (!normalizedSearch) return breakFixtures.stress;
+      const needle = normalizedSearch.toLowerCase();
+      return breakFixtures.stress.filter((row) => row.suburb.toLowerCase().includes(needle));
+    }
     return stressSnapshot?.rows ?? [];
-  }, [breakFixtures, stressSnapshot]);
+  }, [breakFixtures, stressSnapshot, normalizedSearch]);
 
   const displayedRadarItems = useMemo<AcquisitionRadarItem[]>(() => {
-    if (breakFixtures !== null) return breakFixtures.radar;
-    return radarResult?.items ?? [];
-  }, [breakFixtures, radarResult]);
+    const baseItems = breakFixtures !== null ? breakFixtures.radar : (radarResult?.items ?? []);
+    if (!normalizedSearch) return baseItems;
+    const needle = normalizedSearch.toLowerCase();
+    return baseItems.filter((item) => item.suburb.toLowerCase().includes(needle));
+  }, [breakFixtures, radarResult, normalizedSearch]);
 
   const activeTotal = activeTab === 'stress' ? displayedStressRows.length : displayedRadarItems.length;
   const maxPage = Math.max(0, Math.ceil(activeTotal / PAGE_SIZE) - 1);
@@ -150,7 +247,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
             Suburb Infrastructure Stress &amp; Acquisition Radar
           </h2>
           <p className="text-xs text-fg-secondary">
-            Sample floor n &ge; 200 · small samples (n &lt; 5) suppressed · industrial bulk quarantined
+            Includes suburbs with 200 or more properties · very small suburbs (fewer than 5 properties) hidden for privacy · industrial areas separated by default
           </p>
         </div>
 
@@ -168,7 +265,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
               setPage(0);
             }}
             className={cn(
-              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTab === 'stress'
                 ? 'bg-primary-fill text-fg-on-primary'
                 : 'text-fg-secondary hover:text-fg-primary',
@@ -186,7 +283,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
               setPage(0);
             }}
             className={cn(
-              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTab === 'radar'
                 ? 'bg-primary-fill text-fg-on-primary'
                 : 'text-fg-secondary hover:text-fg-primary',
@@ -198,12 +295,36 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
         </div>
       </div>
 
+      {/* Active Search Filter Banner */}
+      {normalizedSearch && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-primary-tint/40 border-b border-border-default text-xs text-fg-primary"
+          role="status"
+          aria-live="polite"
+        >
+          <span>
+            Filtering intelligence by suburb search:{' '}
+            <strong className="font-semibold">{normalizedSearch}</strong>
+          </span>
+          {onClearSearch && (
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="min-h-[44px] px-3 rounded-md border border-border-control bg-elevated text-fg-primary hover:bg-muted inline-flex items-center gap-1.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Clear search</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Controls Bar */}
       {activeTab === 'stress' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
           <span className="tabular-nums">
             Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
-            {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial quarantined` : ''}
+            {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial areas separated` : ''}
           </span>
           <label className="inline-flex min-h-6 items-center gap-2 cursor-pointer text-fg-primary">
             <input
@@ -231,30 +352,73 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
 
       {/* Body */}
       <div className="overflow-x-auto">
-        {isLoading && breakMode === 'live' ? (
-          <div className="p-4 space-y-2" role="status" aria-busy="true" aria-label="Loading suburb benchmarks">
+        {activeIsLoading && breakMode === 'live' ? (
+          <div
+            className="p-4 space-y-2"
+            role="status"
+            aria-busy="true"
+            aria-label={activeTab === 'stress' ? 'Loading suburb stress benchmarks' : 'Loading acquisition radar preview'}
+          >
             {Array.from({ length: 5 }, (_, idx) => (
               <div key={idx} className="h-9 w-full rounded bg-muted animate-pulse" />
             ))}
           </div>
         ) : activeError && breakMode === 'live' ? (
-          <div className="p-6 text-xs text-state-error flex items-center gap-2" role="alert">
-            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{activeError}</span>
+          <div
+            className="p-6 text-xs text-state-error flex flex-wrap items-center justify-between gap-3"
+            role="alert"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{activeError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetryActiveTab}
+              className="min-h-[44px] px-3.5 rounded-md border border-state-error-border bg-elevated text-state-error hover:bg-state-error-bg inline-flex items-center gap-1.5 font-medium shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
           </div>
         ) : activeTab === 'stress' ? (
           stressSnapshot?.provenance === 'upstream-unavailable' && breakMode === 'live' ? (
-            <div className="p-6 text-xs text-state-warning flex items-center gap-2 bg-state-warning-bg" role="status">
-              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                Live City of Cape Town valuation roll service is temporarily unavailable
-                {stressSnapshot.unavailableReason ? ` (${stressSnapshot.unavailableReason})` : ''}.
-                No fallback estimates are shown.
-              </span>
+            <div
+              className="p-6 text-xs text-state-warning flex flex-wrap items-center justify-between gap-3 bg-state-warning-bg"
+              role="status"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {formatStressUnavailableReason(stressSnapshot.unavailableReason)} No fallback
+                  valuation estimates are shown.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRetryStress}
+                className="min-h-[44px] px-3.5 rounded-md border border-state-warning-border bg-elevated text-state-warning hover:bg-muted inline-flex items-center gap-1.5 font-medium shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
             </div>
           ) : pagedStressRows.length === 0 ? (
-            <div className="p-6 text-xs text-fg-secondary">
-              No suburbs match the current sample floor and filter criteria.
+            <div className="p-6 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
+              <span>
+                {normalizedSearch
+                  ? `No suburbs matching "${normalizedSearch}" were found in the infrastructure stress benchmarks.`
+                  : 'No suburb stress benchmarks are currently available.'}
+              </span>
+              {normalizedSearch && onClearSearch && (
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary hover:bg-muted inline-flex items-center gap-1.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  Clear search
+                </button>
+              )}
             </div>
           ) : (
             <table
@@ -265,9 +429,9 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                 <tr className="border-b border-border-default bg-muted text-fg-secondary uppercase tracking-wider text-[10px]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Suburb</th>
                   <th scope="col" className="py-2.5 px-3 font-semibold text-right">Properties</th>
-                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">GV2025 Median</th>
-                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">GV Delta</th>
-                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">C3 / 100</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">2025 Median Value</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">2022–2025 Change</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">Service requests per 100 properties</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Stress</th>
                 </tr>
               </thead>
@@ -280,12 +444,12 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                       </div>
                       {row.suppressed && (
                         <span className="inline-block mt-0.5 text-[10px] text-state-warning whitespace-nowrap">
-                          Suppressed (n &lt; 5)
+                          Hidden (fewer than 5 properties)
                         </span>
                       )}
                       {row.industrialQuarantined && (
                         <span className="inline-block mt-0.5 text-[10px] text-fg-secondary whitespace-nowrap">
-                          Industrial bulk quarantined
+                          Industrial area
                         </span>
                       )}
                     </td>
@@ -321,8 +485,21 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
             </table>
           )
         ) : pagedRadarItems.length === 0 ? (
-          <div className="p-6 text-xs text-fg-secondary">
-            No acquisition or disposal radar signals match the current filter.
+          <div className="p-6 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
+            <span>
+              {normalizedSearch
+                ? `No acquisition or disposal preview signals match "${normalizedSearch}".`
+                : 'No acquisition or disposal preview signals are currently available.'}
+            </span>
+            {normalizedSearch && onClearSearch && (
+              <button
+                type="button"
+                onClick={onClearSearch}
+                className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary hover:bg-muted inline-flex items-center gap-1.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Clear search
+              </button>
+            )}
           </div>
         ) : (
           <table
@@ -404,7 +581,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
               type="button"
               disabled={safePage === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary disabled:opacity-40 cursor-pointer"
+              className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Prev
             </button>
@@ -412,7 +589,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
               type="button"
               disabled={safePage >= maxPage}
               onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
-              className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary disabled:opacity-40 cursor-pointer"
+              className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Next
             </button>
@@ -423,8 +600,8 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
       {/* Attribution Footer */}
       <div className="px-4 py-2.5 border-t border-border-default text-[10px] text-fg-secondary leading-relaxed">
         {activeTab === 'stress'
-          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. No fabricated fallback figures are shown during upstream outages.'
-          : 'Illustrative preview rankings — live cross-layer join against City of Cape Town valuation roll, development pipeline, property disposal, and substation capacity records is not yet active on this endpoint. No Deeds Office title or ownership data is implied.'}
+          ? 'Source: City of Cape Town Open Data Portal (2022 and 2025 Valuation Rolls). No fallback valuation figures are shown when the municipal service is unavailable.'
+          : 'Illustrative preview rankings based on City of Cape Town valuation, development pipeline, property disposal, and electricity capacity indicators. No Deeds Office title or ownership data is implied.'}
       </div>
 
       {/* Dev-only break-ui toggle (completely tree-shaken in production builds) */}

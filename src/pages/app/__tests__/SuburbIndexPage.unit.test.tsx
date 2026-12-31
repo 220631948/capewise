@@ -401,3 +401,126 @@ describe('SuburbIndexPage inline provenance banner', () => {
     );
   });
 });
+
+describe('SuburbIndexPage top-level Directory and Stress & Radar tabs', () => {
+  it('defaults to Suburb Directory on /app/suburbs?search=Camps%20Bay without mounting or fetching Stress & Radar', async () => {
+    const requestedUrls: string[] = [];
+    await withDom(async ({ doc, mountPage }) => {
+      const baseFetch = globalThis.fetch;
+      globalThis.fetch = async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        return baseFetch(input, init);
+      };
+
+      await mountPage('/app/suburbs?search=Camps%20Bay');
+
+      const tabs = Array.from(doc.querySelectorAll('[role="tab"]'));
+      const directoryTab = tabs.find((el) => el.textContent?.includes('Suburb Directory'));
+      const intelligenceTab = tabs.find((el) => el.textContent?.includes('Stress & Radar'));
+      assert.ok(directoryTab, 'Suburb Directory tab should render');
+      assert.ok(intelligenceTab, 'Stress & Radar tab should render');
+      assert.equal(directoryTab.getAttribute('aria-selected'), 'true');
+      assert.equal(intelligenceTab.getAttribute('aria-selected'), 'false');
+
+      // SuburbTable is visible and Stress & Radar panel is not mounted
+      assert.ok(doc.body.textContent?.includes('Camps Bay'));
+      assert.equal(
+        doc.querySelector('section[aria-label="Infrastructure Stress and Acquisition Radar"]'),
+        null,
+        'SuburbStressAndRadarPanel must not mount while Suburb Directory is active',
+      );
+      assert.equal(
+        requestedUrls.some(
+          (u) => u.includes('/api/suburbs/stress') || u.includes('/api/planning/acquisition-radar/preview'),
+        ),
+        false,
+        'No intelligence API requests may fire while Suburb Directory is active',
+      );
+    });
+  });
+
+  it('mounts Stress & Radar on ?view=intelligence and forwards ?search= to /api/suburbs/stress', async () => {
+    const requestedUrls: string[] = [];
+    await withDom(async ({ doc, mountPage }) => {
+      const baseFetch = globalThis.fetch;
+      globalThis.fetch = async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('/api/suburbs/stress')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: {
+                rows: [
+                  {
+                    suburb: 'CLAREMONT',
+                    propertyCount: 3420,
+                    gv2022MedianZar: 4500000,
+                    gv2025MedianZar: 5100000,
+                    gvDeltaPct: 13.3,
+                    c3OpenCount: 120,
+                    c3Per100Properties: 3.5,
+                    waterUsageIndex: 88,
+                    arrearsSharePct: 4.1,
+                    stressScore: 42,
+                    stressTier: 'NORMAL',
+                    suppressed: false,
+                    suppressionReason: null,
+                    industrialQuarantined: false,
+                    provenance: 'live-arcgis-valuation-roll',
+                  },
+                ],
+                totalAvailable: 1,
+                returnedCount: 1,
+                quarantinedCount: 0,
+                suppressedCount: 0,
+                minSampleFloor: 200,
+                suppressionThreshold: 5,
+                provenance: 'live-arcgis-valuation-roll',
+                unavailableReason: null,
+                retrievedAt: '2026-12-31T00:00:00Z',
+                attribution: 'City of Cape Town Open Data Portal',
+              },
+            }),
+          } as Response;
+        }
+        if (url.includes('/api/planning/acquisition-radar/preview')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: {
+                items: [],
+                totalMatched: 0,
+                truncatedForPublic: false,
+                maxPerSuburb: 3,
+                dataStatus: 'illustrative-preview',
+                disclaimer: 'Illustrative preview',
+                retrievedAt: '2026-12-31T00:00:00Z',
+              },
+            }),
+          } as Response;
+        }
+        return baseFetch(input, init);
+      };
+
+      await mountPage('/app/suburbs?search=CLAREMONT&view=intelligence');
+
+      const panel = doc.querySelector(
+        'section[aria-label="Infrastructure Stress and Acquisition Radar"]',
+      );
+      assert.ok(panel, 'Stress & Radar panel should mount when ?view=intelligence');
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/suburbs/stress') && u.includes('search=CLAREMONT')),
+        'Stress endpoint should receive ?search=CLAREMONT',
+      );
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/planning/acquisition-radar/preview')),
+        'Radar preview endpoint should be fetched when Stress & Radar tab is active',
+      );
+      assert.ok(panel.textContent?.includes('CLAREMONT'));
+    });
+  });
+});
