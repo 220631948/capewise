@@ -304,6 +304,9 @@
  *     handleMapMouseMove with imperative MapLibre GeoJSONSource.setData() and
  *     DOM-ref tooltip positioning via parcelHoverController, added style-reload
  *     re-sync, and fixed stale viewState closures in onMove/onMoveEnd.
+ *   - 2026-12-30: Routed draw-mode cursor hint and right-click context menu
+ *     through shared mapOverlayPosition.ts 4-edge clamping, raised context menu
+ *     action buttons to min-h-[44px], and removed animate-spin from Disc3 icon.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -380,6 +383,17 @@ import {
   clampPitch,
   normalizeBearing,
 } from "@/components/map/mapRefBridge";
+import {
+  APP_ROOT_CONTAINER_ID,
+  CONTEXT_MENU_SIZE,
+  DEFAULT_OVERLAY_PADDING,
+  DRAW_HINT_OFFSET,
+  DRAW_HINT_SIZE,
+  MAP_CONTAINER_ELEMENT_ID,
+  computeClampedOverlayPosition,
+  getMapContainerBounds,
+  getRelativeMapContainerBounds,
+} from "@/components/map/mapOverlayPosition";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
@@ -7858,17 +7872,28 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
-               <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
-                 style={{ 
-                   left: mousePos.x + 15,
-                   top: mousePos.y + 15,
-                 }}
-               >
-                 Double-click or press Enter to finish
-               </div>
-            )}
+            {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (() => {
+               const hintPos = computeClampedOverlayPosition({
+                 point: mousePos,
+                 containerBounds: getMapContainerBounds(MAP_CONTAINER_ELEMENT_ID),
+                 overlaySize: DRAW_HINT_SIZE,
+                 offset: DRAW_HINT_OFFSET,
+                 padding: DEFAULT_OVERLAY_PADDING,
+                 coordinateSpace: 'container',
+               });
+               return (
+                 <div 
+                   data-testid="draw-cursor-hint"
+                   className="pointer-events-none absolute z-[var(--z-drawer,50)] whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
+                   style={{ 
+                     left: hintPos.x,
+                     top: hintPos.y,
+                   }}
+                 >
+                   Double-click or press Enter to finish
+                 </div>
+               );
+            })()}
                {osintPending && (
               <Suspense fallback={null}>
                 <OsintVerificationModal
@@ -8255,15 +8280,27 @@ export const MapPage = () => {
 
       {/* Custom Right-Click Context Menu */}
       <AnimatePresence>
-        {contextMenu && (
+        {contextMenu && (() => {
+          const menuPos = computeClampedOverlayPosition({
+            point: { x: contextMenu.x, y: contextMenu.y },
+            containerBounds: getRelativeMapContainerBounds(
+              MAP_CONTAINER_ELEMENT_ID,
+              APP_ROOT_CONTAINER_ID
+            ),
+            overlaySize: CONTEXT_MENU_SIZE,
+            padding: DEFAULT_OVERLAY_PADDING,
+            coordinateSpace: 'viewport',
+          });
+          return (
           <motion.div
             key="custom-context-menu"
+            data-testid="map-context-menu"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
             className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
-            style={{ top: contextMenu.y, left: contextMenu.x }}
+            style={{ top: menuPos.y, left: menuPos.x }}
           >
             <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
@@ -8271,30 +8308,34 @@ export const MapPage = () => {
             </div>
             
             <button
+              type="button"
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Center Here</span>
             </button>
 
             <button
+              type="button"
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Copy className="h-4 w-4 text-fg-secondary" />
               <span>Copy Coordinates</span>
             </button>
 
             <button
+              type="button"
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Create New Annotation</span>
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 // Canonical buffer entry: route through ParametricBufferPanel
                 // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
@@ -8311,13 +8352,14 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Disc3 className="h-4 w-4 text-state-error animate-spin" />
+              <Disc3 className="h-4 w-4 text-state-error" />
               <span>Start Radius Search</span>
             </button>
           </motion.div>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {/* Real-Time Context Menu Success Toast Notification */}
