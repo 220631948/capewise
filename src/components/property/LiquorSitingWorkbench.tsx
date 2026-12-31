@@ -1,0 +1,763 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/LiquorSitingWorkbench.tsx
+ * PURPOSE:
+ *   Lazy-loaded Western Cape Liquor Act (WCLA) Liquor Licensing Siting
+ *   Workbench mounted inside ParcelDetailPage (/app/parcel/:parcelId) and
+ *   PlanningPage (/app/planning Studio 13).
+ *
+ * RESPONSIBILITIES:
+ *   - Evaluate deterministic CoCT DMS 2015 zoning rights, WCLA Section 36
+ *     prerequisites, and CoCT 2013 Liquor By-law Category 1-4 / Section 6
+ *     trading hours via LiquorComplianceService (fail-closed on missing zoning)
+ *   - Execute 500m WCLA Section 34(e) sensitive-site spatial buffer screening
+ *     across CoCT ODP schools, health, suburbWards, and bounded Overpass QL
+ *     religious/aged-care/rehabilitation layers via LiquorSensitiveSiteScreener
+ *   - Surface explicit per-layer attestation badges (ATTESTED, UNVERIFIED,
+ *     TIMED_OUT, UNKNOWN_COVERAGE, ERROR) and block false-clear approvals
+ *     whenever any required layer is unverified
+ *   - Export a cryptographically sealed WCLA Public-Interest Siting Dossier
+ *     PDF on demand (lazy-importing pdf-lib renderer and Web Crypto seal digest)
+ *   - Display statutory disclaimer stating results are indicative intelligence
+ *     and do not replace a zoning certificate, DLO report, or WCLA adjudication
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared lazy-loaded workbench panel for both ParcelDetailPage (tab
+ *   'liquor_siting') and PlanningPage (Studio 13 'liquor_siting').
+ *
+ * KEY ELEMENTS:
+ *   - LiquorSitingWorkbench (named React.FC export)
+ *   - LiquorSitingWorkbenchProps
+ *
+ * DEPENDENCIES:
+ *   - @/services/permitwise/LiquorComplianceService
+ *   - @/services/permitwise/LiquorSensitiveSiteScreener
+ *   - @/utils/blobDownload (downloadBlob)
+ *   - @/utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - Lazy on-click imports: @/services/reports/liquorSitingDossierPdf,
+ *     @/services/reports/browserSealDigest
+ *
+ * DATA FLOW:
+ *   Input:  parcelId, erfNumber, suburb, zoningCode, coordinates [lng, lat]
+ *   Output: Interactive WCLA siting analysis, 500m proximity table, ward-notice
+ *           card, and downloadable sealed WCLA siting dossier PDF
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Initial creation for Western Cape liquor licensing siting workbench.
+ *
+ * AI AGENT NOTES:
+ *   - Use only Tailwind v4 semantic design tokens from src/index.css.
+ *   - Never statically import pdf-lib or node:crypto; keep PDF export lazy.
+ *   - Never render governance markers (§N) or internal jargon in UI copy.
+ * ============================================================
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  Clock,
+  Download,
+  Info,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Scale,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  defaultVenueSubtypeForLicence,
+  evaluateLiquorCompliance,
+  LIQUOR_STATUTORY_DISCLAIMER,
+  type LiquorLicenceType,
+  type LiquorVenueSubtype,
+  type LiquorZoningComplianceStatus,
+} from '@/services/permitwise/LiquorComplianceService';
+import {
+  screenLiquorSensitiveSites,
+  type LiquorSensitiveScreeningResult,
+} from '@/services/permitwise/LiquorSensitiveSiteScreener';
+import type { LayerAttestation } from '@/services/permitwise/PermitWiseScreeningOrchestrator';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
+import { downloadBlob } from '@/utils/blobDownload';
+import { cn } from '@/lib/utils';
+
+export interface LiquorSitingWorkbenchProps {
+  parcelId: string | null;
+  erfNumber?: string | null;
+  suburb?: string | null;
+  zoningCode?: string | null;
+  coordinates?: readonly [number, number] | null; // EPSG:4326 [lng, lat]
+  officialRollValue?: number | null;
+}
+
+const ON_CONSUMPTION_SUBTYPES: ReadonlyArray<{ value: LiquorVenueSubtype; label: string }> = [
+  { value: 'restaurant_bar', label: 'Restaurant / Bar (Sale of alcoholic beverages)' },
+  { value: 'hotel_lounge', label: 'Hotel / Guest Lounge (Sale of alcoholic beverages)' },
+  { value: 'place_of_entertainment', label: 'Place of Entertainment / Nightclub' },
+  { value: 'tavern', label: 'Tavern / House Tavern' },
+  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer / Taproom' },
+];
+
+const OFF_CONSUMPTION_SUBTYPES: ReadonlyArray<{ value: LiquorVenueSubtype; label: string }> = [
+  { value: 'liquor_shop', label: 'Liquor Shop / Bottle Store (Off-Consumption)' },
+  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer Off-Sales Outlet' },
+];
+
+const ON_CLOSING_HOUR_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 22, label: '22:00 (Early evening)' },
+  { value: 23, label: '23:00 (Category 1 ceiling)' },
+  { value: 24, label: '00:00 Midnight (Category 2 standard)' },
+  { value: 26, label: '02:00 (Category 3/4 standard; Cat 2 Section 6)' },
+  { value: 28, label: '04:00 (Category 3/4 Section 6 extended)' },
+];
+
+const OFF_CLOSING_HOUR_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 18, label: '18:00 (Standard Mon-Sat limit)' },
+  { value: 20, label: '20:00 (Section 6 extended Mon-Sat)' },
+  { value: 21, label: '21:00 (Exceeds CoCT 2013 By-law ceiling)' },
+];
+
+function getZoningBadgeStyle(status: LiquorZoningComplianceStatus): {
+  badgeClass: string;
+  label: string;
+} {
+  switch (status) {
+    case 'PERMITTED_PRIMARY':
+      return {
+        badgeClass: 'bg-state-success-bg text-state-success border border-state-success-border',
+        label: 'Primary Right (DMS 2015)',
+      };
+    case 'PERMITTED_ADDITIONAL':
+      return {
+        badgeClass: 'bg-state-info/10 text-state-info border border-state-info/30',
+        label: 'Additional Use (Conditional)',
+      };
+    case 'CONSENT_USE_REQUIRED':
+      return {
+        badgeClass: 'bg-state-warning-bg text-state-warning border border-state-warning-border',
+        label: 'Consent Use Required (Section 42(i))',
+      };
+    case 'REZONING_REQUIRED':
+      return {
+        badgeClass: 'bg-state-error-bg text-state-error border border-state-error-border',
+        label: 'Prohibited — Rezoning Required (Section 42(a))',
+      };
+    case 'ZONING_UNAVAILABLE':
+    default:
+      return {
+        badgeClass: 'bg-surface-200 text-surface-700 border border-surface-300',
+        label: 'Zoning Unavailable (Fail-Closed)',
+      };
+  }
+}
+
+function getAttestationBadge(attestation: LayerAttestation): {
+  badgeClass: string;
+  label: string;
+} {
+  if (attestation.attested && attestation.status === 'ATTESTED') {
+    return {
+      badgeClass: 'bg-state-success-bg text-state-success border border-state-success-border',
+      label: 'ATTESTED',
+    };
+  }
+  if (attestation.status === 'TIMED_OUT') {
+    return {
+      badgeClass: 'bg-state-warning-bg text-state-warning border border-state-warning-border',
+      label: 'TIMED OUT',
+    };
+  }
+  if (attestation.status === 'ERROR') {
+    return {
+      badgeClass: 'bg-state-error-bg text-state-error border border-state-error-border',
+      label: 'ERROR',
+    };
+  }
+  return {
+    badgeClass: 'bg-surface-200 text-surface-700 border border-surface-300',
+    label: attestation.status.replace(/_/g, ' '),
+  };
+}
+
+export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
+  parcelId,
+  erfNumber,
+  suburb,
+  zoningCode,
+  coordinates,
+  officialRollValue,
+}) => {
+  const [licenceType, setLicenceType] = useState<LiquorLicenceType>('on_consumption');
+  const [venueSubtype, setVenueSubtype] = useState<LiquorVenueSubtype>('restaurant_bar');
+  const [closingHour24, setClosingHour24] = useState<number>(23);
+  const [sundayTradingRequested, setSundayTradingRequested] = useState<boolean>(false);
+
+  const [screeningResult, setScreeningResult] = useState<LiquorSensitiveScreeningResult | null>(null);
+  const [isScreening, setIsScreening] = useState<boolean>(false);
+  const [screeningError, setScreeningError] = useState<string | null>(null);
+
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [exportStatusMessage, setExportStatusMessage] = useState<string | null>(null);
+  const [lastSealShortCode, setLastSealShortCode] = useState<string | null>(null);
+
+  const validCoords = useMemo(
+    () =>
+      coordinates
+        ? extractValidLngLat([coordinates[0], coordinates[1]], NULL_ISLAND_EPSILON_1E4)
+        : null,
+    [coordinates],
+  );
+
+  const handleLicenceTypeChange = (nextType: LiquorLicenceType) => {
+    setLicenceType(nextType);
+    setVenueSubtype(defaultVenueSubtypeForLicence(nextType));
+    setClosingHour24(nextType === 'off_consumption' ? 18 : 23);
+    setSundayTradingRequested(false);
+  };
+
+  const compliance = useMemo(
+    () =>
+      evaluateLiquorCompliance({
+        zoningCode,
+        licenceType,
+        venueSubtype,
+        proposedTradingWindow: {
+          closingHour24,
+          sundayTradingRequested,
+        },
+      }),
+    [zoningCode, licenceType, venueSubtype, closingHour24, sundayTradingRequested],
+  );
+
+  const runSpatialScreening = useCallback(async () => {
+    setIsScreening(true);
+    setScreeningError(null);
+    try {
+      const result = await screenLiquorSensitiveSites(validCoords, {
+        radiusMeters: 500,
+        timeoutMs: 6000,
+      });
+      setScreeningResult(result);
+    } catch (err) {
+      setScreeningError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to complete 500m sensitive-site spatial screening.',
+      );
+    } finally {
+      setIsScreening(false);
+    }
+  }, [validCoords]);
+
+  const validLng = validCoords?.[0] ?? null;
+  const validLat = validCoords?.[1] ?? null;
+
+  // Reset stale screening when parcel coordinates change
+  useEffect(() => {
+    setScreeningResult(null);
+    setScreeningError(null);
+    setLastSealShortCode(null);
+    setExportStatusMessage(null);
+  }, [validLng, validLat, parcelId]);
+
+  const handleExportSealedPdf = async () => {
+    if (!validCoords) {
+      setExportStatusMessage(
+        'Cannot seal a WCLA siting dossier without valid Cape Town parcel coordinates.',
+      );
+      return;
+    }
+
+    setIsExportingPdf(true);
+    setExportStatusMessage(null);
+    try {
+      const [{ buildLiquorSitingDossierPdf }, { computeCanonicalPayloadDigestAsync, deriveShortCode }] =
+        await Promise.all([
+          import('@/services/reports/liquorSitingDossierPdf'),
+          import('@/services/reports/browserSealDigest'),
+        ]);
+
+      const generatedAt = new Date().toISOString();
+      const canonicalPayload = {
+        erfNumber: erfNumber || parcelId || 'Unverified',
+        allotmentArea: suburb || 'Cape Town Metro',
+        valuationZar:
+          typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
+            ? officialRollValue
+            : 0,
+        monthlyRatesZar: 0,
+        zoningCode: compliance.normalizedZoneCode || zoningCode || 'UNVERIFIED',
+        coordinates: [validCoords[0], validCoords[1]] as [number, number],
+        generatedAt,
+        tenantId: 'client-preview-seal',
+        liquorLicenceCategory: `${compliance.licenceType}:${compliance.venueSubtype}`,
+        liquorSensitiveSiteCount500m: screeningResult?.summaryCounts.total ?? 0,
+        liquorScreeningCompleteness: screeningResult?.completenessStatus ?? 'UNVERIFIED',
+      };
+
+      const digestHex = await computeCanonicalPayloadDigestAsync(canonicalPayload);
+      const shortCode = deriveShortCode(digestHex);
+
+      const pdfBytes = await buildLiquorSitingDossierPdf({
+        parcelId: parcelId || `erf-${erfNumber || 'parcel'}`,
+        erfNumber: erfNumber || parcelId || 'Unverified',
+        allotmentArea: suburb || 'Cape Town Metro',
+        zoningCode: compliance.normalizedZoneCode || zoningCode || 'UNVERIFIED',
+        coordinates: validCoords,
+        compliance,
+        sensitiveScreening: screeningResult,
+        generatedAt,
+        sealShortCode: shortCode,
+        sealDigestHex: digestHex,
+      });
+
+      const safeSlug = (erfNumber || parcelId || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+      downloadBlob(blob, `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`);
+
+      setLastSealShortCode(shortCode);
+      setExportStatusMessage(
+        `Sealed WCLA public-interest siting dossier exported (Seal ${shortCode}).`,
+      );
+    } catch (err) {
+      setExportStatusMessage(
+        err instanceof Error
+          ? err.message
+          : 'Failed to generate sealed WCLA siting dossier PDF.',
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const zoningBadge = getZoningBadgeStyle(compliance.status);
+  const subtypeOptions =
+    licenceType === 'off_consumption' ? OFF_CONSUMPTION_SUBTYPES : ON_CONSUMPTION_SUBTYPES;
+  const closingOptions =
+    licenceType === 'off_consumption' ? OFF_CLOSING_HOUR_OPTIONS : ON_CLOSING_HOUR_OPTIONS;
+
+  return (
+    <div data-testid="liquor-siting-workbench" className="space-y-6">
+      {/* Header & Controls Card */}
+      <section className="bg-elevated rounded-xl border border-border-default p-5 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
+              <Scale className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 whitespace-normal break-words">
+                Western Cape Liquor Licensing Siting Workbench (WCLA)
+              </span>
+            </h2>
+            <p className="text-xs text-fg-secondary">
+              Pre-application siting due diligence for Erf {erfNumber || parcelId || 'Unselected'}{' '}
+              {suburb ? `(${suburb})` : ''} under CoCT DMS 2015, Western Cape Liquor Act 4 of 2008
+              (Sections 34, 36 &amp; 59), and CoCT 2013 Liquor Trading By-law.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={runSpatialScreening}
+              disabled={isScreening || !validCoords}
+              className={cn(
+                'inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                validCoords
+                  ? 'bg-primary-fill text-fg-on-primary border-primary-fill hover:bg-primary-fill-hover disabled:opacity-60'
+                  : 'bg-surface-200 text-surface-500 border-surface-300 cursor-not-allowed',
+              )}
+            >
+              {isScreening ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
+              )}
+              <span>{screeningResult ? 'Re-run 500m Sensitive-Site Check' : 'Run 500m Sensitive-Site Check'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportSealedPdf}
+              disabled={isExportingPdf || !validCoords}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold bg-surface-100 text-fg-primary border border-border-default hover:bg-surface-200 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4" aria-hidden="true" />
+              )}
+              <span>Export Sealed WCLA Dossier (PDF)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Configuration Controls */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-3 border-t border-border-default">
+          <div className="space-y-1.5">
+            <label htmlFor="wcla-licence-type" className="block text-xs font-semibold text-fg-primary">
+              WCLA Licence Type
+            </label>
+            <select
+              id="wcla-licence-type"
+              value={licenceType}
+              onChange={(e) => handleLicenceTypeChange(e.target.value as LiquorLicenceType)}
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <option value="on_consumption">On-Consumption Licence</option>
+              <option value="off_consumption">Off-Consumption Licence</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="wcla-venue-subtype" className="block text-xs font-semibold text-fg-primary">
+              Premises / DMS Land Use
+            </label>
+            <select
+              id="wcla-venue-subtype"
+              value={venueSubtype}
+              onChange={(e) => setVenueSubtype(e.target.value as LiquorVenueSubtype)}
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              {subtypeOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="wcla-closing-hour" className="block text-xs font-semibold text-fg-primary">
+              Proposed Closing Time
+            </label>
+            <select
+              id="wcla-closing-hour"
+              value={closingHour24}
+              onChange={(e) => setClosingHour24(Number(e.target.value))}
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              {closingOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-end">
+            <label
+              htmlFor="wcla-sunday-trading"
+              className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border-default bg-surface-50 text-xs font-medium text-fg-primary cursor-pointer"
+            >
+              <input
+                id="wcla-sunday-trading"
+                type="checkbox"
+                checked={sundayTradingRequested}
+                onChange={(e) => setSundayTradingRequested(e.target.checked)}
+                className="w-4 h-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
+              <span>Request Sunday Trading</span>
+            </label>
+          </div>
+        </div>
+
+        {exportStatusMessage && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-state-info/10 border border-state-info/30 text-xs text-fg-primary"
+          >
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-state-info shrink-0" aria-hidden="true" />
+              {exportStatusMessage}
+            </span>
+            {lastSealShortCode && (
+              <span className="font-mono font-bold text-primary-600 dark:text-primary-400">
+                {lastSealShortCode}
+              </span>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Deterministic DMS 2015 Zoning & CoCT 2013 Trading Hours Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Card 1: DMS 2015 Zoning & WCLA Section 36 */}
+        <section className="bg-elevated rounded-xl border border-border-default p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>DMS 2015 Zoning &amp; WCLA Section 36</span>
+            </h3>
+            <span className={cn('px-2.5 py-1 rounded-full text-[11px] font-semibold', zoningBadge.badgeClass)}>
+              {zoningBadge.label}
+            </span>
+          </div>
+
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-surface-50 border border-border-default">
+              <dt className="text-fg-secondary font-medium">Resolved Base Zone</dt>
+              <dd className="text-fg-primary font-semibold mt-0.5">
+                {compliance.normalizedZoneCode
+                  ? `${compliance.normalizedZoneCode} — ${compliance.zoneName}`
+                  : 'Unavailable (Fail-Closed)'}
+              </dd>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-50 border border-border-default">
+              <dt className="text-fg-secondary font-medium">DMS 2015 Item Reference</dt>
+              <dd className="text-fg-primary font-semibold mt-0.5">{compliance.dmsItemReference}</dd>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-50 border border-border-default sm:col-span-2">
+              <dt className="text-fg-secondary font-medium">WCLA Section 36(1)(b)-(c) Prerequisite</dt>
+              <dd className="text-fg-primary font-semibold mt-0.5">{compliance.wclaSection36.requiredDocument}</dd>
+              <p className="text-fg-secondary mt-1 leading-relaxed">{compliance.wclaSection36.summary}</p>
+            </div>
+          </dl>
+
+          <div className="text-[11px] text-fg-secondary space-y-1">
+            {compliance.advisoryNotes.map((note, idx) => (
+              <p key={idx} className="flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{note}</span>
+              </p>
+            ))}
+          </div>
+        </section>
+
+        {/* Card 2: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59) */}
+        <section className="bg-elevated rounded-xl border border-border-default p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
+              <Clock className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>CoCT 2013 By-law Trading Hours (WCLA Section 59)</span>
+            </h3>
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-100 text-fg-primary border border-border-default">
+              {compliance.tradingHours.bylawCategory.replace('_', ' ')}
+            </span>
+          </div>
+
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-surface-50 border border-border-default sm:col-span-2">
+              <dt className="text-fg-secondary font-medium">Municipal By-law Category</dt>
+              <dd className="text-fg-primary font-semibold mt-0.5">{compliance.tradingHours.categoryLabel}</dd>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-50 border border-border-default">
+              <dt className="text-fg-secondary font-medium">Standard Trading Window</dt>
+              <dd className="text-fg-primary font-semibold mt-0.5">
+                {compliance.tradingHours.standardOpeningTime} – {compliance.tradingHours.standardClosingTime}
+              </dd>
+              <p className="text-[11px] text-fg-secondary mt-0.5">{compliance.tradingHours.standardTradingDays}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-50 border border-border-default">
+              <dt className="text-fg-secondary font-medium">Section 6 Extended Ceiling</dt>
+              <dd className="text-fg-primary font-semibold mt-0.5">
+                {compliance.tradingHours.extendedHoursEligible
+                  ? `Up to ${compliance.tradingHours.maxExtendedClosingTime}`
+                  : 'Not Eligible Beyond Standard Cap'}
+              </dd>
+              <p className="text-[11px] text-fg-secondary mt-0.5">
+                Sunday: {compliance.tradingHours.sundayHoursWindow || 'Not permitted'}
+              </p>
+            </div>
+          </dl>
+
+          {compliance.tradingHours.flags.length > 0 && (
+            <div className="p-3 rounded-lg bg-state-warning-bg border border-state-warning-border space-y-1.5">
+              {compliance.tradingHours.flags.map((flag, idx) => (
+                <p key={idx} className="text-xs text-state-warning flex items-start gap-2 font-medium">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{flag}</span>
+                </p>
+              ))}
+            </div>
+          )}
+
+          {compliance.tradingHours.consentPrerequisites.length > 0 && (
+            <ul className="text-xs text-fg-secondary space-y-1 list-disc list-inside">
+              {compliance.tradingHours.consentPrerequisites.map((req, idx) => (
+                <li key={idx}>{req}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* 500m Sensitive-Site Spatial Buffer & Ward Notice Section */}
+      <section className="bg-elevated rounded-xl border border-border-default p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>500m Sensitive-Site Buffer &amp; Municipal Ward Notice (WCLA Section 34(e))</span>
+            </h3>
+            <p className="text-xs text-fg-secondary mt-0.5">
+              Queries CoCT ODP schools, health facilities, ward boundaries, and OpenStreetMap places of worship, aged-care, and rehabilitation centres.
+            </p>
+          </div>
+          {validCoords && (
+            <span className="font-mono text-[11px] text-fg-secondary">
+              EPSG:4326 [{validCoords[0].toFixed(5)}, {validCoords[1].toFixed(5)}]
+            </span>
+          )}
+        </div>
+
+        {!validCoords && (
+          <div className="p-4 rounded-lg bg-state-warning-bg border border-state-warning-border text-xs text-state-warning flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Coordinates Unavailable (Fail-Closed)</p>
+              <p className="mt-0.5">
+                Valid Cape Town parcel coordinates are required before running a 500m sensitive-site buffer or ward-boundary lookup. Select a geocoded parcel to enable spatial screening.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {screeningError && (
+          <div className="p-4 rounded-lg bg-state-error-bg border border-state-error-border text-xs text-state-error flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{screeningError}</span>
+          </div>
+        )}
+
+        {validCoords && !screeningResult && !isScreening && !screeningError && (
+          <div className="p-4 rounded-lg bg-surface-50 border border-border-default text-xs text-fg-secondary flex items-center justify-between gap-3">
+            <span>
+              500m sensitive-site screening has not been run yet for this parcel. Click{' '}
+              <strong className="text-fg-primary">Run 500m Sensitive-Site Check</strong> above to query CoCT ODP and Overpass layers with fail-closed layer attestation.
+            </span>
+          </div>
+        )}
+
+        {screeningResult && (
+          <div className="space-y-4">
+            {/* Fail-Closed Unverified Banner */}
+            {screeningResult.clearApprovalBlocked ? (
+              <div
+                role="alert"
+                className="p-4 rounded-lg bg-state-warning-bg border border-state-warning-border text-xs text-state-warning flex items-start gap-2.5"
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">
+                    Partial / Unverified Screening — Clear Approval Blocked ({screeningResult.completenessStatus})
+                  </p>
+                  <p className="mt-0.5">{screeningResult.blockedReason}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-lg bg-state-success-bg border border-state-success-border text-xs text-state-success flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="font-semibold">
+                  All 4 spatial layers attested (schools, health, suburbWards, overpassSensitiveSites).
+                </span>
+              </div>
+            )}
+
+            {/* Per-Layer Attestation Pills */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(
+                [
+                  screeningResult.layers.schools,
+                  screeningResult.layers.health,
+                  screeningResult.layers.suburbWards,
+                  screeningResult.layers.overpassSensitiveSites,
+                ] as const
+              ).map((layer) => {
+                const badge = getAttestationBadge(layer);
+                return (
+                  <div
+                    key={layer.layer}
+                    className="p-3 rounded-lg bg-surface-50 border border-border-default space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-fg-primary font-mono">
+                        {layer.layer}
+                      </span>
+                      <span className={cn('px-2 py-0.5 rounded text-[10px] font-bold', badge.badgeClass)}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    {layer.reason && (
+                      <p className="text-[11px] text-fg-secondary line-clamp-2">{layer.reason}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Ward Boundary Notice Card */}
+            <div className="p-3.5 rounded-lg bg-surface-50 border border-border-default text-xs flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="font-semibold text-fg-primary">Municipal Ward &amp; Subcouncil Notice: </span>
+                {screeningResult.wardBoundary ? (
+                  <span className="text-fg-secondary">
+                    Ward {screeningResult.wardBoundary.wardNumber || 'Unresolved'} • Subcouncil{' '}
+                    {screeningResult.wardBoundary.subcouncil || 'Unresolved'} • Suburb{' '}
+                    {screeningResult.wardBoundary.suburbName || suburb || 'Cape Town'}
+                  </span>
+                ) : (
+                  <span className="text-state-warning font-medium">
+                    Unverified — Confirm ward boundary manually before serving WCLA Section 37 notices.
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] font-mono text-fg-secondary">
+                {screeningResult.summaryCounts.total} site(s) within {screeningResult.radiusMeters}m
+              </span>
+            </div>
+
+            {/* 500m Sensitive-Site Proximity Table */}
+            <div className="overflow-x-auto rounded-lg border border-border-default">
+              <table className="w-full text-left border-collapse text-xs">
+                <caption className="sr-only">
+                  Sensitive institutions within 500 meters for WCLA Section 34(e) screening
+                </caption>
+                <thead className="bg-surface-100 border-b border-border-default text-fg-secondary">
+                  <tr>
+                    <th scope="col" className="px-3.5 py-2.5 font-semibold">Institution Name</th>
+                    <th scope="col" className="px-3.5 py-2.5 font-semibold">Category</th>
+                    <th scope="col" className="px-3.5 py-2.5 font-semibold">Distance (m)</th>
+                    <th scope="col" className="px-3.5 py-2.5 font-semibold">WCLA Reference</th>
+                    <th scope="col" className="px-3.5 py-2.5 font-semibold">Source Layer</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-default bg-elevated">
+                  {screeningResult.sites.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3.5 py-4 text-center text-fg-secondary">
+                        {screeningResult.clearApprovalBlocked
+                          ? 'No sensitive institutions returned from attested layers, but missing layers block a clear determination.'
+                          : 'No mapped sensitive institutions identified within 500m across all attested layers.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    screeningResult.sites.map((site) => (
+                      <tr key={site.id} className="hover:bg-surface-50">
+                        <td className="px-3.5 py-2.5 font-medium text-fg-primary">{site.name}</td>
+                        <td className="px-3.5 py-2.5 text-fg-secondary">{site.categoryLabel}</td>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-fg-primary">
+                          {site.distanceMeters} m
+                        </td>
+                        <td className="px-3.5 py-2.5 text-fg-secondary">{site.wclaClause}</td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] text-fg-secondary">
+                          {site.sourceLayer}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Mandatory Statutory Disclaimer */}
+      <footer className="p-4 rounded-xl bg-surface-100 border border-border-default text-[11px] text-fg-secondary leading-relaxed">
+        <p className="font-semibold text-fg-primary mb-1">Statutory Disclaimer</p>
+        <p>{LIQUOR_STATUTORY_DISCLAIMER}</p>
+      </footer>
+    </div>
+  );
+};
