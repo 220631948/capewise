@@ -31,6 +31,8 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated guest search expectations and added readiness-gating
+ *     and preview-flag assertions for /app/services/arrears.
  *   - 2026-12-25: Updated navigation assertions to verify /app/solar is hidden
  *     from default sidebar and OmniSearch and surfaces only when solarPreviewEnabled
  *     is active, while keeping /app/solar mounted and its icon unique.
@@ -54,6 +56,7 @@ import {
   UNIFIED_ROUTE_MANIFEST,
   getMapRailQuickJumps,
   getSidebarGroups,
+  isArrearsDatasetReady,
   searchManifestRoutes,
 } from '../routeManifest';
 
@@ -418,6 +421,96 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['parcel/:parcelId']?.guard, 'public');
   });
 
+  it('withholds /app/services/arrears by default until a backing dataset is ready or preview flag is active', () => {
+    const guestAccess = { isAuthenticated: false };
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+
+    // Default dataset readiness is false while both datasets remain unapproved without queryUrl
+    assert.strictEqual(isArrearsDatasetReady(), false);
+    assert.strictEqual(
+      isArrearsDatasetReady(
+        [{ rightsLayerId: 'cct_municipal_arrears' }],
+        () => 'approved',
+      ),
+      false,
+      'Approved dataset without queryUrl must not be considered ready',
+    );
+    assert.strictEqual(
+      isArrearsDatasetReady(
+        [{ rightsLayerId: 'cct_municipal_arrears', queryUrl: 'https://example.test/FeatureServer/0' }],
+        () => 'unverified',
+      ),
+      false,
+      'Dataset with queryUrl but unverified rights must not be considered ready',
+    );
+    assert.strictEqual(
+      isArrearsDatasetReady(
+        [
+          { rightsLayerId: 'cct_municipal_arrears' },
+          { rightsLayerId: 'cct_prepaid_electricity', queryUrl: 'https://example.test/FeatureServer/1' },
+        ],
+        (id) => (id === 'cct_prepaid_electricity' ? 'approved' : 'unverified'),
+      ),
+      true,
+      'At least one approved dataset with a live queryUrl must satisfy readiness',
+    );
+
+    // Excluded by default from sidebar and search for both guest and authenticated users
+    for (const [label, access] of [
+      ['guest', guestAccess],
+      ['standard_user', standardAccess],
+    ] as const) {
+      const sidebarPaths = new Set(
+        getSidebarGroups(access, 'general').flatMap((g) => g.items.map((i) => i.fullPath)),
+      );
+      const searchPaths = new Set(searchManifestRoutes('', access).map((r) => r.fullPath));
+      assert.ok(
+        !sidebarPaths.has('/app/services/arrears'),
+        `/app/services/arrears must be hidden from default sidebar for ${label}`,
+      );
+      assert.ok(
+        !searchPaths.has('/app/services/arrears'),
+        `/app/services/arrears must be hidden from default search for ${label}`,
+      );
+      assert.strictEqual(
+        searchManifestRoutes('Arrears', access).length,
+        0,
+        `Arrears search must return no results by default for ${label}`,
+      );
+    }
+
+    // Explicit preview flag surfaces /app/services/arrears in Municipal Services sidebar and search
+    const guestPreview = { ...guestAccess, arrearsPreviewEnabled: true };
+    const previewServices = getSidebarGroups(guestPreview, 'general').find((g) => g.key === 'services');
+    assert.ok(
+      previewServices?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      '/app/services/arrears must appear in Municipal Services sidebar when arrearsPreviewEnabled is true',
+    );
+    assert.strictEqual(
+      searchManifestRoutes('Arrears', guestPreview)[0]?.fullPath,
+      '/app/services/arrears',
+      'Arrears search must return /app/services/arrears when arrearsPreviewEnabled is true',
+    );
+
+    // Dataset readiness automatically surfaces /app/services/arrears in Municipal Services sidebar and search
+    const readyAccess = { ...standardAccess, arrearsDatasetsReady: true };
+    const readyServices = getSidebarGroups(readyAccess, 'general').find((g) => g.key === 'services');
+    assert.ok(
+      readyServices?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      '/app/services/arrears must appear in Municipal Services sidebar when a backing dataset is ready',
+    );
+    assert.strictEqual(
+      searchManifestRoutes('Prepaid', readyAccess)[0]?.fullPath,
+      '/app/services/arrears',
+      'Prepaid search must return /app/services/arrears when a backing dataset is ready',
+    );
+  });
+
   it('splits sidebar into Spatial & Planning (<= 6 default routes), Municipal Services, and Public Tools with unified public tool parity', () => {
     // 1:1 parity between PUBLIC_TOOL_ROUTE_TABLE and PUBLIC_TOOL_MANIFEST
     assert.deepStrictEqual(
@@ -444,6 +537,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       isSuperAdmin: false,
       isTenantAdmin: false,
     };
+
     const groups = getSidebarGroups(standardAccess, 'general');
     const spatial = groups.find((g) => g.key === 'spatial');
     const municipal = groups.find((g) => g.key === 'services');
