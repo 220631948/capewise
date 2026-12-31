@@ -192,14 +192,16 @@ function makeAuthValue(options: {
   user: User | null;
   claims?: Record<string, unknown> | null;
   googleAccessToken?: string | null;
+  requestGoogleMeetAccess?: () => Promise<string | null>;
 }) {
   return {
     user: options.user,
     claims: options.claims ?? null,
     loading: false,
     isAuthReady: true,
-    googleAccessToken: options.googleAccessToken ?? 'workspace-oauth-session',
+    googleAccessToken: options.googleAccessToken === undefined ? 'workspace-oauth-session' : options.googleAccessToken,
     signInWithGoogle: async () => ({} as never),
+    requestGoogleMeetAccess: options.requestGoogleMeetAccess ?? (async () => null),
     signUpWithEmail: async () => {},
     signInWithEmail: async () => {},
     logout: async () => {},
@@ -1380,6 +1382,123 @@ describe('PropertyWorkspacePanel DB fetch lifecycle', () => {
         await flushMicrotasks(12);
       });
       assert.deepEqual(dbGetUrls, ['/api/db/field-observations/ERF-500']);
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      cleanup();
+    }
+  });
+
+  it('triggers zero external Google Workspace calls on mount or property note save and uses incremental Meet-only consent', async () => {
+    const { dom, container, cleanup } = setupDom();
+    const originalFetch = globalThis.fetch;
+    const allUrls: string[] = [];
+    let meetAuthHeader = '';
+    let incrementalConsentCalls = 0;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      allUrls.push(`${method} ${url}`);
+
+      if (method === 'POST' && url === '/api/db/property-notes/ERF-700') {
+        return Promise.resolve(makeJsonResponse({ id: 'note-new' }, 201));
+      }
+      if (method === 'POST' && url === 'https://meet.googleapis.com/v2/spaces') {
+        meetAuthHeader = extractHeaders(init).Authorization ?? '';
+        return Promise.resolve(
+          makeJsonResponse({
+            name: 'spaces/inc-700',
+            meetingUri: 'https://meet.google.com/inc-700-abc',
+            meetingCode: 'inc-700-abc',
+          })
+        );
+      }
+      return Promise.resolve(makeJsonResponse([]));
+    }) as typeof fetch;
+
+    try {
+      const { createRoot } = await import('react-dom/client');
+      const { AuthContext } = await import('@/contexts/AuthContext');
+      const { PropertyWorkspacePanel } = await import('@/components/workspace/PropertyWorkspacePanel');
+
+      const authValue = makeAuthValue({
+        user: makeMockUser(async () => 'firebase-session-credential'),
+        googleAccessToken: null,
+        requestGoogleMeetAccess: async () => {
+          incrementalConsentCalls += 1;
+          return 'incremental-meet-credential';
+        },
+      });
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: authValue },
+            React.createElement(PropertyWorkspacePanel, {
+              parcel: { id: 'p-700', erfNumber: 'ERF-700', suburb: 'Green Point', lat: -33.9, lng: 18.4 },
+              valuation: null,
+              risk: null,
+            })
+          )
+        );
+        await flushMicrotasks();
+      });
+
+      // Save a property note with no Google Workspace token present
+      const noteTitleInput = container.querySelector('input[placeholder="Note Title"]') as HTMLInputElement;
+      const noteBodyInput = container.querySelector(
+        'textarea[placeholder="Notes body, site characteristics..."]'
+      ) as HTMLTextAreaElement;
+      const saveNoteBtn = getButtons(container).find((b) =>
+        b.textContent?.includes('Save Note')
+      );
+      assert.ok(noteTitleInput && noteBodyInput && saveNoteBtn);
+
+      await act(async () => {
+        setReactInputValue(noteTitleInput, 'Local Only Note', dom);
+        setReactInputValue(noteBodyInput, 'Must never hit Keep or People APIs', dom);
+      });
+      await act(async () => {
+        saveNoteBtn.closest('form')!.dispatchEvent(
+          new dom.window.Event('submit', { bubbles: true, cancelable: true })
+        );
+        await flushMicrotasks(10);
+      });
+
+      const externalCallsBeforeMeet = allUrls.filter((entry) => entry.includes('googleapis.com'));
+      assert.deepEqual(
+        externalCallsBeforeMeet,
+        [],
+        'Opening PropertyWorkspacePanel and saving a note must trigger zero Google API calls'
+      );
+
+      // Launch Meet room without a pre-existing token -> prompts incremental Meet-only consent
+      const launchMeetBtn = getButtons(container).find((b) =>
+        b.textContent?.includes('Launch Live Inspection Room')
+      );
+      assert.ok(launchMeetBtn);
+      await act(async () => {
+        launchMeetBtn.click();
+        await flushMicrotasks();
+      });
+      const confirmMeetBtn = getButtons(dom.window.document).find(
+        (b) => b.textContent?.trim() === 'Create Room'
+      );
+      assert.ok(confirmMeetBtn);
+      await act(async () => {
+        confirmMeetBtn.click();
+        await flushMicrotasks(12);
+      });
+
+      assert.equal(incrementalConsentCalls, 1, 'Should invoke incremental Meet-only consent once');
+      assert.equal(meetAuthHeader, 'Bearer incremental-meet-credential');
+      assert.match(container.textContent ?? '', /inc-700-abc/);
 
       await act(async () => {
         root.unmount();

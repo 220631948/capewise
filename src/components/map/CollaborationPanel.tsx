@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Provision real Google Meet rooms via createGoogleMeetSpace using AuthContext.googleAccessToken
- *   - Prompt users to connect Google Workspace via signInWithGoogle when OAuth access is missing or expired
+ *   - Request incremental Meet-only OAuth consent via requestGoogleMeetAccess when OAuth access is missing or expired
  *   - Surface inline error feedback and retry controls on Meet API failures
  *   - Copy standalone Meet links, combined Meet + map view invites, and canonical map share links
  *
@@ -29,7 +29,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     onClose, getShareUrl, onShareMapLink callbacks from MapPage; googleAccessToken and signInWithGoogle from AuthContext.
+ *     onClose, getShareUrl, onShareMapLink callbacks from MapPage; googleAccessToken and requestGoogleMeetAccess from AuthContext.
  *   Output:
  *     POST https://meet.googleapis.com/v2/spaces requests; clipboard copy actions; external Meet join links.
  *
@@ -97,7 +97,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   className,
   fallbackFocusSelector,
 }) => {
-  const { googleAccessToken, signInWithGoogle } = useAuth();
+  const { googleAccessToken, requestGoogleMeetAccess } = useAuth();
 
   const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
   const [meetingCode, setMeetingCode] = useState<string | null>(null);
@@ -172,26 +172,69 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     setClipboardError(null);
     setAuthConnectError(null);
 
-    if (!googleAccessToken) {
-      setMeetError(
-        new GoogleMeetSpaceError(
-          'Google Workspace access is required to create a Google Meet room.',
-          {
-            code: 'missing_token',
-            status: null,
-            retryable: false,
-            requiresGoogleAuth: true,
-          }
-        )
-      );
-      return;
+    let activeToken = googleAccessToken;
+    if (!activeToken) {
+      if (!requestGoogleMeetAccess) {
+        setMeetError(
+          new GoogleMeetSpaceError(
+            'Google Meet access is required to create a Google Meet room.',
+            {
+              code: 'missing_token',
+              status: null,
+              retryable: false,
+              requiresGoogleAuth: true,
+            }
+          )
+        );
+        return;
+      }
+
+      setIsConnectingGoogle(true);
+      try {
+        activeToken = await requestGoogleMeetAccess();
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : 'Could not connect Google Meet. Please try again.';
+        setAuthConnectError(message);
+        setMeetError(
+          new GoogleMeetSpaceError(
+            'Google Meet access is required to create a Google Meet room.',
+            {
+              code: 'missing_token',
+              status: null,
+              retryable: false,
+              requiresGoogleAuth: true,
+            }
+          )
+        );
+        return;
+      } finally {
+        setIsConnectingGoogle(false);
+      }
+
+      if (!activeToken) {
+        setMeetError(
+          new GoogleMeetSpaceError(
+            'Google Meet access is required to create a Google Meet room.',
+            {
+              code: 'missing_token',
+              status: null,
+              retryable: false,
+              requiresGoogleAuth: true,
+            }
+          )
+        );
+        return;
+      }
     }
 
     setIsCreatingMeeting(true);
     setMeetError(null);
 
     try {
-      const space = await createGoogleMeetSpace(googleAccessToken);
+      const space = await createGoogleMeetSpace(activeToken);
       setMeetingUrl(space.meetingUri);
       setMeetingCode(space.meetingCode);
     } catch (err) {
@@ -214,23 +257,27 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     } finally {
       setIsCreatingMeeting(false);
     }
-  }, [googleAccessToken]);
+  }, [googleAccessToken, requestGoogleMeetAccess]);
 
   const handleConnectGoogle = useCallback(async () => {
+    if (!requestGoogleMeetAccess) {
+      setAuthConnectError('Google Meet authorization is unavailable right now. Please try again.');
+      return;
+    }
     setIsConnectingGoogle(true);
     setAuthConnectError(null);
     try {
-      await signInWithGoogle();
+      await requestGoogleMeetAccess();
     } catch (err) {
       const message =
         err instanceof Error && err.message.trim()
           ? err.message
-          : 'Could not connect Google Workspace. Please try again.';
+          : 'Could not connect Google Meet. Please try again.';
       setAuthConnectError(message);
     } finally {
       setIsConnectingGoogle(false);
     }
-  }, [signInWithGoogle]);
+  }, [requestGoogleMeetAccess]);
 
   const handleCopyMeetLink = useCallback(async () => {
     if (!meetingUrl) return;
@@ -347,13 +394,13 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
               {showGoogleAuthPrompt && (
                 <InlineAlert
                   variant="warning"
-                  title="Google Workspace access required"
+                  title="Google Meet access required"
                   className="text-left"
                 >
                   <p>
                     {meetError?.requiresGoogleAuth
                       ? meetError.message
-                      : 'Connect your Google Workspace account to create a Google Meet room without leaving the map.'}
+                      : 'Authorize Google Meet (Meet-only scope) to create a meeting room without leaving the map.'}
                   </p>
                   <div className="flex flex-wrap gap-2 pt-2">
                     <Button
@@ -365,7 +412,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                       className="flex-1 min-h-[44px] text-xs font-semibold"
                     >
                       {!isConnectingGoogle && <LogIn className="w-3.5 h-3.5" aria-hidden="true" />}
-                      Connect Google Workspace
+                      Connect Google Meet
                     </Button>
                     {meetError?.retryable && googleAccessToken && (
                       <Button
@@ -410,7 +457,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
               {authConnectError && (
                 <InlineAlert
                   variant="error"
-                  title="Google sign-in failed"
+                  title="Google Meet sign-in failed"
                   className="text-left"
                 >
                   <p>{authConnectError}</p>
