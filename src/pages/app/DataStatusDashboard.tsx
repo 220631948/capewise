@@ -220,7 +220,7 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
             <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Pending Integrations</span>
-               <div className="text-3xl font-bold text-surface-400 flex items-center gap-2">
+               <div className="text-3xl font-bold text-fg-secondary flex items-center gap-2">
                  {pendingSources} <Clock className="h-6 w-6" />
                </div>
             </div>
@@ -326,7 +326,7 @@ export const DataStatusDashboard: React.FC = () => {
                       </div>
                       <span className="text-[10px] font-bold text-state-success">IDLE</span>
                    </div>
-                   <p className="text-[10px] text-surface-400 italic">No pending files in organization bucket.</p>
+                   <p className="text-[10px] text-fg-secondary italic">No pending files in organization bucket.</p>
                 </div>
              </div>
           </div>

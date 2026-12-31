@@ -211,7 +211,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="role-name-input" className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Role Name</label>
+                <label htmlFor="role-name-input" className="block text-xs font-bold uppercase tracking-widest text-fg-secondary mb-2 ml-1">Role Name</label>
                 <Input
                   id="role-name-input"
                   type="text"
@@ -225,7 +225,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
               </div>
               
               <div>
-                <label htmlFor="role-desc-input" className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Brief Description</label>
+                <label htmlFor="role-desc-input" className="block text-xs font-bold uppercase tracking-widest text-fg-secondary mb-2 ml-1">Brief Description</label>
                 <Input
                   id="role-desc-input"
                   type="text"
@@ -240,7 +240,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-4 ml-1">Assigned Capabilities</label>
+              <label className="block text-xs font-bold uppercase tracking-widest text-fg-secondary mb-4 ml-1">Assigned Capabilities</label>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {ALL_PERMISSIONS.map((perm) => (
                   <label 

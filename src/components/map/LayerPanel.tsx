@@ -827,7 +827,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             variant="ghost"
             size="icon"
             onClick={() => setIsAddLayerOpen(true)}
-            className="text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+            className="text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
             aria-label="Add custom layer"
             title="Add custom layer"
           >
@@ -840,7 +840,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             aria-label="Collapse layer panel"
             aria-expanded={isOpen}
             aria-controls="layer-panel-body"
-            className="-mr-2 text-surface-400 hover:text-surface-900"
+            className="-mr-2 text-fg-secondary hover:text-surface-900"
           >
             <ChevronLeft className="h-5 w-5" />
           </Button>

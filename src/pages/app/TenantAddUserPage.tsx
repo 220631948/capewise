@@ -226,7 +226,7 @@ export const TenantAddUserPage: React.FC = () => {
                         {role.description}
                       </span>
                       {role.permissions && role.permissions.length > 0 && (
-                        <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-surface-400">
+                        <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-fg-secondary">
                           {role.permissions.length} Permissions
                         </div>
                       )}

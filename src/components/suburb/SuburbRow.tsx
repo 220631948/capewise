@@ -87,7 +87,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-fg-secondary">
         <div className="flex items-center gap-2">
-          {suburb.medianValueZar != null ? `R ${suburb.medianValueZar.toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
+          {suburb.medianValueZar != null ? `R ${suburb.medianValueZar.toLocaleString()}` : <span className="text-fg-secondary italic">—</span>}
           <span
             className={cn(
               "inline-flex items-center rounded px-1.5 py-0.5 text-caption font-bold uppercase",
@@ -102,7 +102,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-fg-secondary">
         <div className="flex items-center gap-2">
-          {suburb.zarPerSqm != null ? `R ${Math.round(suburb.zarPerSqm).toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
+          {suburb.zarPerSqm != null ? `R ${Math.round(suburb.zarPerSqm).toLocaleString()}` : <span className="text-fg-secondary italic">—</span>}
           <span
             className={cn(
               "inline-flex items-center rounded px-1.5 py-0.5 text-caption font-bold uppercase",
