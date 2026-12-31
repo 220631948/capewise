@@ -34,6 +34,7 @@
  *   Output: DOM assertions on rendered tab panels, WildfireRiskCard, and AbortSignals
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import Radix-backed Tabs/DrawerShell/DrawerTabBar/RightDetailDrawer modules after setupDom() so @radix-ui/utils canUseDOM evaluates true.
  *   - 2026-12-26: Added multi-parcel RightDetailDrawer behavioral tests (Create
  *     Portfolio Deal, Site Assembly handoff, close button) and MapPage wiring
  *     contract assertions.
@@ -106,33 +107,36 @@ function setupDom() {
 
 test('resolveValidDrawerTab falls back synchronously to overview for unavailable tabs', async () => {
   const { cleanup } = setupDom();
-  const { CANONICAL_DRAWER_TABS } = await import('../DrawerTabBar');
-  cleanup();
-  const freeholdTabs = CANONICAL_DRAWER_TABS;
-  const sectionalTabs: DrawerTab[] = [
-    ...CANONICAL_DRAWER_TABS,
-    { id: 'scheme-units' as CanonicalDrawerTab, label: 'Scheme Units', short: 'Units' },
-  ];
-  const drawingTabs: DrawerTab[] = [
-    { id: 'overview', label: 'Drawing Details' },
-    { id: 'deals', label: 'Annotations' },
-  ];
+  try {
+    const { CANONICAL_DRAWER_TABS } = await import('../DrawerTabBar');
+    const freeholdTabs = CANONICAL_DRAWER_TABS;
+    const sectionalTabs: DrawerTab[] = [
+      ...CANONICAL_DRAWER_TABS,
+      { id: 'scheme-units' as CanonicalDrawerTab, label: 'Scheme Units', short: 'Units' },
+    ];
+    const drawingTabs: DrawerTab[] = [
+      { id: 'overview', label: 'Drawing Details' },
+      { id: 'deals', label: 'Annotations' },
+    ];
 
-  // Sectional scheme preserves scheme-units
-  assert.equal(resolveValidDrawerTab('scheme-units', sectionalTabs), 'scheme-units');
+    // Sectional scheme preserves scheme-units
+    assert.equal(resolveValidDrawerTab('scheme-units', sectionalTabs), 'scheme-units');
 
-  // Switching from scheme-units to freehold falls back to overview
-  assert.equal(resolveValidDrawerTab('scheme-units', freeholdTabs), 'overview');
+    // Switching from scheme-units to freehold falls back to overview
+    assert.equal(resolveValidDrawerTab('scheme-units', freeholdTabs), 'overview');
 
-  // Switching from valuation / environment / zoning to drawing falls back to overview
-  assert.equal(resolveValidDrawerTab('valuation', drawingTabs), 'overview');
-  assert.equal(resolveValidDrawerTab('environment', drawingTabs), 'overview');
-  assert.equal(resolveValidDrawerTab('zoning', drawingTabs), 'overview');
-  assert.equal(resolveValidDrawerTab('planning', drawingTabs), 'overview');
+    // Switching from valuation / environment / zoning to drawing falls back to overview
+    assert.equal(resolveValidDrawerTab('valuation', drawingTabs), 'overview');
+    assert.equal(resolveValidDrawerTab('environment', drawingTabs), 'overview');
+    assert.equal(resolveValidDrawerTab('zoning', drawingTabs), 'overview');
+    assert.equal(resolveValidDrawerTab('planning', drawingTabs), 'overview');
 
-  // Valid drawing tabs remain active
-  assert.equal(resolveValidDrawerTab('deals', drawingTabs), 'deals');
-  assert.equal(resolveValidDrawerTab('notes', drawingTabs), 'deals');
+    // Valid drawing tabs remain active
+    assert.equal(resolveValidDrawerTab('deals', drawingTabs), 'deals');
+    assert.equal(resolveValidDrawerTab('notes', drawingTabs), 'deals');
+  } finally {
+    cleanup();
+  }
 });
 
 test('DrawerShell renders overview content with no blank frame when activeTab is unavailable', async () => {
@@ -390,7 +394,6 @@ test('RightDetailDrawer mounts RightDetailDrawerContent with key={singleParcelKe
 
 test('RightDetailDrawer multi-parcel mode wires Create Portfolio Deal, Site Assembly, and Close actions', async () => {
   const { container, cleanup } = setupDom();
-  const { RightDetailDrawer } = await import('../../RightDetailDrawer');
   const root = createRoot(container);
 
   const selectedParcels: ParcelRecord[] = [
@@ -420,6 +423,7 @@ test('RightDetailDrawer multi-parcel mode wires Create Portfolio Deal, Site Asse
   const openChanges: boolean[] = [];
 
   try {
+    const { RightDetailDrawer } = await import('../../RightDetailDrawer');
     await act(async () => {
       root.render(
         React.createElement(

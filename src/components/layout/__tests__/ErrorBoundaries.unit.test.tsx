@@ -17,6 +17,9 @@
  *   - Verify DrawerErrorBoundary resets automatically when parcel/selection key changes
  *   - Verify static contract: AppLayout/PublicLayout wrap Outlet with RouteErrorBoundary
  *     and OmniSearchPalette portal no longer overrides with a refresh-only fallback
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import OmniSearchErrorBoundary after setupDom() installs JSDOM globals so @radix-ui/utils canUseDOM evaluates true and Radix Dialog portals mount.
  * ============================================================
  */
 import { describe, test, beforeEach, afterEach } from 'node:test';

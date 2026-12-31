@@ -33,6 +33,7 @@
  *   Output: assertions on enriched metrics, persisted payloads, and rendered DOM text
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import Radix-backed dialog/drawer/page modules after setupDom() so @radix-ui/utils canUseDOM evaluates true.
  *   - 2026-12-27: Created comprehensive unit tests for structured zoning and fail-closed deal pipeline guards.
  *
  * AI AGENT NOTES:
