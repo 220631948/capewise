@@ -544,7 +544,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
                 type="button"
                 onClick={() => handleSelectComparable(comp)}
                 aria-label={`Focus map on ERF ${comp.erfNumber} (${comp.displayLabel})`}
-                className="w-full min-h-[44px] p-3 rounded-lg bg-muted/90 border border-border-default/80 hover:border-primary-500/50 hover:bg-muted text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring space-y-1.5"
+                className="w-full min-h-[44px] p-3 rounded-lg bg-muted/90 border border-border-control hover:border-primary-500/50 hover:bg-muted text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring space-y-1.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">

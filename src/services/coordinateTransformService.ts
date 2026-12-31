@@ -25,6 +25,8 @@
  *   - ./earthObservation/utmProjection (projectWgs84TransverseMercator)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Fixed meridional arc e^6 exponent typo (E2^4 -> E2^3) so
+ *     South-Oriented EPSG:2048 Southing matches PROJ within 0.01m.
  *   - 2026-12-31: Delegated Lo19 Transverse Mercator series expansion to shared
  *     projectWgs84TransverseMercator helper in utmProjection.ts.
  * ============================================================
