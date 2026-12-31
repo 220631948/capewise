@@ -64,9 +64,16 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
   return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(h))));
 }
 
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 5_000;
+
 export async function findNearestFireStation(
   coordinates: [number, number],
-  deps: { fetchImpl?: typeof fetch; nowMs?: number } = {},
+  deps: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    attemptTimeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<NearestFireStationSummary> {
   const nowMs = deps.nowMs ?? Date.now();
   const retrievedAt = new Date(nowMs).toISOString();
@@ -89,13 +96,18 @@ export async function findNearestFireStation(
 
   if (!stations) {
     const fetchImpl = deps.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5_000);
+    const attemptTimeoutMs = deps.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
     try {
       const url =
         `${COCT_ODP_LAYERS.fireStations.url}/query` +
         `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
-      const res = await fetchWithCoctFailover(url, { signal: controller.signal }, fetchImpl, nowMs);
+      const res = await fetchWithCoctFailover(
+        url,
+        deps.signal ? { signal: deps.signal } : undefined,
+        fetchImpl,
+        nowMs,
+        { attemptTimeoutMs },
+      );
       if (!res.ok) {
         return {
           status: 'unavailable',
@@ -155,6 +167,9 @@ export async function findNearestFireStation(
         cachedStations = { items, expiresAtMs: nowMs + CACHE_TTL_MS };
       }
     } catch (err) {
+      const isAbort =
+        (err instanceof Error && err.name === 'AbortError') ||
+        (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
       return {
         status: 'unavailable',
         name: null,
@@ -163,10 +178,8 @@ export async function findNearestFireStation(
         source: 'City of Cape Town Open Data Portal',
         dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
         retrievedAt,
-        unavailableReason: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
+        unavailableReason: isAbort ? 'timeout' : 'upstream_error',
       };
-    } finally {
-      clearTimeout(timer);
     }
   }
 

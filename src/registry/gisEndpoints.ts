@@ -111,19 +111,72 @@ export function getCoctFailoverMirrorUrl(url: string): string | null {
   return null;
 }
 
+export interface CoctFailoverOptions {
+  /** Per-attempt timeout in milliseconds applied independently to primary and failover requests. */
+  attemptTimeoutMs?: number;
+}
+
+function createCoctAbortError(message: string): Error {
+  const err = new Error(message);
+  err.name = 'AbortError';
+  return err;
+}
+
 /**
  * Fetches a CoCT ArcGIS URL with automatic 5-minute esapqa <-> citymaps failover
- * on 5xx responses or network timeouts.
+ * on 5xx responses, network errors, or per-attempt timeouts.
  */
 export async function fetchWithCoctFailover(
   url: string,
   init?: RequestInit,
   fetchImpl: typeof fetch = fetch,
   nowMs = Date.now(),
+  options?: CoctFailoverOptions,
 ): Promise<Response> {
+  const externalSignal = init?.signal ?? undefined;
+  const attemptTimeoutMs =
+    typeof options?.attemptTimeoutMs === 'number' &&
+    Number.isFinite(options.attemptTimeoutMs) &&
+    options.attemptTimeoutMs > 0
+      ? options.attemptTimeoutMs
+      : undefined;
+
+  const fetchAttempt = async (targetUrl: string): Promise<Response> => {
+    if (externalSignal?.aborted) {
+      throw externalSignal.reason ?? createCoctAbortError('The operation was aborted.');
+    }
+    if (attemptTimeoutMs === undefined) {
+      return fetchImpl(targetUrl, init);
+    }
+
+    const attemptController = new AbortController();
+    const onExternalAbort = (): void => {
+      attemptController.abort(
+        externalSignal?.reason ?? createCoctAbortError('The operation was aborted.'),
+      );
+    };
+
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timer = setTimeout(() => {
+      attemptController.abort(
+        createCoctAbortError(`CoCT request attempt timed out after ${attemptTimeoutMs}ms`),
+      );
+    }, attemptTimeoutMs);
+
+    try {
+      return await fetchImpl(targetUrl, {
+        ...init,
+        signal: attemptController.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
+  };
+
   const mirror = getCoctFailoverMirrorUrl(url);
   if (!mirror) {
-    return fetchImpl(url, init);
+    return fetchAttempt(url);
   }
   const primary =
     nowMs < esapqaCircuitOpenUntilMs && url.startsWith(COCT_AGSEXT_THEME_BASE)
@@ -132,20 +185,23 @@ export async function fetchWithCoctFailover(
   const secondary = primary === url ? mirror : url;
 
   try {
-    const res = await fetchImpl(primary, init);
+    const res = await fetchAttempt(primary);
     if (res.status >= 500 && res.status <= 599) {
+      if (externalSignal?.aborted) {
+        throw externalSignal.reason ?? createCoctAbortError('The operation was aborted.');
+      }
       if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
         tripCoctEsapqaFailover(nowMs);
       }
-      return fetchImpl(secondary, init);
+      return await fetchAttempt(secondary);
     }
     return res;
   } catch (err) {
-    if (init?.signal?.aborted) throw err;
+    if (externalSignal?.aborted) throw err;
     if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
       tripCoctEsapqaFailover(nowMs);
     }
-    return fetchImpl(secondary, init);
+    return await fetchAttempt(secondary);
   }
 }
 

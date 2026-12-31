@@ -347,4 +347,124 @@ describe('MCP get_property_dossier — coordinate-only cadastre resolution and p
       await close();
     }
   });
+
+  it('invokes shared enrichment hooks across get_property_dossier, gemini_area_summary, and capewise://dossiers/{erfNumber}', async () => {
+    globalThis.fetch = createProviderMockFetch({ precipitationMm: 0 });
+    const fireHookCalls: Array<[number, number]> = [];
+    const spectralHookCalls: Array<[number, number]> = [];
+
+    const server = createCapewiseMcpServerWithDeps(
+      {
+        userId: 'user-test-1',
+        tenantId: 'tenant-test-1',
+        role: 'standard_user',
+        isSuperAdmin: false,
+        sessionId: 'sess-enrichment-parity',
+      },
+      {
+        queryParcelsByCoords: async () => ({ type: 'FeatureCollection', features: [] }),
+        queryZoningByCoords: async () => ({ type: 'FeatureCollection', features: [] }),
+        dossierEnrichmentHooks: {
+          resolveNearestFireStation: async (coords) => {
+            fireHookCalls.push(coords);
+            return {
+              status: 'available',
+              name: 'Roeland Street Fire Station',
+              distanceMeters: 480,
+              coordinates: [18.428, -33.922],
+              source: 'City of Cape Town Open Data Portal',
+              dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+              retrievedAt: '2026-12-31T00:00:00Z',
+              unavailableReason: null,
+            };
+          },
+          resolveSeasonalSpectralDelta: async (coords) => {
+            spectralHookCalls.push(coords);
+            return {
+              status: 'measured',
+              recentNdvi: 0.44,
+              recentNdwi: 0.12,
+              recentNbr: 0.32,
+              recentSceneDate: '2026-12-15T08:30:00Z',
+              priorNdvi: 0.36,
+              priorNdwi: 0.09,
+              priorNbr: 0.27,
+              priorSceneDate: '2026-06-18T08:30:00Z',
+              ndviDelta: 0.08,
+              ndwiDelta: 0.03,
+              nbrDelta: 0.05,
+              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+              unavailableReason: null,
+            };
+          },
+        },
+      },
+    );
+    const client = new Client({ name: 'test-mcp-enrichment-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      // 1. get_property_dossier tool
+      const dossierRes = await client.callTool({
+        name: 'get_property_dossier',
+        arguments: { coordinates: [18.4241, -33.9249] },
+      });
+      assert.strictEqual(dossierRes.isError, undefined);
+      const dossierPayload = JSON.parse(
+        (dossierRes.content as Array<{ type: string; text: string }>)[0].text,
+      );
+      assert.strictEqual(
+        dossierPayload.dossier.environmentalContext.nearestFireStation?.name,
+        'Roeland Street Fire Station',
+      );
+      assert.strictEqual(
+        dossierPayload.dossier.environmentalContext.seasonalSpectralDelta?.status,
+        'measured',
+      );
+      assert.strictEqual(
+        dossierPayload.dossier.environmentalContext.seasonalSpectralDelta?.ndviDelta,
+        0.08,
+      );
+
+      // 2. gemini_area_summary tool
+      const areaRes = await client.callTool({
+        name: 'gemini_area_summary',
+        arguments: { center: [18.4241, -33.9249], erfNumber: '1029' },
+      });
+      assert.strictEqual(areaRes.isError, undefined);
+      const areaPayload = JSON.parse(
+        (areaRes.content as Array<{ type: string; text: string }>)[0].text,
+      );
+      assert.strictEqual(
+        areaPayload.dossier?.environmentalContext?.nearestFireStation?.name,
+        'Roeland Street Fire Station',
+      );
+      assert.strictEqual(
+        areaPayload.dossier?.environmentalContext?.seasonalSpectralDelta?.ndviDelta,
+        0.08,
+      );
+
+      // 3. capewise://dossiers/{erfNumber} resource
+      const resourceRes = await client.readResource({ uri: 'capewise://dossiers/1029' });
+      const resourceText = (resourceRes.contents[0] as { text: string }).text;
+      const resourcePayload = JSON.parse(resourceText);
+      assert.strictEqual(
+        resourcePayload.dossier.environmentalContext.nearestFireStation?.name,
+        'Roeland Street Fire Station',
+      );
+      assert.strictEqual(
+        resourcePayload.dossier.environmentalContext.seasonalSpectralDelta?.ndviDelta,
+        0.08,
+      );
+
+      assert.strictEqual(fireHookCalls.length, 3);
+      assert.strictEqual(spectralHookCalls.length, 3);
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
 });
