@@ -29,6 +29,7 @@
  *   Output: Verified clamped resize values and ARIA attributes
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import AccessibleResizeHandle and ResizePresetMenu after JSDOM setup so @radix-ui/utils canUseDOM evaluates true.
  *   - 2026-12-24: Initial creation.
  * ============================================================
  */
@@ -37,7 +38,6 @@ import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AccessibleResizeHandle, ResizePresetMenu } from '../AccessibleResizeHandle';
 
 async function withDom(fn: (doc: Document, win: JSDOM['window'], container: HTMLElement) => Promise<void>) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -77,6 +77,7 @@ async function withDom(fn: (doc: Document, win: JSDOM['window'], container: HTML
 
 test('AccessibleResizeHandle exposes ARIA separator semantics and handles Arrow, Shift+Arrow, Home, and End keys', async () => {
   await withDom(async (doc, win, container) => {
+    const { AccessibleResizeHandle } = await import('../AccessibleResizeHandle');
     const root = createRoot(container);
 
     const Harness = () => {
@@ -143,6 +144,7 @@ test('AccessibleResizeHandle exposes ARIA separator semantics and handles Arrow,
 
 test('AccessibleResizeHandle supports invertDirection, secondary-axis keyboard resize, and pointer dragging', async () => {
   await withDom(async (doc, win, container) => {
+    const { AccessibleResizeHandle } = await import('../AccessibleResizeHandle');
     const root = createRoot(container);
     const secondaryDeltas: number[] = [];
 
@@ -203,6 +205,7 @@ test('AccessibleResizeHandle supports invertDirection, secondary-axis keyboard r
 
 test('ResizePresetMenu renders accessible trigger button with default (44px) and compact (24px) densities', async () => {
   await withDom(async (doc, _win, container) => {
+    const { ResizePresetMenu } = await import('../AccessibleResizeHandle');
     const root = createRoot(container);
     try {
       await act(async () => {
