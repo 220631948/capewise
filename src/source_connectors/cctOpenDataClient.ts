@@ -45,6 +45,9 @@
  *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
  *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
  *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
+ *   - 2026-12-30: Propagated upstream errors in `queryCctValuationSuburbs` and all-year
+ *     outages in `queryCctBuildingPlanApprovalTrend` via `proxiedFetchOrThrow`
+ *     (`throwOnError: true`).
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -537,6 +540,10 @@ async function proxiedFetch(
     }
     return { features: [] };
   }
+}
+
+async function proxiedFetchOrThrow(url: string, options: RequestInit = {}): Promise<any> {
+  return proxiedFetch(url, { ...options, throwOnError: true });
 }
 
 function normalizeGeoJSON(data: any) {
@@ -1055,33 +1062,34 @@ export interface CctValuationSuburbRecord {
 
 /**
  * Fetch every suburb's GV2025 / GV2022 valuation-roll attributes from the CoCT
- * Open Data Portal. Fails closed on upstream failure: empty array, never a
- * synthetic suburb or an invented valuation.
+ * Open Data Portal. Rejects on upstream proxy or network failures so callers
+ * can render error and retry UI rather than mistaking an outage for an empty roll.
  */
 export async function queryCctValuationSuburbs(): Promise<CctValuationSuburbRecord[]> {
   const retrievedAt = new Date().toISOString();
   const url = `${VALUATION_SUBURBS_ENDPOINT}/query?f=json&where=1%3D1&outFields=${VALUATION_SUBURBS_OUT_FIELDS}&returnGeometry=false`;
-  try {
-    const data = await proxiedFetch(url);
-    const features = data?.features ?? [];
-    return features.map((f: any) => {
-      const a = f?.attributes ?? {};
-      return {
-        objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
-        suburb: a.OFFICIAL_SUBURB ?? null,
-        gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
-        gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
-        medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
-        numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
-        source: 'cct-odp-valuation-suburbs',
-        retrievedAt,
-        provenance: 'cct-odp-valuation-suburbs',
-      };
-    });
-  } catch {
-    // Upstream unreachable → no records, never fabricated ones.
-    return [];
+  const data = await proxiedFetchOrThrow(url);
+  if (data?.error) {
+    const detail = typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+      ? data.error.message.trim()
+      : 'Upstream valuation-roll query returned an error payload.';
+    throw new Error(detail);
   }
+  const features = Array.isArray(data?.features) ? data.features : [];
+  return features.map((f: any) => {
+    const a = f?.attributes ?? {};
+    return {
+      objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
+      suburb: a.OFFICIAL_SUBURB ?? null,
+      gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
+      gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
+      medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
+      numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
+      source: 'cct-odp-valuation-suburbs',
+      retrievedAt,
+      provenance: 'cct-odp-valuation-suburbs',
+    };
+  });
 }
 
 // ============================================================
@@ -1105,28 +1113,49 @@ export interface CctBuildingPlanYearCount {
  * Resolution of the building-plan approvals trend since 2014, one count-only
  * query per calendar year (ArcGIS returnCountOnly). Every figure comes straight
  * from the register — no extrapolation between years, no invented values. Years
- * the register cannot be queried for are marked unavailable rather than padded.
+ * the register cannot be queried for are marked unavailable rather than padded;
+ * if every requested year fails, the upstream error is thrown to the caller.
  */
 export async function queryCctBuildingPlanApprovalTrend(
   fromYear: number = 2014,
 ): Promise<CctBuildingPlanYearCount[]> {
   const toYear = new Date().getFullYear();
   const yearSpans = Math.max(1, toYear - fromYear + 1);
-  return Promise.all(
+  let failedCount = 0;
+  let lastError: unknown = null;
+
+  const results = await Promise.all(
     Array.from({ length: yearSpans }, (_, i) => fromYear + i).map(async (year) => {
       const where = encodeURIComponent(
         `APPROVAL_DATE >= timestamp '${year}-01-01 00:00:00' AND APPROVAL_DATE < timestamp '${year + 1}-01-01 00:00:00'`,
       );
       const url = `${BUILDING_PLAN_APPROVALS_ENDPOINT}/query?f=json&where=${where}&returnCountOnly=true`;
       try {
-        const data = await proxiedFetch(url);
+        const data = await proxiedFetchOrThrow(url);
+        if (data?.error) {
+          const detail = typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+            ? data.error.message.trim()
+            : `Building-plan approvals register error for ${year}`;
+          throw new Error(detail);
+        }
         const count = typeof data?.count === 'number' ? data.count : null;
         return { year, approvalCount: count, available: count !== null };
-      } catch {
+      } catch (error) {
+        failedCount += 1;
+        lastError = error;
         return { year, approvalCount: null, available: false };
       }
     }),
   );
+
+  if (failedCount === results.length) {
+    if (lastError instanceof Error) {
+      throw lastError;
+    }
+    throw new Error('Failed to load building-plan approvals for all requested years.');
+  }
+
+  return results;
 }
 
 // ============================================================
