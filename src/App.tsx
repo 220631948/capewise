@@ -79,6 +79,8 @@
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
  *   - 2026-10-27: Mounted /app/appeals route with ValuationAppealsPage, remediating DEFECT-M2-001 (orphan LeftDiscoveryRail link).
+ *   - 2026-12-30: Replaced bare <Navigate> aliases for /signin, /login, /signup, and /pricing
+ *     with PreserveRouteRedirect so query parameters and router state survive redirects.
  *   - 2026-11-01: Mounted /verify and /verify/:sealId under PublicLayout with VerifyReportPage
  *     (PBI-033). The page shipped unreferenced; without these routes the public seal
  *     verification surface was unreachable dead code.
@@ -97,6 +99,7 @@ import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import { PreserveRouteRedirect } from '@/components/routing/PreserveRouteRedirect';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -392,10 +395,10 @@ export default function App() {
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/sign-in" element={<SignInPage />} />
-                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/signin" element={<PreserveRouteRedirect to="/sign-in" />} />
+                    <Route path="/login" element={<PreserveRouteRedirect to="/sign-in" />} />
                     <Route path="/sign-up" element={<SignUpPage />} />
-                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/signup" element={<PreserveRouteRedirect to="/sign-up" />} />
                     <Route path="/join" element={<JoinPage />} />
                     <Route path="/register-tenant" element={<RegisterTenantPage />} />
                     <Route element={<SourcesHealthLayout />}>
@@ -407,7 +410,7 @@ export default function App() {
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
-                    <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
+                    <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
