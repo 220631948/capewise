@@ -107,6 +107,7 @@ import {
   UserPlus,
   Users,
   Wand2,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { hasAllowedRouteRole } from '@/components/RequireRole';
@@ -358,6 +359,21 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     searchable: false,
     previewFlag: 'solar',
     keywords: ['solar', 'pv', 'pvgis', 'rooftop', 'irradiance', 'energy', 'renewable'],
+  },
+  {
+    path: 'energy-wheeling',
+    fullPath: '/app/energy-wheeling',
+    canonicalTarget: '/app/energy-wheeling',
+    disposition: 'nav',
+    label: 'Energy Wheeling',
+    description: 'City of Cape Town municipal energy wheeling screening, Large User TOU savings, and IPP offtaker clusters',
+    icon: Zap,
+    iconName: 'Zap',
+    navGroup: 'pipelines',
+    guard: 'auth',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['wheeling', 'ipp', 'offtaker', 'electricity', 'substation', 'tou', 'energy', 'eskom', 'large user'],
   },
   {
     path: 'suburbs',

@@ -1699,6 +1699,42 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     metadata: { epsg: '4326', maxRecordCount: 2000, datasetId: 'DATA-032' },
     rights: 'approved',
   },
+  {
+    id: 'electricity_supply_authority',
+    aliases: ['supply_authority', 'electricity_supply_areas', 'cct_eskom_supply_authority'],
+    name: 'Electricity Supply Authority (CoCT vs Eskom)',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('electricity_supply_authority', 'Polygon', 'vector', { supportsFiltering: true }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 9,
+    maxZoom: 22,
+    style: { color: '#0e98d9', fillOpacity: 0.18, lineWidth: 1.5, outlineColor: '#006699' },
+    url: COCT_ODP_LAYERS.electricitySupplyAuthority.url,
+    licenceDatasetId: 'DATA-042',
+    attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
+    legend: {
+      type: 'color',
+      items: [
+        { label: 'City of Cape Town Supply Area (CCT)', color: '#0e98d9' },
+        { label: 'Eskom Direct Supply Area', color: '#f59e0b' },
+      ],
+    },
+    description: 'City of Cape Town vs Eskom electricity supply authority demarcation polygons with SUPPLY_AUTHORITY attribute extraction',
+    sourceId: 'electricity_supply_authority',
+    metadata: {
+      epsg: '4326',
+      maxRecordCount: 2000,
+      datasetId: 'DATA-042',
+      supplyAuthorityField: 'SUPPLY_AUTHORITY',
+      attributeExtraction: ['OBJECTID', 'SUPPLY_AUTHORITY'],
+    },
+    rights: 'approved',
+  },
 ];
 
 // Alias compat: allow old exact legacy layerId lookups via LAYER_ALIASES map

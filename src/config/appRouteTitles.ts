@@ -117,6 +117,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   { pattern: '/app/heritage', title: 'Heritage' },
   { pattern: '/app/appeals', title: 'Valuation Appeals' },
   { pattern: '/app/solar', title: 'Solar Analysis' },
+  { pattern: '/app/energy-wheeling', title: 'Energy Wheeling & IPP Workbench' },
   { pattern: '/app/rezoning-wizard', title: 'Rezoning Wizard' },
 
   // Diagnostics, status, and account

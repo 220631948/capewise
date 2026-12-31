@@ -60,6 +60,8 @@ export interface TouRateSchedule {
   offPeakRateZarPerKwh: number;
 }
 
+export type LargeUserVoltageLevel = 'LV' | 'MV' | 'HV';
+
 export interface TariffPlan {
   id: string;
   distributor: DistributorBranch;
@@ -78,6 +80,11 @@ export interface TariffPlan {
   publishedExVatZar?: number;
   publishedInclVatZar?: number;
   vatDiscrepancyFlagged?: boolean;
+  voltageLevel?: LargeUserVoltageLevel;
+  demandChargeZarPerKva?: number;
+  wheelingUseOfSystemZarPerKwh?: number;
+  amiMeterRequired?: boolean;
+  minNotifiedMaxDemandKva?: number;
   sourceCitation: string;
 }
 

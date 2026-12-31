@@ -93,6 +93,7 @@ import {
   type PdfDrawRecord,
 } from '@/services/pdf/pdfDocumentEngine';
 import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
+import type { WheelingQualificationDossierInput } from '@/types/energyWheeling';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
@@ -1376,6 +1377,358 @@ export async function buildProvincialFarmDossierPdf(
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
     verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.2,
+    verificationSize: 6.2,
+  });
+
+  input.onLayoutAudit?.(engine.getDrawRecords());
+  return await pdfDoc.save();
+}
+
+export interface WheelingQualificationPdfOptions extends WheelingQualificationDossierInput {
+  sealShortCode?: string;
+  sealDigestHex?: string;
+  generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+/**
+ * Generates a sealed Municipal Energy Wheeling & IPP Qualification Dossier PDF
+ * containing supply authority, substation headroom, Large User TOU tariff assumptions,
+ * wheeling savings breakdown, AMI meter checklist, source provenance, and statutory caveats.
+ */
+export async function buildWheelingQualificationDossierPdf(
+  input: WheelingQualificationPdfOptions,
+): Promise<Uint8Array> {
+  if (!isValidLngLat(input.coordinates[0], input.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    throw new Error('Valid EPSG:4326 [lng, lat] coordinates outside [0, 0] are required.');
+  }
+
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(input.branding);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+  const generatedAt = input.generatedAt || new Date().toISOString();
+  const erfLabel = input.erfNumber?.trim() || 'Unspecified';
+  const suburbLabel = input.suburb?.trim() || 'Cape Town Metro';
+
+  const fallbackSeed = JSON.stringify({
+    dossierType: 'ENERGY_WHEELING_QUALIFICATION',
+    erfNumber: erfLabel,
+    suburb: suburbLabel,
+    parcelSg26: input.parcelSg26 ?? null,
+    coordinates: input.coordinates,
+    eligibilityStatus: input.screening.eligibilityStatus,
+    supplyAuthority: input.screening.supplyAuthority.supplyAuthority,
+    generatedAt,
+  });
+  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
+  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
+  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(
+    sanitizePdfText(`Municipal Energy Wheeling Qualification Dossier - Erf ${erfLabel} (${suburbLabel})`),
+  );
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine',
+    ),
+  );
+  pdfDoc.setSubject(
+    sanitizePdfText(`Energy Wheeling Qualification Dossier [${shortCode}] - Erf ${erfLabel}`),
+  );
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'MUNICIPAL ENERGY WHEELING QUALIFICATION DOSSIER',
+    subtitle: `ERF ${erfLabel.toUpperCase()}  |  ${suburbLabel.toUpperCase()}`,
+    titleSize: 13,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  const supply = input.screening.supplyAuthority;
+  const headroom = input.screening.substationHeadroom;
+  const plan = input.screening.recommendedTariffPlan;
+
+  engine.drawKeyValuePanel({
+    title: `PARCEL & SUPPLY AUTHORITY SUMMARY — ${input.screening.eligibilityStatus}`,
+    titleColor: palette.textDark,
+    titleSize: 10.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 14,
+    leftItems: [
+      { label: 'ERF / PARCEL REF', value: `Erf ${erfLabel}${input.parcelSg26 ? ` (${input.parcelSg26})` : ''}`, size: 7.5, valueBold: true },
+      { label: 'SUBURB', value: suburbLabel, size: 7.5 },
+      {
+        label: 'COORDINATES (EPSG:4326)',
+        value: `[${input.coordinates[0].toFixed(5)}, ${input.coordinates[1].toFixed(5)}]`,
+        size: 7.5,
+      },
+      { label: 'SCREENING VERDICT', value: `${input.screening.eligibilityStatus} — ${input.screening.eligibilityHeadline}`, size: 7.5, valueBold: true },
+    ],
+    rightItems: [
+      {
+        label: 'SUPPLY AUTHORITY',
+        value: supply.supplyAuthority === 'CCT'
+          ? 'City of Cape Town (CCT)'
+          : supply.supplyAuthority === 'ESKOM'
+            ? 'Eskom Direct Supply'
+            : 'Unverified / Unavailable',
+        size: 7.5,
+        valueBold: true,
+      },
+      {
+        label: 'APPLICABLE DISTRIBUTOR',
+        value: supply.applicableDistributor ?? 'Unconfirmed (neutral)',
+        size: 7.5,
+      },
+      {
+        label: 'RECOMMENDED TOU TIER',
+        value: plan ? `${plan.tariffName} (${plan.effectiveFiscalYear})` : 'Not applicable',
+        size: 7.5,
+      },
+      {
+        label: 'NEAREST SUBSTATION',
+        value: headroom.nearestSubstationName ?? 'No mapped substation zone',
+        size: 7.5,
+      },
+    ],
+  });
+
+  // Section 1: Substation Headroom & Grid Capacity
+  engine.drawSectionHeading({
+    text: '1. SUBSTATION HEADROOM & GRID CAPACITY SCREEN',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'MAPPED SUBSTATION', value: headroom.nearestSubstationName ?? 'No mapped capacity zone intersected' },
+      { label: 'VOLTAGE LEVEL', value: headroom.voltageLabel ?? 'Not recorded' },
+      {
+        label: 'INSTALLED / FIRM MVA',
+        value: `${headroom.installedMva !== null ? `${headroom.installedMva} MVA` : 'Not recorded'} / ${
+          headroom.firmMva !== null ? `${headroom.firmMva} MVA` : 'Not recorded'
+        }`,
+      },
+      {
+        label: 'INDICATIVE HEADROOM',
+        value: headroom.estimatedHeadroomMva !== null ? `${headroom.estimatedHeadroomMva} MVA` : 'Not recorded',
+      },
+      {
+        label: 'SPARE BREAKERS',
+        value: headroom.spareBreakers !== null ? String(headroom.spareBreakers) : 'Not recorded',
+      },
+      { label: 'SUPPLY AREA NOTE', value: input.screening.gridCapacity.supplyAreaNote },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.8,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 2: Large User TOU Tariff & Wheeling Economics
+  engine.drawSectionHeading({
+    text: '2. LARGE USER TOU TARIFF ASSUMPTIONS & WHEELING ECONOMICS',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  if (input.economics) {
+    const eco = input.economics;
+    engine.drawKeyValueRows({
+      rows: [
+        { label: 'TARIFF SCHEDULE', value: `${eco.tariffName} (${eco.effectiveFiscalYear})` },
+        { label: 'TARIFF CITATION', value: eco.sourceCitation },
+        {
+          label: 'ANNUAL LOAD / WHEELED',
+          value: `${Math.round(eco.annualConsumptionKwh).toLocaleString('en-ZA')} kWh total | ${Math.round(eco.wheeledEnergyKwh).toLocaleString('en-ZA')} kWh wheeled`,
+        },
+        {
+          label: 'NOTIFIED MAX DEMAND',
+          value: `${Math.round(eco.notifiedMaxDemandKva).toLocaleString('en-ZA')} kVA`,
+        },
+        {
+          label: 'BASELINE BILL (EX / INCL VAT)',
+          value: `R ${Math.round(eco.baselineAnnualTotalExVat).toLocaleString('en-ZA')} / R ${Math.round(eco.baselineAnnualTotalInclVat).toLocaleString('en-ZA')}`,
+        },
+        {
+          label: 'WHEELED PPA + MUNICIPAL UoS',
+          value: `PPA R ${Math.round(eco.wheeledPpaAnnualCostExVat).toLocaleString('en-ZA')} + UoS R ${Math.round(eco.municipalUseOfSystemAnnualExVat).toLocaleString('en-ZA')} (ex-VAT)`,
+        },
+        {
+          label: 'NET ANNUAL SAVINGS (EX-VAT)',
+          value: `R ${Math.round(eco.netAnnualSavingsExVat).toLocaleString('en-ZA')} (${eco.savingsPercent.toFixed(1)}%)`,
+        },
+        {
+          label: 'NET ANNUAL SAVINGS (INCL-VAT)',
+          value: `R ${Math.round(eco.netAnnualSavingsInclVat).toLocaleString('en-ZA')}`,
+        },
+        {
+          label: 'VAT RECONCILIATION',
+          value: eco.vatReconciliation.discrepancyFlagged
+            ? `Discrepancy flagged: published incl-VAT R ${eco.vatReconciliation.publishedInclVat?.toFixed(3) ?? 'N/A'} vs calculated R ${eco.vatReconciliation.calculatedInclVat.toFixed(3)}`
+            : `Reconciled at 15% VAT (ex-VAT R ${eco.vatReconciliation.exVat.toFixed(3)} -> incl-VAT R ${eco.vatReconciliation.calculatedInclVat.toFixed(3)})`,
+        },
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 165,
+      size: 7.8,
+      lineHeight: 10.5,
+      bottomGap: 10,
+    });
+  } else {
+    engine.drawParagraphs({
+      text: 'No wheeling tariff savings scenario was attached to this qualification screen.',
+      color: palette.textMuted,
+      size: 7.8,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // Section 3: AMI Metering & Onboarding Readiness Checklist
+  engine.drawSectionHeading({
+    text: '3. AMI METERING & ONBOARDING READINESS CHECKLIST',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: input.screening.amiChecklist.map((item) => ({
+      label: `${item.label.toUpperCase()} [${item.status.toUpperCase()}]`,
+      value: item.detail,
+    })),
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 195,
+    size: 7.6,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 4: Source Provenance
+  engine.drawSectionHeading({
+    text: '4. DATA PROVENANCE & ATTRIBUTION',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 28,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'SUPPLY AUTHORITY SOURCE', value: `${supply.provenance.dataset} — ${supply.provenance.attribution}` },
+      { label: 'GRID CAPACITY SOURCE', value: `${input.screening.gridCapacity.provenance.dataset} — ${input.screening.gridCapacity.provenance.attribution}` },
+      { label: 'RETRIEVED AT', value: supply.provenance.retrievedAt },
+      { label: 'LICENCE', value: supply.provenance.licence },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.6,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  if (input.notes && input.notes.trim()) {
+    engine.drawSectionHeading({
+      text: '5. ANALYST NOTES',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 24,
+      bottomGap: 8,
+    });
+    engine.drawParagraphs({
+      text: input.notes.trim(),
+      color: palette.textDark,
+      size: 7.6,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // Statutory Caveat Banner
+  engine.drawAlertBanner({
+    body: `${input.screening.statutoryNotice} ${input.screening.gridCapacity.statutoryNotice}`,
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.dividerColor,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    bodySize: 6.7,
+    paddingX: 8,
+    paddingY: 7,
+    bottomGap: 8,
+  });
+
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Indicative municipal wheeling planning screen only — not a formal City of Cape Town wheeling agreement or capacity reservation.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  DIGEST: ${digestHex}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,

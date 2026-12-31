@@ -291,6 +291,13 @@
         "lazy": true
       },
       {
+        "path": "/app/energy-wheeling",
+        "element": "EnergyWheelingPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
         "path": "/app/appeals",
         "element": "ValuationAppealsPage",
         "protection": "RequireAuth",

@@ -30,6 +30,11 @@ import { SitesTab } from '@/components/solar/SitesTab';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
+const EnergyWheelingSummaryPanel = lazy(() =>
+  import('@/components/infrastructure/EnergyWheelingSummaryPanel').then((mod) => ({
+    default: mod.EnergyWheelingSummaryPanel,
+  })),
+);
 
 export function SolarPage() {
   useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
@@ -68,25 +73,31 @@ export function SolarPage() {
           </div>
         </header>
 
-        {/* Three-Tab Layout */}
+        {/* Four-Tab Layout */}
         <Tabs defaultValue="screen" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
-            <TabsTrigger value="screen" className="text-sm font-medium">
+          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 bg-surface-50 rounded-xl p-1 border border-surface-200 gap-1">
+            <TabsTrigger value="screen" className="text-sm font-medium min-h-[44px]">
               <span className="flex items-center gap-1.5">
                 <span className="h-3 w-3 rounded-full bg-state-warning-solid text-state-warning-on-solid flex items-center justify-center text-[10px]">S</span>
                 Screen
               </span>
             </TabsTrigger>
-            <TabsTrigger value="sites" className="text-sm font-medium">
+            <TabsTrigger value="sites" className="text-sm font-medium min-h-[44px]">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-primary-500 text-white flex items-center justify-center text-[10px]">S</span>
+                <span className="h-3 w-3 rounded-full bg-primary-500 text-surface-50 flex items-center justify-center text-[10px]">S</span>
                 Sites
               </span>
             </TabsTrigger>
-            <TabsTrigger value="insights" className="text-sm font-medium">
+            <TabsTrigger value="insights" className="text-sm font-medium min-h-[44px]">
               <span className="flex items-center gap-1.5">
                 <span className="h-3 w-3 rounded-full bg-state-warning-solid text-state-warning-on-solid flex items-center justify-center text-[10px]">I</span>
                 Insights
+              </span>
+            </TabsTrigger>
+            <TabsTrigger value="wheeling" className="text-sm font-medium min-h-[44px]">
+              <span className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-primary-600 text-surface-50 flex items-center justify-center text-[10px]">W</span>
+                Wheeling
               </span>
             </TabsTrigger>
           </TabsList>
@@ -142,6 +153,19 @@ export function SolarPage() {
                   <InsightsTab />
                 </CardContent>
               </Card>
+            </Suspense>
+          </TabsContent>
+
+          <TabsContent value="wheeling" className="mt-4">
+            <Suspense fallback={
+              <Card className="bg-surface-100 border-surface-200 shadow-sm">
+                <CardContent className="p-8 flex flex-col items-center justify-center text-surface-500 text-sm">
+                  <div className="h-6 w-6 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-2" />
+                  <span>Loading Energy Wheeling summary…</span>
+                </CardContent>
+              </Card>
+            }>
+              <EnergyWheelingSummaryPanel />
             </Suspense>
           </TabsContent>
         </Tabs>

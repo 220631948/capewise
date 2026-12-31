@@ -378,6 +378,19 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 4 Acquisition & Disposal Radar). 2024 Household Survey microdata explicitly excluded from this registry."
+    },
+    "DATA-042": {
+      "id": "DATA-042",
+      "provider": "City of Cape Town",
+      "dataset": "Electricity Supply Authority Polygons (ODP_SPLIT_1 / FeatureServer / 3)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal under City of Cape Town Open Data Terms of Use and Open Data Policy 27781 v3 (freely used, shared, and built on with attribution).",
+      "redistribution": "Viewing, rendering, and analytical use permitted under open-data terms with attribution; supply-authority demarcation is indicative and subject to formal utility confirmation.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal (Energy & Climate Change Directorate)",
+      "notes": "Added 2026-12-31 for Municipal Energy Wheeling & IPP Offtaker Workbench. Polygon layer exposing SUPPLY_AUTHORITY attribute separating CCT municipal distribution areas from Eskom direct-supply pockets."
     }
   },
   "gateRules": {
