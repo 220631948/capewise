@@ -64,53 +64,23 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { 
-  Banknote,
   Layers, 
   SlidersHorizontal, 
   Bookmark, 
   FolderKanban, 
-  Landmark,
-  LayoutDashboard, 
-  Building2, 
-  Scale, 
-  Library, 
-  Lock,
-  MapPinned,
-  PiggyBank,
   ChevronLeft, 
   ChevronRight,
   Compass,
+  Lock,
   Menu,
   X,
-  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOptionalAuth } from '@/contexts/AuthContext';
-
-interface RailQuickJump {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  guard: 'public' | 'auth';
-}
-
-const GUEST_QUICK_JUMPS: readonly RailQuickJump[] = [
-  { to: '/app/suburbs', label: 'Suburbs & Areas', icon: MapPinned, guard: 'public' },
-  { to: '/app/heritage', label: 'Heritage & Environmental', icon: Landmark, guard: 'public' },
-  { to: '/app/services/billing', label: 'Municipal Billing', icon: Banknote, guard: 'public' },
-  { to: '/app/services/valuations', label: 'Valuation Services', icon: PiggyBank, guard: 'public' },
-  { to: '/app/dashboard', label: 'Command Center Dashboard', icon: LayoutDashboard, guard: 'auth' },
-];
-
-const WORKSPACE_QUICK_JUMPS: readonly RailQuickJump[] = [
-  { to: '/app/dashboard', label: 'Command Center Dashboard', icon: LayoutDashboard, guard: 'auth' },
-  { to: '/app/planning', label: 'Urban Planning & Zoning Studio', icon: Building2, guard: 'auth' },
-  { to: '/app/appeals', label: 'MPRA Section 49 Valuation Appeals', icon: Scale, guard: 'auth' },
-  { to: '/app/library', label: 'Workspace Library', icon: Library, guard: 'auth' },
-];
+import { getMapRailQuickJumps } from '@/config/routeManifest';
 
 export type LeftDiscoveryTool = 
   | 'layers' 
@@ -158,7 +128,11 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   const navigate = useNavigate();
   const auth = useOptionalAuth();
   const isAuthenticated = Boolean(auth?.user);
-  const quickJumps = isAuthenticated ? WORKSPACE_QUICK_JUMPS : GUEST_QUICK_JUMPS;
+
+  const quickJumpRoutes = useMemo(
+    () => getMapRailQuickJumps(isAuthenticated),
+    [isAuthenticated],
+  );
 
   const handleLockedQuickJump = (targetPath: string) => {
     navigate('/sign-in', {
@@ -332,29 +306,34 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             <Menu className="w-5 h-5" />
           </button>
 
-          {/* Auth-Aware Route Quick Jumps */}
-          {quickJumps.map((jump) => {
-            const JumpIcon = jump.icon;
-            const isLocked = !isAuthenticated && jump.guard !== 'public';
-            const isActive = location.pathname.startsWith(jump.to);
+          {/* Auth-Aware Route Quick Jumps (derived from UNIFIED_ROUTE_MANIFEST) */}
+          {quickJumpRoutes.map((entry) => {
+            const isLocked = !isAuthenticated && entry.guard !== 'public';
+            const isActive = location.pathname.startsWith(entry.fullPath);
+            const Icon = entry.icon;
 
             if (isLocked) {
               return (
                 <button
-                  key={jump.to}
+                  key={entry.fullPath}
                   type="button"
-                  onClick={() => handleLockedQuickJump(jump.to)}
-                  title={`Sign in to access ${jump.label}`}
-                  aria-label={`${jump.label} — sign in required`}
+                  onClick={() => handleLockedQuickJump(entry.canonicalTarget)}
+                  title={`Sign in to access ${entry.label}`}
+                  aria-label={`${entry.label} — sign in required`}
+                  data-rail-locked="true"
                   data-locked-shortcut="true"
-                  className="relative flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+                  className={cn(
+                    'relative flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+                    'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                    'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
+                  )}
                 >
-                  <JumpIcon className="w-5 h-5" aria-hidden="true" />
+                  <Icon className="w-5 h-5" aria-hidden="true" />
                   <span
-                    className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-elevated text-fg-secondary ring-1 ring-border-default"
                     aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-elevated border border-border-default text-fg-secondary shadow-xs"
                   >
-                    <Lock className="h-2.5 w-2.5" />
+                    <Lock className="w-2.5 h-2.5" />
                   </span>
                 </button>
               );
@@ -362,10 +341,10 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
             return (
               <Link
-                key={jump.to}
-                to={jump.to}
-                title={jump.label}
-                aria-label={jump.label}
+                key={entry.fullPath}
+                to={entry.canonicalTarget}
+                title={entry.label}
+                aria-label={entry.label}
                 className={cn(
                   'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
                   'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
@@ -374,7 +353,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                     : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
                 )}
               >
-                <JumpIcon className="w-5 h-5" aria-hidden="true" />
+                <Icon className="w-5 h-5" aria-hidden="true" />
               </Link>
             );
           })}
