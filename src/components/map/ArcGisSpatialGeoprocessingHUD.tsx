@@ -724,7 +724,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
                           bufferRadiusMeters === preset
                             ? "bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30"
-                            : "bg-muted text-fg-secondary border-border-default hover:bg-muted"
+                            : "bg-muted text-fg-secondary border-border-control hover:bg-muted"
                         )}
                       >
                         {preset >= 1000 ? `${preset / 1000}k` : `${preset}m`}
@@ -931,7 +931,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                             "w-full min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isChecked 
                               ? "bg-muted border-primary-500/50 text-fg-primary" 
-                              : "bg-elevated/60 border-border-default/60 text-surface-500 opacity-70"
+                              : "bg-elevated/60 border-border-control text-surface-500 opacity-70"
                           )}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -971,7 +971,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 variant="outline"
                 onClick={handleExportCsv}
                 disabled={aggregateMetrics.count === 0}
-                className="min-h-[44px] border-border-default bg-elevated text-fg-secondary hover:bg-muted text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="min-h-[44px] bg-elevated text-fg-secondary hover:bg-muted text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 mr-1" />
                 CSV
@@ -981,7 +981,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 variant="outline"
                 onClick={handleExportGeoJson}
                 disabled={aggregateMetrics.count === 0}
-                className="min-h-[44px] border-border-default bg-elevated text-fg-secondary hover:bg-muted text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="min-h-[44px] bg-elevated text-fg-secondary hover:bg-muted text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <Layers className="w-3.5 h-3.5 mr-1" />
                 GeoJSON
@@ -994,7 +994,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
                     onOpenSpreadsheet(active.length > 0 ? active : intersectedParcels);
                   }}
-                  className="min-h-[44px] border-border-default bg-elevated text-fg-secondary hover:bg-muted text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                  className="min-h-[44px] bg-elevated text-fg-secondary hover:bg-muted text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 mr-1 text-state-success" />
                   Spreadsheet

@@ -161,7 +161,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
               label="Clear interaction history"
               title="Clear Interaction Vault"
               onClick={clearHistory}
-              className="hover:bg-state-error-bg border border-border-default rounded text-fg-secondary hover:text-state-error"
+              className="hover:bg-state-error-bg border border-border-control rounded text-fg-secondary hover:text-state-error"
             />
           )}
           <IconButton

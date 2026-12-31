@@ -191,7 +191,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           <button
             type="button"
             onClick={handleResetToLimits}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-default bg-muted text-fg-secondary hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors focus-ring"
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-control bg-muted text-fg-secondary hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Reset to Limits
