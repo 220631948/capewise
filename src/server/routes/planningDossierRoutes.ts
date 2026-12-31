@@ -33,6 +33,7 @@
  *   - ../../services/pdf/pdfTextLayout.ts (sanitizePdfText, wrapTextLines)
  *   - ../../services/reports/{ReportSealStore,ReportSealEngine}.ts
  *   - ../../services/billing/SubscriptionStore.ts
+ *   - ../../services/billing/CreditBalanceStore.ts
  *   - injected: getDb, sanitizeAgentText, clampInt, planningError,
  *     resolvePlanningTenant, verificationLedger
  *
@@ -41,6 +42,10 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Integrated prepaid CreditBalanceStore reservation, race
+ *     fallback, consumption, and fail-closed reversal into
+ *     finalizeDossierQuotaAndSeal across both provincial farm and urban CoCT
+ *     dossier branches.
  *   - 2026-12-30: Unified tenant branding resolution, branded filename
  *     generation, atomic quota enforcement (with consistent super-admin and
  *     token bypass), and fail-closed seal persistence with quota refund
@@ -86,6 +91,7 @@ import {
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import type { ReportSealRecord } from '../../services/reports/types.ts';
 import { SubscriptionStore, type SubscriptionStoreDeps } from '../../services/billing/SubscriptionStore.ts';
+import { CreditBalanceStore, type CreditBalanceStoreDeps } from '../../services/billing/CreditBalanceStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import {
@@ -119,6 +125,13 @@ export interface DossierVerificationLedgerEntry {
   tenantId: string;
 }
 
+export interface ActiveCreditReservation {
+  db: CreditBalanceStoreDeps['db'];
+  tenantId: string;
+  operationId: string;
+  actorId?: string;
+}
+
 export interface FinalizeDossierQuotaAndSealInput {
   db: {
     collection: (name: string) => {
@@ -130,6 +143,7 @@ export interface FinalizeDossierQuotaAndSealInput {
   req: Request & {
     auth?: { identity?: { uid?: string; role?: string; isSuperAdmin?: boolean } };
     isTokenEntitled?: boolean;
+    entitlementSource?: string;
   };
   res: Response;
   tenantId: string;
@@ -137,6 +151,7 @@ export interface FinalizeDossierQuotaAndSealInput {
   verificationLedger: VerificationLedgerWritable;
   ledgerEntry: DossierVerificationLedgerEntry;
   logLabel?: string;
+  activeCreditReservation?: ActiveCreditReservation | null;
 }
 
 export type FinalizeDossierQuotaAndSealResult =
@@ -149,7 +164,7 @@ export type FinalizeDossierQuotaAndSealResult =
 
 function isTransactionalDb(
   db: unknown
-): db is SubscriptionStoreDeps['db'] {
+): db is SubscriptionStoreDeps['db'] & CreditBalanceStoreDeps['db'] {
   return Boolean(
     db &&
     typeof db === 'object' &&
@@ -159,8 +174,8 @@ function isTransactionalDb(
 }
 
 /**
- * Shared atomic quota enforcement and fail-closed seal persistence pipeline
- * for both provincial farm and urban CoCT dossier branches.
+ * Shared atomic quota enforcement, prepaid credit settlement, and fail-closed
+ * seal persistence pipeline for both provincial farm and urban CoCT dossier branches.
  */
 export async function finalizeDossierQuotaAndSeal(
   input: FinalizeDossierQuotaAndSealInput
@@ -171,12 +186,14 @@ export async function finalizeDossierQuotaAndSeal(
     identity?.role === 'super_admin' ||
     Boolean(identity?.isSuperAdmin);
   const isTokenEntitled = Boolean(req?.isTokenEntitled);
+  const actorId = identity?.uid ? String(identity.uid) : undefined;
 
   let quotaDeducted = false;
   let subStore: SubscriptionStore | null = null;
+  let creditReservation: ActiveCreditReservation | null = input.activeCreditReservation ?? null;
 
-  // Atomically deduct subscription quota before persisting any seal or returning PDF bytes
-  if (!isSuperAdmin && !isTokenEntitled && isTransactionalDb(db)) {
+  // Atomically deduct subscription quota (or fall back to prepaid credit pack) before persisting any seal or returning PDF bytes
+  if (!isSuperAdmin && !isTokenEntitled && isTransactionalDb(db) && !creditReservation) {
     subStore = new SubscriptionStore({ db });
     let usage;
     try {
@@ -192,21 +209,54 @@ export async function finalizeDossierQuotaAndSeal(
     }
 
     if (!usage.allowed) {
-      res.status(402).json({
-        error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-        code: 'QUOTA_EXHAUSTED',
-        planId: usage.planId,
-        exportsUsed: usage.exportsUsed,
-        exportQuota: usage.exportQuota,
-        currentPeriodEnd: usage.currentPeriodEnd,
-        upgradeUrl: '/app/settings?tab=billing',
-      });
-      return { ok: false, status: 402, code: 'QUOTA_EXHAUSTED' };
+      // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+      const creditStore = new CreditBalanceStore({ db });
+      const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+      let reserveRes;
+      try {
+        reserveRes = await creditStore.reserveCredit({
+          tenantId,
+          operationId: fallbackOpId,
+          units: 1,
+          actorId,
+          correlationId: fallbackOpId,
+        });
+      } catch (creditErr) {
+        console.error('[QUOTA] Failed to check prepaid credit pack balance in Firestore:', creditErr);
+        res.status(503).json({
+          success: false,
+          error: 'Unable to verify and record dossier export quota right now. Please retry shortly.',
+          code: 'QUOTA_PERSISTENCE_FAILED',
+        });
+        return { ok: false, status: 503, code: 'QUOTA_PERSISTENCE_FAILED' };
+      }
+
+      if (!reserveRes.reserved) {
+        res.status(402).json({
+          error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+          code: 'QUOTA_EXHAUSTED',
+          planId: usage.planId,
+          exportsUsed: usage.exportsUsed,
+          exportQuota: usage.exportQuota,
+          creditBalance: reserveRes.remainingBalance,
+          currentPeriodEnd: usage.currentPeriodEnd,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+        return { ok: false, status: 402, code: 'QUOTA_EXHAUSTED' };
+      }
+
+      creditReservation = {
+        db,
+        tenantId,
+        operationId: fallbackOpId,
+        actorId,
+      };
+    } else {
+      quotaDeducted = true;
     }
-    quotaDeducted = true;
   }
 
-  // Fail closed on durable Firestore seal persistence; refund deducted quota on failure
+  // Fail closed on durable Firestore seal persistence; refund deducted quota or reverse credit reservation on failure
   if (db) {
     const sealStore = new ReportSealStore({ db });
     try {
@@ -220,6 +270,20 @@ export async function finalizeDossierQuotaAndSeal(
           console.error('[QUOTA] Failed to refund export usage after seal persistence failure:', refundErr);
         }
       }
+      if (creditReservation) {
+        try {
+          const creditStore = new CreditBalanceStore({ db: creditReservation.db });
+          await creditStore.reverseReservation({
+            tenantId: creditReservation.tenantId,
+            operationId: creditReservation.operationId,
+            reason: 'SEAL_PERSISTENCE_FAILED',
+            actorId: creditReservation.actorId,
+            correlationId: creditReservation.operationId,
+          });
+        } catch (revErr) {
+          console.error('[Billing] Failed to reverse reserved credit after seal persistence failure:', revErr);
+        }
+      }
       res.status(503).json({
         success: false,
         error: 'Unable to register cryptographic dossier seal right now. Your export quota was not consumed. Please retry shortly.',
@@ -229,14 +293,75 @@ export async function finalizeDossierQuotaAndSeal(
     }
   }
 
-  // Record in memory ledger only after durable Firestore seal persistence succeeds
-  verificationLedger.set(sealRecord.id.toLowerCase(), ledgerEntry);
+  // Record in memory ledger only after durable Firestore seal persistence succeeds,
+  // and before consuming any prepaid credit reservation so ledger failures refund/reverse cleanly.
+  try {
+    verificationLedger.set(sealRecord.id.toLowerCase(), ledgerEntry);
+  } catch (ledgerErr) {
+    if (quotaDeducted && subStore) {
+      try {
+        await subStore.refundExportUsage(tenantId);
+      } catch (refundErr) {
+        console.error('[QUOTA] Failed to refund export usage after ledger write failure:', refundErr);
+      }
+    }
+    if (creditReservation && !input.activeCreditReservation) {
+      try {
+        const creditStore = new CreditBalanceStore({ db: creditReservation.db });
+        await creditStore.reverseReservation({
+          tenantId: creditReservation.tenantId,
+          operationId: creditReservation.operationId,
+          reason: 'DOSSIER_GENERATION_FAILED',
+          actorId: creditReservation.actorId,
+          correlationId: creditReservation.operationId,
+        });
+      } catch (revErr) {
+        console.error('[Billing] Failed to reverse fallback reserved credit after ledger write failure:', revErr);
+      }
+    }
+    throw ledgerErr;
+  }
+
+  // Finalize prepaid credit reservation after durable seal persistence and ledger registration succeed
+  if (creditReservation) {
+    const creditStore = new CreditBalanceStore({ db: creditReservation.db });
+    try {
+      await creditStore.consumeReservation({
+        tenantId: creditReservation.tenantId,
+        operationId: creditReservation.operationId,
+        actorId: creditReservation.actorId,
+        correlationId: creditReservation.operationId,
+      });
+    } catch (consumeErr) {
+      console.error('[Billing] Failed to consume reserved credit after seal persistence:', consumeErr);
+      try {
+        await creditStore.reverseReservation({
+          tenantId: creditReservation.tenantId,
+          operationId: creditReservation.operationId,
+          reason: 'CREDIT_CONSUMPTION_FAILED',
+          actorId: creditReservation.actorId,
+          correlationId: creditReservation.operationId,
+        });
+      } catch (revErr) {
+        console.error('[Billing] Failed to reverse reserved credit after consumption failure:', revErr);
+      }
+      res.status(503).json({
+        success: false,
+        error: 'Unable to finalize prepaid dossier credit consumption right now. Your credit was not consumed. Please retry shortly.',
+        code: 'QUOTA_PERSISTENCE_FAILED',
+      });
+      return { ok: false, status: 503, code: 'QUOTA_PERSISTENCE_FAILED' };
+    }
+  }
+
   return { ok: true };
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
+    let activeCreditReservation: ActiveCreditReservation | null = null;
+
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -258,6 +383,46 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (coordLng === 0 && coordLat === 0) {
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      }
+
+      const dbForPreReserve = getDb();
+      const isSuperAdminRequester =
+        (req as any).auth?.identity?.role === 'super_admin' ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+      const actorId = (req as any).auth?.identity?.uid
+        ? String((req as any).auth.identity.uid)
+        : undefined;
+
+      // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
+      if (
+        isTransactionalDb(dbForPreReserve) &&
+        !isSuperAdminRequester &&
+        !(req as any).isTokenEntitled &&
+        (req as any).entitlementSource === 'credit_pack'
+      ) {
+        const creditStore = new CreditBalanceStore({ db: dbForPreReserve });
+        const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+        const reserveRes = await creditStore.reserveCredit({
+          tenantId,
+          operationId,
+          units: 1,
+          actorId,
+          correlationId: operationId,
+        });
+        if (!reserveRes.reserved) {
+          return res.status(402).json({
+            error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
+            code: 'QUOTA_EXHAUSTED',
+            creditBalance: reserveRes.remainingBalance,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+        activeCreditReservation = {
+          db: dbForPreReserve,
+          tenantId,
+          operationId,
+          actorId,
+        };
       }
 
       // Resolve Tenant White-Label Branding once per request with Enterprise tier enforcement
@@ -332,7 +497,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             tenantId,
           },
           logLabel: 'provincial farm report',
+          activeCreditReservation,
         });
+        activeCreditReservation = null;
         if (!finalized.ok) {
           return;
         }
@@ -587,7 +754,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         }
       );
 
-      // Atomically deduct entitlement quota, persist Firestore /report_seals (fail-closed), and record ledger
+      // Atomically deduct entitlement quota (or settle prepaid credit), persist Firestore /report_seals (fail-closed), and record ledger
       const shortCode = deriveShortCode(sha256Digest);
       const finalized = await finalizeDossierQuotaAndSeal({
         db: getDb(),
@@ -621,11 +788,12 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           tenantId,
         },
         logLabel: 'report',
+        activeCreditReservation,
       });
+      activeCreditReservation = null;
       if (!finalized.ok) {
         return;
       }
-
       res.json({
         success: true,
         dossierId,
@@ -644,6 +812,20 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      if (activeCreditReservation) {
+        try {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.reverseReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            reason: 'DOSSIER_GENERATION_FAILED',
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+        } catch (revErr) {
+          console.error('[Billing] Failed to reverse reserved credit after dossier generation error:', revErr);
+        }
+      }
       planningError(res, err);
     }
   };
