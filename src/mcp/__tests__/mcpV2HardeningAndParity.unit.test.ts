@@ -117,7 +117,7 @@ describe('MCP v2 manifest parity (live server vs public/.well-known/mcp.json)', 
         liveToolNames,
         'public/.well-known/mcp.json capabilities.tools must match registered MCP server tools',
       );
-      assert.equal(liveToolNames.length, 36);
+      assert.equal(liveToolNames.length, 37);
 
       const templateRegexes = resourceTemplates.map(
         (rt) =>
@@ -172,7 +172,7 @@ describe('MCP v2 manifest parity (live server vs public/.well-known/mcp.json)', 
         expectedFirebaseOnly,
         'firebaseIdTokenBearerOnly must match bridged agent-core tools with requiresAuth: true',
       );
-      assert.equal(expectedFirebaseOnly.length, 21);
+      assert.equal(expectedFirebaseOnly.length, 22);
       assert.deepEqual(
         [...manifest.auth.toolAuth.apiKeyOrFirebase].sort(),
         expectedApiKeyOrFirebase,
