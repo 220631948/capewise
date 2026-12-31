@@ -31,6 +31,7 @@
  *   Output: assertions on DOM visibility, alert content, form inputs, and checkout payload
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import CommercialSnapshotCheckoutModal after JSDOM globals are installed so @radix-ui/utils canUseDOM evaluates true.
  *   - 2026-12-26: Created unit test suite covering checkout error recovery, profile-specific
  *     acknowledgement copy, and cancelUrl profile round-trip.
  * ============================================================
@@ -40,10 +41,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import {
-  CommercialSnapshotCheckoutModal,
-  getDossierAcknowledgementCopy,
-} from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import type { CommercialSnapshotCheckoutModalProps } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 interface ModalTestContext {
@@ -52,7 +50,7 @@ interface ModalTestContext {
 }
 
 async function withCheckoutModal(
-  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
+  props: Partial<CommercialSnapshotCheckoutModalProps>,
   fetchImpl: typeof fetch,
   fn: (ctx: ModalTestContext) => Promise<void>,
   options?: { wrapInPublicEditorialPortal?: boolean }
@@ -107,7 +105,10 @@ async function withCheckoutModal(
   g.IS_REACT_ACT_ENVIRONMENT = true;
   g.fetch = fetchImpl;
 
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { CommercialSnapshotCheckoutModal }] = await Promise.all([
+    import('react-dom/client'),
+    import('@/components/commercial/CommercialSnapshotCheckoutModal'),
+  ]);
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
@@ -389,6 +390,9 @@ describe('CommercialSnapshotCheckoutModal', () => {
       const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
       assert.ok(checkbox && label);
 
+      const { getDossierAcknowledgementCopy } = await import(
+        '@/components/commercial/CommercialSnapshotCheckoutModal'
+      );
       const tier1Expected = getDossierAcknowledgementCopy('TIER_1_FACTUAL');
       assert.strictEqual(label.textContent?.trim(), tier1Expected);
       assert.strictEqual(checkbox.getAttribute('aria-label'), tier1Expected);

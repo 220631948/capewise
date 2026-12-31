@@ -81,8 +81,11 @@ import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupCl
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
+  DOSSIER_PRIVACY_MODES,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
   DossierTierComparisonTable,
   type DossierProfile,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
@@ -111,7 +114,10 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  initialPrivacyMode?: DossierPrivacyMode;
   portalContainer?: HTMLElement | null;
+  /** Optional workflow metadata forwarded to the checkout session endpoint. */
+  metadata?: Record<string, unknown>;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -188,7 +194,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   schemeNumber: initialSchemeNumber = '',
   sectionNumber: initialSectionNumber = '',
   initialProfile = 'TIER_1_FACTUAL',
+  initialPrivacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   portalContainer,
+  metadata,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -201,6 +209,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [sectionNumber, setSectionNumber] = useState<string>(initialSectionNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(initialPrivacyMode);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const unitScopeRef = React.useRef({ schemeNumber, sectionNumber });
   unitScopeRef.current = { schemeNumber, sectionNumber };
@@ -234,14 +243,19 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSchemeNumber(initialSchemeNumber);
     setSectionNumber(initialSectionNumber);
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialSchemeNumber, initialSectionNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialSchemeNumber, initialSectionNumber, initialProfile, initialPrivacyMode, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const privacyModeRef = React.useRef(privacyMode);
+  privacyModeRef.current = privacyMode;
+  const metadataRef = React.useRef(metadata);
+  metadataRef.current = metadata;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -260,6 +274,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
@@ -267,7 +282,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setEntitlement(null);
     setError(null);
     onClose();
-  }, [initialProfile, onClose]);
+  }, [initialProfile, initialPrivacyMode, onClose]);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
@@ -293,6 +308,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             profile: selectedProfile,
+            privacyMode: privacyModeRef.current,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
             sg26: lookupResult?.sg26Code,
@@ -301,6 +317,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(metadataRef.current ? { metadata: metadataRef.current } : {}),
           }),
         });
 
@@ -791,6 +808,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}
+                privacyMode={privacyMode}
+                onSelectPrivacyMode={(mode) => {
+                  setPrivacyMode(mode);
+                  if (error) clearError();
+                }}
               />
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
@@ -951,7 +973,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   data-testid="checkout-selected-tier-price"
                   className="text-sm font-semibold text-fg-primary"
                 >
-                  {selectedTier.shortLabel}
+                  {selectedTier.shortLabel} • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
                 </p>
               </div>
               <Button

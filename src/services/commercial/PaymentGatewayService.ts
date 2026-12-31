@@ -98,6 +98,7 @@ export interface CreateCheckoutParams {
   sg26?: string;
   schemeNumber?: string;
   sectionNumber?: string;
+  privacyMode?: 'no_pi' | 'standard';
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
@@ -245,6 +246,7 @@ export interface CreateProviderSessionParams {
     sg26?: string;
     schemeNumber?: string;
     sectionNumber?: string;
+    privacyMode?: 'no_pi' | 'standard';
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -1131,6 +1133,7 @@ export class PaymentGatewayService {
         sg26: params.sg26,
         schemeNumber,
         sectionNumber,
+        privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
       },
     });
 
