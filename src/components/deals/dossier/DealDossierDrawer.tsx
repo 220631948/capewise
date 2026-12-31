@@ -998,7 +998,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             <p className="text-[11px] text-fg-secondary leading-normal">{item.notes}</p>
                           )}
                           {item.verifiedAt && (
-                            <div className="text-[10px] font-mono text-state-success/80 mt-1">
+                            <div className="text-[10px] font-mono text-state-success mt-1">
                               Verified {item.verifiedAt.slice(0, 10)}
                             </div>
                           )}
