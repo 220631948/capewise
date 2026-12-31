@@ -58,14 +58,14 @@ import {
   handleEnergyWheelingRequest,
   handleWheelingDossierExportRequest,
 } from '../src/server/routes/energyWheelingRoutes';
-import type { Request, Response } from 'express';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 function makeJsonResponse(body: unknown, status = 200): globalThis.Response {
-  return new Response(JSON.stringify(body), {
+  return new globalThis.Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json' },
   });
@@ -86,7 +86,7 @@ function makeMockExpressRes() {
     getStatus: () => statusCode,
     getPayload: () => payload,
   };
-  return res as unknown as Response & {
+  return res as unknown as ExpressResponse & {
     getStatus: () => number;
     getPayload: () => unknown;
   };
@@ -411,7 +411,7 @@ describe('COMMERCIAL_LARGE Large User TOU Plans & Wheeling Calculator', () => {
     );
 
     // Sanity check reconcileTariffVat directly on Large User LV demand charge
-    const vatCheck = reconcileTariffVat(COCT_LARGE_USER_LV_TOU.demandChargeZarPerKvaExVat ?? 0);
+    const vatCheck = reconcileTariffVat(COCT_LARGE_USER_LV_TOU.demandChargeZarPerKva ?? 0);
     assert.equal(vatCheck.discrepancyFlagged, false);
   });
 });
@@ -561,7 +561,7 @@ describe('energyWheelingRoutes handlers', () => {
   it('rejects unauthenticated requests with 401 and Null Island with 400', async () => {
     const resUnauth = makeMockExpressRes();
     await handleEnergyWheelingRequest(
-      { query: { lng: '18.481', lat: '-33.909' } } as unknown as Request,
+      { query: { lng: '18.481', lat: '-33.909' } } as unknown as ExpressRequest,
       resUnauth,
     );
     assert.equal(resUnauth.getStatus(), 401);
@@ -571,7 +571,7 @@ describe('energyWheelingRoutes handlers', () => {
       {
         auth: { tenantId: 'tenant-1' },
         query: { lng: '0', lat: '0' },
-      } as unknown as Request,
+      } as unknown as ExpressRequest,
       resNullIsland,
     );
     assert.equal(resNullIsland.getStatus(), 400);
@@ -583,7 +583,7 @@ describe('energyWheelingRoutes handlers', () => {
       {
         auth: { tenantId: 'tenant-1' },
         query: { lng: '18.481', lat: '-33.909', notifiedMaxDemandKva: '750', hasAmiMeter: 'true' },
-      } as unknown as Request,
+      } as unknown as ExpressRequest,
       resOk,
       { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
     );
@@ -597,7 +597,7 @@ describe('energyWheelingRoutes handlers', () => {
       {
         auth: { tenantId: 'tenant-1' },
         query: { lng: '18.481', lat: '-33.909' },
-      } as unknown as Request,
+      } as unknown as ExpressRequest,
       resDown,
       { fetchImpl: makeDualFetch({ supplyStatus: 503 }) },
     );
@@ -621,7 +621,7 @@ describe('energyWheelingRoutes handlers', () => {
           wheeledSharePercent: 75,
           hasAmiMeter: true,
         },
-      } as unknown as Request,
+      } as unknown as ExpressRequest,
       res,
       {
         fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }),
