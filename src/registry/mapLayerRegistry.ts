@@ -118,6 +118,11 @@ import type { LayerCapabilities } from '../types/LayerCapabilities';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
+import { getCanonicalVectorLayer } from './vectorLayerRegistry';
+
+const CANONICAL_PROPERTIES_VECTOR = getCanonicalVectorLayer('properties');
+const CANONICAL_PROVINCIAL_CADASTRE_VECTOR = getCanonicalVectorLayer('wcg-provincial-cadastre');
+const CANONICAL_CONTOURS_VECTOR = getCanonicalVectorLayer('contours');
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, WCG_SERVICES } from './gisEndpoints';
 
@@ -257,12 +262,12 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.5, outlineColor: '#f43f5e', icon: 'map' },
     url: COCT_AGOL_LAYERS.property.url,
-    tileUrl: resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf'),
+    tileUrl: resolveApiUrl(CANONICAL_PROPERTIES_VECTOR?.tileUrlTemplate ?? '/api/tiles/properties/{z}/{x}/{y}.pbf'),
     attribution: 'City of Cape Town / Western Cape Government',
     legend: { type: 'color', items: [{ label: 'Erf boundary', color: '#f43f5e' }], description: 'Cadastral erf / land parcel boundaries' },
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
     sourceId: 'erf_boundaries',
-    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
+    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: CANONICAL_PROPERTIES_VECTOR?.sourceLayer ?? 'properties' },
     rights: 'approved',
     licenceDatasetId: 'DATA-019',
     license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data), retrieved 2026-11-29 — data made available without any remuneration, as-is, no redistribution restriction in the retrieved text; ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1',
@@ -283,7 +288,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#d97706', fillOpacity: 0.05, lineWidth: 1.5, outlineColor: '#d97706', icon: 'map' },
     url: WCG_SERVICES.planningCadastre.url,
-    tileUrl: resolveApiUrl('/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf'),
+    tileUrl: resolveApiUrl(CANONICAL_PROVINCIAL_CADASTRE_VECTOR?.tileUrlTemplate ?? '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf'),
     attribution: 'Western Cape Government — Department of Agriculture',
     legend: {
       type: 'color',
@@ -293,7 +298,11 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
     sourceId: 'wcg-provincial-cadastre',
     licenceDatasetId: 'DATA-028',
-    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
+    metadata: {
+      province: 'Western Cape',
+      epsg: '4326',
+      sourceLayer: CANONICAL_PROVINCIAL_CADASTRE_VECTOR?.sourceLayer ?? 'wcg-provincial-cadastre',
+    },
   },
   {
     id: 'cct-cadastre-pmtiles',
@@ -1344,9 +1353,18 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.6,
     defaultVisible: false,
     visible: false,
+    minZoom: CANONICAL_CONTOURS_VECTOR?.minzoom ?? 10,
+    maxZoom: CANONICAL_CONTOURS_VECTOR?.maxzoom ?? 20,
+    tileUrl: resolveApiUrl(CANONICAL_CONTOURS_VECTOR?.tileUrlTemplate ?? '/api/tiles/contours/{z}/{x}/{y}.pbf'),
     style: { color: '#57534e', lineWidth: 1 },
     attribution: 'Chief Directorate: Surveys and Mapping',
     legend: { type: 'color', items: [{ label: 'Contour', color: '#57534e' }] },
+    metadata: {
+      sourceLayer: CANONICAL_CONTOURS_VECTOR?.sourceLayer ?? 'contours',
+      available: CANONICAL_CONTOURS_VECTOR?.available ?? false,
+      unavailableReason: CANONICAL_CONTOURS_VECTOR?.unavailableReason,
+      isRenderable: CANONICAL_CONTOURS_VECTOR?.available ?? false,
+    },
   },
   // ---- Supplemental / tenant ----
   {

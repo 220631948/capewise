@@ -531,6 +531,7 @@ const turf = {
 };
 import { cn } from "@/lib/utils";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
+import { getCanonicalVectorLayer } from "@/registry/vectorLayerRegistry";
 import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
@@ -6478,27 +6479,31 @@ export const MapPage = () => {
           </React.Fragment>
         )}
 
-        {/* Topographic Contours Layer */}
-        {activeLayers.includes('contours') && (
-          <Source
-            id="contours-src"
-            type="vector"
-            tiles={[resolveApiUrl("/api/tiles/contours/{z}/{x}/{y}.pbf")]}
-            minzoom={10}
-            maxzoom={20}
-          >
-            <Layer
-              id="contours-lines"
-              type="line"
-              source-layer="Contours"
-              paint={{
-                'line-color': '#059669',
-                'line-width': 1.2,
-                'line-opacity': 0.6
-              }}
-            />
-          </Source>
-        )}
+        {/* Topographic Contours Layer (resolved via canonical vector-layer registry) */}
+        {(() => {
+          const contoursLayer = getCanonicalVectorLayer('contours');
+          if (!activeLayers.includes('contours') || !contoursLayer?.available) return null;
+          return (
+            <Source
+              id="contours-src"
+              type="vector"
+              tiles={[resolveApiUrl(contoursLayer.tileUrlTemplate)]}
+              minzoom={contoursLayer.minzoom ?? 10}
+              maxzoom={contoursLayer.maxzoom ?? 20}
+            >
+              <Layer
+                id="contours-lines"
+                type="line"
+                source-layer={contoursLayer.sourceLayer}
+                paint={{
+                  'line-color': '#059669',
+                  'line-width': 1.2,
+                  'line-opacity': 0.6
+                }}
+              />
+            </Source>
+          );
+        })()}
         
         {/* User Location */}
         {userLocation && (
