@@ -111,7 +111,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
             {isValid ? 'Schema Valid' : isCompletelyInvalid ? 'Schema Invalid' : 'Schema Missing Fields'}
           </strong>
           {!isValid && (
-            <span className="block mt-0.5 opacity-90 text-fg-secondary">
+            <span className="block mt-0.5 text-fg-secondary">
               Missing required fields: {missingFields.join(', ')}
             </span>
           )}
@@ -178,7 +178,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
                 {wcTitle}
               </strong>
               <span className="block mb-1 text-fg-secondary">Some sources are currently unavailable or pending integration.</span>
-              <ul className="list-disc pl-4 space-y-0.5 text-state-warning dark:text-state-warning/80 font-medium">
+              <ul className="list-disc pl-4 space-y-0.5 text-state-warning font-medium">
                 {failedSources.map(s => (
                   <li key={s.id}>{s.label}: {s.userMessages[0]?.text || "Unavailable"}</li>
                 ))}
@@ -242,7 +242,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         )}>
           {title || source?.label || "Dataset status"}
         </strong>
-        <div className="leading-tight text-current opacity-90">
+        <div className="leading-tight text-current">
           {status || description || (
             <span className="block italic">
                {source?.status === 'pending-integration' ? "Integration pending commercial approval." : "Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape."}
