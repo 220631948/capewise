@@ -493,4 +493,149 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.ok(!capturedUrls[0].includes('upstream='));
     });
   });
+
+  test('normalizes ArcGIS HTTP 200 JSON errors to 502/503, skips cache, and emits telemetry', async () => {
+    const capturedMessages: Array<{ message: string; context: unknown }> = [];
+    const cases = [
+      {
+        where: 'CASE_500',
+        body: { error: { code: 500, message: 'Service not started' } },
+        expectedStatus: 502,
+        expectedCode: '500',
+      },
+      {
+        where: 'CASE_499',
+        body: { error: { code: 499, message: 'Token Required' } },
+        expectedStatus: 502,
+        expectedCode: '499',
+      },
+      {
+        where: 'CASE_498',
+        body: { error: { code: 498, message: 'Invalid Token' } },
+        expectedStatus: 502,
+        expectedCode: '498',
+      },
+      {
+        where: 'CASE_400',
+        body: { error: { code: 400, message: 'Unable to complete operation.' } },
+        expectedStatus: 502,
+        expectedCode: '400',
+      },
+      {
+        where: 'CASE_404',
+        body: { error: { code: 404, message: 'Service not found' } },
+        expectedStatus: 502,
+        expectedCode: '404',
+      },
+      {
+        where: 'CASE_503',
+        body: { error: { code: 503, message: 'Service unavailable' } },
+        expectedStatus: 503,
+        expectedCode: '503',
+      },
+      {
+        where: 'CASE_STR',
+        body: { error: 'Upstream string error' },
+        expectedStatus: 502,
+        expectedCode: 'unknown',
+      },
+    ];
+
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      fetchCalls += 1;
+      const urlStr = String(input);
+      const match = cases.find((tc) => urlStr.includes(tc.where));
+      assert.ok(match, `Unexpected test URL: ${urlStr}`);
+      return new Response(JSON.stringify(match.body), {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
+    };
+
+    await withTestServer(
+      mockFetch,
+      async (baseUrl) => {
+        for (const tc of cases) {
+          const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=${tc.where}&f=json`);
+          assert.equal(res.status, tc.expectedStatus, `expected ${tc.expectedStatus} for ${tc.where}`);
+          assert.equal(res.headers.get('x-capewise-cache'), 'BYPASS');
+          assert.equal(res.headers.get('x-capewise-upstream-error-code'), tc.expectedCode);
+          assert.deepEqual(await res.json(), tc.body);
+        }
+
+        // Repeat first failing request to prove it was not cached.
+        const repeatRes = await fetch(`${baseUrl}/api/cct-cadastre/query?where=CASE_500&f=json`);
+        assert.equal(repeatRes.status, 502);
+        assert.equal(repeatRes.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(fetchCalls, cases.length + 1);
+        assert.equal(capturedMessages.length, cases.length + 1);
+      },
+      500,
+      {
+        captureMessage: ((message: string, context?: unknown) => {
+          capturedMessages.push({ message, context });
+          return 'msg-id';
+        }) as CctCadastreProxyDeps['captureMessage'],
+      }
+    );
+  });
+
+  test('bypasses cache on Cache-Control no-cache/no-store/private/max-age=0 and Expires: -1, and recovers cleanly after ArcGIS error', async () => {
+    let recoveryAttempt = 0;
+    const headerCases: Array<{ where: string; headers: Record<string, string> }> = [
+      { where: 'HDR_NO_STORE', headers: { 'cache-control': 'no-store' } },
+      { where: 'HDR_NO_CACHE', headers: { 'cache-control': 'no-cache' } },
+      { where: 'HDR_PRIVATE', headers: { 'cache-control': 'private' } },
+      { where: 'HDR_MAX_AGE_0', headers: { 'cache-control': 'max-age=0' } },
+      { where: 'HDR_EXP_NEG1', headers: { expires: '-1' } },
+    ];
+
+    const healthyGeoJson = {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: { ERF_NO: '777' }, geometry: null }],
+    };
+
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = String(input);
+      if (urlStr.includes('RECOVERY_TEST')) {
+        recoveryAttempt += 1;
+        if (recoveryAttempt === 1) {
+          return new Response(
+            JSON.stringify({ error: { code: 500, message: 'Service not started' } }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify(healthyGeoJson), {
+          status: 200,
+          headers: { 'content-type': 'application/geo+json' },
+        });
+      }
+
+      const match = headerCases.find((hc) => urlStr.includes(hc.where));
+      assert.ok(match, `Unexpected test URL: ${urlStr}`);
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', ...match.headers },
+      });
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      for (const hc of headerCases) {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=${hc.where}&f=json`);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('x-capewise-cache'), 'BYPASS', `expected BYPASS for ${hc.where}`);
+      }
+
+      const errRes = await fetch(`${baseUrl}/api/cct-cadastre/query?where=RECOVERY_TEST&f=geojson`);
+      assert.equal(errRes.status, 502);
+      assert.equal(errRes.headers.get('x-capewise-cache'), 'BYPASS');
+      assert.equal(errRes.headers.get('x-capewise-upstream-error-code'), '500');
+
+      const okRes = await fetch(`${baseUrl}/api/cct-cadastre/query?where=RECOVERY_TEST&f=geojson`);
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.headers.get('x-capewise-cache'), 'MISS');
+      assert.deepEqual(await okRes.json(), healthyGeoJson);
+    });
+  });
 });

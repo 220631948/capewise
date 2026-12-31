@@ -33,6 +33,10 @@
  *   Output: Parsed upstream JSON or sanitized JSON fallback { error, features: [], fallback: true }
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Normalized ArcGIS HTTP 200 JSON error envelopes into semantic
+ *     HTTP 502/503 responses with `x-capewise-cache: BYPASS` and
+ *     `X-Capewise-Upstream-Error-Code`, bypassed `ProxyLruCache` on no-cache
+ *     headers and error payloads, and emitted Sentry `captureServerMessage`.
  *   - 2026-12-24: Extracted from server.ts and hardened against path traversal,
  *     open redirects, arbitrary HTTP methods, HTML/SVG reflection, and raw
  *     err.message disclosure.
@@ -57,6 +61,10 @@ import {
   SingleFlightProxyCoordinator,
 } from '../http/proxyCoordinator.ts';
 import {
+  classifyArcGisJsonError,
+  shouldBypassProxyCache,
+} from '../http/arcgisErrorClassifier.ts';
+import {
   captureServerException,
   captureServerMessage,
 } from '../sentry.ts';
@@ -75,7 +83,14 @@ const DEFAULT_TIMEOUT_MS = 6000;
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 export type CctCadastreFetchOutcome =
-  | { kind: 'ok'; contentType: string; body: Buffer }
+  | { kind: 'ok'; contentType: string; body: Buffer; cacheBypass?: boolean }
+  | {
+      kind: 'arcgis_error';
+      httpStatus: number;
+      upstreamErrorCode: string;
+      contentType: string;
+      body: Buffer;
+    }
   | { kind: 'redirect'; status: number }
   | { kind: 'upstream_status'; status: number }
   | { kind: 'non_json'; contentType: string }
@@ -280,8 +295,14 @@ function sendCctCadastreOutcome(
       return;
     case 'ok':
       res.setHeader('content-type', outcome.contentType);
-      res.setHeader('x-capewise-cache', 'MISS');
+      res.setHeader('x-capewise-cache', outcome.cacheBypass ? 'BYPASS' : 'MISS');
       res.status(200).send(outcome.body);
+      return;
+    case 'arcgis_error':
+      res.setHeader('content-type', outcome.contentType);
+      res.setHeader('x-capewise-cache', 'BYPASS');
+      res.setHeader('X-Capewise-Upstream-Error-Code', outcome.upstreamErrorCode);
+      res.status(outcome.httpStatus).send(outcome.body);
       return;
     case 'redirect':
       res.status(400).json({
@@ -395,6 +416,8 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       }
 
       const contentType = response.headers.get('content-type') || '';
+      const cacheControl = response.headers.get('cache-control') || undefined;
+      const expires = response.headers.get('expires') || undefined;
 
       if (!response.ok) {
         reportMessage(`CCT cadastre upstream returned status ${response.status}`, {
@@ -430,13 +453,43 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
         return { kind: 'json_parse_error' };
       }
 
-      const body = Buffer.from(JSON.stringify(parsed), 'utf8');
-      cache.set(targetUrl, {
-        contentType: JSON_CONTENT_TYPE,
-        body,
-      });
+      const arcgisError = classifyArcGisJsonError(parsed, 'cct-cadastre');
+      if (arcgisError) {
+        console.warn(
+          `[CCT_CADASTRE_PROXY] Normalized ArcGIS HTTP 200 error (code=${arcgisError.upstreamCodeLabel}) to HTTP ${arcgisError.httpStatus} for ${targetUrl}`
+        );
+        reportMessage(
+          `CCT cadastre upstream returned HTTP 200 ArcGIS error (${arcgisError.upstreamCodeLabel})`,
+          {
+            route: '/api/cct-cadastre',
+            upstream: upstreamKey,
+            failureKind: 'arcgis_http_200_error',
+            upstreamErrorCode: arcgisError.upstreamCodeLabel,
+            normalizedStatus: String(arcgisError.httpStatus),
+          }
+        );
+        const errorBody = Buffer.from(JSON.stringify(parsed), 'utf8');
+        return {
+          kind: 'arcgis_error',
+          httpStatus: arcgisError.httpStatus,
+          upstreamErrorCode: arcgisError.upstreamCodeLabel,
+          contentType: JSON_CONTENT_TYPE,
+          body: errorBody,
+        };
+      }
 
-      return { kind: 'ok', contentType: JSON_CONTENT_TYPE, body };
+      const body = Buffer.from(JSON.stringify(parsed), 'utf8');
+      const cacheBypass = shouldBypassProxyCache(cacheControl, expires);
+      if (!cacheBypass) {
+        cache.set(targetUrl, {
+          contentType: JSON_CONTENT_TYPE,
+          body,
+          cacheControl,
+          expires,
+        });
+      }
+
+      return { kind: 'ok', contentType: JSON_CONTENT_TYPE, body, cacheBypass };
     } catch (err: unknown) {
       if (upstreamSignal.aborted) {
         return { kind: 'aborted' };

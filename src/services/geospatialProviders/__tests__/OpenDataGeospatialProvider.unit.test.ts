@@ -318,6 +318,50 @@ describe('OpenDataGeospatialProvider — checkHealth', () => {
     assert.equal(health.message, 'Test ArcGIS fallback offline message');
     assert.equal(health.latencyMs, 30);
   });
+
+  it('returns degraded status when an ArcGIS endpoint responds with an HTTP 200 JSON error envelope', async () => {
+    const provider = new TestOpenDataProvider();
+    const timestamps = [5000, 5055];
+    Date.now = () => timestamps.shift() ?? 5055;
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ error: { code: 500, message: 'Service not started' } }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const health = await provider.checkHealth();
+
+    assert.equal(health.status, 'degraded');
+    assert.match(health.message, /500/);
+    assert.match(health.message, /Service not started/);
+    assert.equal(health.latencyMs, 55);
+  });
+
+  it('returns degraded status when /api/proxy normalizes an ArcGIS HTTP 200 error to HTTP 502', async () => {
+    const provider = new TestOpenDataProvider();
+    const timestamps = [6000, 6040];
+    Date.now = () => timestamps.shift() ?? 6040;
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ error: { code: 499, message: 'Token Required' } }),
+        {
+          status: 502,
+          headers: {
+            'content-type': 'application/json',
+            'x-capewise-cache': 'BYPASS',
+            'x-capewise-upstream-error-code': '499',
+          },
+        }
+      )) as typeof fetch;
+
+    const health = await provider.checkHealth();
+
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.message, 'Test proxy returned HTTP 502');
+    assert.equal(health.latencyMs, 40);
+  });
 });
 
 describe('CityOfCapeTownProvider and WesternCapeProvider — subclass parity', () => {
