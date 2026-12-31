@@ -41,17 +41,25 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added `fieldNegotiation: 'eager' | 'on-error'` to
+ *     `queryArcGisFeatureLayer` and enabled `'on-error'` on
+ *     `queryCctStreetAddressNumbers` and `searchCCTParcels` so interactive
+ *     viewport/search queries issue a single `/api/proxy` call on the happy path
+ *     while still negotiating `?f=json` and retrying once on ArcGIS schema errors.
+ *   - 2026-12-30: Added shared ArcGIS response contract (`ArcGisConnectorError`,
+ *     `assertValidArcGisPayload`, `queryArcGisFeatureLayer`) wrapping `proxiedFetch`
+ *     to reject HTTP 200 `{ error }` payloads and classify schema/transport errors;
+ *     added TTL-bounded `?f=json` metadata caching and `negotiateArcGisOutFields`;
+ *     updated `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS` to
+ *     `OBJECTID,WARD_NAME,WARD_YEAR`; surfaced typed errors from
+ *     `queryAllCctSuburbWardsGeoJson`; exported `CCT_CONNECTOR_FIELD_PROJECTIONS`.
  *   - 2026-12-30: Gated Tier-2 short-circuits in `searchCCTParcels` and
  *     `getLiveErfRecord` behind `isSyntheticSeedHydrationAllowed()`, keyed their
  *     LRU entries by demo/live mode, and tagged demo `searchCCTParcels` features
  *     with `recordProvenance: SYNTHETIC_SEED` and `dataProvenance: DEMO_FIXTURE_CADASTRE`.
- *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
- *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
- *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
- *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
  *   - 2026-12-30: Propagated upstream errors in `queryCctValuationSuburbs` and all-year
  *     outages in `queryCctBuildingPlanApprovalTrend` via `proxiedFetchOrThrow`
- *     (`throwOnError: true`).
+ *     (`preserveApiError: true`).
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -562,65 +570,443 @@ const proxiedHubFetch: typeof fetch = (input, init) => {
   return fetch(toProxiedUrl(rawUrl), init);
 };
 
-async function proxiedFetch(
+export type ArcGisErrorKind = 'arcgis-error' | 'schema' | 'transport';
+
+export interface ArcGisErrorPayload {
+  code?: number;
+  extendedCode?: number;
+  message?: string;
+  details?: string[];
+}
+
+export class ArcGisConnectorError extends Error {
+  readonly kind: ArcGisErrorKind;
+  readonly endpoint: string;
+  readonly arcgisCode: number | null;
+  readonly extendedCode: number | null;
+  readonly details: string[];
+  readonly httpStatus: number | null;
+
+  constructor(params: {
+    kind: ArcGisErrorKind;
+    message: string;
+    endpoint: string;
+    arcgisCode?: number | null;
+    extendedCode?: number | null;
+    details?: string[];
+    httpStatus?: number | null;
+    cause?: unknown;
+  }) {
+    super(params.message);
+    this.name = 'ArcGisConnectorError';
+    this.kind = params.kind;
+    this.endpoint = params.endpoint;
+    this.arcgisCode = params.arcgisCode ?? null;
+    this.extendedCode = params.extendedCode ?? null;
+    this.details = params.details ?? [];
+    this.httpStatus = params.httpStatus ?? null;
+    if (params.cause !== undefined) {
+      (this as { cause?: unknown }).cause = params.cause;
+    }
+  }
+}
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  return Boolean(
+    signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError'),
+  );
+}
+
+/**
+ * Inspects a parsed HTTP 200 ArcGIS JSON payload for an embedded `{ error }`
+ * object and throws a typed `ArcGisConnectorError` when present.
+ */
+export function assertValidArcGisPayload<T = any>(payload: unknown, endpoint: string): T {
+  if (payload && typeof payload === 'object' && 'error' in payload) {
+    const rawError = (payload as { error?: unknown }).error;
+    if (rawError !== null && rawError !== undefined) {
+      if (typeof rawError === 'object') {
+        const errObj = rawError as ArcGisErrorPayload;
+        const arcgisCode = typeof errObj.code === 'number' ? errObj.code : null;
+        const extendedCode = typeof errObj.extendedCode === 'number' ? errObj.extendedCode : null;
+        const details = Array.isArray(errObj.details)
+          ? errObj.details.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+          : [];
+        const baseMessage =
+          typeof errObj.message === 'string' && errObj.message.trim().length > 0
+            ? errObj.message.trim()
+            : 'ArcGIS service returned an error response';
+        const codePrefix = arcgisCode !== null ? `ArcGIS error ${arcgisCode}` : 'ArcGIS error';
+        const detailSuffix = details.length > 0 ? ` (${details.join('; ')})` : '';
+        throw new ArcGisConnectorError({
+          kind: 'arcgis-error',
+          message: `[CCT Connector] ${codePrefix} on ${endpoint}: ${baseMessage}${detailSuffix}`,
+          endpoint,
+          arcgisCode,
+          extendedCode,
+          details,
+        });
+      }
+      if (typeof rawError === 'string' && rawError.trim().length > 0) {
+        throw new ArcGisConnectorError({
+          kind: 'arcgis-error',
+          message: `[CCT Connector] ArcGIS error on ${endpoint}: ${rawError.trim()}`,
+          endpoint,
+        });
+      }
+    }
+  }
+  return payload as T;
+}
+
+async function proxiedFetch<T = any>(
   url: string,
-  options: RequestInit & { throwOnError?: boolean } = {},
-): Promise<any> {
+  options: RequestInit & { throwOnError?: boolean; preserveApiError?: boolean } = {},
+  endpointLabel?: string,
+): Promise<T> {
   // No loopback fallback. In the browser getApiBaseUrl() always returns a base
   // (production Azure backend or the serving origin). Server-side, a missing base is a
   // deployment misconfiguration, so it fails loudly instead of silently proxying to a
   // developer's machine.
-  const { throwOnError = true, ...fetchOptions } = options;
-  const configuredBase = getApiBaseUrl();
-  const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
-  if (!origin) {
-    throw new Error('[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.');
-  }
-  let targetUrl: string;
-  if (url.startsWith('/')) {
-    targetUrl = `${origin}${url}`;
-  } else {
-    const proxyUrl = new URL('/api/proxy', origin);
-    proxyUrl.searchParams.set('url', url);
-    targetUrl = proxyUrl.toString();
-  }
+  const { throwOnError: _throwOnError = true, preserveApiError = false, ...fetchOptions } = options;
+  const targetUrl = toProxiedUrl(url);
+
+  const endpoint = endpointLabel ?? url;
 
   try {
-    const data = await fetchJson(targetUrl, fetchOptions);
-    if (data && typeof data === 'object' && 'error' in data && data.error) {
-      const errPayload = data.error as { code?: number | string; message?: string; details?: unknown[] } | string;
-      if (typeof errPayload === 'object' && errPayload !== null) {
-        const codePart = errPayload.code != null ? ` ${errPayload.code}` : '';
-        const msgPart =
-          typeof errPayload.message === 'string' && errPayload.message.trim().length > 0
-            ? errPayload.message.trim()
-            : 'ArcGIS query failed';
-        const detailsPart =
-          Array.isArray(errPayload.details) && errPayload.details.length > 0
-            ? ` (${errPayload.details.map(String).join('; ')})`
-            : '';
-        throw new Error(`[CCT Connector] ArcGIS error${codePart}: ${msgPart}${detailsPart}`);
-      }
-      throw new Error(`[CCT Connector] ArcGIS error: ${String(errPayload)}`);
-    }
-    return data;
+    const payload = await fetchJson<T>(targetUrl, fetchOptions);
+    return assertValidArcGisPayload<T>(payload, endpoint);
   } catch (error) {
-    // Propagate upstream HTTP/ArcGIS errors by default (and always on abort) so
-    // callers and error-alert UIs see failures instead of silent empty collections.
-    if (
-      throwOnError ||
-      fetchOptions.signal?.aborted ||
-      (error instanceof Error && error.name === 'AbortError') ||
-      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
-    ) {
+    // Propagate aborts so a bounded deadline (AbortSignal.timeout) or caller
+    // cancellation actually stops the lookup instead of being masked.
+    if (isAbortError(error, fetchOptions.signal ?? undefined)) {
       throw error;
     }
-    return { features: [] };
+    if (error instanceof ArcGisConnectorError) {
+      throw error;
+    }
+    if (preserveApiError) {
+      throw error;
+    }
+    const httpStatus =
+      error && typeof error === 'object' && 'status' in error && typeof (error as { status?: unknown }).status === 'number'
+        ? (error as { status: number }).status
+        : null;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ArcGisConnectorError({
+      kind: 'transport',
+      message: `[CCT Connector] Upstream transport error on ${endpoint}: ${message}`,
+      endpoint,
+      httpStatus,
+      cause: error,
+    });
   }
 }
 
 async function proxiedFetchOrThrow(url: string, options: RequestInit = {}): Promise<any> {
-  return proxiedFetch(url, { ...options, throwOnError: true });
+  return proxiedFetch(url, { ...options, throwOnError: true, preserveApiError: true });
+}
+
+export const ARCGIS_METADATA_CACHE_TTL_MS = 30 * 60 * 1000;
+const ARCGIS_METADATA_CACHE_MAX_ENTRIES = 32;
+
+interface CachedArcGisLayerMetadata {
+  fields: string[];
+  fieldLookup: Map<string, string>;
+  fetchedAt: number;
+}
+
+const arcGisMetadataCache = new Map<string, CachedArcGisLayerMetadata>();
+const arcGisMetadataInFlight = new Map<string, Promise<CachedArcGisLayerMetadata | null>>();
+
+export function clearArcGisMetadataCache(): void {
+  arcGisMetadataCache.clear();
+  arcGisMetadataInFlight.clear();
+}
+
+function normalizeLayerEndpoint(endpoint: string): string {
+  return endpoint.replace(/\/+$/, '');
+}
+
+function getCachedArcGisLayerMetadata(normalizedEndpoint: string): CachedArcGisLayerMetadata | null {
+  const cached = arcGisMetadataCache.get(normalizedEndpoint);
+  if (cached && Date.now() - cached.fetchedAt < ARCGIS_METADATA_CACHE_TTL_MS) {
+    return cached;
+  }
+  return null;
+}
+
+async function fetchArcGisLayerMetadata(
+  endpoint: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<CachedArcGisLayerMetadata | null> {
+  const normalizedEndpoint = normalizeLayerEndpoint(endpoint);
+  const cached = getCachedArcGisLayerMetadata(normalizedEndpoint);
+  if (cached) {
+    return cached;
+  }
+
+  const inFlight = arcGisMetadataInFlight.get(normalizedEndpoint);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const metadataUrl = `${normalizedEndpoint}?f=json`;
+  const pending = (async (): Promise<CachedArcGisLayerMetadata | null> => {
+    try {
+      const data = await proxiedFetch<Record<string, unknown>>(
+        metadataUrl,
+        { signal: options.signal },
+        normalizedEndpoint,
+      );
+      if (!data || typeof data !== 'object' || !Array.isArray(data.fields)) {
+        return null;
+      }
+      const fields: string[] = [];
+      const fieldLookup = new Map<string, string>();
+      for (const field of data.fields) {
+        const name =
+          field && typeof field === 'object' && typeof (field as { name?: unknown }).name === 'string'
+            ? (field as { name: string }).name.trim()
+            : '';
+        if (!name) continue;
+        fields.push(name);
+        fieldLookup.set(name.toLowerCase(), name);
+      }
+      if (fields.length === 0) {
+        return null;
+      }
+      const entry: CachedArcGisLayerMetadata = {
+        fields,
+        fieldLookup,
+        fetchedAt: Date.now(),
+      };
+      if (arcGisMetadataCache.size >= ARCGIS_METADATA_CACHE_MAX_ENTRIES) {
+        const oldestKey = arcGisMetadataCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          arcGisMetadataCache.delete(oldestKey);
+        }
+      }
+      arcGisMetadataCache.set(normalizedEndpoint, entry);
+      return entry;
+    } catch (error) {
+      if (isAbortError(error, options.signal)) {
+        throw error;
+      }
+      if (error instanceof ArcGisConnectorError && error.kind === 'arcgis-error') {
+        throw error;
+      }
+      // Transport failure on metadata probe: do not cache failure and allow the
+      // query path to surface or handle transport errors directly.
+      return null;
+    } finally {
+      arcGisMetadataInFlight.delete(normalizedEndpoint);
+    }
+  })();
+
+  arcGisMetadataInFlight.set(normalizedEndpoint, pending);
+  return pending;
+}
+
+export interface FieldNegotiationOptions {
+  endpoint: string;
+  requestedFields: string | readonly string[];
+  requiredFields?: readonly string[];
+  signal?: AbortSignal;
+}
+
+function parseOutFieldsList(outFields: string | readonly string[]): string[] {
+  const raw = Array.isArray(outFields) ? outFields : String(outFields).split(',');
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    const trimmed = String(item).trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function applyMetadataFieldNegotiation(
+  endpoint: string,
+  requestedList: string[],
+  requiredFields: readonly string[],
+  metadata: CachedArcGisLayerMetadata,
+): string {
+  const missingRequired = requiredFields.filter(
+    (req) => !metadata.fieldLookup.has(req.toLowerCase()),
+  );
+  if (missingRequired.length > 0) {
+    throw new ArcGisConnectorError({
+      kind: 'schema',
+      endpoint,
+      message: `[CCT Connector] Required ArcGIS field(s) missing on ${endpoint}: ${missingRequired.join(', ')}. Available fields: ${metadata.fields.join(', ')}`,
+    });
+  }
+
+  const negotiated: string[] = [];
+  const droppedFields: string[] = [];
+  for (const field of requestedList) {
+    const canonical = metadata.fieldLookup.get(field.toLowerCase());
+    if (canonical) {
+      negotiated.push(canonical);
+    } else {
+      droppedFields.push(field);
+    }
+  }
+
+  if (negotiated.length === 0) {
+    throw new ArcGisConnectorError({
+      kind: 'schema',
+      endpoint,
+      message: `[CCT Connector] None of the requested outFields (${requestedList.join(', ')}) exist on ${endpoint}. Available fields: ${metadata.fields.join(', ')}`,
+    });
+  }
+
+  if (droppedFields.length > 0) {
+    console.warn('[CCT Connector] ArcGIS schema drift: dropped unavailable optional outFields', {
+      event: 'arcgis_schema_drift',
+      endpoint,
+      droppedFields,
+      negotiatedFields: negotiated,
+      availableFields: metadata.fields,
+    });
+  }
+
+  return negotiated.join(',');
+}
+
+/**
+ * Intersects requested `outFields` against cached ArcGIS layer metadata (`?f=json`).
+ * Fails fast with `ArcGisConnectorError(kind='schema')` when required fields are absent,
+ * and drops missing optional columns with a structured `arcgis_schema_drift` warning.
+ */
+export async function negotiateArcGisOutFields(
+  options: FieldNegotiationOptions,
+): Promise<string> {
+  const requestedList = parseOutFieldsList(options.requestedFields);
+  if (requestedList.length === 0) {
+    throw new ArcGisConnectorError({
+      kind: 'schema',
+      endpoint: options.endpoint,
+      message: `[CCT Connector] Explicit outFields list is required for ${options.endpoint}`,
+    });
+  }
+
+  const metadata = await fetchArcGisLayerMetadata(options.endpoint, {
+    signal: options.signal,
+  });
+  if (!metadata) {
+    return requestedList.join(',');
+  }
+
+  return applyMetadataFieldNegotiation(
+    options.endpoint,
+    requestedList,
+    options.requiredFields ?? [],
+    metadata,
+  );
+}
+
+export interface ArcGisQueryOptions {
+  endpoint: string;
+  queryParams: Record<string, string | number | boolean | undefined>;
+  outFields: string | readonly string[];
+  requiredFields?: readonly string[];
+  signal?: AbortSignal;
+  /**
+   * Controls when `?f=json` layer metadata negotiation runs:
+   * - `'eager'` (default): negotiates cached `?f=json` metadata before `/query`.
+   * - `'on-error'`: uses warm cached metadata synchronously, otherwise issues `/query`
+   *   directly (1 proxy round-trip) and negotiates `?f=json` + retries once only if
+   *   ArcGIS returns an `arcgis-error` payload.
+   */
+  fieldNegotiation?: 'eager' | 'on-error';
+}
+
+function buildArcGisQueryUrl(
+  normalizedEndpoint: string,
+  queryParams: Record<string, string | number | boolean | undefined>,
+  outFields: string,
+): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(queryParams)) {
+    if (value === undefined) continue;
+    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  }
+  parts.push(`outFields=${outFields}`);
+  return `${normalizedEndpoint}/query?${parts.join('&')}`;
+}
+
+/**
+ * Shared ArcGIS FeatureServer `/query` contract helper.
+ * Negotiates `outFields` against cached `?f=json` layer metadata, builds the query URL,
+ * and rejects HTTP 200 `{ error }` payloads and transport failures with `ArcGisConnectorError`.
+ */
+export async function queryArcGisFeatureLayer<T = any>(
+  options: ArcGisQueryOptions,
+): Promise<T> {
+  const normalizedEndpoint = normalizeLayerEndpoint(options.endpoint);
+  const mode = options.fieldNegotiation ?? 'eager';
+
+  if (mode === 'on-error') {
+    const requestedList = parseOutFieldsList(options.outFields);
+    if (requestedList.length === 0) {
+      throw new ArcGisConnectorError({
+        kind: 'schema',
+        endpoint: normalizedEndpoint,
+        message: `[CCT Connector] Explicit outFields list is required for ${normalizedEndpoint}`,
+      });
+    }
+    const cachedMetadata = getCachedArcGisLayerMetadata(normalizedEndpoint);
+    const initialOutFields = cachedMetadata
+      ? applyMetadataFieldNegotiation(
+          normalizedEndpoint,
+          requestedList,
+          options.requiredFields ?? [],
+          cachedMetadata,
+        )
+      : requestedList.join(',');
+
+    const initialUrl = buildArcGisQueryUrl(normalizedEndpoint, options.queryParams, initialOutFields);
+    try {
+      return await proxiedFetch<T>(initialUrl, { signal: options.signal }, normalizedEndpoint);
+    } catch (error) {
+      if (
+        cachedMetadata ||
+        !(error instanceof ArcGisConnectorError) ||
+        error.kind !== 'arcgis-error'
+      ) {
+        throw error;
+      }
+      const negotiatedOutFields = await negotiateArcGisOutFields({
+        endpoint: normalizedEndpoint,
+        requestedFields: options.outFields,
+        requiredFields: options.requiredFields,
+        signal: options.signal,
+      });
+      if (negotiatedOutFields === initialOutFields) {
+        throw error;
+      }
+      const retryUrl = buildArcGisQueryUrl(normalizedEndpoint, options.queryParams, negotiatedOutFields);
+      return proxiedFetch<T>(retryUrl, { signal: options.signal }, normalizedEndpoint);
+    }
+  }
+
+  const negotiatedOutFields = await negotiateArcGisOutFields({
+    endpoint: normalizedEndpoint,
+    requestedFields: options.outFields,
+    requiredFields: options.requiredFields,
+    signal: options.signal,
+  });
+
+  const url = buildArcGisQueryUrl(normalizedEndpoint, options.queryParams, negotiatedOutFields);
+  return proxiedFetch<T>(url, { signal: options.signal }, normalizedEndpoint);
 }
 
 function normalizeGeoJSON(data: any) {
@@ -670,11 +1056,22 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
+  const geometry = JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } });
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await queryArcGisFeatureLayer({
+      endpoint: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
+      outFields: PARCEL_OUT_FIELDS,
+      requiredFields: ['OBJECTID'],
+      queryParams: {
+        f: 'geojson',
+        geometryType: 'esriGeometryPoint',
+        geometry,
+        inSR: 4326,
+        outSR: 4326,
+        returnGeometry: true,
+      },
+    });
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
@@ -693,11 +1090,22 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-  const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${ZONING_OUT_FIELDS}&returnGeometry=true`;
+  const geometry = JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } });
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await queryArcGisFeatureLayer({
+      endpoint: CCT_OPEN_DATA_CONFIG.zoningEndpoint,
+      outFields: ZONING_OUT_FIELDS,
+      requiredFields: ['OBJECTID'],
+      queryParams: {
+        f: 'geojson',
+        geometryType: 'esriGeometryPoint',
+        geometry,
+        inSR: 4326,
+        outSR: 4326,
+        returnGeometry: true,
+      },
+    });
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
@@ -768,16 +1176,27 @@ export async function queryCctStreetAddressNumbers(
   }
 
   const retrievedAt = new Date().toISOString();
-  const geometry = encodeURIComponent(
-    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
-  );
-  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${STREET_ADDRESS_OUT_FIELDS}&returnGeometry=true`;
-  if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
-    url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
-  }
+  const geometry = JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } });
+  const hasRadius = radiusM != null && Number.isFinite(radiusM) && radiusM > 0;
 
   try {
-    const data = await proxiedFetch(url, { signal });
+    const data = await queryArcGisFeatureLayer({
+      endpoint: STREET_ADDRESS_NUMBERS_ENDPOINT,
+      outFields: STREET_ADDRESS_OUT_FIELDS,
+      requiredFields: ['OBJECTID'],
+      fieldNegotiation: 'on-error',
+      signal,
+      queryParams: {
+        f: 'geojson',
+        geometryType: 'esriGeometryPoint',
+        geometry,
+        inSR: 4326,
+        outSR: 4326,
+        returnGeometry: true,
+        distance: hasRadius ? Number(radiusM) : undefined,
+        units: hasRadius ? 'esriSRUnit_Meter' : undefined,
+      },
+    });
     const features = data?.features ?? [];
     return features.map((f: any) => {
       const g = f?.geometry;
@@ -820,6 +1239,7 @@ export interface CctSuburbWardRecord {
   wardName: string | null;
   wardCode: string | null;
   subCouncil: string | null;
+  wardYear?: number | null;
   center: { lng: number; lat: number };
   source: 'cct-odp-suburb-wards';
   retrievedAt: string;
@@ -841,16 +1261,25 @@ export async function queryCctSuburbWards(
   }
 
   const retrievedAt = new Date().toISOString();
-  const geometry = encodeURIComponent(
-    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
-  );
-  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${SUBURB_WARDS_OUT_FIELDS}&returnGeometry=false`;
-  if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
-    url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
-  }
+  const geometry = JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } });
+  const hasRadius = radiusM != null && Number.isFinite(radiusM) && radiusM > 0;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await queryArcGisFeatureLayer({
+      endpoint: SUBURB_WARDS_ENDPOINT,
+      outFields: SUBURB_WARDS_OUT_FIELDS,
+      requiredFields: ['OBJECTID', 'WARD_NAME'],
+      queryParams: {
+        f: 'geojson',
+        geometryType: 'esriGeometryPoint',
+        geometry,
+        inSR: 4326,
+        outSR: 4326,
+        returnGeometry: false,
+        distance: hasRadius ? Number(radiusM) : undefined,
+        units: hasRadius ? 'esriSRUnit_Meter' : undefined,
+      },
+    });
     const features = data?.features ?? [];
     return features.map((f: any) => {
       const g = f?.geometry;
@@ -863,11 +1292,16 @@ export async function queryCctSuburbWards(
         props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
       const subCouncil =
         props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      const wardYear =
+        props.WARD_YEAR != null && Number.isFinite(Number(props.WARD_YEAR))
+          ? Number(props.WARD_YEAR)
+          : null;
       return {
         objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
         wardName,
         wardCode,
         subCouncil,
+        wardYear,
         center: { lng: Number(coords[0] ?? lng), lat: Number(coords[1] ?? lat) },
         source: 'cct-odp-suburb-wards',
         retrievedAt,
@@ -885,10 +1319,19 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
   // Fetch all 118 Cape Town wards without a spatial filter — the ward
   // layer is small enough (n=118) to load in a single request.
   const retrievedAt = new Date().toISOString();
-  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_OUT_FIELDS}&returnGeometry=false`;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await queryArcGisFeatureLayer({
+      endpoint: SUBURB_WARDS_ENDPOINT,
+      outFields: SUBURB_WARDS_OUT_FIELDS,
+      requiredFields: ['OBJECTID', 'WARD_NAME'],
+      queryParams: {
+        f: 'geojson',
+        where: '1=1',
+        outSR: 4326,
+        returnGeometry: false,
+      },
+    });
     const features = data?.features ?? [];
     return features.map((f: any) => {
       const g = f?.geometry;
@@ -900,11 +1343,16 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
         props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
       const subCouncil =
         props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      const wardYear =
+        props.WARD_YEAR != null && Number.isFinite(Number(props.WARD_YEAR))
+          ? Number(props.WARD_YEAR)
+          : null;
       return {
         objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
         wardName,
         wardCode,
         subCouncil,
+        wardYear,
         center: { lng: Number(coords[0] ?? 18.4241), lat: Number(coords[1] ?? -33.9249) },
         source: 'cct-odp-suburb-wards',
         retrievedAt,
@@ -916,12 +1364,30 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
   }
 }
 
-/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
-export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
-  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
-  const data = await proxiedFetch(url);
+/**
+ * Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon
+ * geometry) for map rendering. Surfaces typed `ArcGisConnectorError` failures to callers
+ * so map layers can transition to `error` instead of silently showing `empty`.
+ */
+export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[]; exceededTransferLimit?: boolean }> {
+  const data = await queryArcGisFeatureLayer<{ type: 'FeatureCollection'; features: any[]; exceededTransferLimit?: boolean }>({
+    endpoint: SUBURB_WARDS_ENDPOINT,
+    outFields: SUBURB_WARDS_GEOJSON_OUT_FIELDS,
+    requiredFields: ['OBJECTID', 'WARD_NAME'],
+    queryParams: {
+      f: 'geojson',
+      where: '1=1',
+      outSR: 4326,
+      returnGeometry: true,
+      maxAllowableOffset: SUBURB_WARDS_MAX_ALLOWABLE_OFFSET,
+    },
+  });
   if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-    throw new Error('[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards');
+    throw new ArcGisConnectorError({
+      kind: 'schema',
+      message: '[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards',
+      endpoint: SUBURB_WARDS_ENDPOINT,
+    });
   }
   return data;
 }
@@ -1447,12 +1913,6 @@ export async function queryCctValuationSuburbs(): Promise<CctValuationSuburbReco
   const retrievedAt = new Date().toISOString();
   const url = `${VALUATION_SUBURBS_ENDPOINT}/query?f=json&where=1%3D1&outFields=${VALUATION_SUBURBS_OUT_FIELDS}&returnGeometry=false`;
   const data = await proxiedFetchOrThrow(url);
-  if (data?.error) {
-    const detail = typeof data.error?.message === 'string' && data.error.message.trim().length > 0
-      ? data.error.message.trim()
-      : 'Upstream valuation-roll query returned an error payload.';
-    throw new Error(detail);
-  }
   const features = Array.isArray(data?.features) ? data.features : [];
   return features.map((f: any) => {
     const a = f?.attributes ?? {};
@@ -1732,9 +2192,18 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
   try {
-    const data = await proxiedFetch(url, options);
+    const data = await queryArcGisFeatureLayer({
+      endpoint: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
+      outFields: PARCEL_OUT_FIELDS,
+      requiredFields: ['OBJECTID'],
+      signal: options.signal,
+      queryParams: {
+        f: 'geojson',
+        where: `OBJECTID=${objectId}`,
+        returnGeometry: true,
+      },
+    });
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
@@ -1760,11 +2229,21 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   const where = isNumeric
     ? `PRTY_NMBR = '${escapedTerm}'`
     : `OFC_SBRB_NAME LIKE '${escapedTerm.toUpperCase()}%' OR ALT_NAME LIKE '${escapedTerm.toUpperCase()}%'`;
-  
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
-  
+
   try {
-    const data = await proxiedFetch(url, options);
+    const data = await queryArcGisFeatureLayer({
+      endpoint: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
+      outFields: PARCEL_OUT_FIELDS,
+      requiredFields: ['OBJECTID'],
+      fieldNegotiation: 'on-error',
+      signal: options.signal,
+      queryParams: {
+        f: 'geojson',
+        where,
+        returnGeometry: true,
+        resultRecordCount: 10,
+      },
+    });
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
@@ -1772,11 +2251,7 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
       return normalized;
     }
   } catch (error) {
-    if (
-      options.signal?.aborted ||
-      (error instanceof Error && error.name === 'AbortError') ||
-      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
-    ) {
+    if (isAbortError(error, options.signal)) {
       throw error;
     }
   }
@@ -1794,6 +2269,59 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
 
   return { type: "FeatureCollection", features: [] };
 }
+
+export interface ConnectorFieldProjectionSpec {
+  readonly id: string;
+  readonly constantName: string;
+  readonly endpoint: string;
+  readonly outFields: string;
+  readonly requiredFields: readonly string[];
+}
+
+export const CCT_CONNECTOR_FIELD_PROJECTIONS: readonly ConnectorFieldProjectionSpec[] = [
+  {
+    id: 'parcels',
+    constantName: 'PARCEL_OUT_FIELDS',
+    endpoint: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
+    outFields: PARCEL_OUT_FIELDS,
+    requiredFields: ['OBJECTID'],
+  },
+  {
+    id: 'zoning',
+    constantName: 'ZONING_OUT_FIELDS',
+    endpoint: CCT_OPEN_DATA_CONFIG.zoningEndpoint,
+    outFields: ZONING_OUT_FIELDS,
+    requiredFields: ['OBJECTID'],
+  },
+  {
+    id: 'street_address_numbers',
+    constantName: 'STREET_ADDRESS_OUT_FIELDS',
+    endpoint: STREET_ADDRESS_NUMBERS_ENDPOINT,
+    outFields: STREET_ADDRESS_OUT_FIELDS,
+    requiredFields: ['OBJECTID'],
+  },
+  {
+    id: 'suburb_wards',
+    constantName: 'SUBURB_WARDS_OUT_FIELDS',
+    endpoint: SUBURB_WARDS_ENDPOINT,
+    outFields: SUBURB_WARDS_OUT_FIELDS,
+    requiredFields: ['OBJECTID', 'WARD_NAME'],
+  },
+  {
+    id: 'suburb_wards_geojson',
+    constantName: 'SUBURB_WARDS_GEOJSON_OUT_FIELDS',
+    endpoint: SUBURB_WARDS_ENDPOINT,
+    outFields: SUBURB_WARDS_GEOJSON_OUT_FIELDS,
+    requiredFields: ['OBJECTID', 'WARD_NAME'],
+  },
+  {
+    id: 'valuation_suburbs',
+    constantName: 'VALUATION_SUBURBS_OUT_FIELDS',
+    endpoint: VALUATION_SUBURBS_ENDPOINT,
+    outFields: VALUATION_SUBURBS_OUT_FIELDS,
+    requiredFields: ['OFFICIAL_SUBURB'],
+  },
+] as const;
 
 export type StatutoryParcelProvenance = 'live-cadastre' | typeof CADASTRE_PARCELS_STORE_PROVENANCE;
 
