@@ -108,7 +108,7 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-border-default">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="p-1.5 rounded-lg bg-primary-50 text-primary-600 shrink-0">
+          <div className="p-1.5 rounded-lg bg-primary-tint text-fg-primary-tint shrink-0">
             <Calculator className="w-4 h-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
@@ -128,7 +128,7 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
             {formatCategoryLabel(category)}
           </Badge>
           {zoningCode && (
-            <Badge variant="outline" className="text-[11px] border-primary-200 text-primary-700">
+            <Badge variant="outline" className="text-[11px] border-primary-tint bg-primary-tint text-fg-primary-tint">
               {zoningCode}
               {categorySource === 'zoning_inferred' ? ' (inferred)' : ''}
             </Badge>
@@ -179,7 +179,7 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
         <div className="space-y-2.5">
           {/* FY2026/27 Post-SAPOA Primary Figures */}
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-primary-200 bg-primary-50/50 p-2.5">
+            <div className="rounded-lg border border-primary-tint bg-primary-tint p-2.5">
               <p className="text-[11px] font-medium text-fg-secondary">
                 FY2026/27 Monthly Rates
               </p>
