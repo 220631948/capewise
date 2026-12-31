@@ -43,6 +43,10 @@
  *   - 2026-12-28: Wired ProxyLruCache and SingleFlightProxyCoordinator for GET
  *     requests, replaced HTTP 200 error masking with 502/503/504 status codes,
  *     and added POPIA-scrubbed Sentry telemetry on upstream failures.
+ *   - 2026-12-31: Wired upstreamResponseGuard to skip ProxyLruCache writes and
+ *     emit x-capewise-cache: BYPASS for HTTP 200 JSON error envelopes and
+ *     non-cacheable upstream cache headers, reporting HTTP 200 ArcGIS JSON
+ *     errors via reportMessage telemetry.
  *
  * AI AGENT NOTES:
  *   - Never widen CCT_UPSTREAMS without explicit approval.
@@ -56,6 +60,7 @@ import {
   ProxyLruCache,
   SingleFlightProxyCoordinator,
 } from '../http/proxyCoordinator.ts';
+import { evaluateUpstreamResponseCacheability } from '../http/upstreamResponseGuard.ts';
 import {
   captureServerException,
   captureServerMessage,
@@ -75,7 +80,7 @@ const DEFAULT_TIMEOUT_MS = 6000;
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 export type CctCadastreFetchOutcome =
-  | { kind: 'ok'; contentType: string; body: Buffer }
+  | { kind: 'ok'; contentType: string; body: Buffer; cacheStatus?: 'MISS' | 'BYPASS' }
   | { kind: 'redirect'; status: number }
   | { kind: 'upstream_status'; status: number }
   | { kind: 'non_json'; contentType: string }
@@ -280,7 +285,7 @@ function sendCctCadastreOutcome(
       return;
     case 'ok':
       res.setHeader('content-type', outcome.contentType);
-      res.setHeader('x-capewise-cache', 'MISS');
+      res.setHeader('x-capewise-cache', outcome.cacheStatus ?? 'MISS');
       res.status(200).send(outcome.body);
       return;
     case 'redirect':
@@ -431,12 +436,36 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       }
 
       const body = Buffer.from(JSON.stringify(parsed), 'utf8');
-      cache.set(targetUrl, {
+      const guard = evaluateUpstreamResponseCacheability(parsed, response.headers);
+
+      if (guard.jsonError?.isError) {
+        const codeSuffix = guard.jsonError.errorCode
+          ? ` (code=${guard.jsonError.errorCode})`
+          : '';
+        console.warn(
+          `[CCT_CADASTRE_PROXY] Upstream HTTP 200 JSON error envelope${codeSuffix} for ${targetUrl}. Bypassing cache.`
+        );
+        reportMessage('CCT cadastre upstream returned HTTP 200 ArcGIS JSON error', {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          failureKind: 'arcgis_json_error',
+          ...(guard.jsonError.errorCode ? { errorCode: guard.jsonError.errorCode } : {}),
+        });
+      }
+
+      if (guard.cacheable) {
+        cache.set(targetUrl, {
+          contentType: JSON_CONTENT_TYPE,
+          body,
+        });
+      }
+
+      return {
+        kind: 'ok',
         contentType: JSON_CONTENT_TYPE,
         body,
-      });
-
-      return { kind: 'ok', contentType: JSON_CONTENT_TYPE, body };
+        cacheStatus: guard.cacheable ? 'MISS' : 'BYPASS',
+      };
     } catch (err: unknown) {
       if (upstreamSignal.aborted) {
         return { kind: 'aborted' };

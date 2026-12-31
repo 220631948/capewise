@@ -25,11 +25,15 @@
  *     HTML/SVG/XML/other active types with HTTP 415 (or JSON fallback for JSON
  *     callers), and added sandbox CSP, X-Content-Type-Options: nosniff, and
  *     Content-Disposition: attachment headers on non-JSON responses.
+ *   - 2026-12-31: Wired upstreamResponseGuard to skip ProxyLruCache writes and
+ *     emit x-capewise-cache: BYPASS for HTTP 200 JSON error envelopes and
+ *     non-cacheable upstream cache headers.
  * ============================================================
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { evaluateUpstreamResponseCacheability } from './upstreamResponseGuard.ts';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -265,6 +269,7 @@ export type ProxyFetchOutcome =
       body: Buffer;
       isContentJson: boolean;
       jsonValid: boolean;
+      cacheStatus?: 'MISS' | 'BYPASS';
     }
   | {
       kind: 'disallowed_content_type';
@@ -612,7 +617,7 @@ function sendProxyOutcome(
       if (outcome.isContentJson) {
         if (outcome.jsonValid) {
           if (outcome.contentType) res.setHeader('content-type', outcome.contentType);
-          res.setHeader('x-capewise-cache', 'MISS');
+          res.setHeader('x-capewise-cache', outcome.cacheStatus ?? 'MISS');
           res.send(outcome.body);
         } else {
           res.status(200).json({
@@ -824,8 +829,19 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (isContentJson) {
         try {
-          JSON.parse(responseText);
-          if (method === 'GET') {
+          const parsed: unknown = JSON.parse(responseText);
+          const guard = evaluateUpstreamResponseCacheability(parsed, response.headers);
+
+          if (guard.jsonError?.isError) {
+            const codeSuffix = guard.jsonError.errorCode
+              ? ` (code=${guard.jsonError.errorCode})`
+              : '';
+            console.warn(
+              `[PROXY] Upstream HTTP 200 JSON error envelope${codeSuffix} for ${url}. Bypassing cache.`
+            );
+          }
+
+          if (method === 'GET' && guard.cacheable) {
             cache.set(url, {
               contentType: responseContentType,
               body: bodyBuffer,
@@ -833,6 +849,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
               expires,
             });
           }
+
           return {
             kind: 'ok',
             contentType: responseContentType,
@@ -841,6 +858,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
             body: bodyBuffer,
             isContentJson: true,
             jsonValid: true,
+            cacheStatus: guard.cacheable ? 'MISS' : 'BYPASS',
           };
         } catch {
           console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);

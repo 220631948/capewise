@@ -679,4 +679,142 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('bypasses ProxyLruCache for HTTP 200 ArcGIS JSON errors and recovers on retry once upstream heals', async () => {
+    let fetchCount = 0;
+    const errorPayload = JSON.stringify({
+      error: { code: 500, message: 'Service temporarily unavailable' },
+    });
+    const healthyPayload = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{ id: 7, properties: { name: 'Recovered' } }],
+    });
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        fetchCount += 1;
+        if (fetchCount === 1) {
+          return makeMockResponse(errorPayload, {
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-cache',
+            },
+          });
+        }
+        return makeMockResponse(healthyPayload, {
+          headers: { 'content-type': 'application/geo+json' },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const target = 'https://services6.arcgis.com/test/FeatureServer/0/query?f=geojson';
+
+        // Request 1: HTTP 200 ArcGIS error envelope is served unchanged with BYPASS and not cached.
+        const firstRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(firstRes.status, 200);
+        assert.equal(firstRes.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(await firstRes.text(), errorPayload);
+        assert.equal(handlers.cache.size, 0);
+
+        // Request 2: Upstream has recovered; serves fresh GeoJSON with MISS and populates cache.
+        const secondRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(secondRes.status, 200);
+        assert.equal(secondRes.headers.get('x-capewise-cache'), 'MISS');
+        assert.equal(await secondRes.text(), healthyPayload);
+        assert.equal(handlers.cache.size, 1);
+        assert.equal(fetchCount, 2);
+
+        // Request 3: Healthy payload is now served from ProxyLruCache with HIT.
+        const thirdRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(thirdRes.status, 200);
+        assert.equal(thirdRes.headers.get('x-capewise-cache'), 'HIT');
+        assert.equal(await thirdRes.text(), healthyPayload);
+        assert.equal(fetchCount, 2);
+      }
+    );
+  });
+
+  test('bypasses ProxyLruCache for string error envelopes, fallback: true, and non-cacheable HTTP headers', async () => {
+    const cases: Array<{
+      path: string;
+      body: string;
+      headers?: Record<string, string>;
+    }> = [
+      {
+        path: '/string-error',
+        body: JSON.stringify({ error: 'Layer temporarily offline' }),
+      },
+      {
+        path: '/fallback-true',
+        body: JSON.stringify({ features: [], fallback: true }),
+      },
+      {
+        path: '/no-cache',
+        body: JSON.stringify({ type: 'FeatureCollection', features: [{ id: 1 }] }),
+        headers: { 'cache-control': 'no-cache' },
+      },
+      {
+        path: '/no-store',
+        body: JSON.stringify({ type: 'FeatureCollection', features: [{ id: 2 }] }),
+        headers: { 'cache-control': 'no-store' },
+      },
+      {
+        path: '/private',
+        body: JSON.stringify({ type: 'FeatureCollection', features: [{ id: 3 }] }),
+        headers: { 'cache-control': 'private, max-age=60' },
+      },
+      {
+        path: '/max-age-zero',
+        body: JSON.stringify({ type: 'FeatureCollection', features: [{ id: 4 }] }),
+        headers: { 'cache-control': 'max-age=0' },
+      },
+      {
+        path: '/pragma-no-cache',
+        body: JSON.stringify({ type: 'FeatureCollection', features: [{ id: 5 }] }),
+        headers: { pragma: 'no-cache' },
+      },
+      {
+        path: '/expires-minus-one',
+        body: JSON.stringify({ type: 'FeatureCollection', features: [{ id: 6 }] }),
+        headers: { expires: '-1' },
+      },
+    ];
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        const tc = cases.find((c) => url.endsWith(c.path));
+        assert.ok(tc, `Unexpected URL: ${url}`);
+        return makeMockResponse(tc.body, { headers: tc.headers });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const tc of cases) {
+          const target = `https://services6.arcgis.com${tc.path}`;
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+          assert.equal(res.status, 200, `expected 200 for ${tc.path}`);
+          assert.equal(
+            res.headers.get('x-capewise-cache'),
+            'BYPASS',
+            `expected BYPASS for ${tc.path}`
+          );
+          assert.equal(await res.text(), tc.body);
+        }
+        assert.equal(handlers.cache.size, 0);
+      }
+    );
+  });
 });
