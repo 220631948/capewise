@@ -55,6 +55,10 @@
  *     flags, and loading/hydration state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Lowered REMOTE_FALLBACK_MIN_RADIUS_M from 2,000 m to 250 m,
+ *     raised fetchCoctSpatialNeighbors maxFeatures to 100 with deterministic
+ *     orderByFields, and returned { neighbors, complete } based on
+ *     exceededTransferLimit and raw feature count.
  *   - 2026-12-30: Switched fetchCoctSpatialNeighbors from @turf/buffer polygons
  *     to lightweight WGS84 bbox envelopes with AbortSignal propagation, delegated
  *     Phase 2 to spatialNeighborCoordinator (deduplication, ref-counted aborts,
@@ -217,10 +221,17 @@ export interface UseCadastreComparablesResult extends ScoreAndFilterResult {
 
 const NULL_ISLAND_EPSILON = 0.0001;
 const MIN_LOCAL_CANDIDATES_BEFORE_REMOTE = 5;
-const REMOTE_FALLBACK_MIN_RADIUS_M = 2000;
+const REMOTE_FALLBACK_MIN_RADIUS_M = 250;
 const REMOTE_FALLBACK_MAX_RADIUS_M = 5000;
+export const COCT_SPATIAL_NEIGHBOR_MAX_FEATURES = 100;
+const COCT_SPATIAL_NEIGHBOR_ORDER_BY = 'SL_LAND_PRCL_KEY ASC';
 export const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
 const EARTH_RADIUS_METERS = 6_371_008.8;
+
+export interface SpatialNeighborFetchResult {
+  neighbors: ComparableCandidateInput[];
+  complete: boolean;
+}
 
 /**
  * Validates that a coordinate pair is finite EPSG:4326 [lng, lat] and rejects
@@ -410,12 +421,12 @@ export async function fetchCoctSpatialNeighbors(
   radiusMeters: number,
   fetcher: typeof fetch = fetch,
   signal?: AbortSignal
-): Promise<ComparableCandidateInput[]> {
-  if (!isValidCapeTownCoord(center)) return [];
+): Promise<SpatialNeighborFetchResult> {
+  if (!isValidCapeTownCoord(center)) return { neighbors: [], complete: false };
 
   const boundedRadiusM = Math.min(
     REMOTE_FALLBACK_MAX_RADIUS_M,
-    Math.max(250, radiusMeters)
+    Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, radiusMeters)
   );
   const bbox = computeRadiusBbox(center, boundedRadiusM);
 
@@ -435,13 +446,19 @@ export async function fetchCoctSpatialNeighbors(
         'LU_LGL_STS_DSCR',
         'Shape__Area',
       ],
-      maxFeatures: 25,
+      orderByFields: COCT_SPATIAL_NEIGHBOR_ORDER_BY,
+      maxFeatures: COCT_SPATIAL_NEIGHBOR_MAX_FEATURES,
       signal,
     },
     fetcher
   );
 
-  const features = Array.isArray(fc?.features) ? fc.features : [];
+  const features = fc.features;
+  const exceededTransferLimit = Boolean(
+    fc.exceededTransferLimit || fc.properties?.exceededTransferLimit
+  );
+  const complete =
+    !exceededTransferLimit && features.length < COCT_SPATIAL_NEIGHBOR_MAX_FEATURES;
   const results: ComparableCandidateInput[] = [];
 
   for (let i = 0; i < features.length; i++) {
@@ -488,7 +505,10 @@ export async function fetchCoctSpatialNeighbors(
     });
   }
 
-  return results;
+  return {
+    neighbors: results,
+    complete,
+  };
 }
 
 /**
