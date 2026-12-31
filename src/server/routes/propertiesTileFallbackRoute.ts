@@ -13,7 +13,10 @@
  *     12–20 simultaneous viewport requests trigger at most one Firestore
  *     load and one geojson-vt index build
  *   - Enforce server-side tenantId filtering on property_data and erfs
- *   - Reject Null Island [0, 0] geometries before indexing
+ *   - Validate Polygon/MultiPolygon/Point geometries (ring depth, >= 4 positions,
+ *     Web Mercator bounds, Null Island [0, 0] rejection) and isolate geojson-vt errors
+ *   - Gate synthetic `parcelsStore` fixtures behind explicit `allowDemoFixtures`
+ *     (defaulting to `env.CAPEWISE_DEMO_MODE === 'true'`) with demo provenance tags
  *   - Manage a single non-overlapping 15-minute eviction timer per cacheKey
  *
  * ARCHITECTURE ROLE:
@@ -28,7 +31,8 @@
  *   - express (RequestHandler)
  *   - geojson-vt, vt-pbf
  *   - ../authGuard (AuthedRequest)
- *   - ../../backend/tenantOverlayWorker (isValidLonLatPosition)
+ *   - ../tiles/propertyTileService (validatePolygonalGeometry, isValidMercatorPosition, createSafeTileIndex)
+ *   - ../../services/cadastreProvenance (CADASTRE_PARCELS_STORE_PROVENANCE)
  *
  * DATA FLOW:
  *   Input: authenticated z/x/y tile request
@@ -41,16 +45,21 @@
  */
 
 import type { RequestHandler } from 'express';
-import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import type { AuthedRequest } from '../authGuard';
 import { buildPropertiesTileCacheKey } from '../http/tileCache';
-import type { PropertyTileService } from '../tiles/propertyTileService';
 import {
-  isValidLonLatPosition,
-  type FirestoreDbLike,
-  type FirestoreDocLike,
-  type FirestoreSnapshotLike,
+  createSafeTileIndex,
+  isValidMercatorPosition,
+  validatePolygonalGeometry,
+  type GeoJsonVtFactory,
+  type PropertyTileService,
+} from '../tiles/propertyTileService';
+import { CADASTRE_PARCELS_STORE_PROVENANCE } from '../../services/cadastreProvenance';
+import type {
+  FirestoreDbLike,
+  FirestoreDocLike,
+  FirestoreSnapshotLike,
 } from '../../backend/tenantOverlayWorker';
 
 export interface FallbackCadastreParcel {
@@ -67,10 +76,12 @@ export interface FallbackCadastreParcel {
 export interface PropertiesTileFallbackDeps {
   getDb: () => FirestoreDbLike | null | undefined;
   parcelsStore?: readonly FallbackCadastreParcel[];
+  allowDemoFixtures?: boolean;
   propertyTileService?: Pick<PropertyTileService, 'getTilePbf'>;
   env?: Record<string, string | undefined>;
   cacheTtlMs?: number;
   logger?: Pick<Console, 'warn' | 'error'>;
+  geojsonVtFactory?: GeoJsonVtFactory;
 }
 
 interface TileIndexLike {
@@ -82,17 +93,6 @@ function toDocs(snap: FirestoreSnapshotLike): FirestoreDocLike[] {
   const collected: FirestoreDocLike[] = [];
   snap.forEach?.((doc) => collected.push(doc));
   return collected;
-}
-
-function isValidPolygon(coords: unknown): coords is number[][][] {
-  if (!Array.isArray(coords) || coords.length === 0) return false;
-  for (const ring of coords) {
-    if (!Array.isArray(ring) || ring.length < 4) return false;
-    for (const pos of ring) {
-      if (!isValidLonLatPosition(pos)) return false;
-    }
-  }
-  return true;
 }
 
 export function createPropertiesTileFallbackHandler(
@@ -121,6 +121,7 @@ export function createPropertiesTileFallbackHandler(
     db: FirestoreDbLike,
     callerTenant: string | null,
     isSuper: boolean,
+    allowDemoFixtures: boolean,
   ): Promise<TileIndexLike> => {
     const allowedTenant = (docTenantId: unknown): boolean => {
       if (isSuper) return true;
@@ -158,20 +159,29 @@ export function createPropertiesTileFallbackHandler(
           propertyType: typeof data.propertyType === 'string' ? data.propertyType : '',
           tenantId: typeof data.tenantId === 'string' ? data.tenantId : '',
         };
-        if (isValidPolygon(data.coordinates)) {
+        const geometry =
+          data.coordinates !== undefined && data.coordinates !== null
+            ? validatePolygonalGeometry(data.coordinates)
+            : null;
+        if (geometry) {
           features.push({
             type: 'Feature',
-            geometry: { type: 'Polygon', coordinates: data.coordinates },
+            geometry,
             properties: props,
           });
         } else {
+          if (data.coordinates !== undefined && data.coordinates !== null) {
+            logger.warn(`[TILES] Skipping invalid polygon coordinates for property_data/${doc.id}`);
+          }
           const loc = data.location as Record<string, unknown> | undefined;
-          if (loc && isValidLonLatPosition([loc.lng, loc.lat])) {
+          if (loc && isValidMercatorPosition([loc.lng, loc.lat])) {
             features.push({
               type: 'Feature',
               geometry: { type: 'Point', coordinates: [loc.lng as number, loc.lat as number] },
               properties: props,
             });
+          } else if (loc) {
+            logger.warn(`[TILES] Skipping invalid point location for property_data/${doc.id}`);
           }
         }
       }
@@ -183,10 +193,11 @@ export function createPropertiesTileFallbackHandler(
       for (const doc of toDocs(erfsResult.value)) {
         const data = doc.data();
         if (!data || !allowedTenant(data.tenantId)) continue;
-        if (isValidPolygon(data.coordinates)) {
+        const geometry = validatePolygonalGeometry(data.coordinates);
+        if (geometry) {
           features.push({
             type: 'Feature',
-            geometry: { type: 'Polygon', coordinates: data.coordinates },
+            geometry,
             properties: {
               id: doc.id,
               erfNumber: typeof data.erfNumber === 'string' ? data.erfNumber : '',
@@ -196,25 +207,25 @@ export function createPropertiesTileFallbackHandler(
               tenantId: typeof data.tenantId === 'string' ? data.tenantId : '',
             },
           });
+        } else {
+          logger.warn(`[TILES] Skipping invalid geometry for erfs/${doc.id}`);
         }
       }
     } else {
       logger.warn('[TILES] Failed to query erfs collection:', erfsResult.reason);
     }
 
-    // Fallback to authoritative public reference polygon store when no tenant polygons exist
+    // Gate synthetic demo fixtures behind explicit demo mode
     const hasPolygons = features.some(
       (f) => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon',
     );
-    if (!hasPolygons && Array.isArray(deps.parcelsStore)) {
+    if (!hasPolygons && allowDemoFixtures && Array.isArray(deps.parcelsStore)) {
       for (const p of deps.parcelsStore) {
-        if (!isValidPolygon(p.coordinates)) continue;
+        const geometry = validatePolygonalGeometry(p.coordinates);
+        if (!geometry) continue;
         features.push({
           type: 'Feature',
-          geometry: {
-            type: 'Polygon',
-            coordinates: p.coordinates,
-          },
+          geometry,
           properties: {
             id: p.id,
             objectId: p.objectId ?? 0,
@@ -224,17 +235,19 @@ export function createPropertiesTileFallbackHandler(
             valuation: p.valuationZar ?? 0,
             address: p.address ?? '',
             tenantId: '',
+            isDemoFixture: true,
+            dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
           },
         });
       }
     }
 
-    const geojson: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
+    return createSafeTileIndex(
       features,
-    };
-
-    return new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 }) as unknown as TileIndexLike;
+      { maxZoom: 20, indexMaxZoom: 5 },
+      logger,
+      deps.geojsonVtFactory,
+    );
   };
 
   return async (req, res) => {
@@ -288,13 +301,15 @@ export function createPropertiesTileFallbackHandler(
         return;
       }
 
+      const allowDemoFixtures =
+        deps.allowDemoFixtures ?? (env.CAPEWISE_DEMO_MODE === 'true');
       const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);
 
       let tileIndex = tileCache.get(cacheKey);
       if (!tileIndex) {
         let pending = inFlightBuilds.get(cacheKey);
         if (!pending) {
-          pending = buildTileIndex(db, callerTenant, isSuper)
+          pending = buildTileIndex(db, callerTenant, isSuper, allowDemoFixtures)
             .then((built) => {
               tileCache.set(cacheKey, built);
               scheduleEviction(cacheKey);

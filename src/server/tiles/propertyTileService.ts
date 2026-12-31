@@ -17,8 +17,13 @@
  *     with timestamped TTL eviction (no overlapping setTimeout timers)
  *   - Provide a safe rollout fallback when composite indexes are building
  *     or documents have not yet been backfilled with `spatialBuckets`
- *   - Preserve `CADASTRE_PARCELS_STORE` fallback when no Firestore polygons
- *     exist in the requested bucket
+ *   - Validate Polygon/MultiPolygon/Point coordinates before emitting features
+ *     (ring depth, >= 4 positions per ring, finite Web Mercator bounds, Null Island rejection)
+ *   - Isolate per-feature geojson-vt failures so one malformed feature never
+ *     crashes an entire spatial bucket
+ *   - Gate `CADASTRE_PARCELS_STORE` fallback behind explicit `allowDemoFixtures`
+ *     (defaulting to `process.env.CAPEWISE_DEMO_MODE === 'true'`) and stamp
+ *     `isDemoFixture: true` + `dataProvenance: 'DEMO_FIXTURE_CADASTRE'`
  *
  * ARCHITECTURE ROLE:
  *   Backend tile-serving service invoked by `server.ts` for
@@ -26,6 +31,8 @@
  *
  * KEY ELEMENTS:
  *   - BoundedTtlLruCache
+ *   - validatePolygonalGeometry / isValidPolygonCoordinates / isValidMultiPolygonCoordinates
+ *   - createSafeTileIndex
  *   - createPropertyTileService
  *   - PropertyTileService
  *   - PropertyTileRequest
@@ -34,6 +41,7 @@
  *   - geojson-vt (geojsonvt)
  *   - vt-pbf (vtpbf)
  *   - ./spatialBuckets
+ *   - ../../services/cadastreProvenance
  *
  * DATA FLOW:
  *   Input:
@@ -58,6 +66,7 @@
 
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
+import { CADASTRE_PARCELS_STORE_PROVENANCE } from '../../services/cadastreProvenance.ts';
 import { buildTileCacheScope } from '../http/tileCache.ts';
 import {
   SPATIAL_BUCKET_ZOOM,
@@ -232,6 +241,7 @@ export interface CadastreParcelFixture {
 
 export interface PropertyTileServiceOptions {
   cadastreParcelsStore?: readonly CadastreParcelFixture[];
+  allowDemoFixtures?: boolean;
   maxBucketCacheEntries?: number;
   maxPbfCacheEntries?: number;
   ttlMs?: number;
@@ -239,6 +249,7 @@ export interface PropertyTileServiceOptions {
   legacyFallbackLimit?: number;
   now?: () => number;
   logger?: Pick<Console, 'warn'>;
+  geojsonVtFactory?: GeoJsonVtFactory;
 }
 
 export interface PropertyTileRequest {
@@ -256,8 +267,70 @@ interface KeyedFeature {
   feature: GeoJSON.Feature;
 }
 
-interface GeoJsonVtIndexLike {
+export interface GeoJsonVtIndexLike {
   getTile(z: number, x: number, y: number): unknown;
+}
+
+export type GeoJsonVtFactory = (
+  geojson: GeoJSON.FeatureCollection,
+  options: { maxZoom: number; indexMaxZoom: number }
+) => GeoJsonVtIndexLike;
+
+export type ValidatedPolygonalGeometry =
+  | { type: 'Polygon'; coordinates: number[][][] }
+  | { type: 'MultiPolygon'; coordinates: number[][][][] };
+
+/**
+ * Validates a single GeoJSON [lng, lat] position against Web Mercator bounds,
+ * finite numbers, and Null Island [0, 0] rejection.
+ */
+export function isValidMercatorPosition(pos: unknown): pos is [number, number] {
+  if (!Array.isArray(pos) || pos.length < 2) return false;
+  const lng = pos[0];
+  const lat = pos[1];
+  if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+  return isValidMercatorLonLat(lng, lat);
+}
+
+/**
+ * Validates GeoJSON Polygon coordinates (`number[][][]`):
+ * non-empty ring array, each ring with >= 4 valid Web Mercator positions.
+ */
+export function isValidPolygonCoordinates(coords: unknown): coords is number[][][] {
+  if (!Array.isArray(coords) || coords.length === 0) return false;
+  for (const ring of coords) {
+    if (!Array.isArray(ring) || ring.length < 4) return false;
+    for (const pos of ring) {
+      if (!isValidMercatorPosition(pos)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Validates GeoJSON MultiPolygon coordinates (`number[][][][]`):
+ * non-empty array of valid Polygon coordinate arrays.
+ */
+export function isValidMultiPolygonCoordinates(coords: unknown): coords is number[][][][] {
+  if (!Array.isArray(coords) || coords.length === 0) return false;
+  for (const polygon of coords) {
+    if (!isValidPolygonCoordinates(polygon)) return false;
+  }
+  return true;
+}
+
+/**
+ * Validates raw polygon or multi-polygon coordinates and returns a typed
+ * GeoJSON geometry, or null when malformed, out-of-bounds, or Null Island.
+ */
+export function validatePolygonalGeometry(coords: unknown): ValidatedPolygonalGeometry | null {
+  if (isValidPolygonCoordinates(coords)) {
+    return { type: 'Polygon', coordinates: coords };
+  }
+  if (isValidMultiPolygonCoordinates(coords)) {
+    return { type: 'MultiPolygon', coordinates: coords };
+  }
+  return null;
 }
 
 interface CachedBucket {
@@ -280,7 +353,10 @@ function isIndexNotReadyError(err: unknown): boolean {
   return msg.includes('failed_precondition') || msg.includes('requires an index') || msg.includes('composite index');
 }
 
-function buildPropertyDataFeature(doc: FirestoreDocLike): KeyedFeature | null {
+function buildPropertyDataFeature(
+  doc: FirestoreDocLike,
+  logger: Pick<Console, 'warn'>
+): KeyedFeature | null {
   const data = doc.data();
   const valuationObj =
     data.valuation && typeof data.valuation === 'object'
@@ -298,18 +374,19 @@ function buildPropertyDataFeature(doc: FirestoreDocLike): KeyedFeature | null {
     tenantId: typeof data.tenantId === 'string' ? data.tenantId : '',
   };
 
-  if (Array.isArray(data.coordinates) && data.coordinates.length > 0) {
-    return {
-      key: `property_data:${doc.id}`,
-      feature: {
-        type: 'Feature',
-        geometry: {
-          type: 'Polygon',
-          coordinates: data.coordinates as number[][][],
+  if (data.coordinates !== undefined && data.coordinates !== null) {
+    const geometry = validatePolygonalGeometry(data.coordinates);
+    if (geometry) {
+      return {
+        key: `property_data:${doc.id}`,
+        feature: {
+          type: 'Feature',
+          geometry,
+          properties: baseProps,
         },
-        properties: baseProps,
-      },
-    };
+      };
+    }
+    logger.warn(`[TILES] Skipping invalid polygon coordinates for property_data/${doc.id}`);
   }
 
   const locationObj =
@@ -334,20 +411,25 @@ function buildPropertyDataFeature(doc: FirestoreDocLike): KeyedFeature | null {
     };
   }
 
+  if (locationObj !== null) {
+    logger.warn(`[TILES] Skipping invalid point location for property_data/${doc.id}`);
+  }
+
   return null;
 }
 
-function buildErfFeature(doc: FirestoreDocLike): KeyedFeature | null {
+function buildErfFeature(
+  doc: FirestoreDocLike,
+  logger: Pick<Console, 'warn'>
+): KeyedFeature | null {
   const data = doc.data();
-  if (Array.isArray(data.coordinates) && data.coordinates.length > 0) {
+  const geometry = validatePolygonalGeometry(data.coordinates);
+  if (geometry) {
     return {
       key: `erfs:${doc.id}`,
       feature: {
         type: 'Feature',
-        geometry: {
-          type: 'Polygon',
-          coordinates: data.coordinates as number[][][],
-        },
+        geometry,
         properties: {
           id: doc.id,
           erfNumber: typeof data.erfNumber === 'string' ? data.erfNumber : '',
@@ -359,6 +441,7 @@ function buildErfFeature(doc: FirestoreDocLike): KeyedFeature | null {
       },
     };
   }
+  logger.warn(`[TILES] Skipping invalid geometry for erfs/${doc.id}`);
   return null;
 }
 
@@ -373,22 +456,90 @@ function deduplicateKeyedFeatures(items: KeyedFeature[]): KeyedFeature[] {
   return deduped;
 }
 
-function createTileIndex(features: GeoJSON.Feature[]): GeoJsonVtIndexLike {
+const defaultGeoJsonVtFactory: GeoJsonVtFactory = (geojson, options) =>
+  new geojsonvt(geojson, options) as unknown as GeoJsonVtIndexLike;
+
+/**
+ * Builds a geojson-vt index with per-feature failure isolation so a single
+ * corrupt feature never triggers an HTTP 500 for valid features in the bucket.
+ */
+export function createSafeTileIndex(
+  features: GeoJSON.Feature[],
+  options: { maxZoom?: number; indexMaxZoom?: number } = {},
+  logger: Pick<Console, 'warn'> = console,
+  factory: GeoJsonVtFactory = defaultGeoJsonVtFactory
+): GeoJsonVtIndexLike {
+  const vtOptions = {
+    maxZoom: options.maxZoom ?? 22,
+    indexMaxZoom: options.indexMaxZoom ?? 5,
+  };
   const geojson: GeoJSON.FeatureCollection = {
     type: 'FeatureCollection',
     features,
   };
-  return new geojsonvt(geojson, { maxZoom: 22, indexMaxZoom: 5 }) as unknown as GeoJsonVtIndexLike;
+
+  try {
+    return factory(geojson, vtOptions);
+  } catch (batchErr: unknown) {
+    logger.warn(
+      `[TILES] geojson-vt batch indexing failed (${features.length} features); isolating bad features:`,
+      batchErr instanceof Error ? batchErr.message : batchErr
+    );
+
+    const validFeatures: GeoJSON.Feature[] = [];
+    for (const feature of features) {
+      try {
+        factory({ type: 'FeatureCollection', features: [feature] }, vtOptions);
+        validFeatures.push(feature);
+      } catch (featureErr: unknown) {
+        const featureId =
+          feature.properties &&
+          typeof feature.properties === 'object' &&
+          'id' in feature.properties
+            ? String((feature.properties as Record<string, unknown>).id)
+            : 'unknown';
+        logger.warn(
+          `[TILES] Dropping feature "${featureId}" after geojson-vt indexing failure:`,
+          featureErr instanceof Error ? featureErr.message : featureErr
+        );
+      }
+    }
+
+    try {
+      return factory({ type: 'FeatureCollection', features: validFeatures }, vtOptions);
+    } catch (finalErr: unknown) {
+      logger.warn(
+        '[TILES] Final geojson-vt indexing failed after isolation; returning empty tile index:',
+        finalErr instanceof Error ? finalErr.message : finalErr
+      );
+      return { getTile: () => null };
+    }
+  }
+}
+
+function createTileIndex(
+  features: GeoJSON.Feature[],
+  logger: Pick<Console, 'warn'>,
+  factory: GeoJsonVtFactory
+): GeoJsonVtIndexLike {
+  return createSafeTileIndex(features, { maxZoom: 22, indexMaxZoom: 5 }, logger, factory);
 }
 
 function buildCadastreStoreIndex(
   store: readonly CadastreParcelFixture[] | undefined,
-  bucketZoom: number
+  bucketZoom: number,
+  logger: Pick<Console, 'warn'>
 ): Map<string, KeyedFeature[]> {
   const byBucket = new Map<string, KeyedFeature[]>();
   if (!Array.isArray(store)) return byBucket;
 
   for (const p of store) {
+    const geometry = validatePolygonalGeometry(p.coordinates);
+    if (!geometry) {
+      logger.warn(`[TILES] Skipping invalid demo fixture geometry for cadastre_store/${p.id}`);
+      continue;
+    }
+
     const buckets = computeDocumentSpatialBuckets({ coordinates: p.coordinates }, bucketZoom);
     if (buckets.length === 0) continue;
 
@@ -396,10 +547,7 @@ function buildCadastreStoreIndex(
       key: `cadastre_store:${p.id}`,
       feature: {
         type: 'Feature',
-        geometry: {
-          type: 'Polygon',
-          coordinates: p.coordinates as number[][][],
-        },
+        geometry,
         properties: {
           id: p.id,
           objectId: p.objectId ?? '',
@@ -409,6 +557,8 @@ function buildCadastreStoreIndex(
           valuation: p.valuationZar ?? 0,
           address: p.address ?? '',
           tenantId: '',
+          isDemoFixture: true,
+          dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
         },
       },
     };
@@ -444,6 +594,9 @@ export function createPropertyTileService(
   const legacyFallbackLimit = options.legacyFallbackLimit ?? LEGACY_FALLBACK_LIMIT;
   const now = options.now ?? (() => Date.now());
   const logger = options.logger ?? console;
+  const allowDemoFixtures =
+    options.allowDemoFixtures ?? (process.env.CAPEWISE_DEMO_MODE === 'true');
+  const geojsonVtFactory = options.geojsonVtFactory ?? defaultGeoJsonVtFactory;
 
   const bucketCache = new BoundedTtlLruCache<string, CachedBucket>(
     options.maxBucketCacheEntries ?? DEFAULT_MAX_BUCKET_CACHE_ENTRIES,
@@ -466,7 +619,11 @@ export function createPropertyTileService(
   let cadastreStoreByBucket: Map<string, KeyedFeature[]> | null = null;
   const getCadastreBucketFeatures = (bucketKey: string): KeyedFeature[] => {
     if (!cadastreStoreByBucket) {
-      cadastreStoreByBucket = buildCadastreStoreIndex(options.cadastreParcelsStore, bucketZoom);
+      cadastreStoreByBucket = buildCadastreStoreIndex(
+        options.cadastreParcelsStore,
+        bucketZoom,
+        logger
+      );
     }
     return cadastreStoreByBucket.get(bucketKey) ?? [];
   };
@@ -552,8 +709,8 @@ export function createPropertyTileService(
 
         const keyed =
           collectionName === 'property_data'
-            ? buildPropertyDataFeature(doc)
-            : buildErfFeature(doc);
+            ? buildPropertyDataFeature(doc, logger)
+            : buildErfFeature(doc, logger);
         if (!keyed) continue;
 
         const docBuckets = computeDocumentSpatialBuckets(data, bucketZoom);
@@ -637,8 +794,8 @@ export function createPropertyTileService(
 
         const keyed =
           collectionName === 'property_data'
-            ? buildPropertyDataFeature(doc)
-            : buildErfFeature(doc);
+            ? buildPropertyDataFeature(doc, logger)
+            : buildErfFeature(doc, logger);
         if (keyed) {
           results.push(keyed);
         }
@@ -718,20 +875,24 @@ export function createPropertyTileService(
 
       let combined = deduplicateKeyedFeatures([...propertyFeatures, ...erfFeatures]);
 
-      // Preserve CADASTRE_PARCELS_STORE fallback when no Firestore polygon exists in this bucket.
+      // Gate CADASTRE_PARCELS_STORE demo fixtures behind explicit demo mode.
       const hasPolygons = combined.some(
         (item) =>
           item.feature.geometry.type === 'Polygon' ||
           item.feature.geometry.type === 'MultiPolygon'
       );
-      if (!hasPolygons) {
+      if (!hasPolygons && allowDemoFixtures) {
         const fallbackParcels = getCadastreBucketFeatures(bucketKey);
         if (fallbackParcels.length > 0) {
           combined = deduplicateKeyedFeatures([...combined, ...fallbackParcels]);
         }
       }
 
-      const tileIndex = createTileIndex(combined.map((item) => item.feature));
+      const tileIndex = createTileIndex(
+        combined.map((item) => item.feature),
+        logger,
+        geojsonVtFactory
+      );
       const entry: CachedBucket = {
         keyedFeatures: combined,
         tileIndex,
@@ -779,7 +940,11 @@ export function createPropertyTileService(
         )
       );
       const merged = deduplicateKeyedFeatures(buckets.flatMap((b) => b.keyedFeatures));
-      tileIndex = createTileIndex(merged.map((item) => item.feature));
+      tileIndex = createTileIndex(
+        merged.map((item) => item.feature),
+        logger,
+        geojsonVtFactory
+      );
     }
 
     const tile = tileIndex.getTile(z, x, y);

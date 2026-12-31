@@ -16,6 +16,11 @@
  *   - Verify multi-bucket polygon deduplication across merged parent tiles
  *   - Verify bounded LRU eviction and timestamped TTL expiration
  *   - Verify rollout fallback on FAILED_PRECONDITION and unbackfilled docs
+ *   - Verify malformed, Null Island, and out-of-bounds geometries are skipped
+ *     without breaking valid parcels, and valid MultiPolygon docs render cleanly
+ *   - Verify geojson-vt per-feature failure isolation prevents bucket HTTP 500s
+ *   - Verify CADASTRE_PARCELS_STORE fallback is gated behind demo mode and
+ *     stamps isDemoFixture + dataProvenance when enabled
  *
  * ARCHITECTURE ROLE:
  *   Verification suite for the spatial-bucketed vector tile pipeline.
@@ -44,13 +49,17 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import geojsonvt from 'geojson-vt';
+import { CADASTRE_PARCELS_STORE_PROVENANCE } from '../../services/cadastreProvenance.ts';
 import {
   BoundedTtlLruCache,
   createPropertyTileService,
+  validatePolygonalGeometry,
   type CadastreParcelFixture,
   type FirestoreDocLike,
   type FirestoreLike,
   type FirestoreQueryLike,
+  type GeoJsonVtIndexLike,
 } from './propertyTileService.ts';
 import {
   computeDocumentSpatialBuckets,
@@ -552,7 +561,51 @@ test('rollout fallback handles FAILED_PRECONDITION index errors and unbackfilled
   assert.ok(tile2 && tile2.byteLength > 0);
 });
 
-test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no polygons', async () => {
+test('gates CADASTRE_PARCELS_STORE fallback by default and returns null (HTTP 204) on empty buckets', async () => {
+  const previousDemoMode = process.env.CAPEWISE_DEMO_MODE;
+  delete process.env.CAPEWISE_DEMO_MODE;
+
+  try {
+    const lng = 18.4241;
+    const lat = -33.9249;
+    const z15 = lonLatToTileXY(lng, lat, 15);
+
+    const cadastreFixtures: CadastreParcelFixture[] = [
+      {
+        id: 'fixture-parcel-1',
+        erfNumber: 'FIX-1',
+        suburb: 'Cape Town CBD',
+        zoningDescription: 'MU3',
+        valuationZar: 12_000_000,
+        address: '12 Loop Street',
+        coordinates: makeSmallParcelPolygon(lng, lat),
+      },
+    ];
+    assert.ok(computeDocumentSpatialBuckets({ coordinates: cadastreFixtures[0].coordinates }).length > 0);
+
+    const emptyMock = createMockFirestore({ property_data: [], erfs: [] });
+    const service = createPropertyTileService({ cadastreParcelsStore: cadastreFixtures });
+
+    const tile = await service.getTilePbf({
+      db: emptyMock.db,
+      z: 15,
+      x: z15.x,
+      y: z15.y,
+      callerTenant: 'tenant_a',
+      isSuper: false,
+      allowedTenant: defaultAllowedTenant('tenant_a', false),
+    });
+    assert.equal(tile, null, 'Empty bucket must return null (HTTP 204) when demo mode is disabled');
+  } finally {
+    if (previousDemoMode === undefined) {
+      delete process.env.CAPEWISE_DEMO_MODE;
+    } else {
+      process.env.CAPEWISE_DEMO_MODE = previousDemoMode;
+    }
+  }
+});
+
+test('serves badged CADASTRE_PARCELS_STORE demo fixtures only when demo mode is explicitly enabled', async () => {
   const lng = 18.4241;
   const lat = -33.9249;
   const z15 = lonLatToTileXY(lng, lat, 15);
@@ -568,10 +621,17 @@ test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no pol
       coordinates: makeSmallParcelPolygon(lng, lat),
     },
   ];
-  assert.ok(computeDocumentSpatialBuckets({ coordinates: cadastreFixtures[0].coordinates }).length > 0);
 
+  const indexedCollections: GeoJSON.FeatureCollection[] = [];
   const emptyMock = createMockFirestore({ property_data: [], erfs: [] });
-  const service = createPropertyTileService({ cadastreParcelsStore: cadastreFixtures });
+  const service = createPropertyTileService({
+    cadastreParcelsStore: cadastreFixtures,
+    allowDemoFixtures: true,
+    geojsonVtFactory: (geojson, opts) => {
+      indexedCollections.push(geojson);
+      return new geojsonvt(geojson, opts) as unknown as GeoJsonVtIndexLike;
+    },
+  });
 
   const tile = await service.getTilePbf({
     db: emptyMock.db,
@@ -583,4 +643,288 @@ test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no pol
     allowedTenant: defaultAllowedTenant('tenant_a', false),
   });
   assert.ok(tile && tile.byteLength > 0);
+  assert.equal(indexedCollections.length, 1);
+  assert.equal(indexedCollections[0].features.length, 1);
+  const props = indexedCollections[0].features[0].properties as Record<string, unknown>;
+  assert.equal(props.isDemoFixture, true);
+  assert.equal(props.dataProvenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+  assert.equal(props.dataProvenance, 'DEMO_FIXTURE_CADASTRE');
+  assert.ok(tile.toString('utf8').includes('DEMO_FIXTURE_CADASTRE'));
+});
+
+test('skips malformed polygons, flat arrays, non-finite numbers, out-of-bounds latitudes, and Null Island without breaking valid features', async () => {
+  const lng = 18.4241;
+  const lat = -33.9249;
+  const z15 = lonLatToTileXY(lng, lat, 15);
+  const bucketKey = computeDocumentSpatialBuckets({ location: { lng, lat } })[0];
+
+  // Unit assertions on validatePolygonalGeometry directly
+  assert.equal(validatePolygonalGeometry([lng, lat]), null, 'flat 1D array rejected');
+  assert.equal(validatePolygonalGeometry([[lng, lat], [lng + 0.001, lat]]), null, 'flat 2D array rejected');
+  assert.equal(
+    validatePolygonalGeometry([[[lng, lat], [lng + 0.001, lat], [lng, lat + 0.001]]]),
+    null,
+    'ring with fewer than 4 positions rejected'
+  );
+  assert.equal(
+    validatePolygonalGeometry([
+      [
+        [lng, Number.NaN],
+        [lng + 0.001, lat],
+        [lng + 0.001, lat + 0.001],
+        [lng, lat],
+      ],
+    ]),
+    null,
+    'non-finite coordinate rejected'
+  );
+  assert.equal(
+    validatePolygonalGeometry([
+      [
+        [lng, 89.5],
+        [lng + 0.001, -33.92],
+        [lng + 0.001, -33.91],
+        [lng, 89.5],
+      ],
+    ]),
+    null,
+    'out-of-bounds Web Mercator latitude rejected'
+  );
+  assert.equal(
+    validatePolygonalGeometry([
+      [
+        [0, 0],
+        [lng + 0.001, lat],
+        [lng + 0.001, lat + 0.001],
+        [0, 0],
+      ],
+    ]),
+    null,
+    'Null Island [0, 0] coordinate rejected'
+  );
+
+  const warnings: string[] = [];
+  const indexedCollections: GeoJSON.FeatureCollection[] = [];
+
+  const mock = createMockFirestore({
+    property_data: [
+      {
+        id: 'prop-flat-array-with-point-fallback',
+        data: {
+          tenantId: 'tenant_a',
+          erfNumber: 'FALLBACK-PT',
+          coordinates: [lng, lat],
+          location: { lng, lat },
+          spatialBuckets: [bucketKey],
+        },
+      },
+      {
+        id: 'prop-null-island',
+        data: {
+          tenantId: 'tenant_a',
+          erfNumber: 'NULL-ISLAND',
+          coordinates: [
+            [
+              [0, 0],
+              [0, 0],
+              [0, 0],
+              [0, 0],
+            ],
+          ],
+          location: { lng: 0, lat: 0 },
+          spatialBuckets: [bucketKey],
+        },
+      },
+    ],
+    erfs: [
+      {
+        id: 'erf-short-ring',
+        data: {
+          tenantId: 'tenant_a',
+          erfNumber: 'SHORT',
+          coordinates: [[[lng, lat], [lng + 0.001, lat], [lng, lat + 0.001]]],
+          spatialBuckets: [bucketKey],
+        },
+      },
+      {
+        id: 'erf-nan',
+        data: {
+          tenantId: 'tenant_a',
+          erfNumber: 'NAN',
+          coordinates: [
+            [
+              [Number.NaN, lat],
+              [lng + 0.001, lat],
+              [lng + 0.001, lat + 0.001],
+              [lng, lat],
+            ],
+          ],
+          spatialBuckets: [bucketKey],
+        },
+      },
+      {
+        id: 'erf-oob-lat',
+        data: {
+          tenantId: 'tenant_a',
+          erfNumber: 'OOB',
+          coordinates: [
+            [
+              [lng, 86.0],
+              [lng + 0.001, 86.0],
+              [lng + 0.001, 86.1],
+              [lng, 86.0],
+            ],
+          ],
+          spatialBuckets: [bucketKey],
+        },
+      },
+      {
+        id: 'erf-valid',
+        data: {
+          tenantId: 'tenant_a',
+          erfNumber: 'VALID-1',
+          coordinates: makeSmallParcelPolygon(lng, lat),
+          spatialBuckets: [bucketKey],
+        },
+      },
+    ],
+  });
+
+  const service = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: (...args: unknown[]) => warnings.push(args.map(String).join(' ')) },
+    geojsonVtFactory: (geojson, opts) => {
+      indexedCollections.push(geojson);
+      return new geojsonvt(geojson, opts) as unknown as GeoJsonVtIndexLike;
+    },
+  });
+
+  const tile = await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_a',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_a', false),
+  });
+
+  assert.ok(tile && tile.byteLength > 0, 'Valid features must still render into a PBF tile');
+  assert.equal(indexedCollections.length, 1);
+  const features = indexedCollections[0].features;
+  assert.equal(features.length, 2, 'Expected 1 valid polygon erf + 1 point-fallback property_data');
+  assert.equal(
+    features.find((f) => f.properties?.id === 'erf-valid')?.geometry.type,
+    'Polygon'
+  );
+  assert.equal(
+    features.find((f) => f.properties?.id === 'prop-flat-array-with-point-fallback')?.geometry.type,
+    'Point'
+  );
+  assert.ok(warnings.length >= 5, `Expected warning logs for skipped invalid docs, got ${warnings.length}`);
+});
+
+test('renders valid MultiPolygon documents as MultiPolygon MVT features without crashing geojson-vt', async () => {
+  const lng = 18.4241;
+  const lat = -33.9249;
+  const z15 = lonLatToTileXY(lng, lat, 15);
+  const multiPolygonCoords = [
+    makeSmallParcelPolygon(lng - 0.0004, lat - 0.0004, 0.00015),
+    makeSmallParcelPolygon(lng + 0.0004, lat + 0.0004, 0.00015),
+  ];
+
+  const indexedCollections: GeoJSON.FeatureCollection[] = [];
+  const mock = createMockFirestore({
+    property_data: [],
+    erfs: [
+      {
+        id: 'erf-multi',
+        data: withSpatialBuckets({
+          tenantId: 'tenant_a',
+          erfNumber: 'MP-1',
+          coordinates: multiPolygonCoords,
+        }),
+      },
+    ],
+  });
+
+  const service = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+    geojsonVtFactory: (geojson, opts) => {
+      indexedCollections.push(geojson);
+      return new geojsonvt(geojson, opts) as unknown as GeoJsonVtIndexLike;
+    },
+  });
+
+  const tile = await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_a',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_a', false),
+  });
+
+  assert.ok(tile && tile.byteLength > 0);
+  assert.equal(indexedCollections.length, 1);
+  assert.equal(indexedCollections[0].features.length, 1);
+  assert.equal(indexedCollections[0].features[0].geometry.type, 'MultiPolygon');
+});
+
+test('isolates a simulated geojson-vt error on one feature so remaining bucket features still encode into a valid PBF', async () => {
+  const lng = 18.4241;
+  const lat = -33.9249;
+  const z15 = lonLatToTileXY(lng, lat, 15);
+  const warnings: string[] = [];
+
+  const mock = createMockFirestore({
+    property_data: [],
+    erfs: [
+      {
+        id: 'erf-poison',
+        data: withSpatialBuckets({
+          tenantId: 'tenant_a',
+          erfNumber: 'POISON',
+          coordinates: makeSmallParcelPolygon(lng, lat, 0.0002),
+        }),
+      },
+      {
+        id: 'erf-healthy',
+        data: withSpatialBuckets({
+          tenantId: 'tenant_a',
+          erfNumber: 'HEALTHY',
+          coordinates: makeSmallParcelPolygon(lng + 0.0003, lat + 0.0003, 0.0002),
+        }),
+      },
+    ],
+  });
+
+  const service = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: (...args: unknown[]) => warnings.push(args.map(String).join(' ')) },
+    geojsonVtFactory: (geojson, opts) => {
+      if (geojson.features.some((f) => f.properties?.id === 'erf-poison')) {
+        throw new Error('Simulated geojson-vt geometry crash');
+      }
+      return new geojsonvt(geojson, opts) as unknown as GeoJsonVtIndexLike;
+    },
+  });
+
+  const tile = await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_a',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_a', false),
+  });
+
+  assert.ok(tile && tile.byteLength > 0, 'Remaining healthy feature must encode into a valid PBF');
+  assert.ok(
+    warnings.some((w) => w.includes('erf-poison')),
+    'Expected warning log naming the dropped failing feature'
+  );
 });
