@@ -161,6 +161,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const HospitalityScreenerPage = lazy(() =>
+  import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -430,6 +433,7 @@ export default function App() {
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
