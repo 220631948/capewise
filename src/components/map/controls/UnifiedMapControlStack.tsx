@@ -752,7 +752,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                   }}
                   aria-label="Zoom to my location"
                   title="Zoom to my location"
-                  className="flex w-full min-h-[44px] min-w-[44px] items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-border-default/70 text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="flex w-full min-h-[44px] min-w-[44px] items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-border-control text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <LocateFixed className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="truncate">Zoom to my location</span>
@@ -770,7 +770,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     'flex w-full min-h-[44px] min-w-[44px] items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     showCrosshair
                       ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
-                      : 'border-border-default/70 hover:bg-muted text-fg-secondary hover:text-fg-primary'
+                      : 'border-border-control hover:bg-muted text-fg-secondary hover:text-fg-primary'
                   )}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -792,7 +792,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     'flex w-full min-h-[44px] min-w-[44px] items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     isMapFullscreen
                       ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
-                      : 'border-border-default/70 hover:bg-muted text-fg-secondary hover:text-fg-primary'
+                      : 'border-border-control hover:bg-muted text-fg-secondary hover:text-fg-primary'
                   )}
                 >
                   <span className="flex items-center gap-2 min-w-0">
