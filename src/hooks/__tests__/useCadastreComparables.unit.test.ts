@@ -441,9 +441,21 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          if (timeoutObservedSignal?.aborted) {
+            reject(new DOMException('Timeout', 'TimeoutError'));
+            return;
+          }
+          // Keep the Node.js event loop referenced while simulating an in-flight
+          // network request, because AbortSignal.timeout() uses an unreffed timer.
+          const keepAlive = setTimeout(() => {
+            reject(new Error('Expected AbortSignal.timeout to fire before watchdog'));
+          }, 2_000);
           timeoutObservedSignal?.addEventListener(
             'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
+            () => {
+              clearTimeout(keepAlive);
+              reject(new DOMException('Timeout', 'TimeoutError'));
+            },
             { once: true }
           );
         });
