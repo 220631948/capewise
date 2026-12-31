@@ -670,7 +670,7 @@ export const CadPreviewPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyShareLink}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border-default bg-muted px-3 text-xs font-semibold text-fg-primary hover:border-primary-500/50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 text-xs font-semibold text-fg-primary hover:border-primary-500/50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {copyStatus === 'copied' ? (
                     <>
@@ -764,7 +764,7 @@ export const CadPreviewPage: React.FC = () => {
                             setSuburbInput(sub);
                             void lookupParcelByErf(erfInput, sub);
                           }}
-                          className="min-h-[36px] rounded-md border border-border-default bg-elevated px-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                          className="min-h-[36px] rounded-md border border-border-control bg-elevated px-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                         >
                           {sub}
                         </button>
@@ -789,7 +789,7 @@ export const CadPreviewPage: React.FC = () => {
                         'min-h-[36px] rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
                         activeParcel.isSample && activeParcel.sg26Code === sample.sg26Code
                           ? 'border-primary-500 bg-primary-500/10 text-fg-primary'
-                          : 'border-border-default bg-canvas text-fg-secondary hover:text-fg-primary',
+                          : 'border-border-control bg-canvas text-fg-secondary hover:text-fg-primary',
                       )}
                     >
                       {sample.label}
