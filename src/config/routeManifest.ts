@@ -68,7 +68,6 @@
  */
 import {
   Activity,
-  BadgeCheck,
   Banknote,
   BedDouble,
   Bookmark,
@@ -78,6 +77,7 @@ import {
   Calculator,
   Crown,
   Database,
+  FileCheck2,
   FilePenLine,
   FileText,
   FlaskConical,
@@ -125,7 +125,6 @@ import type {
   RouteGuard,
   RouteRole,
 } from '@/config/appRouteTable';
-import { PUBLIC_TOOL_ROUTES } from '@/config/publicNavCatalog';
 
 export type { RouteDisposition, RouteGuard, RouteRole };
 export type NavGroupKey =
@@ -1115,50 +1114,96 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
   },
 ] as const;
 
+export const PUBLIC_TOOL_MANIFEST: readonly AppRouteManifestEntry[] = [
+  {
+    path: 'rates',
+    fullPath: '/rates',
+    canonicalTarget: '/rates',
+    disposition: 'nav',
+    label: 'Rates Calculator',
+    description: 'Estimate City of Cape Town FY2026/27 post-SAPOA municipal property rates and utility availability charges',
+    icon: Calculator,
+    iconName: 'Calculator',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['rates', 'calculator', 'municipal', 'sapoa', 'tariff', 'property tax', 'rebate', 'valuation'],
+  },
+  {
+    path: 'second-dwelling',
+    fullPath: '/second-dwelling',
+    canonicalTarget: '/second-dwelling',
+    disposition: 'nav',
+    label: 'Second-Dwelling Screener',
+    description: 'Screen indicative City of Cape Town SR1 and SR2 second-dwelling floor caps, coverage, setbacks, and PT2 parking relief',
+    icon: Home,
+    iconName: 'Home',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['second dwelling', 'granny flat', 'sr1', 'sr2', 'mpbl', 'mpbl 35', 'dms', 'setback', 'coverage', 'pt2', 'screener'],
+  },
+  {
+    path: 'str-screener',
+    fullPath: '/str-screener',
+    canonicalTarget: '/str-screener',
+    disposition: 'nav',
+    label: 'STR Screener',
+    description: 'Screen indicative DMS 2015 short-term rental zoning pathways and FY2026/27 residential-to-commercial rates shock',
+    icon: BedDouble,
+    iconName: 'BedDouble',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['str', 'airbnb', 'short-term rental', 'holiday letting', 'guest house', 'rates shock', 'dms', 'screener'],
+  },
+  {
+    path: 'verify',
+    fullPath: '/verify',
+    canonicalTarget: '/verify',
+    disposition: 'nav',
+    label: 'Verify Report',
+    description: 'Cryptographically verify CapeWise feasibility dossiers and due diligence report seals by shortcode or SHA-256 digest',
+    icon: FileCheck2,
+    iconName: 'FileCheck2',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['verify', 'seal', 'certificate', 'dossier', 'sha-256', 'trust', 'report', 'integrity'],
+  },
+  {
+    path: 'verify/:sealId',
+    fullPath: '/verify/:sealId',
+    canonicalTarget: '/verify/:sealId',
+    disposition: 'subroute',
+    label: 'Verify Report Seal',
+    description: 'Direct cryptographic seal verification detail route',
+    icon: FileCheck2,
+    iconName: 'FileCheck2',
+    guard: 'public',
+    showInSidebar: false,
+    searchable: false,
+    keywords: ['verify', 'seal', 'certificate'],
+  },
+] as const;
+
+export const PUBLIC_TOOL_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] =
+  PUBLIC_TOOL_MANIFEST.filter((entry) => entry.showInSidebar);
+
+export const UNIFIED_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
+  ...APP_ROUTE_MANIFEST,
+  ...PUBLIC_TOOL_MANIFEST,
+] as const;
+
 export const APP_ROUTE_MANIFEST_BY_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
   Object.fromEntries(APP_ROUTE_MANIFEST.map((entry) => [entry.path, entry]));
 
-const PUBLIC_TOOL_ICONS: Readonly<
-  Record<string, { icon: LucideIcon; iconName: string }>
-> = {
-  '/rates': { icon: Calculator, iconName: 'Calculator' },
-  '/second-dwelling': { icon: Home, iconName: 'Home' },
-  '/str-screener': { icon: BedDouble, iconName: 'BedDouble' },
-  '/verify': { icon: BadgeCheck, iconName: 'BadgeCheck' },
-};
-
-/**
- * Public screener and verification tool entries mounted under PublicLayout,
- * exposed in the CollapsibleSidebar Public Tools group and OmniSearchPalette
- * without altering the strict 1:1 /app/* parity of APP_ROUTE_MANIFEST.
- */
-export const PUBLIC_TOOL_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] =
-  PUBLIC_TOOL_ROUTES.map((tool) => {
-    const visual = PUBLIC_TOOL_ICONS[tool.fullPath] ?? {
-      icon: Calculator,
-      iconName: 'Calculator',
-    };
-    return {
-      path: tool.path,
-      fullPath: tool.fullPath,
-      canonicalTarget: tool.canonicalTarget,
-      disposition: 'nav',
-      label: tool.label,
-      description: tool.description,
-      icon: visual.icon,
-      iconName: visual.iconName,
-      navGroup: 'publictools',
-      guard: 'public',
-      showInSidebar: true,
-      searchable: true,
-      keywords: tool.keywords,
-    };
-  });
-
-const ALL_NAV_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] = [
-  ...APP_ROUTE_MANIFEST,
-  ...PUBLIC_TOOL_MANIFEST_ENTRIES,
-];
+export const UNIFIED_ROUTE_MANIFEST_BY_FULL_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
+  Object.fromEntries(UNIFIED_ROUTE_MANIFEST.map((entry) => [entry.fullPath, entry]));
 
 function hasResolvedClaimRole(claims: Record<string, unknown> | null | undefined): boolean {
   if (!claims) return false;
@@ -1255,7 +1300,7 @@ export function getSidebarGroups(
   const groups: SidebarNavGroup[] = [];
 
   for (const def of orderedDefs) {
-    const items = ALL_NAV_MANIFEST_ENTRIES.filter(
+    const items = UNIFIED_ROUTE_MANIFEST.filter(
       (entry) =>
         (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
         isRouteReady(entry, access) &&
@@ -1276,6 +1321,43 @@ export function getSidebarGroups(
   return groups;
 }
 
+const GUEST_MAP_RAIL_QUICK_JUMP_PATHS = [
+  '/app/suburbs',
+  '/app/heritage',
+  '/app/services/billing',
+  '/app/services/valuations',
+  '/rates',
+  '/app/dashboard',
+] as const;
+
+const AUTH_MAP_RAIL_QUICK_JUMP_PATHS = [
+  '/app/dashboard',
+  '/app/planning',
+  '/app/appeals',
+  '/app/library',
+] as const;
+
+/**
+ * Returns auth-aware quick-jump shortcuts for LeftDiscoveryRail on /app/map,
+ * derived directly from UNIFIED_ROUTE_MANIFEST. Guests see public municipal
+ * explorers and tools plus a clearly lock-badged planning shortcut instead of
+ * four unbadged sign-in traps.
+ */
+export function getMapRailQuickJumps(isAuthenticated: boolean): AppRouteManifestEntry[] {
+  const paths = isAuthenticated
+    ? AUTH_MAP_RAIL_QUICK_JUMP_PATHS
+    : GUEST_MAP_RAIL_QUICK_JUMP_PATHS;
+
+  const resolved: AppRouteManifestEntry[] = [];
+  for (const fullPath of paths) {
+    const entry = UNIFIED_ROUTE_MANIFEST_BY_FULL_PATH[fullPath];
+    if (entry) {
+      resolved.push(entry);
+    }
+  }
+  return resolved;
+}
+
 /**
  * Searches manifest routes permitted for the current user.
  * Includes both /app/* workspace routes and public tool routes.
@@ -1285,7 +1367,7 @@ export function searchManifestRoutes(
   query: string,
   access: RouteAccessContext,
 ): AppRouteManifestEntry[] {
-  const permitted = ALL_NAV_MANIFEST_ENTRIES.filter(
+  const permitted = UNIFIED_ROUTE_MANIFEST.filter(
     (entry) =>
       (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
       isRouteReady(entry, access) &&
