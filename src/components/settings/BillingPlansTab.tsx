@@ -562,10 +562,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       {trimmedUpgradeErf && returnToParcelHref && (
         <div
           data-testid="billing-upgrade-context-banner"
-          className="p-4 rounded-xl border border-primary-300 bg-primary-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+          className="p-4 rounded-xl border border-primary-tint bg-primary-tint flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
         >
           <div className="flex items-start gap-3 min-w-0">
-            <MapPin className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <MapPin className="w-4 h-4 text-fg-primary-tint shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-0.5 min-w-0">
               <span className="font-bold text-fg-primary block">
                 {upgradeSourceMeta
@@ -676,7 +676,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500">Current Plan</span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700 border border-primary-200">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-primary-tint-strong text-fg-primary-tint border border-primary-tint">
                 {activePlan.name}
               </span>
               <span
@@ -839,9 +839,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 data-highlighted={isHighlighted ? 'true' : undefined}
                 className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition ${
                   isCurrent
-                    ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
+                    ? 'border-primary-500 bg-primary-tint ring-1 ring-primary-500'
                     : isHighlighted
-                      ? 'border-primary-500 bg-primary-50/50 ring-2 ring-primary-500 shadow-md'
+                      ? 'border-primary-500 bg-primary-tint ring-2 ring-primary-500 shadow-md'
                       : plan.popular
                         ? 'border-primary-300 bg-surface-50 shadow-sm'
                         : 'border-surface-200 bg-surface-50'
@@ -859,7 +859,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                       </span>
                     )}
                     {plan.popular && !isCurrent && !isHighlighted && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-tint-strong text-fg-primary-tint">
                         Popular
                       </span>
                     )}
