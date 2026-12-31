@@ -59,6 +59,7 @@ import {
 } from '../capewiseMcpServer.ts';
 import {
   COCT_AGOL_LAYERS,
+  COCT_AGOL_SERVICES_CATALOG_URL,
   resetCoctHubUrlCache,
   resolveCoctHubServiceUrl,
 } from '../../registry/gisEndpoints.ts';
@@ -214,11 +215,19 @@ describe('c3_service_velocity and resolveCoctHubServiceUrl egress & redirect har
     assert.equal(observedRedirects[1], 'manual');
   });
 
-  it('resolveCoctHubServiceUrl rejects non-allowlisted host returned in Hub metadata JSON', async () => {
+  it('resolveCoctHubServiceUrl rejects non-allowlisted host returned in AGOL catalog JSON', async () => {
     const fallbackUrl = COCT_AGOL_LAYERS.serviceRequests.serviceUrl;
     const evilHostFetch: typeof fetch = async () =>
       new Response(
-        JSON.stringify({ url: 'https://evil.example.com/arcgis/rest/services/Service/FeatureServer' }),
+        JSON.stringify({
+          services: [
+            {
+              name: 'Service_Requests_2023_until_20_May_2026',
+              type: 'FeatureServer',
+              url: 'https://evil.example.com/arcgis/rest/services/Service_Requests_2023_until_20_May_2026/FeatureServer',
+            },
+          ],
+        }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
 
@@ -236,7 +245,7 @@ describe('c3_service_velocity and resolveCoctHubServiceUrl egress & redirect har
     const stubFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       observedRedirects.push(init?.redirect);
-      if (url.startsWith('https://www.arcgis.com/')) {
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
         return new Response(null, {
           status: 302,
           headers: { location: 'https://evil.example.com/redirect' },
@@ -303,9 +312,17 @@ describe('c3_service_velocity and resolveCoctHubServiceUrl egress & redirect har
   it('c3_service_velocity succeeds for allowlisted hosts resolving to public IPs', async () => {
     const stubFetch: typeof fetch = async (input) => {
       const url = String(input);
-      if (url.startsWith('https://www.arcgis.com/')) {
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
         return new Response(
-          JSON.stringify({ url: COCT_AGOL_LAYERS.serviceRequests.serviceUrl }),
+          JSON.stringify({
+            services: [
+              {
+                name: 'Service_Requests_2023_until_20_May_2026',
+                type: 'FeatureServer',
+                url: COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+              },
+            ],
+          }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
