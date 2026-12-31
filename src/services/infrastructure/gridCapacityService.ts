@@ -26,6 +26,7 @@
  * DEPENDENCIES:
  *   - ../../utils/coordinateGuards
  *   - ../../types/gridCapacity
+ *   - ../geospatialProviders/arcgisLayerFailover
  *
  * DATA FLOW:
  *   Input: { coordinates: [lng, lat], parcelSg26? }
@@ -33,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
+ *   - 2026-12-30: Delegated multi-host ArcGIS failover loop to arcgisLayerFailover.ts.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
@@ -49,6 +51,7 @@ import type {
   GridCapacityResult,
   TransmissionCapacityZone,
 } from '../../types/gridCapacity';
+import { queryArcgisLayerWithFailover } from '../geospatialProviders/arcgisLayerFailover';
 
 export const ODP_SPLIT_12_HOSTS = [
   'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer',
@@ -155,19 +158,11 @@ interface RawEsriFeature {
   attributes?: Record<string, unknown>;
 }
 
-interface LayerOutcome {
-  ok: boolean;
-  features: RawEsriFeature[];
-  reason?: 'timeout' | 'upstream_error' | 'invalid_response';
-}
-
-async function queryLayerWithFailover(
-  layerId: number,
-  outFields: string,
+function buildGridCapacityQueryParams(
   coords: [number, number],
-  deps: Required<Pick<GridCapacityDependencies, 'fetchImpl' | 'timeoutMs' | 'hosts'>>,
-): Promise<LayerOutcome> {
-  const params = new URLSearchParams({
+  outFields: string,
+): URLSearchParams {
+  return new URLSearchParams({
     where: '1=1',
     geometry: `${coords[0]},${coords[1]}`,
     geometryType: 'esriGeometryPoint',
@@ -177,55 +172,6 @@ async function queryLayerWithFailover(
     outFields,
     f: 'json',
   });
-
-  let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
-  for (const host of deps.hosts) {
-    const url = `${host}/${layerId}/query?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs);
-    try {
-      const res = await deps.fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        lastReason = 'upstream_error';
-        continue;
-      }
-      const text = await res.text();
-      if (text.length > MAX_RESPONSE_BYTES) {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      if (!json || typeof json !== 'object') {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      const payload = json as { error?: unknown; features?: unknown };
-      if (payload.error) {
-        lastReason = 'upstream_error';
-        continue;
-      }
-      if (!Array.isArray(payload.features)) {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      return { ok: true, features: payload.features as RawEsriFeature[] };
-    } catch (err) {
-      lastReason = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error';
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  return { ok: false, features: [], reason: lastReason };
 }
 
 function mapTransmission(features: RawEsriFeature[]): TransmissionCapacityZone[] {
@@ -309,8 +255,22 @@ export async function queryGridCapacity(
 
   const task = (async (): Promise<GridCapacityResult> => {
     const [txRes, dxRes] = await Promise.all([
-      queryLayerWithFailover(TX_LAYER_ID, TX_OUT_FIELDS, coords, resolvedDeps),
-      queryLayerWithFailover(DX_LAYER_ID, DX_OUT_FIELDS, coords, resolvedDeps),
+      queryArcgisLayerWithFailover<RawEsriFeature>({
+        layerId: TX_LAYER_ID,
+        params: buildGridCapacityQueryParams(coords, TX_OUT_FIELDS),
+        hosts: resolvedDeps.hosts,
+        timeoutMs: resolvedDeps.timeoutMs,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        fetchImpl: resolvedDeps.fetchImpl,
+      }),
+      queryArcgisLayerWithFailover<RawEsriFeature>({
+        layerId: DX_LAYER_ID,
+        params: buildGridCapacityQueryParams(coords, DX_OUT_FIELDS),
+        hosts: resolvedDeps.hosts,
+        timeoutMs: resolvedDeps.timeoutMs,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        fetchImpl: resolvedDeps.fetchImpl,
+      }),
     ]);
 
     const retrievedAt = nowDate.toISOString();

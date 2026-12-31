@@ -29,6 +29,7 @@
  *   - @turf/distance, @turf/helpers
  *   - ../../utils/coordinateGuards
  *   - ../../types/developmentPipeline
+ *   - ../geospatialProviders/arcgisLayerFailover
  *
  * DATA FLOW:
  *   Input: { center: [lng, lat], parcelSg26?, parcelKey?, radiusMeters? }
@@ -36,6 +37,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-031).
+ *   - 2026-12-30: Delegated multi-host ArcGIS failover loop to arcgisLayerFailover.ts.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
@@ -55,6 +57,10 @@ import type {
   DevelopmentPipelineSummary,
   PipelineCaseCategory,
 } from '../../types/developmentPipeline';
+import {
+  queryArcgisLayerWithFailover,
+  type ArcgisLayerFailoverOutcome,
+} from '../geospatialProviders/arcgisLayerFailover';
 
 export const ODP_SPLIT_11_HOSTS = [
   'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_11/FeatureServer',
@@ -181,80 +187,6 @@ interface RawGeoJsonFeature {
   properties?: Record<string, unknown> | null;
 }
 
-interface LayerFetchOutcome {
-  ok: boolean;
-  features: RawGeoJsonFeature[];
-  reason?: 'timeout' | 'upstream_error' | 'invalid_response';
-  errorMessage?: string;
-}
-
-async function fetchLayerWithFailover(
-  layerId: number,
-  params: URLSearchParams,
-  deps: Required<Pick<DevelopmentPipelineDependencies, 'fetchImpl' | 'timeoutMs' | 'hosts'>>,
-): Promise<LayerFetchOutcome> {
-  let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
-  let lastMessage = 'All City of Cape Town hosts failed.';
-
-  for (const host of deps.hosts) {
-    const url = `${host}/${layerId}/query?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs);
-    try {
-      const res = await deps.fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        lastReason = 'upstream_error';
-        lastMessage = `HTTP ${res.status} from ${new URL(host).hostname}`;
-        continue;
-      }
-      const text = await res.text();
-      if (text.length > MAX_RESPONSE_BYTES) {
-        lastReason = 'invalid_response';
-        lastMessage = 'Response exceeded maximum byte limit.';
-        continue;
-      }
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        lastReason = 'invalid_response';
-        lastMessage = 'Malformed JSON response from upstream register.';
-        continue;
-      }
-      if (!json || typeof json !== 'object') {
-        lastReason = 'invalid_response';
-        lastMessage = 'Unexpected response shape from upstream register.';
-        continue;
-      }
-      const payload = json as { error?: { code?: number; message?: string }; features?: unknown };
-      // Esri ArcGIS frequently signals errors inside HTTP 200 JSON bodies.
-      if (payload.error) {
-        lastReason = 'upstream_error';
-        lastMessage = payload.error.message ?? `Esri error ${payload.error.code ?? 'unknown'}`;
-        continue;
-      }
-      if (!Array.isArray(payload.features)) {
-        lastReason = 'invalid_response';
-        lastMessage = 'Missing features array in upstream response.';
-        continue;
-      }
-      return { ok: true, features: payload.features as RawGeoJsonFeature[] };
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      lastReason = isAbort ? 'timeout' : 'upstream_error';
-      lastMessage = err instanceof Error ? err.message : String(err);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  return { ok: false, features: [], reason: lastReason, errorMessage: lastMessage };
-}
-
 function normaliseFeature(
   raw: RawGeoJsonFeature,
   category: PipelineCaseCategory,
@@ -373,7 +305,19 @@ export async function queryDevelopmentPipeline(
       f: 'geojson',
     });
 
-    const exactTasks: Array<Promise<{ category: PipelineCaseCategory; res: LayerFetchOutcome }>> = [];
+    const queryLayer = (layerId: number, params: URLSearchParams) =>
+      queryArcgisLayerWithFailover<RawGeoJsonFeature>({
+        layerId,
+        params,
+        hosts: resolvedDeps.hosts,
+        timeoutMs: resolvedDeps.timeoutMs,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        fetchImpl: resolvedDeps.fetchImpl,
+      });
+
+    const exactTasks: Array<
+      Promise<{ category: PipelineCaseCategory; res: ArcgisLayerFailoverOutcome<RawGeoJsonFeature> }>
+    > = [];
     if (parcelKey !== null) {
       const exactParams = new URLSearchParams({
         where: `SL_LAND_PRCL_SG_KEY=${parcelKey}`,
@@ -383,11 +327,11 @@ export async function queryDevelopmentPipeline(
         f: 'geojson',
       });
       exactTasks.push(
-        fetchLayerWithFailover(BDM_LAYER_ID, exactParams, resolvedDeps).then((res) => ({
+        queryLayer(BDM_LAYER_ID, exactParams).then((res) => ({
           category: 'BDM',
           res,
         })),
-        fetchLayerWithFailover(LUM_LAYER_ID, exactParams, resolvedDeps).then((res) => ({
+        queryLayer(LUM_LAYER_ID, exactParams).then((res) => ({
           category: 'LUM',
           res,
         })),
@@ -395,8 +339,8 @@ export async function queryDevelopmentPipeline(
     }
 
     const [bdmRes, lumRes, ...exactResults] = await Promise.all([
-      fetchLayerWithFailover(BDM_LAYER_ID, spatialParams, resolvedDeps),
-      fetchLayerWithFailover(LUM_LAYER_ID, spatialParams, resolvedDeps),
+      queryLayer(BDM_LAYER_ID, spatialParams),
+      queryLayer(LUM_LAYER_ID, spatialParams),
       ...exactTasks,
     ]);
 
