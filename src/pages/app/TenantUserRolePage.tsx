@@ -47,10 +47,12 @@
  *   - selectedRole always holds a canonical role ('super_admin' | 'tenant_admin' | 'standard_user')
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageRoles, normalizeRole, type CanonicalRole } from '@/lib/roles';
 import {
@@ -94,30 +96,33 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [showSelfDemotionConfirm, setShowSelfDemotionConfirm] = useState(false);
 
-  useEffect(() => {
-    async function loadData() {
-      if (!uid || (!canEditMemberRole && !profile?.tenantId)) {
-        setLoading(false);
-        return;
-      }
-      try {
-        const uLists = await loadUsers(canEditMemberRole ? null : profile?.tenantId);
-        const targetUser = uLists.find(u => u.uid === uid);
-        if (targetUser) {
-          setUser(targetUser);
-          setSelectedRole(normalizeRole(targetUser.role));
-          setSelectedCrud(targetUser.crudPermissions || []);
-        } else {
-          setError('User not found in this organization.');
-        }
-      } catch (err: any) {
-        setError(err.message || 'Failed to load user data');
-      } finally {
-        setLoading(false);
-      }
+  const loadData = useCallback(async () => {
+    if (!uid || (!canEditMemberRole && !profile?.tenantId)) {
+      setLoading(false);
+      return;
     }
-    loadData();
+    setLoading(true);
+    setError(null);
+    try {
+      const uLists = await loadUsers(canEditMemberRole ? null : profile?.tenantId);
+      const targetUser = uLists.find(u => u.uid === uid);
+      if (targetUser) {
+        setUser(targetUser);
+        setSelectedRole(normalizeRole(targetUser.role));
+        setSelectedCrud(targetUser.crudPermissions || []);
+      } else {
+        setError('User not found in this organization.');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to load user data');
+    } finally {
+      setLoading(false);
+    }
   }, [profile, uid, canEditMemberRole, loadUsers]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
   const handleSave = async (force: boolean = false) => {
     if (!uid) return;
@@ -159,20 +164,26 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-      </div>
+      <PageLoadingState
+        heading="Loading team member role"
+        className="p-8 max-w-4xl mx-auto py-20"
+      />
     );
   }
 
   if (error && !user) {
     return (
-      <div className="p-8 max-w-4xl mx-auto">
-        <div className="bg-state-error-bg text-state-error p-6 rounded-lg text-sm border border-state-error-border">
-          <p className="font-bold text-base mb-2">Error</p>
-          <p>{error}</p>
-          <Button className="mt-4" onClick={() => navigate('/app/team')}>Return to Team</Button>
-        </div>
+      <div className="p-8 max-w-4xl mx-auto flex flex-col items-center">
+        <ErrorState
+          headingLevel={1}
+          title="Failed to load team member"
+          description={error}
+          onRetry={() => { void loadData(); }}
+          className="w-full"
+        />
+        <Button variant="secondary" className="mt-4" onClick={() => navigate('/app/team')}>
+          Return to Team
+        </Button>
       </div>
     );
   }

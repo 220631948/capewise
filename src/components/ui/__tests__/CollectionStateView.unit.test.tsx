@@ -29,6 +29,8 @@
  *   Output: HTML/DOM assertions verifying precedence and retry invocation
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added unit tests for ErrorState headingLevel/HeadingLevelContext resolution,
+ *     PageLoadingState semantics, and CollectionStateView headingLevel forwarding + status wrapping.
  *   - 2026-12-21: Created unit tests for CollectionStateView.
  *
  * AI AGENT NOTES:
@@ -43,6 +45,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CollectionStateView } from '../CollectionStateView';
 import { ErrorState } from '../ErrorState';
+import { PageLoadingState } from '../PageLoadingState';
+import { HeadingSection } from '../SectionHeading';
 
 test('CollectionStateView renders loadingFallback first even if error and isEmpty are true', () => {
   const html = renderToString(
@@ -190,4 +194,136 @@ test('CollectionStateView Retry button invokes onRetry callback', async () => {
     (globalThis as any).window = prevWindow;
     (globalThis as any).document = prevDocument;
   }
+});
+
+test('ErrorState resolves heading tag from HeadingLevelContext and supports explicit headingLevel overrides', () => {
+  const defaultHtml = renderToString(
+    <ErrorState title="Root Error" onRetry={() => {}} />,
+  );
+  assert.match(
+    defaultHtml,
+    /<h1 class="text-base font-semibold text-state-error mb-1">Root Error<\/h1>/,
+    'ErrorState outside HeadingSection must default to <h1> with preserved typography classes',
+  );
+
+  const nestedHtml = renderToString(
+    <HeadingSection>
+      <ErrorState title="Section Error" onRetry={() => {}} />
+    </HeadingSection>,
+  );
+  assert.match(
+    nestedHtml,
+    /<h2 class="text-base font-semibold text-state-error mb-1">Section Error<\/h2>/,
+    'ErrorState inside one HeadingSection must resolve to <h2>',
+  );
+
+  const deeplyNestedHtml = renderToString(
+    <HeadingSection>
+      <HeadingSection>
+        <ErrorState title="Sub-section Error" onRetry={() => {}} />
+      </HeadingSection>
+    </HeadingSection>,
+  );
+  assert.match(
+    deeplyNestedHtml,
+    /<h3 class="text-base font-semibold text-state-error mb-1">Sub-section Error<\/h3>/,
+    'ErrorState inside two HeadingSections must resolve to <h3>',
+  );
+
+  const overrideHtml = renderToString(
+    <HeadingSection>
+      <ErrorState headingLevel={4} title="Explicit Override" onRetry={() => {}} />
+    </HeadingSection>,
+  );
+  assert.match(
+    overrideHtml,
+    /<h4 class="text-base font-semibold text-state-error mb-1">Explicit Override<\/h4>/,
+    'ErrorState explicit headingLevel prop must override HeadingLevelContext',
+  );
+});
+
+test('PageLoadingState renders role="status", aria-live="polite", and semantic h1 in default and custom layouts', () => {
+  const spinnerHtml = renderToString(
+    <PageLoadingState
+      heading="Loading spatial workspace"
+      message="Retrieving spatial workspace..."
+    />,
+  );
+  assert.ok(spinnerHtml.includes('role="status"'), 'PageLoadingState must render role="status"');
+  assert.ok(spinnerHtml.includes('aria-live="polite"'), 'PageLoadingState must render aria-live="polite"');
+  assert.match(
+    spinnerHtml,
+    /<h1 class="sr-only">Loading spatial workspace<\/h1>/,
+    'PageLoadingState must render sr-only <h1> by default',
+  );
+  assert.ok(
+    spinnerHtml.includes('Retrieving spatial workspace...'),
+    'PageLoadingState must render optional status message',
+  );
+
+  const visibleHeadingHtml = renderToString(
+    <PageLoadingState
+      heading="Loading dashboard"
+      headingVisible={true}
+      headingClassName="text-lg font-semibold"
+    >
+      <div>SKELETON_BODY</div>
+    </PageLoadingState>,
+  );
+  assert.ok(visibleHeadingHtml.includes('role="status"'), 'custom children layout must keep role="status"');
+  assert.match(
+    visibleHeadingHtml,
+    /<h1 class="[^"]*font-display[^"]*">Loading dashboard<\/h1>/,
+    'headingVisible=true must render visible <h1> with font-display',
+  );
+  assert.ok(visibleHeadingHtml.includes('SKELETON_BODY'), 'custom children must render inside status container');
+});
+
+test('CollectionStateView forwards headingLevel to ErrorState and wraps custom loadingFallback in role="status"', () => {
+  const errorHtml = renderToString(
+    <CollectionStateView
+      isLoading={false}
+      error="Timeout"
+      errorTitle="Failed to load projects"
+      headingLevel={2}
+      onRetry={() => {}}
+    >
+      <div>READY</div>
+    </CollectionStateView>,
+  );
+  assert.match(
+    errorHtml,
+    /<h2 class="text-base font-semibold text-state-error mb-1">Failed to load projects<\/h2>/,
+    'CollectionStateView must forward headingLevel to ErrorState',
+  );
+
+  const wrappedLoadingHtml = renderToString(
+    <CollectionStateView
+      isLoading={true}
+      onRetry={() => {}}
+      loadingFallback={<div>RAW_SKELETON</div>}
+    >
+      <div>READY</div>
+    </CollectionStateView>,
+  );
+  assert.ok(
+    wrappedLoadingHtml.includes('role="status"') && wrappedLoadingHtml.includes('aria-live="polite"'),
+    'CollectionStateView must wrap custom loadingFallback without role="status" in a polite status region',
+  );
+
+  const pageLoadingHtml = renderToString(
+    <CollectionStateView
+      isLoading={true}
+      onRetry={() => {}}
+      loadingFallback={<PageLoadingState heading="Loading dashboard"><div>SKEL</div></PageLoadingState>}
+    >
+      <div>READY</div>
+    </CollectionStateView>,
+  );
+  const statusMatches = pageLoadingHtml.match(/role="status"/g) ?? [];
+  assert.equal(
+    statusMatches.length,
+    1,
+    'CollectionStateView must not double-wrap PageLoadingState with a nested role="status"',
+  );
 });

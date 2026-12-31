@@ -106,6 +106,7 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
@@ -868,12 +869,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
-        <div className="flex flex-col items-center space-y-4">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-          <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
-        </div>
-      </div>
+      <PageLoadingState
+        heading="Loading organization settings"
+        message="Retrieving secure organization context..."
+        className="p-8 max-w-4xl mx-auto py-20 font-sans"
+        contentClassName="space-y-4"
+        messageClassName="text-sm text-fg-secondary mt-0"
+      />
     );
   }
 
@@ -903,6 +905,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Visual Feedback Alerts */}
       {loadError && (
         <ErrorState
+          headingLevel={2}
           title="Failed to load organization settings"
           error={loadError}
           onRetry={() => { void loadTenantData(); }}

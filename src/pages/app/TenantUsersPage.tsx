@@ -81,6 +81,7 @@ import {
   Compass
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { RBACGuard } from '@/components/auth/RBACGuard';
@@ -229,10 +230,15 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
 
   if (loading) {
     return (
-      <div id="tenant-users-loading" className="p-8 max-w-5xl mx-auto flex flex-col items-center justify-center py-24 space-y-4">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600"></div>
-        <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">Loading Workspace Team Directory...</p>
-      </div>
+      <PageLoadingState
+        id="tenant-users-loading"
+        heading="Loading workspace team directory"
+        message="Loading Workspace Team Directory..."
+        className="p-8 max-w-5xl mx-auto py-24"
+        contentClassName="space-y-4"
+        spinnerClassName="h-10 w-10"
+        messageClassName="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse mt-0"
+      />
     );
   }
 

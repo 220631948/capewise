@@ -46,6 +46,12 @@
  *   Output: TAP test assertions via `node:test`; non-zero exit on any regression
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added AST recognition for `ErrorState` and `PageLoadingState`,
+ *     tightened `validateComponentBranches` to flag non-redirect zero-heading
+ *     returns (allowing `null`, `undefined`, `<Navigate>`, same-file component
+ *     delegations, and documented external `h1` shells), added `<Suspense>`
+ *     fallback validation for `src/App.tsx` and `src/layouts/AppLayout.tsx`,
+ *     and added negative regression tests for all three blind spots.
  *   - 2026-12-27: Replaced 7-file allowlist with recursive `src/pages/`
  *     auto-discovery, added full sequence validation on `MapPage.tsx`
  *     `#app-root-container`, and added branch-aware AST checks for early
@@ -101,10 +107,10 @@ function clampLevel(level) {
   return Math.min(6, Math.max(1, level));
 }
 
-function readExplicitHeadingLevel(opening) {
+function readNumericHeadingProp(opening, propName) {
   if (!opening || !Array.isArray(opening.attributes)) return null;
   for (const attr of opening.attributes) {
-    if (attr.type !== 'JSXAttribute' || attr.name?.name !== 'level') continue;
+    if (attr.type !== 'JSXAttribute' || attr.name?.name !== propName) continue;
     if (
       attr.value?.type === 'JSXExpressionContainer' &&
       attr.value.expression?.type === 'Literal' &&
@@ -114,6 +120,10 @@ function readExplicitHeadingLevel(opening) {
     }
   }
   return null;
+}
+
+function readExplicitHeadingLevel(opening) {
+  return readNumericHeadingProp(opening, 'level');
 }
 
 function hasTruthyTitleAsHeading(opening) {
@@ -135,7 +145,8 @@ function hasTruthyTitleAsHeading(opening) {
 /**
  * Resolves a JSXOpeningElement to a heading descriptor `{ level, line, tag }`
  * if it is a native `<h1..h6>`, `<CardTitle>`, context-driven `<SectionHeading>`,
- * `<InlineAlert titleAsHeading>`, or `<InlineAlert titleAs="h2|h3|h4">`.
+ * `<PageLoadingState>`, `<ErrorState>`, `<InlineAlert titleAsHeading>`, or
+ * `<InlineAlert titleAs="h2|h3|h4">`.
  */
 function getHeadingFromOpeningElement(opening, depth = 1) {
   if (!opening || opening.type !== 'JSXOpeningElement') return null;
@@ -156,6 +167,30 @@ function getHeadingFromOpeningElement(opening, depth = 1) {
       level: 2,
       line: opening.loc?.start?.line ?? 0,
       tag: '<CardTitle (h2)>',
+    };
+  }
+
+  // PageLoadingState (src/components/ui/PageLoadingState.tsx) renders a native <h1>.
+  if (name === 'PageLoadingState') {
+    return {
+      level: 1,
+      line: opening.loc?.start?.line ?? 0,
+      tag: '<PageLoadingState (h1)>',
+    };
+  }
+
+  // ErrorState (src/components/ui/ErrorState.tsx) resolves from explicit headingLevel
+  // or active HeadingLevelContext depth (default 1 at root).
+  if (name === 'ErrorState') {
+    const explicit = readNumericHeadingProp(opening, 'headingLevel');
+    const resolved = explicit !== null ? explicit : clampLevel(depth);
+    return {
+      level: resolved,
+      line: opening.loc?.start?.line ?? 0,
+      tag:
+        explicit !== null
+          ? `<ErrorState headingLevel={${resolved}} (h${resolved})>`
+          : `<ErrorState (h${resolved})>`,
     };
   }
 
@@ -581,13 +616,11 @@ function collectDirectReturnStatements(fnNode) {
 }
 
 /**
- * Locates exported React page component function AST nodes in a TSX module.
+ * Collects top-level component declarations in a module for resolving
+ * same-file helper delegations (e.g. `ParcelDetailPageContent`, `LoadingFallback`).
  */
-function findExportedComponentFunctions(ast, filePath) {
-  const baseName = path.basename(filePath, path.extname(filePath));
+function collectNamedComponentDeclarations(ast) {
   const namedDecls = new Map();
-  const exported = [];
-
   for (const stmt of ast.body ?? []) {
     if (stmt.type === 'FunctionDeclaration' && stmt.id?.name) {
       namedDecls.set(stmt.id.name, stmt);
@@ -598,8 +631,30 @@ function findExportedComponentFunctions(ast, filePath) {
           if (fn) namedDecls.set(decl.id.name, fn);
         }
       }
+    } else if (stmt.type === 'ExportNamedDeclaration' && stmt.declaration) {
+      const decl = stmt.declaration;
+      if (decl.type === 'FunctionDeclaration' && decl.id?.name) {
+        namedDecls.set(decl.id.name, decl);
+      } else if (decl.type === 'VariableDeclaration') {
+        for (const d of decl.declarations) {
+          if (d.id?.type === 'Identifier' && d.init) {
+            const fn = unwrapComponentInit(d.init);
+            if (fn) namedDecls.set(d.id.name, fn);
+          }
+        }
+      }
     }
   }
+  return namedDecls;
+}
+
+/**
+ * Locates exported React page component function AST nodes in a TSX module.
+ */
+function findExportedComponentFunctions(ast, filePath) {
+  const baseName = path.basename(filePath, path.extname(filePath));
+  const namedDecls = collectNamedComponentDeclarations(ast);
+  const exported = [];
 
   for (const stmt of ast.body ?? []) {
     if (stmt.type === 'ExportNamedDeclaration' && stmt.declaration) {
@@ -624,9 +679,11 @@ function findExportedComponentFunctions(ast, filePath) {
     }
   }
 
-  // Prefer component matching filename when multiple functions are exported
+  // Prefer component matching filename (or `<filename>Page`, e.g. Landing.tsx -> LandingPage)
   const exact = exported.filter((e) => e.name === baseName);
-  return exact.length > 0 ? exact : exported;
+  if (exact.length > 0) return exact;
+  const pageMatch = exported.filter((e) => e.name === `${baseName}Page`);
+  return pageMatch.length > 0 ? pageMatch : exported;
 }
 
 function unwrapComponentInit(init) {
@@ -635,34 +692,193 @@ function unwrapComponentInit(init) {
     return init;
   }
   if (init.type === 'CallExpression' && Array.isArray(init.arguments) && init.arguments.length > 0) {
+    // Do not unwrap React.lazy(() => import(...)) loaders as local component bodies
+    const calleeName =
+      init.callee?.type === 'Identifier'
+        ? init.callee.name
+        : init.callee?.type === 'MemberExpression' && init.callee.property?.type === 'Identifier'
+          ? init.callee.property.name
+          : null;
+    if (calleeName === 'lazy') return null;
     return unwrapComponentInit(init.arguments[0]);
   }
   return null;
 }
 
+// External page-shell child components that own the page's semantic <h1>.
+const DELEGATED_H1_COMPONENTS = new Set(['SceneOverlays', 'TriPanelDashboard']);
+
+function isNullOrRedirectReturn(arg) {
+  if (!arg) return true;
+  if (arg.type === 'Literal' && arg.value === null) return true;
+  if (arg.type === 'Identifier' && arg.name === 'undefined') return true;
+  if (
+    arg.type === 'JSXElement' &&
+    arg.openingElement?.name?.type === 'JSXIdentifier' &&
+    arg.openingElement.name.name === 'Navigate'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function findReferencedJsxComponentNames(astNode) {
+  const names = new Set();
+  walkAst(astNode, (node) => {
+    if (
+      node.type === 'JSXOpeningElement' &&
+      node.name?.type === 'JSXIdentifier' &&
+      /^[A-Z]/.test(node.name.name)
+    ) {
+      names.add(node.name.name);
+    }
+  });
+  return names;
+}
+
 /**
- * Validates all direct return branches of exported page component(s) in a TSX AST.
+ * Validates all direct return branches of exported page component(s) in a TSX AST,
+ * flagging non-redirect returns with zero headings while allowing `null`, `undefined`,
+ * `<Navigate>`, same-file component delegations (recursively validated), and
+ * documented external `<h1>`-owning page shells.
  */
 function validateComponentBranches(ast, relPath) {
   const components = findExportedComponentFunctions(ast, relPath);
+  const namedDecls = collectNamedComponentDeclarations(ast);
   const errors = [];
   let validatedBranches = 0;
+  const visitedComponents = new Set();
 
-  for (const comp of components) {
+  function validateComp(comp) {
+    if (visitedComponents.has(comp.name)) return;
+    visitedComponents.add(comp.name);
+
     const returns = collectDirectReturnStatements(comp.node);
     for (const ret of returns) {
-      if (!ret.argument) continue;
+      if (!ret.argument || isNullOrRedirectReturn(ret.argument)) continue;
       const line = ret.loc?.start?.line ?? 0;
       const branchLabel = `${relPath} (${comp.name} return@L${line})`;
       const result = validateJsxBranches(ret.argument, branchLabel, 0);
       if (result.headingCount > 0) {
         validatedBranches += 1;
         errors.push(...result.errors);
+        continue;
       }
+
+      // Allow documented external page-shell children that render the page <h1>
+      const referencedNames = findReferencedJsxComponentNames(ret.argument);
+      const delegatesToExternalH1 = [...referencedNames].some((name) =>
+        DELEGATED_H1_COMPONENTS.has(name),
+      );
+      if (delegatesToExternalH1) {
+        validatedBranches += 1;
+        continue;
+      }
+
+      // Check if this branch delegates to a same-file component (e.g. ParcelDetailPageContent)
+      const localDelegates = [...referencedNames].filter(
+        (name) => name !== comp.name && namedDecls.has(name),
+      );
+      if (localDelegates.length > 0) {
+        for (const delegateName of localDelegates) {
+          validateComp({ name: delegateName, node: namedDecls.get(delegateName) });
+        }
+        continue;
+      }
+
+      validatedBranches += 1;
+      errors.push(`${branchLabel}: rendered JSX return branch has no <h1> heading`);
     }
   }
 
+  for (const comp of components) {
+    validateComp(comp);
+  }
+
   return { errors, validatedBranches };
+}
+
+function subtreeHasRoleStatus(astNode) {
+  let found = false;
+  walkAst(astNode, (node) => {
+    if (found || node.type !== 'JSXOpeningElement') return;
+    const elemName = node.name?.type === 'JSXIdentifier' ? node.name.name : null;
+    if (elemName === 'PageLoadingState') {
+      found = true;
+      return;
+    }
+    for (const attr of node.attributes ?? []) {
+      if (
+        attr.type === 'JSXAttribute' &&
+        attr.name?.name === 'role' &&
+        attr.value?.type === 'Literal' &&
+        attr.value.value === 'status'
+      ) {
+        found = true;
+        return;
+      }
+    }
+  });
+  return found;
+}
+
+/**
+ * Validates every non-null `<Suspense fallback={...}>` boundary in a TSX module
+ * to verify it exposes both a semantic `<h1>` (native `<h1>` or `<PageLoadingState>`)
+ * and a `role="status"` live region.
+ */
+function validateSuspenseFallbacks(ast, relPath) {
+  const namedDecls = collectNamedComponentDeclarations(ast);
+  const errors = [];
+  let checkedCount = 0;
+
+  walkAst(ast, (node) => {
+    if (
+      node.type !== 'JSXElement' ||
+      node.openingElement?.name?.type !== 'JSXIdentifier' ||
+      node.openingElement.name.name !== 'Suspense'
+    ) {
+      return;
+    }
+
+    const fallbackAttr = (node.openingElement.attributes ?? []).find(
+      (a) => a.type === 'JSXAttribute' && a.name?.name === 'fallback',
+    );
+    if (!fallbackAttr || !fallbackAttr.value) return;
+    if (fallbackAttr.value.type !== 'JSXExpressionContainer') return;
+
+    const expr = fallbackAttr.value.expression;
+    if (!expr || (expr.type === 'Literal' && expr.value === null)) {
+      return;
+    }
+
+    checkedCount += 1;
+    const line = node.loc?.start?.line ?? 0;
+    const label = `${relPath} (<Suspense>@L${line})`;
+
+    // Resolve local component references like `<LoadingFallback />`
+    let targetNode = expr;
+    if (
+      expr.type === 'JSXElement' &&
+      expr.openingElement?.name?.type === 'JSXIdentifier' &&
+      namedDecls.has(expr.openingElement.name.name)
+    ) {
+      targetNode = namedDecls.get(expr.openingElement.name.name);
+    }
+
+    const headings = extractHeadingsFromNode(targetNode, 1);
+    const hasH1 = headings.some((h) => h.level === 1);
+    const hasStatus = subtreeHasRoleStatus(targetNode);
+
+    if (!hasH1) {
+      errors.push(`${label}: Suspense fallback must render an <h1> heading`);
+    }
+    if (!hasStatus) {
+      errors.push(`${label}: Suspense fallback must render a role="status" live region`);
+    }
+  });
+
+  return { errors, checkedCount };
 }
 
 /**
@@ -858,6 +1074,149 @@ test('validateComponentBranches catches conditional, early-return, tab, and Inli
     'ValidPage.tsx'
   );
   assert.deepStrictEqual(validConditional.errors, [], 'valid conditional branches must pass');
+
+  // Negative test: zero-heading loading return must fail, while null/undefined/<Navigate> pass
+  const zeroHeadingLoadingReturn = validateComponentBranches(
+    parseTsx(`
+      export function LoadingPage({ loading }: { loading: boolean }) {
+        if (loading) {
+          return <div><Skeleton className="h-8 w-48" /></div>;
+        }
+        return <div><h1>Loaded</h1></div>;
+      }
+    `),
+    'LoadingPage.tsx'
+  );
+  assert.ok(
+    zeroHeadingLoadingReturn.errors.length > 0,
+    'must fail when a non-redirect early return renders zero headings'
+  );
+
+  const allowedRedirectAndNull = validateComponentBranches(
+    parseTsx(`
+      export function RedirectPage({ mode }: { mode: string }) {
+        if (mode === 'none') return null;
+        if (mode === 'undef') return undefined;
+        if (mode === 'go') return <Navigate to="/app/map" replace />;
+        if (mode === 'loading') return <PageLoadingState heading="Loading page" />;
+        return <div><h1>Ready</h1></div>;
+      }
+    `),
+    'RedirectPage.tsx'
+  );
+  assert.deepStrictEqual(
+    allowedRedirectAndNull.errors,
+    [],
+    'null, undefined, <Navigate>, and <PageLoadingState> returns must pass'
+  );
+
+  // Negative test: ErrorState skipping a heading rank must fail
+  const errorStateInlineSkip = validateComponentBranches(
+    parseTsx(`
+      export function InlineErrorSkipPage({ error }: { error: string | null }) {
+        return (
+          <div>
+            <h1>Settings</h1>
+            {error && <ErrorState headingLevel={3} title="Failed" onRetry={() => {}} />}
+          </div>
+        );
+      }
+    `),
+    'InlineErrorSkipPage.tsx'
+  );
+  assert.ok(
+    errorStateInlineSkip.errors.length > 0,
+    'must fail when inline <ErrorState headingLevel={3} /> skips h1 -> h3'
+  );
+
+  const errorStateEarlySkip = validateComponentBranches(
+    parseTsx(`
+      export function EarlyErrorSkipPage({ error }: { error: string | null }) {
+        if (error) {
+          return <div><ErrorState headingLevel={3} title="Failed" onRetry={() => {}} /></div>;
+        }
+        return <div><h1>Settings</h1></div>;
+      }
+    `),
+    'EarlyErrorSkipPage.tsx'
+  );
+  assert.ok(
+    errorStateEarlySkip.errors.length > 0,
+    'must fail when early-return <ErrorState headingLevel={3} /> omits h1'
+  );
+
+  const errorStateValid = validateComponentBranches(
+    parseTsx(`
+      export function ValidErrorPage({ fatal, error }: { fatal: boolean; error: string | null }) {
+        if (fatal) {
+          return <div><ErrorState headingLevel={1} title="Fatal" onRetry={() => {}} /></div>;
+        }
+        return (
+          <div>
+            <h1>Workspace</h1>
+            {error && <ErrorState headingLevel={2} title="Inline" onRetry={() => {}} />}
+          </div>
+        );
+      }
+    `),
+    'ValidErrorPage.tsx'
+  );
+  assert.deepStrictEqual(errorStateValid.errors, [], 'valid ErrorState headingLevel={1} and {2} must pass');
+});
+
+test('validateSuspenseFallbacks flags missing h1 or role="status" and passes on App.tsx and AppLayout.tsx', () => {
+  const missingH1Suspense = validateSuspenseFallbacks(
+    parseTsx(`
+      export function BadShell() {
+        return (
+          <Suspense fallback={<div role="status"><span>Loading...</span></div>}>
+            <Child />
+          </Suspense>
+        );
+      }
+    `),
+    'BadShell.tsx'
+  );
+  assert.ok(
+    missingH1Suspense.errors.some((e) => e.includes('<h1>')),
+    'must fail when a <Suspense> fallback omits <h1>'
+  );
+
+  const missingStatusSuspense = validateSuspenseFallbacks(
+    parseTsx(`
+      export function NoStatusShell() {
+        return (
+          <Suspense fallback={<div><h1>Loading...</h1></div>}>
+            <Child />
+          </Suspense>
+        );
+      }
+    `),
+    'NoStatusShell.tsx'
+  );
+  assert.ok(
+    missingStatusSuspense.errors.some((e) => e.includes('role="status"')),
+    'must fail when a <Suspense> fallback omits role="status"'
+  );
+
+  const appRelPath = 'src/App.tsx';
+  const appResult = validateSuspenseFallbacks(parseTsx(readSource(appRelPath), appRelPath), appRelPath);
+  assert.ok(
+    appResult.checkedCount >= 2,
+    `expected at least 2 non-null <Suspense> fallbacks in ${appRelPath}, found ${appResult.checkedCount}`
+  );
+  assert.deepStrictEqual(appResult.errors, [], appResult.errors.join('\n'));
+
+  const layoutRelPath = 'src/layouts/AppLayout.tsx';
+  const layoutResult = validateSuspenseFallbacks(
+    parseTsx(readSource(layoutRelPath), layoutRelPath),
+    layoutRelPath
+  );
+  assert.ok(
+    layoutResult.checkedCount >= 1,
+    `expected at least 1 non-null <Suspense> fallback in ${layoutRelPath}, found ${layoutResult.checkedCount}`
+  );
+  assert.deepStrictEqual(layoutResult.errors, [], layoutResult.errors.join('\n'));
 });
 
 test('RouteErrorBoundary renders an h1 heading on route crashes', () => {
