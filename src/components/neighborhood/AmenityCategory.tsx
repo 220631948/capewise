@@ -168,7 +168,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                     <span>Official Website</span>
                     <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                   </a>
-                  <span className="text-surface-400 capitalize">{place.source}</span>
+                  <span className="text-fg-secondary capitalize">{place.source}</span>
                 </div>
               )}
             </div>

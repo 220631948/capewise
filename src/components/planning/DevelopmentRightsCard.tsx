@@ -243,7 +243,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <span className="text-xs text-fg-secondary">
               {devRights.zoningCategory}
             </span>
-            <span className="text-xs text-surface-400 dark:text-surface-500">•</span>
+            <span className="text-xs text-fg-secondary dark:text-surface-500">•</span>
             <span className="text-xs font-mono text-fg-secondary">
               {devRights.erfAreaSqm.toLocaleString()} m²
             </span>
@@ -356,7 +356,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
           <div
             className={`p-2.5 rounded-md text-xs leading-relaxed ${
               heritage.section34.section34Triggered
-                ? 'bg-state-warning/10 border border-state-warning/30 text-state-warning'
+                ? 'bg-state-warning-bg border border-state-warning-border text-state-warning'
                 : heritage.section34.source === 'user-entered'
                 ? 'bg-muted/50 border border-border-default text-fg-secondary'
                 : 'bg-primary-500/10 border border-primary-500/20 text-primary-900 dark:text-primary-200'
@@ -376,7 +376,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                     ? 'Section 34 Review Prompt: Structure Under 60 Years Old'
                     : 'Section 34 General Structure Protection (Age Unverified)'}
                 </p>
-                <p className="text-[11px] opacity-90">{heritage.section34.advisoryNotice}</p>
+                <p className="text-[11px]">{heritage.section34.advisoryNotice}</p>
                 {heritage.section34.source === 'user-entered' && (
                   <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary mt-1">
                     Source: User-Entered
@@ -393,7 +393,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="space-y-3">
           {/* Secondary Dwelling Feasibility Banner */}
           {devRights.secondaryDwelling.permitted ? (
-            <div className="flex items-center gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3 py-2 text-state-success">
+            <div className="flex items-center gap-2 rounded-lg border border-state-success-border bg-state-success-bg px-3 py-2 text-state-success">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-state-success" />
               <div className="text-xs font-semibold">
                 <span className="font-bold">Second Dwelling: Permitted</span> (MPBL §35 Primary Right)
@@ -418,7 +418,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.secondaryDwelling.maxFootprintSqm} m²
               </p>
-              <span className="text-[10px] text-surface-400">Statutory 120m² Cap</span>
+              <span className="text-[10px] text-fg-secondary">Statutory 120m² Cap</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -429,7 +429,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.secondaryDwelling.maxHeightRoofM}m
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 Wall plate: {devRights.secondaryDwelling.maxHeightWallPlateM}m
               </span>
             </div>
@@ -442,7 +442,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.parkingStandard.secondaryDwellingBays} bay(s)
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 Zone: {devRights.parkingStandard.zone}
               </span>
             </div>
@@ -455,7 +455,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.coveragePct}%
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 Max {devRights.maxCoverageSqm.toLocaleString()} m²
               </span>
             </div>
@@ -510,7 +510,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.commercialBulk.maxPermissibleGfaSqm.toLocaleString()} m²
               </p>
-              <span className="text-[10px] text-surface-400">Floor space limit</span>
+              <span className="text-[10px] text-fg-secondary">Floor space limit</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -520,7 +520,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 FAR {devRights.commercialBulk.floorFactor.toFixed(1)}
               </p>
-              <span className="text-[10px] text-surface-400">Bulk multiplier</span>
+              <span className="text-[10px] text-fg-secondary">Bulk multiplier</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -530,7 +530,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.commercialBulk.maxHeightM}m
               </p>
-              <span className="text-[10px] text-surface-400">To top of roof</span>
+              <span className="text-[10px] text-fg-secondary">To top of roof</span>
             </div>
 
             <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
@@ -540,7 +540,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.coveragePct}%
               </p>
-              <span className="text-[10px] text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 Max {devRights.maxCoverageSqm.toLocaleString()} m²
               </span>
             </div>
@@ -577,7 +577,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <p className="text-sm font-bold text-fg-primary mt-0.5">
               {devRights.coveragePct}%
             </p>
-            <span className="text-[10px] text-surface-400">
+            <span className="text-[10px] text-fg-secondary">
               Max {devRights.maxCoverageSqm.toLocaleString()} m²
             </span>
           </div>
@@ -589,7 +589,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <p className="text-sm font-bold text-fg-primary mt-0.5">
               {devRights.maxGfaSqm.toLocaleString()} m²
             </p>
-            <span className="text-[10px] text-surface-400">Total floor area</span>
+            <span className="text-[10px] text-fg-secondary">Total floor area</span>
           </div>
         </div>
       )}
