@@ -36,6 +36,9 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Split Municipal Services and Public Tools sidebar groups,
+ *     added PUBLIC_TOOL_MANIFEST_ENTRIES from publicNavCatalog.ts with unique
+ *     Lucide icons, and extended getSidebarGroups and searchManifestRoutes.
  *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
  *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
@@ -58,11 +61,14 @@
  */
 import {
   Activity,
+  BadgeCheck,
   Banknote,
+  BedDouble,
   Bookmark,
   Boxes,
   Briefcase,
   Building2,
+  Calculator,
   Crown,
   Database,
   FilePenLine,
@@ -73,6 +79,7 @@ import {
   GitCompareArrows,
   Globe,
   HelpCircle,
+  Home,
   KeyRound,
   Landmark,
   Layers,
@@ -111,10 +118,13 @@ import type {
   RouteGuard,
   RouteRole,
 } from '@/config/appRouteTable';
+import { PUBLIC_TOOL_ROUTES } from '@/config/publicNavCatalog';
 
 export type { RouteDisposition, RouteGuard, RouteRole };
 export type NavGroupKey =
   | 'spatial'
+  | 'services'
+  | 'publictools'
   | 'pipelines'
   | 'studio'
   | 'lab'
@@ -234,6 +244,8 @@ export interface SidebarNavGroup {
 
 export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
   { key: 'spatial', label: 'Spatial & Planning', defaultExpanded: true },
+  { key: 'services', label: 'Municipal Services', defaultExpanded: false },
+  { key: 'publictools', label: 'Public Tools', defaultExpanded: false },
   { key: 'pipelines', label: 'Pipelines & Work', defaultExpanded: false },
   { key: 'studio', label: 'Workspace Library', defaultExpanded: false },
   { key: 'lab', label: 'Diagnostics Lab', isAdminSection: true, defaultExpanded: false },
@@ -383,7 +395,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Suburb-level electricity (kWh) and water (kL) billing time series — consumption and billed amount (ZAR), 2021 to September 2026, from City of Cape Town open data',
     icon: Banknote,
     iconName: 'Banknote',
-    navGroup: 'spatial',
+    navGroup: 'services',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
@@ -398,7 +410,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Suburb-level municipal arrears ageing by service type (2025 to September 2026) and prepaid electricity sales by tariff (January 2024 to November 2026), from City of Cape Town open data',
     icon: FileText,
     iconName: 'FileText',
-    navGroup: 'spatial',
+    navGroup: 'services',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
@@ -414,7 +426,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'GV2025 valuation-roll bands across Cape Town suburbs and building-plan approval trends since 2014, from City of Cape Town open data',
     icon: PiggyBank,
     iconName: 'PiggyBank',
-    navGroup: 'spatial',
+    navGroup: 'services',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
@@ -1058,6 +1070,48 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
 export const APP_ROUTE_MANIFEST_BY_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
   Object.fromEntries(APP_ROUTE_MANIFEST.map((entry) => [entry.path, entry]));
 
+const PUBLIC_TOOL_ICONS: Readonly<
+  Record<string, { icon: LucideIcon; iconName: string }>
+> = {
+  '/rates': { icon: Calculator, iconName: 'Calculator' },
+  '/second-dwelling': { icon: Home, iconName: 'Home' },
+  '/str-screener': { icon: BedDouble, iconName: 'BedDouble' },
+  '/verify': { icon: BadgeCheck, iconName: 'BadgeCheck' },
+};
+
+/**
+ * Public screener and verification tool entries mounted under PublicLayout,
+ * exposed in the CollapsibleSidebar Public Tools group and OmniSearchPalette
+ * without altering the strict 1:1 /app/* parity of APP_ROUTE_MANIFEST.
+ */
+export const PUBLIC_TOOL_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] =
+  PUBLIC_TOOL_ROUTES.map((tool) => {
+    const visual = PUBLIC_TOOL_ICONS[tool.fullPath] ?? {
+      icon: Calculator,
+      iconName: 'Calculator',
+    };
+    return {
+      path: tool.path,
+      fullPath: tool.fullPath,
+      canonicalTarget: tool.canonicalTarget,
+      disposition: 'nav',
+      label: tool.label,
+      description: tool.description,
+      icon: visual.icon,
+      iconName: visual.iconName,
+      navGroup: 'publictools',
+      guard: 'public',
+      showInSidebar: true,
+      searchable: true,
+      keywords: tool.keywords,
+    };
+  });
+
+const ALL_NAV_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] = [
+  ...APP_ROUTE_MANIFEST,
+  ...PUBLIC_TOOL_MANIFEST_ENTRIES,
+];
+
 function hasResolvedClaimRole(claims: Record<string, unknown> | null | undefined): boolean {
   if (!claims) return false;
   return typeof claims.role === 'string' || claims.superadmin === true;
@@ -1144,7 +1198,7 @@ export function getSidebarGroups(
   const groups: SidebarNavGroup[] = [];
 
   for (const def of orderedDefs) {
-    const items = APP_ROUTE_MANIFEST.filter(
+    const items = ALL_NAV_MANIFEST_ENTRIES.filter(
       (entry) =>
         (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
         isRouteReady(entry, access) &&
@@ -1167,13 +1221,14 @@ export function getSidebarGroups(
 
 /**
  * Searches manifest routes permitted for the current user.
+ * Includes both /app/* workspace routes and public tool routes.
  * When query is empty, returns all permitted searchable routes (useful in 'pages' mode).
  */
 export function searchManifestRoutes(
   query: string,
   access: RouteAccessContext,
 ): AppRouteManifestEntry[] {
-  const permitted = APP_ROUTE_MANIFEST.filter(
+  const permitted = ALL_NAV_MANIFEST_ENTRIES.filter(
     (entry) =>
       (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
       isRouteReady(entry, access) &&
