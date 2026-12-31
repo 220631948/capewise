@@ -640,7 +640,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
                         ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
-                        : 'border-border-default bg-muted text-fg-secondary hover:border-border-control'
+                        : 'border-border-control bg-muted text-fg-secondary hover:border-border-control'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>

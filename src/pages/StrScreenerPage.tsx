@@ -480,7 +480,7 @@ export const StrScreenerPage: React.FC = () => {
                   type="button"
                   onClick={() => void handleCopyShareableLink()}
                   disabled={!ratesShock}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                   Share Link
@@ -599,7 +599,7 @@ export const StrScreenerPage: React.FC = () => {
                   aria-label="Decrease guest rooms"
                   onClick={() => setGuestRooms((prev) => Math.max(1, prev - 1))}
                   disabled={guestRooms <= 1}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default bg-canvas text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-canvas text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Minus className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -623,7 +623,7 @@ export const StrScreenerPage: React.FC = () => {
                   aria-label="Increase guest rooms"
                   onClick={() => setGuestRooms((prev) => Math.min(50, prev + 1))}
                   disabled={guestRooms >= 50}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default bg-canvas text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-canvas text-fg-primary hover:border-primary-500 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -647,7 +647,7 @@ export const StrScreenerPage: React.FC = () => {
                   className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     residentOperator
                       ? 'border-primary-500 bg-primary-600/15 text-primary-700 dark:text-primary-300'
-                      : 'border-border-default bg-canvas text-fg-secondary hover:bg-muted'
+                      : 'border-border-control bg-canvas text-fg-secondary hover:bg-muted'
                   }`}
                 >
                   Yes — Resident Host
@@ -659,7 +659,7 @@ export const StrScreenerPage: React.FC = () => {
                   className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     !residentOperator
                       ? 'border-primary-500 bg-primary-600/15 text-primary-700 dark:text-primary-300'
-                      : 'border-border-default bg-canvas text-fg-secondary hover:bg-muted'
+                      : 'border-border-control bg-canvas text-fg-secondary hover:bg-muted'
                   }`}
                 >
                   No — Whole-Home / Off-Site
