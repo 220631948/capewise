@@ -41,6 +41,8 @@
  *     parcel_mcda_compare to LLM_PLANNER_SYSTEM_PROMPT (22 registered tools).
  *   - 2026-12-29: Synced SYSTEM_PROMPT with all 24 tools in REGISTERED_TOOL_NAMES
  *     by adding coct_municipal_rates.
+ *   - 2026-12-30: Synced SUPPORTED_PLANNER_INTENTS with all 18 AGENT_INTENTS
+ *     (17 non-unknown + unknown) and documented $step parcel chaining inputs.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -51,21 +53,9 @@
 
 import { validateDagPlan } from './dagValidator';
 import { REGISTERED_TOOL_NAMES } from '../tools/registry';
-import type { AgentIntent, AgentPlan, RunRequest } from '../types';
+import { AGENT_INTENTS, type AgentIntent, type AgentPlan, type RunRequest } from '../types';
 
-export const SUPPORTED_PLANNER_INTENTS: readonly AgentIntent[] = [
-  'parcels_in_buffer',
-  'zoning_at_point',
-  'valuation_lookup',
-  'municipal_rates_estimate',
-  'tax_udz_inquiry',
-  'development_precedent',
-  'heritage_status',
-  'flood_risk_check',
-  'comparable_sales',
-  'parcel_due_diligence',
-  'unknown',
-];
+export const SUPPORTED_PLANNER_INTENTS: readonly AgentIntent[] = [...AGENT_INTENTS];
 
 export const UNTRUSTED_DATA_OPEN = '<untrusted_user_data>';
 export const UNTRUSTED_DATA_CLOSE = '</untrusted_user_data>';
@@ -120,12 +110,12 @@ Available tools in the registry (all 26 registered tools):
    Input: { marketValueZar?: number, category?: "residential" | "commercial" | "industrial", zoningCode?: string | { $step: string, field: "zoneCode", optional?: true }, compareFy2025?: boolean, includeFixedUtilities?: boolean, meterSizeMm?: number }
 20. bylaw_rag_search: Searches DMS 2015, MPBL 2015, and SPLUMA statutory clauses plus tenant-scoped parcel notes and field observations.
    Input: { query: string, zoningCodes?: string[], sectionRef?: string, erfNumber?: string, center?: [lng, lat], radiusMeters?: number }
-21. valuation_estimate: Estimates indicative property market value from comparable sales and municipal roll inputs using distance-weighted ZAR/m² modeling (Tier-0).
-   Input: { parcelAreaSqm: number, zoning?: string, municipality?: string, coordinates?: [lng, lat], recentSales?: Array<{ id: string, price: number, areaSqm: number, date: string, distanceMeter: number, zoning?: string, coordinates?: [lng, lat] }>, landValueZar?: number, improvementValueZar?: number, municipalValuationZar?: number, filterOptions?: { radiusMeters?: number, maxRecencyMonths?: number | null, sameZoningOnly?: boolean } }
-22. site_assembly_evaluate: Merges multi-parcel GeoJSON geometries and computes As-Is vs Proposed CoCT bulk envelopes (GLA, FAR, height, units, parking, GDV lift) (Tier-0).
-   Input: { parcels: Array<{ id: string, erfNumber: string, suburb?: string, municipality?: string, areaSqm: number, currentZoning: string, currentValuationZar?: number, geometry: GeoJSONFeaturePolygon }>, proposedZoningCode: string, asIsZoningCode?: string, proposedOverrides?: { far?: number, maxHeightMeters?: number, maxCoveragePercent?: number } }
-23. parcel_mcda_compare: Assembles a multi-parcel comparison dossier (2 to 4 candidates) and ranks parcels deterministically by MCDA weights (extent, affordability, evidence) (Tier-0).
-   Input: { items: Array<{ id: string, type?: "parcel" | "area", title: string, data?: Record<string, unknown> }>, hydratedEntries?: Record<string, unknown>, weights?: { extent?: number, affordability?: number, evidence?: number } }
+21. valuation_estimate: Estimates indicative property market value from comparable sales and municipal roll inputs using distance-weighted ZAR/m² modeling (Tier-0). Accepts optional $step references from cct_parcels (primaryAreaSqm / parcelSource) and cct_zoning (zoneCode).
+   Input: { parcelAreaSqm?: number | { $step: string, field: "primaryAreaSqm", optional?: true }, parcelSource?: { $step: string, optional?: true }, zoning?: string | { $step: string, field: "zoneCode", optional?: true }, municipality?: string, coordinates?: [lng, lat], recentSales?: Array<{ id: string, price: number, areaSqm: number, date: string, distanceMeter: number, zoning?: string, coordinates?: [lng, lat] }>, landValueZar?: number, improvementValueZar?: number, municipalValuationZar?: number, filterOptions?: { radiusMeters?: number, maxRecencyMonths?: number | null, sameZoningOnly?: boolean } }
+22. site_assembly_evaluate: Merges multi-parcel GeoJSON geometries and computes As-Is vs Proposed CoCT bulk envelopes (GLA, FAR, height, units, parking, GDV lift) (Tier-0). Accepts $step references from cct_parcels (field: "parcels" or "features", or parcelSource) and cct_zoning (asIsZoningCode).
+   Input: { parcels?: Array<{ id: string, erfNumber: string, suburb?: string, municipality?: string, areaSqm: number, currentZoning: string, currentValuationZar?: number, geometry: GeoJSONFeaturePolygon }> | { $step: string, field: "parcels" }, parcelSource?: { $step: string }, proposedZoningCode: string, asIsZoningCode?: string | { $step: string, field: "zoneCode", optional?: true }, proposedOverrides?: { far?: number, maxHeightMeters?: number, maxCoveragePercent?: number } }
+23. parcel_mcda_compare: Assembles a multi-parcel comparison dossier (2 to 4 candidates) and ranks parcels deterministically by MCDA weights (extent, affordability, evidence) (Tier-0). Accepts $step references from cct_parcels (field: "parcels" or "features", or parcelSource).
+   Input: { items?: Array<{ id: string, type?: "parcel" | "area", title: string, data?: Record<string, unknown> }> | { $step: string, field: "parcels" }, parcelSource?: { $step: string }, hydratedEntries?: Record<string, unknown>, weights?: { extent?: number, affordability?: number, evidence?: number } }
 24. development_pipeline: Queries live CoCT Submitted BDM and Land Use pipeline cases (ODP_SPLIT_11, DATA-031) at [lng, lat] within radiusMeters.
    Input: { center: [lng, lat], parcelSg26?: string, parcelKey?: string | number, radiusMeters?: number }
 25. grid_capacity: Queries live CoCT Electricity Transmission (132kV/66kV) and Distribution substation capacity zones (ODP_SPLIT_12, DATA-032) at [lng, lat].

@@ -30,6 +30,8 @@
  *   - @/pages/app/SuburbIndexPage, @/components/suburb
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added regression guard verifying src/components/suburb/index.ts
+ *     does not re-export SuburbChoroplethLayer or reference maplibre-gl.
  *   - 2026-12-25: Initial test suite for inline provenance banner & unconditional table render.
  * ============================================================
  */
@@ -380,5 +382,22 @@ describe('SuburbIndexPage inline provenance banner', () => {
     assert.equal(src.includes('isTermsAcknowledged'), false);
     assert.equal(src.includes('handleTermsAccept'), false);
     assert.equal(src.includes('data-status-banner'), false);
+  });
+
+  it('keeps SuburbChoroplethLayer and maplibre-gl out of the suburb barrel', () => {
+    const barrelSrc = fs.readFileSync(path.join(ROOT, 'src/components/suburb/index.ts'), 'utf8');
+    const codeOnly = barrelSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    assert.equal(
+      codeOnly.includes('SuburbChoroplethLayer'),
+      false,
+      'src/components/suburb/index.ts must not re-export SuburbChoroplethLayer',
+    );
+    assert.equal(
+      codeOnly.includes('maplibre-gl'),
+      false,
+      'src/components/suburb/index.ts must not reference maplibre-gl',
+    );
   });
 });
