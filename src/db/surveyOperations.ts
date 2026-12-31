@@ -10,7 +10,9 @@
  * RESPONSIBILITIES:
  *   - Record imported survey batches (field_import_batches)
  *   - Persist offline field inspections with UUIDs and spatial coordinates (EPSG:4326)
- *   - Store 1:N inspection photos with SHA-256 hashes and Azure Blob paths
+ *   - Store 1:N inspection photos with SHA-256 hashes and local/blob paths
+ *   - Delete tenant-owned inspections and cascaded photo rows while preserving VerifiedEvidenceItems
+ *   - Query and purge expired inspection photo records for POPIA retention sweeps
  *   - Execute QA approval state transitions and mint immutable VerifiedEvidenceItems
  *
  * ARCHITECTURE ROLE:
@@ -19,12 +21,14 @@
  *
  * KEY ELEMENTS:
  *   - createFieldImportBatch(), insertFieldInspections(), insertInspectionPhotos()
- *   - getFieldInspectionsByParcel(), updateFieldInspectionQa()
+ *   - getFieldInspectionsByParcel(), getInspectionPhotosByInspection()
+ *   - deleteFieldInspection(), deleteExpiredInspectionPhotos()
+ *   - updateFieldInspectionQa()
  *
  * DEPENDENCIES:
  *   - ./index (db as sqlDb)
  *   - ./schema (fieldImportBatches, fieldInspections, inspectionPhotos)
- *   - drizzle-orm (eq, and, desc)
+ *   - drizzle-orm (eq, and, desc, inArray, lt)
  *   - @/types/evidence (VerifiedEvidenceItem, EvidenceProvenance)
  *
  * AI AGENT NOTES:
@@ -37,7 +41,7 @@
 
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and, desc, inArray, lt } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
 
 const isSqlActive = (): boolean => {
@@ -81,6 +85,31 @@ export interface InspectionPhotoInput {
   compassHeadingDeg?: string;
   sha256Hash: string;
   photoTimestamp?: Date;
+  createdAt?: Date;
+}
+
+export interface StoredInspectionPhotoRecord {
+  id: string;
+  inspectionId: string;
+  blobPath: string;
+  caption: string | null;
+  compassHeadingDeg: string | null;
+  sha256Hash: string;
+  photoTimestamp: Date | null;
+  createdAt: Date | null;
+}
+
+export interface DeleteFieldInspectionResult {
+  deleted: boolean;
+  forbidden: boolean;
+  photoPaths: string[];
+}
+
+export interface ExpiredInspectionPhotoRecord {
+  id: string;
+  inspectionId: string;
+  tenantId: string;
+  blobPath: string;
 }
 
 // In-memory fallback stores for non-SQL / dev environments
@@ -254,7 +283,7 @@ export async function insertInspectionPhotos(
         compassHeadingDeg: p.compassHeadingDeg,
         sha256Hash: p.sha256Hash,
         photoTimestamp: p.photoTimestamp || now,
-        createdAt: now,
+        createdAt: p.createdAt || now,
       }));
 
       await sqlDb.insert(sqlSchema.inspectionPhotos).values(records);
@@ -274,9 +303,227 @@ export async function insertInspectionPhotos(
   }
 
   for (const p of photos) {
-    memPhotos.set(p.id, { ...p, tenantId, createdAt: now });
+    memPhotos.set(p.id, { ...p, tenantId, createdAt: p.createdAt || now });
   }
   return photos.length;
+}
+
+/**
+ * Retrieve persisted photo metadata for a single tenant-owned inspection.
+ */
+export async function getInspectionPhotosByInspection(
+  inspectionId: string,
+  tenantId: string
+): Promise<StoredInspectionPhotoRecord[]> {
+  if (!inspectionId || !tenantId) {
+    return [];
+  }
+
+  const owned = await getOwnedInspectionIds([inspectionId], tenantId);
+  if (!owned.has(inspectionId)) {
+    return [];
+  }
+
+  if (isSqlActive()) {
+    try {
+      const rows = await sqlDb
+        .select({
+          id: sqlSchema.inspectionPhotos.id,
+          inspectionId: sqlSchema.inspectionPhotos.inspectionId,
+          blobPath: sqlSchema.inspectionPhotos.blobPath,
+          caption: sqlSchema.inspectionPhotos.caption,
+          compassHeadingDeg: sqlSchema.inspectionPhotos.compassHeadingDeg,
+          sha256Hash: sqlSchema.inspectionPhotos.sha256Hash,
+          photoTimestamp: sqlSchema.inspectionPhotos.photoTimestamp,
+          createdAt: sqlSchema.inspectionPhotos.createdAt,
+        })
+        .from(sqlSchema.inspectionPhotos)
+        .where(eq(sqlSchema.inspectionPhotos.inspectionId, inspectionId))
+        .limit(500);
+      return rows;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error fetching inspection photos from PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const results: StoredInspectionPhotoRecord[] = [];
+  for (const photo of memPhotos.values()) {
+    if (photo.inspectionId === inspectionId && photo.tenantId === tenantId) {
+      results.push({
+        id: photo.id,
+        inspectionId: photo.inspectionId,
+        blobPath: photo.blobPath,
+        caption: photo.caption ?? null,
+        compassHeadingDeg: photo.compassHeadingDeg ?? null,
+        sha256Hash: photo.sha256Hash,
+        photoTimestamp: photo.photoTimestamp ?? null,
+        createdAt: photo.createdAt ?? null,
+      });
+    }
+  }
+  return results;
+}
+
+/**
+ * Tenant-scoped deletion helper: fetches owned photo paths, deletes the
+ * inspection and cascaded inspection_photos rows, and returns the file paths
+ * for safe disk removal. Immutable VerifiedEvidenceItem records are untouched.
+ */
+export async function deleteFieldInspection(
+  inspectionId: string,
+  tenantId: string
+): Promise<DeleteFieldInspectionResult> {
+  if (!inspectionId || !tenantId) {
+    return { deleted: false, forbidden: false, photoPaths: [] };
+  }
+
+  if (isSqlActive()) {
+    try {
+      const existing = await sqlDb
+        .select({
+          id: sqlSchema.fieldInspections.id,
+          tenantId: sqlSchema.fieldInspections.tenantId,
+        })
+        .from(sqlSchema.fieldInspections)
+        .where(eq(sqlSchema.fieldInspections.id, inspectionId))
+        .limit(1);
+
+      if (existing.length === 0) {
+        return { deleted: false, forbidden: false, photoPaths: [] };
+      }
+
+      if (existing[0].tenantId !== tenantId) {
+        return { deleted: false, forbidden: true, photoPaths: [] };
+      }
+
+      const photoRows = await sqlDb
+        .select({ blobPath: sqlSchema.inspectionPhotos.blobPath })
+        .from(sqlSchema.inspectionPhotos)
+        .where(eq(sqlSchema.inspectionPhotos.inspectionId, inspectionId))
+        .limit(1000);
+
+      await sqlDb
+        .delete(sqlSchema.fieldInspections)
+        .where(
+          and(
+            eq(sqlSchema.fieldInspections.id, inspectionId),
+            eq(sqlSchema.fieldInspections.tenantId, tenantId)
+          )
+        );
+
+      return {
+        deleted: true,
+        forbidden: false,
+        photoPaths: photoRows.map((row) => row.blobPath),
+      };
+    } catch (err) {
+      console.error('[SURVEY-DB] Error deleting inspection from PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const existing = memInspections.get(inspectionId);
+  if (!existing) {
+    return { deleted: false, forbidden: false, photoPaths: [] };
+  }
+
+  if (existing.tenantId !== tenantId) {
+    return { deleted: false, forbidden: true, photoPaths: [] };
+  }
+
+  const photoPaths: string[] = [];
+  const photoIdsToDelete: string[] = [];
+  for (const [photoId, photo] of memPhotos.entries()) {
+    if (photo.inspectionId === inspectionId && photo.tenantId === tenantId) {
+      photoPaths.push(photo.blobPath);
+      photoIdsToDelete.push(photoId);
+    }
+  }
+
+  for (const photoId of photoIdsToDelete) {
+    memPhotos.delete(photoId);
+  }
+  memInspections.delete(inspectionId);
+
+  return { deleted: true, forbidden: false, photoPaths };
+}
+
+/**
+ * Find and delete expired inspection_photos rows older than cutoffDate
+ * (optionally scoped to a single tenant) and return their metadata so the
+ * caller can safely unlink the corresponding local files.
+ */
+export async function deleteExpiredInspectionPhotos(
+  cutoffDate: Date,
+  tenantId?: string
+): Promise<ExpiredInspectionPhotoRecord[]> {
+  if (!(cutoffDate instanceof Date) || Number.isNaN(cutoffDate.getTime())) {
+    throw new Error('Invalid cutoffDate supplied for retention cleanup');
+  }
+
+  if (isSqlActive()) {
+    try {
+      const conditions = [lt(sqlSchema.inspectionPhotos.createdAt, cutoffDate)];
+      if (tenantId) {
+        conditions.push(eq(sqlSchema.fieldInspections.tenantId, tenantId));
+      }
+
+      const expiredRows = await sqlDb
+        .select({
+          id: sqlSchema.inspectionPhotos.id,
+          inspectionId: sqlSchema.inspectionPhotos.inspectionId,
+          tenantId: sqlSchema.fieldInspections.tenantId,
+          blobPath: sqlSchema.inspectionPhotos.blobPath,
+        })
+        .from(sqlSchema.inspectionPhotos)
+        .innerJoin(
+          sqlSchema.fieldInspections,
+          eq(sqlSchema.inspectionPhotos.inspectionId, sqlSchema.fieldInspections.id)
+        )
+        .where(and(...conditions))
+        .limit(5000);
+
+      if (expiredRows.length > 0) {
+        await sqlDb
+          .delete(sqlSchema.inspectionPhotos)
+          .where(
+            inArray(
+              sqlSchema.inspectionPhotos.id,
+              expiredRows.map((row) => row.id)
+            )
+          );
+      }
+
+      return expiredRows;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error purging expired inspection photos from PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const cutoffMs = cutoffDate.getTime();
+  const expired: ExpiredInspectionPhotoRecord[] = [];
+  for (const [photoId, photo] of memPhotos.entries()) {
+    if (tenantId && photo.tenantId !== tenantId) {
+      continue;
+    }
+    const createdMs = photo.createdAt?.getTime() ?? 0;
+    if (createdMs < cutoffMs) {
+      expired.push({
+        id: photoId,
+        inspectionId: photo.inspectionId,
+        tenantId: photo.tenantId,
+        blobPath: photo.blobPath,
+      });
+    }
+  }
+
+  for (const record of expired) {
+    memPhotos.delete(record.id);
+  }
+
+  return expired;
 }
 
 /**
