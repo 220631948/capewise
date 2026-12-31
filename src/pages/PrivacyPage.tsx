@@ -225,8 +225,8 @@ export const PrivacyPage: React.FC = () => {
                 </tr>
                 <tr>
                   <td className="py-3 pr-4 text-surface-200 font-mono">Operational sub-processors</td>
-                  <td className="py-3 pr-4 text-surface-300">Transactional email, payment checkout, geocoding/mapping queries, and user-initiated workspace integrations (see Section 72 register below)</td>
-                  <td className="py-3 text-surface-300">Deliver invites, recovery links, commercial checkout, address/place lookups, and requested meetings. We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
+                  <td className="py-3 pr-4 text-surface-300">Transactional email, payment checkout, geocoding/mapping queries, and incrementally authorized, user-initiated Google Workspace integrations (Google Meet, Gmail, People/Contacts, Chat, Drive, Docs, Sheets, Slides, Calendar, Tasks, Forms, and Keep; see Section 72 register below)</td>
+                  <td className="py-3 text-surface-300">Deliver invites, recovery links, commercial checkout, address/place lookups, requested meetings, exports, and user-initiated appraisals (including on-demand third-party contact lookups only when explicitly requested). We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
               </tbody>
             </Table>
@@ -322,10 +322,10 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 text-surface-300">Public geocoding service limited to address and coordinate queries without account identifiers &amp; TLS encryption</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Meet</td>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Workspace APIs (Google Meet, Gmail, People/Contacts, Chat, Drive, Docs, Sheets, Slides, Calendar, Tasks, Forms, and Keep)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
-                  <td className="py-2.5 pr-3 text-surface-300">User-initiated Google Workspace OAuth bearer tokens transmitted to create meeting spaces on request</td>
-                  <td className="py-2.5 text-surface-300">User-authorized OAuth scope, Google Cloud DPA &amp; TLS encryption</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Incremental, per-feature OAuth access tokens held in memory only and revoked on sign-out for user-initiated actions: Google Meet spaces, Gmail appraisal dispatches (with recipient consent confirmation, POPIA Section 69 and ECTA Section 45 opt-out notices, and metadata-only audit logging), on-demand People/Contacts directory lookups (third-party contact names and email addresses processed only when explicitly requested by the user), Chat spaces and messages, Drive files and Picker attachments, Docs, Sheets, Slides, Calendar events, Tasks, Forms, and explicit opt-in Keep notes</td>
+                  <td className="py-2.5 text-surface-300">Incremental per-feature OAuth opt-in consent (baseline sign-in requests profile and email only), no background contact harvesting, token revocation on sign-out, Google Cloud DPA &amp; TLS encryption</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Maps Platform (Places, Address Validation, and Routes)</td>
