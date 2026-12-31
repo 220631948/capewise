@@ -440,7 +440,7 @@ export const TenantInviteManager: React.FC = () => {
             <tbody className="divide-y divide-surface-100 font-sans">
               {invites.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-surface-400 text-xs italic">
+                  <td colSpan={8} className="px-4 py-8 text-center text-fg-secondary text-xs italic">
                     {loading ? 'Loading invitations...' : 'No invitations found for this organization.'}
                   </td>
                 </tr>
@@ -460,7 +460,7 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-surface-700">
                         <div className="font-medium">{inv.tenantName}</div>
-                        <div className="text-[10px] text-surface-400 font-mono">{inv.tenantId}</div>
+                        <div className="text-[10px] text-fg-secondary font-mono">{inv.tenantId}</div>
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn(
@@ -474,7 +474,7 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 tabular-nums">
                         <span className="font-semibold text-surface-800">{inv.usedCount}</span>
-                        <span className="text-surface-400"> / {inv.maxUses}</span>
+                        <span className="text-fg-secondary"> / {inv.maxUses}</span>
                       </td>
                       <td className="px-4 py-3 text-surface-600">
                         {inv.targetEmail || inv.email ? (
@@ -483,7 +483,7 @@ export const TenantInviteManager: React.FC = () => {
                             {inv.targetEmail || inv.email}
                           </span>
                         ) : (
-                          <span className="text-surface-400 italic">Open</span>
+                          <span className="text-fg-secondary italic">Open</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-surface-500 tabular-nums">
