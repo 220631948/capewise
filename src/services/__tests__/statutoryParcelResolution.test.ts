@@ -92,15 +92,28 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(resolved, null, 'Null Island [0,0] geometry must be rejected');
   });
 
-  it('badges Tier-2 store hits with DEMO_FIXTURE_CADASTRE', async () => {
-    const resolved = await resolveParcelByErf('1029', {
-      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
-    });
-    assert.ok(resolved, 'Tier-2 fixture Erf 1029 should resolve');
-    assert.strictEqual(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
-    assert.strictEqual(resolved.isDemoFixture, true);
-    assert.strictEqual(resolved.erfNumber, '1029');
-    assert.strictEqual(resolved.municipalValuationZar, 1450000);
+  it('badges Tier-2 store hits with DEMO_FIXTURE_CADASTRE only in demo mode', async () => {
+    const prevDemoMode = process.env.CAPEWISE_DEMO_MODE;
+    try {
+      delete process.env.CAPEWISE_DEMO_MODE;
+      const prodResolved = await resolveParcelByErf('1029', {
+        searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+      });
+      assert.strictEqual(prodResolved, null, 'Production mode must not fall back to CADASTRE_PARCELS_STORE');
+
+      process.env.CAPEWISE_DEMO_MODE = 'true';
+      const resolved = await resolveParcelByErf('1029', {
+        searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+      });
+      assert.ok(resolved, 'Tier-2 fixture Erf 1029 should resolve in demo mode');
+      assert.strictEqual(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+      assert.strictEqual(resolved.isDemoFixture, true);
+      assert.strictEqual(resolved.erfNumber, '1029');
+      assert.strictEqual(resolved.municipalValuationZar, 1450000);
+    } finally {
+      if (prevDemoMode === undefined) delete process.env.CAPEWISE_DEMO_MODE;
+      else process.env.CAPEWISE_DEMO_MODE = prevDemoMode;
+    }
   });
 
   it('aligns fetchLiveHeritageScreening with GET /api/planning/heritage/:parcelId and HeritageService.checkHeritageStatusLive', async () => {
