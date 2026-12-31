@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
+ *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
+ *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
+ *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -486,7 +490,7 @@ async function proxiedFetch(
   // (production Azure backend or the serving origin). Server-side, a missing base is a
   // deployment misconfiguration, so it fails loudly instead of silently proxying to a
   // developer's machine.
-  const { throwOnError = false, ...fetchOptions } = options;
+  const { throwOnError = true, ...fetchOptions } = options;
   const configuredBase = getApiBaseUrl();
   const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
   if (!origin) {
@@ -502,10 +506,27 @@ async function proxiedFetch(
   }
 
   try {
-    return await fetchJson(targetUrl, fetchOptions);
+    const data = await fetchJson(targetUrl, fetchOptions);
+    if (data && typeof data === 'object' && 'error' in data && data.error) {
+      const errPayload = data.error as { code?: number | string; message?: string; details?: unknown[] } | string;
+      if (typeof errPayload === 'object' && errPayload !== null) {
+        const codePart = errPayload.code != null ? ` ${errPayload.code}` : '';
+        const msgPart =
+          typeof errPayload.message === 'string' && errPayload.message.trim().length > 0
+            ? errPayload.message.trim()
+            : 'ArcGIS query failed';
+        const detailsPart =
+          Array.isArray(errPayload.details) && errPayload.details.length > 0
+            ? ` (${errPayload.details.map(String).join('; ')})`
+            : '';
+        throw new Error(`[CCT Connector] ArcGIS error${codePart}: ${msgPart}${detailsPart}`);
+      }
+      throw new Error(`[CCT Connector] ArcGIS error: ${String(errPayload)}`);
+    }
+    return data;
   } catch (error) {
-    // Propagate aborts (or caller-requested errors) so a bounded deadline or
-    // explicit error-alert UI actually sees the failure instead of an empty result.
+    // Propagate upstream HTTP/ArcGIS errors by default (and always on abort) so
+    // callers and error-alert UIs see failures instead of silent empty collections.
     if (
       throwOnError ||
       fetchOptions.signal?.aborted ||
@@ -514,7 +535,7 @@ async function proxiedFetch(
     ) {
       throw error;
     }
-    return { type: "FeatureCollection", features: [] };
+    return { features: [] };
   }
 }
 
@@ -540,9 +561,9 @@ export const ZONING_OUT_FIELDS =
 export const STREET_ADDRESS_OUT_FIELDS =
   'OBJECTID,ADR_NO,ADR_NO_PRF,ADR_NO_SFX,STR_NAME,FULL_ADR,OFC_SBRB_NAME,LU_ADR_STS_KEY,LU_ADR_TYPE_KEY';
 
-export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL';
+export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
-export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE';
+export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
 export const SUBURB_WARDS_MAX_ALLOWABLE_OFFSET = 0.0002;
 
@@ -814,12 +835,11 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
 /** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
 export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
   const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
-  try {
-    const data = await proxiedFetch(url);
-    return data ?? { type: 'FeatureCollection', features: [] };
-  } catch {
-    return { type: 'FeatureCollection', features: [] };
+  const data = await proxiedFetch(url);
+  if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new Error('[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards');
   }
+  return data;
 }
 
 // ============================================================
