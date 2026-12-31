@@ -83,16 +83,19 @@ import {
   propertySpatialContextService
 } from '@/services/PropertySpatialContextService';
 import { ErfRecord } from '@/types/spatial';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 
 interface PropertySpatialContextCardProps {
   feature?: ErfRecord | null;
+  hazardAssessment?: EnvironmentalHazardResult | null;
   className?: string;
 }
 
 export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProps> = ({
   feature,
+  hazardAssessment,
   className
 }) => {
   const [dossier, setDossier] = useState<PropertySpatialDossier | null>(null);
@@ -253,7 +256,17 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
   const eo = dossier?.environmentalContext?.earthObservation;
-  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
+  const derivedFloodIndex = hazardAssessment
+    ? hazardAssessment.verdict === 'HAZARD_INTERSECTS'
+      ? 'HIGH'
+      : hazardAssessment.verdict === 'BUFFER_PROXIMITY'
+        ? 'ELEVATED'
+        : hazardAssessment.verdict === 'NO_MAPPED_INTERSECTION'
+          ? 'MODERATE'
+          : 'UNVERIFIED'
+    : null;
+  const floodIndex =
+    dossier?.environmentalContext?.floodVulnerabilityIndex || derivedFloodIndex || 'UNVERIFIED';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
 
   return (
@@ -340,7 +353,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
               floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-              'bg-state-success/15 text-state-success'
+              floodIndex === 'UNVERIFIED' ? 'bg-surface-500/15 text-fg-secondary' :
+              'bg-muted text-fg-primary'
             )}>
               {floodIndex}
             </span>

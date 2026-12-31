@@ -47,14 +47,17 @@ import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import booleanIntersects from '@turf/boolean-intersects';
 import buffer from '@turf/buffer';
+import centroid from '@turf/centroid';
 import { point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import type {
   HazardType,
+  HazardCategory,
   HazardCitation,
   HazardZoneProperties,
   HazardIntersectionDetail,
   EnvironmentalHazardResult,
+  EnvironmentalHazardVerdict,
   EnvironmentalHazardEvaluationOptions,
   IEnvironmentalHazardService,
 } from '@/types/environmentalHazard';
@@ -62,7 +65,10 @@ import {
   HAZARD_CITATIONS,
   ENVIRONMENTAL_DISCLAIMERS,
 } from '@/types/environmentalHazard';
-import { EnvironmentalHazardRepository } from './EnvironmentalHazardRepository';
+import {
+  EnvironmentalHazardRepository,
+  type PostgisEnvironmentalHazardRow,
+} from './EnvironmentalHazardRepository';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
@@ -116,6 +122,13 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NULL_ISLAND_NOTICE,
         citations: [],
         evaluatedAt,
+        datasetProvenance: {
+          source: 'none://invalid-coordinates',
+          mode: 'invalid_input',
+          datasetVersion: 'n/a',
+          authoritative: false,
+          fallbackReason: 'Missing, out-of-range, or Null Island [0, 0] coordinates',
+        },
       };
     }
 
@@ -199,6 +212,7 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE} [${primary.watercourseOrReach} - ${primary.citation.statute}].`,
           citations: uniqueCitations,
           evaluatedAt,
+          datasetProvenance: this.repository.getInMemoryProvenance(),
         };
       }
 
@@ -218,6 +232,7 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`,
           citations: uniqueCitations,
           evaluatedAt,
+          datasetProvenance: this.repository.getInMemoryProvenance(),
         };
       }
 
@@ -236,6 +251,7 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           ? [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr]
           : [HAZARD_CITATIONS.flood_1_100],
         evaluatedAt,
+        datasetProvenance: this.repository.getInMemoryProvenance(),
       };
     } catch {
       return {
@@ -248,6 +264,13 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: 'Environmental spatial evaluation error degraded gracefully.',
         citations: [],
         evaluatedAt,
+        datasetProvenance: {
+          source: 'local://coctEnvironmentalHazards',
+          mode: 'invalid_input',
+          datasetVersion: 'CoCT-EnvironmentalHazards-Seed-2024.1',
+          authoritative: false,
+          fallbackReason: 'Unexpected spatial evaluation exception',
+        },
       };
     }
   }
@@ -359,6 +382,7 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE} [${primary.watercourseOrReach} - ${primary.citation.statute}].`,
           citations: deduplicateCitations(intersectingHazards.map((h) => h.citation)),
           evaluatedAt: new Date().toISOString(),
+          datasetProvenance: this.repository.getInMemoryProvenance(),
         };
       }
 
@@ -375,6 +399,7 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`,
           citations: deduplicateCitations(proximalHazards.map((h) => h.citation)),
           evaluatedAt: new Date().toISOString(),
+          datasetProvenance: this.repository.getInMemoryProvenance(),
         };
       }
 
@@ -390,9 +415,107 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
         citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
         evaluatedAt: new Date().toISOString(),
+        datasetProvenance: this.repository.getInMemoryProvenance(),
       };
     } catch {
       return this.evaluateCoordinate(null);
+    }
+  }
+
+  /**
+   * Async server-aware coordinate evaluation. Queries PostGIS
+   * `public.evaluate_parcel_environmental_hazards` when a server database pool
+   * is configured, degrading fail-closed to `UNKNOWN` on query failure rather
+   * than claiming `NO_MAPPED_INTERSECTION`. Falls back explicitly to the
+   * in-memory `COCT_ENVIRONMENTAL_HAZARDS` seed when no server pool is configured.
+   */
+  public async evaluateCoordinateAsync(
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    options?: EnvironmentalHazardEvaluationOptions
+  ): Promise<EnvironmentalHazardResult> {
+    const evaluatedAt = new Date().toISOString();
+    const includeCoastalSetback = options?.includeCoastalSetback ?? true;
+    const coords = extractValidLngLat(lngLat, NULL_ISLAND_EPSILON_1E4);
+
+    if (!coords) {
+      return this.evaluateCoordinate(lngLat, options);
+    }
+
+    if (!this.repository.isPostgisConfigured() || !includeCoastalSetback) {
+      return this.evaluateCoordinate(coords, options);
+    }
+
+    const [lng, lat] = coords;
+    const outcome = await this.repository.evaluateCoordinatePostgis(lng, lat);
+
+    if (outcome.status === 'not_configured') {
+      const fallback = this.evaluateCoordinate(coords, options);
+      return {
+        ...fallback,
+        datasetProvenance: outcome.provenance,
+      };
+    }
+
+    if (outcome.status === 'error') {
+      return {
+        verdict: 'UNKNOWN',
+        hazardIntersects: false,
+        bufferProximity: false,
+        primaryHazard: null,
+        allHazards: [],
+        nearestDistanceMeters: -1,
+        statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.POSTGIS_UNAVAILABLE_NOTICE,
+        citations: [],
+        evaluatedAt,
+        datasetProvenance: outcome.provenance,
+      };
+    }
+
+    return mapPostgisRowToHazardResult(outcome.row, outcome.provenance, evaluatedAt);
+  }
+
+  /**
+   * Async server-aware parcel geometry evaluation. Uses PostGIS when configured
+   * (evaluating the parcel centroid and degrading fail-closed to `UNKNOWN` on DB
+   * error), or falls back to synchronous polygon evaluation against the in-memory seed.
+   */
+  public async evaluateParcelGeometryAsync(
+    feature: Feature<Polygon | MultiPolygon>
+  ): Promise<EnvironmentalHazardResult> {
+    if (!feature || !feature.geometry) {
+      return this.evaluateCoordinate(null);
+    }
+
+    if (!this.repository.isPostgisConfigured()) {
+      return this.evaluateParcelGeometry(feature);
+    }
+
+    try {
+      const centerFeature = centroid(feature);
+      const centerCoords = centerFeature?.geometry?.coordinates;
+      if (!Array.isArray(centerCoords) || centerCoords.length < 2) {
+        return this.evaluateCoordinate(null);
+      }
+      return await this.evaluateCoordinateAsync([centerCoords[0], centerCoords[1]]);
+    } catch {
+      return {
+        verdict: 'UNKNOWN',
+        hazardIntersects: false,
+        bufferProximity: false,
+        primaryHazard: null,
+        allHazards: [],
+        nearestDistanceMeters: -1,
+        statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.POSTGIS_UNAVAILABLE_NOTICE,
+        citations: [],
+        evaluatedAt: new Date().toISOString(),
+        datasetProvenance: {
+          source: 'postgis://public.planning_environmental_hazard_zones',
+          mode: 'postgis_error',
+          datasetVersion: 'PostGIS-planning_environmental_hazard_zones',
+          authoritative: false,
+          fallbackReason: 'Failed to derive parcel centroid for PostGIS evaluation',
+        },
+      };
     }
   }
 
@@ -423,36 +546,208 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
   }
 
   /**
+   * Static async evaluation shortcut for coordinate (PostGIS-backed on server).
+   */
+  public static async evaluateCoordinateAsync(
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    options?: EnvironmentalHazardEvaluationOptions
+  ): Promise<EnvironmentalHazardResult> {
+    return new EnvironmentalHazardService().evaluateCoordinateAsync(lngLat, options);
+  }
+
+  /**
+   * Static async evaluation shortcut for parcel geometry (PostGIS-backed on server).
+   */
+  public static async evaluateParcelGeometryAsync(
+    feature: Feature<Polygon | MultiPolygon>
+  ): Promise<EnvironmentalHazardResult> {
+    return new EnvironmentalHazardService().evaluateParcelGeometryAsync(feature);
+  }
+
+  /**
    * Adapts an EnvironmentalHazardResult to StatutoryHardBlockerService subScreeners format.
+   * Preserves UNKNOWN verdicts fail-closed without coercing to NO_MAPPED_INTERSECTION
+   * and maps flood_1_50 into the dedicated 50YR_FLOOD hazard type.
    */
   public static toBlockerContext(result: EnvironmentalHazardResult): {
-    verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
-    hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
+    verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION' | 'UNKNOWN';
+    hazardTypes: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   } {
-    const hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
+    const hazardTypes: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
 
     for (const h of result.allHazards) {
-      if (h.hazardType === 'flood_1_100') {
+      if (h.hazardType === 'flood_1_50' && !hazardTypes.includes('50YR_FLOOD')) {
+        hazardTypes.push('50YR_FLOOD');
+      } else if (h.hazardType === 'flood_1_100' && !hazardTypes.includes('100YR_FLOOD')) {
         hazardTypes.push('100YR_FLOOD');
-      } else if (h.hazardType === 'coastal_setback_25yr') {
+      } else if (h.hazardType === 'coastal_setback_25yr' && !hazardTypes.includes('COASTAL_HIGH_HAZARD')) {
         hazardTypes.push('COASTAL_HIGH_HAZARD');
-      } else if (h.hazardType === 'coastal_setback_100yr' || h.hazardType === 'hwm_buffer_100m') {
+      } else if (
+        (h.hazardType === 'coastal_setback_100yr' || h.hazardType === 'hwm_buffer_100m') &&
+        !hazardTypes.includes('COASTAL_CPZ')
+      ) {
         hazardTypes.push('COASTAL_CPZ');
       }
     }
 
-    const verdict =
+    const verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION' | 'UNKNOWN' =
       result.verdict === 'HAZARD_INTERSECTS'
         ? 'HAZARD_INTERSECTS'
         : result.verdict === 'BUFFER_PROXIMITY'
           ? 'BUFFER_PROXIMITY'
-          : 'NO_MAPPED_INTERSECTION';
+          : result.verdict === 'NO_MAPPED_INTERSECTION'
+            ? 'NO_MAPPED_INTERSECTION'
+            : 'UNKNOWN';
 
     return {
       verdict,
       hazardTypes,
     };
   }
+}
+
+function hazardCategoryFromType(hazardType: HazardType): HazardCategory {
+  if (hazardType === 'flood_1_50' || hazardType === 'flood_1_100') {
+    return 'RIVERINE_FLOOD';
+  }
+  if (hazardType === 'hwm_buffer_100m') {
+    return 'HIGH_WATER_MARK';
+  }
+  return 'COASTAL_SETBACK';
+}
+
+function isKnownHazardType(value: string | null | undefined): value is HazardType {
+  return (
+    value === 'flood_1_50' ||
+    value === 'flood_1_100' ||
+    value === 'coastal_setback_25yr' ||
+    value === 'coastal_setback_100yr' ||
+    value === 'hwm_buffer_100m'
+  );
+}
+
+function isKnownVerdict(value: string | null | undefined): value is EnvironmentalHazardVerdict {
+  return (
+    value === 'HAZARD_INTERSECTS' ||
+    value === 'BUFFER_PROXIMITY' ||
+    value === 'NO_MAPPED_INTERSECTION' ||
+    value === 'UNKNOWN'
+  );
+}
+
+function mapPostgisRowToHazardResult(
+  row: PostgisEnvironmentalHazardRow,
+  provenance: NonNullable<EnvironmentalHazardResult['datasetProvenance']>,
+  evaluatedAt: string
+): EnvironmentalHazardResult {
+  if (!isKnownVerdict(row.verdict) || row.verdict === 'UNKNOWN') {
+    return {
+      verdict: 'UNKNOWN',
+      hazardIntersects: false,
+      bufferProximity: false,
+      primaryHazard: null,
+      allHazards: [],
+      nearestDistanceMeters: -1,
+      statutoryNotice:
+        row.statutory_notice || ENVIRONMENTAL_DISCLAIMERS.POSTGIS_UNAVAILABLE_NOTICE,
+      citations: [],
+      evaluatedAt,
+      datasetProvenance: provenance,
+    };
+  }
+
+  const rawDist = typeof row.distance_meters === 'number' && Number.isFinite(row.distance_meters)
+    ? row.distance_meters
+    : Number(row.distance_meters);
+  const validDist = Number.isFinite(rawDist) ? rawDist : -1;
+
+  if (row.verdict === 'NO_MAPPED_INTERSECTION') {
+    return {
+      verdict: 'NO_MAPPED_INTERSECTION',
+      hazardIntersects: false,
+      bufferProximity: false,
+      primaryHazard: null,
+      allHazards: [],
+      nearestDistanceMeters: validDist >= 0 ? Math.max(101, Math.round(validDist)) : -1,
+      statutoryNotice:
+        row.statutory_notice || ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
+      citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
+      evaluatedAt,
+      datasetProvenance: provenance,
+    };
+  }
+
+  if (!isKnownHazardType(row.hazard_type)) {
+    return {
+      verdict: 'UNKNOWN',
+      hazardIntersects: false,
+      bufferProximity: false,
+      primaryHazard: null,
+      allHazards: [],
+      nearestDistanceMeters: -1,
+      statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.POSTGIS_UNAVAILABLE_NOTICE,
+      citations: [],
+      evaluatedAt,
+      datasetProvenance: {
+        ...provenance,
+        mode: 'postgis_error',
+        authoritative: false,
+        fallbackReason: `Unrecognized PostGIS hazard_type "${String(row.hazard_type)}"`,
+      },
+    };
+  }
+
+  const citation = HAZARD_CITATIONS[row.hazard_type];
+  const distanceMeters =
+    row.verdict === 'HAZARD_INTERSECTS'
+      ? 0
+      : validDist > 0
+        ? Math.max(1, Math.round(validDist))
+        : 1;
+
+  const detail: HazardIntersectionDetail = {
+    hazardId: row.hazard_id ?? `postgis-${row.hazard_type}`,
+    hazardType: row.hazard_type,
+    category: hazardCategoryFromType(row.hazard_type),
+    recurrenceIntervalYears: row.recurrence_interval ?? null,
+    watercourseOrReach: row.watercourse_or_reach ?? 'Mapped Environmental Hazard Zone',
+    distanceMeters,
+    developmentRestricted:
+      row.verdict === 'HAZARD_INTERSECTS' ? Boolean(row.development_restricted ?? true) : false,
+    citation,
+  };
+
+  if (row.verdict === 'HAZARD_INTERSECTS') {
+    return {
+      verdict: 'HAZARD_INTERSECTS',
+      hazardIntersects: true,
+      bufferProximity: false,
+      primaryHazard: detail,
+      allHazards: [detail],
+      nearestDistanceMeters: 0,
+      statutoryNotice:
+        row.statutory_notice ||
+        `${ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE} [${detail.watercourseOrReach} - ${citation.statute}].`,
+      citations: [citation],
+      evaluatedAt,
+      datasetProvenance: provenance,
+    };
+  }
+
+  return {
+    verdict: 'BUFFER_PROXIMITY',
+    hazardIntersects: false,
+    bufferProximity: true,
+    primaryHazard: detail,
+    allHazards: [detail],
+    nearestDistanceMeters: distanceMeters,
+    statutoryNotice:
+      row.statutory_notice ||
+      `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${detail.watercourseOrReach} at ${distanceMeters}m].`,
+    citations: [citation],
+    evaluatedAt,
+    datasetProvenance: provenance,
+  };
 }
 
 /**
@@ -635,8 +930,8 @@ export async function handleEnvironmentalHazardRequest(
 
   const service = deps?.service ?? new EnvironmentalHazardService();
   const evaluation = parcelGeometry
-    ? service.evaluateParcelGeometry(parcelGeometry)
-    : service.evaluateCoordinate(coords);
+    ? await service.evaluateParcelGeometryAsync(parcelGeometry)
+    : await service.evaluateCoordinateAsync(coords);
 
   res.status(200).json(evaluation);
 }

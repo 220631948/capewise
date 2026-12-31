@@ -589,10 +589,12 @@ function extractUserSpatialContext(
 
 function mapEnvironmentalHazardTypes(
   result: EnvironmentalHazardResult
-): Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> {
-  const hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
+): Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> {
+  const hazardTypes: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
   for (const h of result.allHazards ?? []) {
-    if (h.hazardType === 'flood_1_100' && !hazardTypes.includes('100YR_FLOOD')) {
+    if (h.hazardType === 'flood_1_50' && !hazardTypes.includes('50YR_FLOOD')) {
+      hazardTypes.push('50YR_FLOOD');
+    } else if (h.hazardType === 'flood_1_100' && !hazardTypes.includes('100YR_FLOOD')) {
       hazardTypes.push('100YR_FLOOD');
     } else if (h.hazardType === 'coastal_setback_25yr' && !hazardTypes.includes('COASTAL_HIGH_HAZARD')) {
       hazardTypes.push('COASTAL_HIGH_HAZARD');
@@ -624,7 +626,7 @@ function deepFreezeSubScreeners(
       ...subScreeners.environmentalScreener,
       hazardTypes: subScreeners.environmentalScreener.hazardTypes
         ? Object.freeze([...subScreeners.environmentalScreener.hazardTypes]) as Array<
-            '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'
+            '50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'
           >
         : undefined,
     });
@@ -670,9 +672,9 @@ export class PermitWiseScreeningOrchestrator {
       ((input) => {
         const envService = new EnvironmentalHazardService();
         if (input.geometry) {
-          return envService.evaluateParcelGeometry(input.geometry);
+          return envService.evaluateParcelGeometryAsync(input.geometry);
         }
-        return envService.evaluateCoordinate(input.coordinates ?? null);
+        return envService.evaluateCoordinateAsync(input.coordinates ?? null);
       });
   }
 
@@ -926,7 +928,9 @@ export class PermitWiseScreeningOrchestrator {
 
           isCoastalHazardZone = intersects && hazardTypes.includes('COASTAL_HIGH_HAZARD');
           isCoastalSetbackZone = intersects && hazardTypes.includes('COASTAL_CPZ');
-          isFloodLineHazard = intersects && hazardTypes.includes('100YR_FLOOD');
+          isFloodLineHazard =
+            intersects &&
+            (hazardTypes.includes('100YR_FLOOD') || hazardTypes.includes('50YR_FLOOD'));
 
           mergedSubScreeners.environmentalScreener = {
             verdict: res.verdict as

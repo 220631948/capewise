@@ -436,6 +436,9 @@ import { ParcelPotentialService } from './src/services/planning/ParcelPotentialS
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
+import { EnvironmentalHazardRepository } from './src/services/spatial/EnvironmentalHazardRepository.ts';
+import { queryPostgisEnvironmentalHazards } from './src/db/environmentalHazardQueries.ts';
+EnvironmentalHazardRepository.setPostgisExecutor(queryPostgisEnvironmentalHazards);
 import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';

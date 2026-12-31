@@ -40,6 +40,7 @@ export type StatutoryCitationKey =
   | 'NHRA_SECTION_34'
   | 'NEM_ICMA_COASTAL_HAZARD'
   | 'COASTAL_CPZ_100M_EIA'
+  | 'COCT_STORMWATER_50YR_FLOOD'
   | 'COCT_STORMWATER_100YR_FLOOD'
   | 'ROAD_RESERVE_WIDENING'
   | 'SEWER_CAPACITY_MORATORIUM'
@@ -143,6 +144,22 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'NEM:ICMA (Act 24 of 2008) Section 17; NEMA (Act 107 of 1998) Section 24(2); 2014 EIA Regulations (GN R983, Listing Notice 1, Activities 17, 18, and 19A)',
     verificationNote:
       'Primary source: NEM:ICMA Section 17 defines the purpose of the Coastal Protection Zone, while 100m High-Water Mark EIA / Basic Assessment triggers arise under NEMA Section 24(2) and 2014 EIA Regulations (GN R983, Listing Notice 1, Activities 17, 18, and 19A).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  COCT_STORMWATER_50YR_FLOOD: {
+    key: 'COCT_STORMWATER_50YR_FLOOD',
+    statuteName:
+      'City of Cape Town Management of Urban Stormwater Impacts Policy (Policy 21142) & Stormwater Management By-Law',
+    sectionRef: 'CoCT Stormwater Policy 21142 Section 4',
+    fullCitation:
+      'City of Cape Town Management of Urban Stormwater Impacts Policy (Policy 21142) Section 4 & Stormwater Management By-Law',
+    noticePrefix: 'CoCT Stormwater Policy 21142',
+    checklistLabel: '1:50 Year Municipal Stormwater Floodline Compliance',
+    sourceRef:
+      'City of Cape Town Management of Urban Stormwater Impacts Policy (Policy 21142) Section 4',
+    verificationNote:
+      'Primary source: City of Cape Town Management of Urban Stormwater Impacts Policy (Policy 21142) and Stormwater Management By-Law govern municipal 1:50 year planning control floodlines and freeboard restrictions.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

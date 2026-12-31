@@ -70,6 +70,25 @@ export interface HazardIntersectionDetail {
   citation: HazardCitation;
 }
 
+export type EnvironmentalHazardSourceMode =
+  | 'postgis'
+  | 'in_memory_seed'
+  | 'postgis_error'
+  | 'invalid_input';
+
+export interface EnvironmentalHazardDatasetProvenance {
+  /** Dataset identifier (e.g. postgis://public.planning_environmental_hazard_zones or local://coctEnvironmentalHazards) */
+  source: string;
+  /** Execution mode used to derive this verdict */
+  mode: EnvironmentalHazardSourceMode;
+  /** Version or provenance tag for auditability */
+  datasetVersion: string;
+  /** True only when backed by live server PostGIS spatial database */
+  authoritative: boolean;
+  /** Optional diagnostic reason when degraded or falling back */
+  fallbackReason?: string;
+}
+
 export interface EnvironmentalHazardResult {
   /** Canonical statutory verdict under QDR-088 */
   verdict: EnvironmentalHazardVerdict;
@@ -97,6 +116,9 @@ export interface EnvironmentalHazardResult {
 
   /** Timestamp of evaluation */
   evaluatedAt: string;
+
+  /** Dataset source and execution mode provenance */
+  datasetProvenance?: EnvironmentalHazardDatasetProvenance;
 }
 
 /**
@@ -151,6 +173,9 @@ export const ENVIRONMENTAL_DISCLAIMERS = {
 
   NULL_ISLAND_NOTICE:
     'Coordinates outside valid EPSG:4326 bounds or uninitialized [0, 0]. Environmental hazard status could not be evaluated.',
+
+  POSTGIS_UNAVAILABLE_NOTICE:
+    'Spatial hazard database query failed or is unavailable. Statutory floodline and coastal setback status could not be verified; manual civil engineering verification is required.',
 } as const;
 
 export interface EnvironmentalHazardEvaluationOptions {

@@ -204,7 +204,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
-      <PropertySpatialContextCard feature={feature} />
+      <PropertySpatialContextCard feature={feature} hazardAssessment={hazardAssessment} />
 
       {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
       <EnvironmentalHazardCard
@@ -240,8 +240,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         isMetadataLoading={isNdviLoading}
       />
 
-      {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
-      <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
+      {/* Catchment Basin & Groundwater Intelligence (unified with canonical hazard verdict) */}
+      <FloodWaterTableRiskCard
+        feature={feature}
+        elevationM={elevation}
+        hazardAssessment={hazardAssessment}
+      />
 
       {/* 500m Geodesic Catchment Walking Buffer Scanner */}
       {setShowBuffer && (
