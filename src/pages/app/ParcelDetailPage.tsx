@@ -1143,6 +1143,11 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                    : null
+                }
               />
             </Suspense>
           </TabsContent>
