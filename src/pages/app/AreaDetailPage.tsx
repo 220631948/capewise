@@ -528,7 +528,7 @@ export const AreaDetailPage = () => {
             <div
               role="status"
               aria-live="polite"
-              className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              className="rounded-lg border border-primary-tint bg-primary-tint p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
             >
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-surface-900">

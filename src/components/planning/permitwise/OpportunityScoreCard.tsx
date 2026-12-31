@@ -205,7 +205,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <p className="text-xs text-fg-secondary mt-0.5">
               Site Extent: {evaluation.siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
             </p>
-            <p className="text-[10px] text-state-warning/90 dark:text-state-warning/90 mt-1 flex items-center gap-1">
+            <p className="text-[10px] text-state-warning mt-1 flex items-center gap-1">
               <Info className="w-3 h-3 shrink-0" />
               Caller/user scenario evaluation; not certified by City of Cape Town.
             </p>
