@@ -7666,6 +7666,28 @@ async function startServer() {
   // orders server-side using the authenticated Firebase ID token (uid or verified email).
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
+      // Optional authenticated identity resolution: verify bearer token before body
+      // validation so no user-controlled field can guard or bypass token verification.
+      let verifiedUid: string | null = null;
+      let verifiedEmail: string | null = null;
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
+        const bearerToken = extractBearerToken(req) ?? '';
+        try {
+          const decoded = await adminAuth.verifyIdToken(bearerToken);
+          if (typeof decoded.uid === 'string' && decoded.uid.trim()) {
+            verifiedUid = decoded.uid.trim();
+          }
+          if (decoded.email_verified === true && typeof decoded.email === 'string' && decoded.email.trim()) {
+            verifiedEmail = decoded.email.trim().toLowerCase();
+          }
+        } catch {
+          // Missing, invalid, or expired bearer token on public checkout falls back to unauthenticated guest
+          verifiedUid = null;
+          verifiedEmail = null;
+        }
+      }
+
       const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
@@ -7696,27 +7718,6 @@ async function startServer() {
       }
 
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
-
-      // Optional authenticated identity resolution: extract verified uid & email_verified claim
-      let verifiedUid: string | null = null;
-      let verifiedEmail: string | null = null;
-      const bearerToken = extractBearerToken(req);
-      const adminAuth = getAdminAuth();
-      if (bearerToken && adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(bearerToken);
-          if (typeof decoded.uid === 'string' && decoded.uid.trim()) {
-            verifiedUid = decoded.uid.trim();
-          }
-          if (decoded.email_verified === true && typeof decoded.email === 'string' && decoded.email.trim()) {
-            verifiedEmail = decoded.email.trim().toLowerCase();
-          }
-        } catch {
-          // Invalid or expired bearer token on public checkout falls back to unauthenticated guest
-          verifiedUid = null;
-          verifiedEmail = null;
-        }
-      }
 
       const resolvedProfile = (
         profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL'
@@ -7804,9 +7805,6 @@ async function startServer() {
     async (req, res) => {
       try {
         const sealId = String(req.params.sealId || '').trim();
-        if (!sealId) {
-          return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
-        }
         const db = getDb();
         if (!db) {
           return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
