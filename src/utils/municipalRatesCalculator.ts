@@ -24,7 +24,7 @@
  *   - MunicipalRatesModelResult, MunicipalRatesCalculationResult, MunicipalRatesCalculationOptions
  *
  * DEPENDENCIES:
- *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/services/municipalRatesService (coctFY2025)
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Extracted duplicated dual-model rates calculation and SAPOA
@@ -32,7 +32,7 @@
  * ============================================================
  */
 
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 
 export const SAPOA_JUDICIAL_NOTICE =
   'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
