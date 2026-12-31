@@ -453,8 +453,13 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
           await new Promise((r) => setTimeout(r, 30));
         });
 
-        // Initial mount fires 1 remote query (1000m clamped to 2000m)
-        assert.strictEqual(remoteRequests.length, 1, 'initial mount should issue 1 remote query');
+        // Initial mount fires 1 coordinator query at 1000m (2 concentric rings: 500m + 1000m)
+        const initialRequestCount = remoteRequests.length;
+        assert.strictEqual(
+          initialRequestCount,
+          2,
+          'initial mount at 1000m should issue 2 concentric ring requests (500m + 1000m)'
+        );
 
         const slider = container.querySelector('#comp-panel-radius') as HTMLInputElement;
         assert.ok(slider, 'radius slider must render');
@@ -480,22 +485,23 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
         assert.ok(container.textContent?.includes('5.0 km'), 'label must immediately show 5.0 km');
         assert.strictEqual(
           remoteRequests.length,
-          1,
+          initialRequestCount,
           'dragging across steps must fire zero remote requests before commit'
         );
 
-        // Release pointer -> commits 5000m -> dispatches exactly 1 remote request
+        // Release pointer -> commits 5000m -> dispatches 1 coordinator query (2 concentric rings: 500m + 5000m)
         await act(async () => {
           slider.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
           await new Promise((r) => setTimeout(r, 30));
         });
+        const afterCommitCount = remoteRequests.length;
         assert.strictEqual(
-          remoteRequests.length,
-          2,
-          'releasing slider at 5000m must dispatch at most one remote query'
+          afterCommitCount,
+          initialRequestCount + 2,
+          'releasing slider at 5000m must dispatch 1 concentric-ring coordinator query (2 requests)'
         );
 
-        // Drag back down to 1500m and release -> served from cached 5000m entry with zero network requests
+        // Drag back down to 1500m and release -> served from complete cached 5000m entry with zero network requests
         await act(async () => {
           slider.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
           setSliderValue(slider, '3000');
@@ -506,7 +512,7 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
         assert.ok(container.textContent?.includes('1.5 km'), 'label must show 1.5 km');
         assert.strictEqual(
           remoteRequests.length,
-          2,
+          afterCommitCount,
           'narrowing radius from 5000m to 1500m must reuse cached 5000m response with zero network requests'
         );
       } finally {

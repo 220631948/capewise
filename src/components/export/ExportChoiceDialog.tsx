@@ -74,7 +74,7 @@ import {
   DialogDescription,
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
-import { COCT_FY2025_STANDARD_FACTORS } from '@/services/SpatialComputationService';
+import { COCT_FY2025_STANDARD_FACTORS } from '@/services/municipalRatesService';
 import {
   CADASTRE_COLUMN_PREVIEW,
   CADASTRE_GEOJSON_COLUMN_PREVIEW,

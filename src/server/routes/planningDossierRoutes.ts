@@ -84,6 +84,7 @@ import {
 } from '../../services/pdf/pdfTextLayout.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import type {
@@ -216,6 +217,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
     wildfireRiskQuery = queryWildfireRisk,
   } = deps;
   return async (req, res) => {
+    let activeCreditReservation: {
+      db: any;
+      tenantId: string;
+      operationId: string;
+      actorId?: string;
+    } | null = null;
+
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -244,34 +252,100 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
 
-      if (isProvincialFarmRequest) {
-        if (!isWithinWgs84Bounds(coordLng, coordLat) || isNullIsland(coordLng, coordLat, NULL_ISLAND_EPSILON_EXACT)) {
-          return res.status(400).json({
-            success: false,
-            error: 'Provincial farm dossier requires valid EPSG:4326 [longitude, latitude] coordinates.',
-            code: 'INVALID_COORDINATES',
+      if (
+        isProvincialFarmRequest &&
+        (!isWithinWgs84Bounds(coordLng, coordLat) || isNullIsland(coordLng, coordLat, NULL_ISLAND_EPSILON_EXACT))
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'Provincial farm dossier requires valid EPSG:4326 [longitude, latitude] coordinates.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const dbForPreReserve = getDb();
+      const isSuperAdminRequester =
+        (req as any).auth?.identity?.role === 'super_admin' ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+      const actorId = (req as any).auth?.identity?.uid
+        ? String((req as any).auth.identity.uid)
+        : undefined;
+
+      // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
+      if (
+        dbForPreReserve &&
+        !isSuperAdminRequester &&
+        !(req as any).isTokenEntitled &&
+        (req as any).entitlementSource === 'credit_pack' &&
+        typeof dbForPreReserve.runTransaction === 'function'
+      ) {
+        const creditStore = new CreditBalanceStore({ db: dbForPreReserve });
+        const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+        const reserveRes = await creditStore.reserveCredit({
+          tenantId,
+          operationId,
+          units: 1,
+          actorId,
+          correlationId: operationId,
+        });
+        if (!reserveRes.reserved) {
+          return res.status(402).json({
+            error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
+            code: 'QUOTA_EXHAUSTED',
+            creditBalance: reserveRes.remainingBalance,
+            upgradeUrl: '/app/settings?tab=billing',
           });
         }
+        activeCreditReservation = {
+          db: dbForPreReserve,
+          tenantId,
+          operationId,
+          actorId,
+        };
+      }
 
+      if (isProvincialFarmRequest) {
         const db = getDb();
         const isSuperAdmin =
           (req as any).auth?.identity?.role === 'super_admin' ||
           Boolean((req as any).auth?.identity?.isSuperAdmin);
 
         // Atomically deduct subscription quota before EO enrichment, seal persistence, or returning PDF
+        // (prepaid credit reservations finalize right before response)
         if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-          const subStore = new SubscriptionStore({ db });
-          const usage = await subStore.recordExportUsage(tenantId);
-          if (!usage.allowed) {
-            return res.status(402).json({
-              error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-              code: 'QUOTA_EXHAUSTED',
-              planId: usage.planId,
-              exportsUsed: usage.exportsUsed,
-              exportQuota: usage.exportQuota,
-              currentPeriodEnd: usage.currentPeriodEnd,
-              upgradeUrl: '/app/settings?tab=billing',
-            });
+          if (!activeCreditReservation) {
+            const subStore = new SubscriptionStore({ db });
+            const usage = await subStore.recordExportUsage(tenantId);
+            if (!usage.allowed) {
+              // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+              const creditStore = new CreditBalanceStore({ db });
+              const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+              const reserveRes = await creditStore.reserveCredit({
+                tenantId,
+                operationId: fallbackOpId,
+                units: 1,
+                actorId,
+                correlationId: fallbackOpId,
+              });
+              if (!reserveRes.reserved) {
+                return res.status(402).json({
+                  error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                  code: 'QUOTA_EXHAUSTED',
+                  planId: usage.planId,
+                  exportsUsed: usage.exportsUsed,
+                  exportQuota: usage.exportQuota,
+                  creditBalance: reserveRes.remainingBalance,
+                  currentPeriodEnd: usage.currentPeriodEnd,
+                  upgradeUrl: '/app/settings?tab=billing',
+                });
+              }
+              activeCreditReservation = {
+                db,
+                tenantId,
+                operationId: fallbackOpId,
+                actorId,
+              };
+            }
           }
         }
 
@@ -356,6 +430,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           createdAt: timestamp,
           tenantId,
         });
+
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
+        }
 
         return res.json({
           success: true,
@@ -613,20 +698,41 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         (req as any).auth?.identity?.role === "super_admin" ||
         Boolean((req as any).auth?.identity?.isSuperAdmin);
 
-      // Atomically deduct subscription quota before persisting seal or returning PDF
+      // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
       if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-        const subStore = new SubscriptionStore({ db });
-        const usage = await subStore.recordExportUsage(tenantId);
-        if (!usage.allowed) {
-          return res.status(402).json({
-            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-            code: 'QUOTA_EXHAUSTED',
-            planId: usage.planId,
-            exportsUsed: usage.exportsUsed,
-            exportQuota: usage.exportQuota,
-            currentPeriodEnd: usage.currentPeriodEnd,
-            upgradeUrl: '/app/settings?tab=billing',
-          });
+        if (!activeCreditReservation) {
+          const subStore = new SubscriptionStore({ db });
+          const usage = await subStore.recordExportUsage(tenantId);
+          if (!usage.allowed) {
+            // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+            const creditStore = new CreditBalanceStore({ db });
+            const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+            const reserveRes = await creditStore.reserveCredit({
+              tenantId,
+              operationId: fallbackOpId,
+              units: 1,
+              actorId,
+              correlationId: fallbackOpId,
+            });
+            if (!reserveRes.reserved) {
+              return res.status(402).json({
+                error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                code: 'QUOTA_EXHAUSTED',
+                planId: usage.planId,
+                exportsUsed: usage.exportsUsed,
+                exportQuota: usage.exportQuota,
+                creditBalance: reserveRes.remainingBalance,
+                currentPeriodEnd: usage.currentPeriodEnd,
+                upgradeUrl: '/app/settings?tab=billing',
+              });
+            }
+            activeCreditReservation = {
+              db,
+              tenantId,
+              operationId: fallbackOpId,
+              actorId,
+            };
+          }
         }
       }
 
@@ -667,6 +773,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
 
+      if (activeCreditReservation) {
+        const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+        await creditStore.consumeReservation({
+          tenantId: activeCreditReservation.tenantId,
+          operationId: activeCreditReservation.operationId,
+          actorId: activeCreditReservation.actorId,
+          correlationId: activeCreditReservation.operationId,
+        });
+        activeCreditReservation = null;
+      }
+
       res.json({
         success: true,
         dossierId,
@@ -685,6 +802,20 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      if (activeCreditReservation) {
+        try {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.reverseReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            reason: 'DOSSIER_GENERATION_FAILED',
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+        } catch (revErr) {
+          console.error('[Billing] Failed to reverse reserved credit after dossier generation error:', revErr);
+        }
+      }
       planningError(res, err);
     }
   };
