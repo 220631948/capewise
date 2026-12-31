@@ -140,7 +140,7 @@ import {
 import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/AuthContext';
+import { isAuthRequiredPath, useAuth } from '@/contexts/AuthContext';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
@@ -299,18 +299,20 @@ export const AppLayout = () => {
   });
 
   if (!isAuthReady) {
-    return (
-      /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-viewport auth boot splash screen, not a modal dialog */
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
-        <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
-          <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
-          <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
-          <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
-            Synchronizing secure tenant credentials & spatial gates...
-          </p>
+    if (isAuthRequiredPath(location.pathname)) {
+      return (
+        /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-viewport auth boot splash screen, not a modal dialog */
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
+          <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
+            <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
+            <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
+            <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
+              Synchronizing secure tenant credentials & spatial gates...
+            </p>
+          </div>
         </div>
-      </div>
-    );
+      );
+    }
   }
 
   const showFullscreenElements = isMapFullscreen && isMapRoute;
@@ -595,7 +597,7 @@ export const AppLayout = () => {
                   </div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                    <span className="h-4 w-4 shrink-0 text-fg-secondary">👤</span>
                     <span>Profile &amp; Settings</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
