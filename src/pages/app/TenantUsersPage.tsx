@@ -325,7 +325,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                   className={cn(
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
                     selectedRoleFilter === item.id 
-                      ? "bg-primary-50 text-primary-700 font-bold" 
+                      ? "bg-primary-tint text-fg-primary-tint font-bold" 
                       : "text-surface-600 hover:bg-surface-50 hover:text-surface-900"
                   )}
                 >
@@ -429,7 +429,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                       <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs uppercase shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-primary-tint-strong flex items-center justify-center text-fg-primary-tint font-bold text-xs uppercase shrink-0">
                               {u.fullName?.substring(0, 2) || u.email?.substring(0, 2) || u.uid.substring(0, 2)}
                             </div>
                             <div className="min-w-0">
@@ -444,7 +444,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             <span className={cn(
                               "text-[10px] font-bold tracking-wide px-2 py-0.5 rounded border-sm",
                               roleBadgeTone(u.role) === 'danger' ? "bg-state-error-bg text-state-error border-state-error-border" :
-                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
+                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-tint text-fg-primary-tint border-primary-tint" :
                               "bg-state-success-bg text-state-success border-state-success-border"
                             )}>
                               {formatRoleLabel(u.role)}
@@ -483,7 +483,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   disabled={isImpersonating}
                                   aria-labelledby={editAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-tint hover:bg-primary-tint-strong text-fg-primary-tint border border-primary-tint text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
