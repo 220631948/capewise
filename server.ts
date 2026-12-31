@@ -680,9 +680,11 @@ import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
-import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
-import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
-import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+  resolveDossierProvenanceHeader,
+} from './src/server/routes/propertyDossierEnrichment.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -3967,69 +3969,51 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier(
-        {
-          erfNumber: erfNumber ? String(erfNumber) : null,
-          coordinates: [numLon, numLat],
-          address: address ?? null,
-          suburb: suburb ?? null,
-          zoningCode: zoningCode ?? null,
-          marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-        },
-        {
-          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-            const dLat = 40 / 111_320;
-            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-            const bbox: [number, number, number, number] = [
-              coords[0] - dLng,
-              coords[1] - dLat,
-              coords[0] + dLng,
-              coords[1] + dLat,
-            ];
-            const now = new Date();
-            const recent = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => now },
-            );
-            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-            const prior = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => priorDate },
-            );
-            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-            const delta = (a: number | null, b: number | null): number | null =>
-              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-            return {
-              status: anyMeasured ? 'measured' : 'unavailable',
-              recentNdvi,
-              recentNdwi,
-              recentNbr,
-              recentSceneDate: recent.acquisitionDate ?? null,
-              priorNdvi,
-              priorNdwi,
-              priorNbr,
-              priorSceneDate: prior.acquisitionDate ?? null,
-              ndviDelta: delta(recentNdvi, priorNdvi),
-              ndwiDelta: delta(recentNdwi, priorNdwi),
-              nbrDelta: delta(recentNbr, priorNbr),
-              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-              unavailableReason: anyMeasured
-                ? null
-                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-            };
+      const enrichmentController = new AbortController();
+      const budgetTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Property dossier enrichment exceeded ${PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS}ms budget`,
+        );
+        timeoutErr.name = 'AbortError';
+        enrichmentController.abort(timeoutErr);
+      }, PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS);
+
+      const onResponseClose = () => {
+        if (!res.writableEnded) {
+          const disconnectErr = new Error('Client disconnected before property dossier completed');
+          disconnectErr.name = 'AbortError';
+          enrichmentController.abort(disconnectErr);
+        }
+      };
+      res.on('close', onResponseClose);
+
+      let dossier;
+      try {
+        dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
           },
-        },
-      );
+          createPropertyDossierEnrichmentHooks({
+            signal: enrichmentController.signal,
+            budgetMs: PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+          }),
+        );
+      } finally {
+        clearTimeout(budgetTimer);
+        res.off('close', onResponseClose);
+      }
+
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
