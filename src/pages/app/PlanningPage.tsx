@@ -112,6 +112,7 @@ import {
   Plus,
   Landmark,
   HeartPulse,
+  Scale,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import { StudioScreeningPanel } from '@/components/planning/StudioScreeningPanel';
@@ -132,6 +133,11 @@ const SocialFacilitySitingWorkbench = lazy(() =>
     default: m.SocialFacilitySitingWorkbench,
   }))
 );
+const LiquorSitingWorkbench = lazy(() =>
+  import('@/components/property/LiquorSitingWorkbench').then((m) => ({
+    default: m.LiquorSitingWorkbench,
+  }))
+);
 
 type StudioTab =
   | 'observatory'
@@ -146,6 +152,7 @@ type StudioTab =
   | 'reports'
   | 'tax_udz'
   | 'disposals'
+  | 'liquor_siting'
   | 'social_facility';
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
@@ -713,7 +720,8 @@ export const PlanningPage: React.FC = () => {
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
-          { id: 'social_facility', label: '13. Social Facility Siting', icon: HeartPulse },
+          { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
+          { id: 'social_facility', label: '14. Social Facility Siting', icon: HeartPulse },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -728,7 +736,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'social_facility'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'social_facility'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1844,7 +1852,36 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 13: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
+        {/* STUDIO 13: WESTERN CAPE LIQUOR LICENSING SITING WORKBENCH (WCLA) */}
+        {activeTab === 'liquor_siting' && (
+          <div id="studio-panel-liquor_siting" role="tabpanel" aria-labelledby="studio-tab-liquor_siting">
+            <Suspense
+              fallback={
+                <div className="bg-elevated rounded-xl border border-border-default p-6 space-y-4">
+                  <Skeleton className="h-6 w-1/3" />
+                  <Skeleton className="h-48 w-full" />
+                </div>
+              }
+            >
+              <LiquorSitingWorkbench
+                parcelId={activeParcel?.id ?? null}
+                erfNumber={activeParcel?.erfNumber ?? null}
+                suburb={activeParcel?.suburb ?? selectedGeography ?? null}
+                zoningCode={
+                  typeof activeParcel?.zoningCode === 'string'
+                    ? activeParcel.zoningCode
+                    : typeof activeParcel?.zoning === 'string'
+                      ? activeParcel.zoning
+                      : null
+                }
+                coordinates={workspaceCenter}
+                officialRollValue={activeParcel?.valuationZar ?? null}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 14: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
         {activeTab === 'social_facility' && (
           <div id="studio-panel-social_facility" role="tabpanel" aria-labelledby="studio-tab-social_facility">
             <Suspense
