@@ -215,7 +215,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             {!uploadFile ? (
               <button
                 type="button"
-                className="w-full border-2 border-dashed border-border-default rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full border-2 border-dashed border-border-control rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => fileInputRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
@@ -237,11 +237,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <div className="bg-elevated border border-border-default p-4 rounded-xl relative">
                 <IconButton
                   type="button"
+                  variant="surface"
                   size="compact"
                   icon={X}
                   label="Remove selected file"
                   onClick={() => setUploadFile(null)}
-                  className="absolute top-2 right-2 bg-muted rounded-full text-fg-secondary hover:text-state-error shadow-sm border border-border-default"
+                  className="absolute top-2 right-2 rounded-full text-fg-secondary hover:text-state-error shadow-sm"
                 />
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">

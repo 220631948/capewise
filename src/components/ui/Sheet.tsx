@@ -266,6 +266,8 @@ export interface NonModalDrawerProps
   preventOutsideDismiss?: boolean;
   /** CSS selector to focus inside onCloseAutoFocus if the original trigger is detached or document.body. */
   fallbackFocusSelector?: string;
+  /** Marks the drawer with data-fixed-bottom-bar="true" so parent scroll containers reserve bottom clearance (WCAG 2.2 SC 2.4.11). */
+  fixedBottomBar?: boolean;
 }
 
 export const NonModalDrawer = ({
@@ -275,6 +277,7 @@ export const NonModalDrawer = ({
   showOverlay = false,
   preventOutsideDismiss = true,
   fallbackFocusSelector,
+  fixedBottomBar = false,
   className,
   children,
   onEscapeKeyDown,
@@ -345,6 +348,7 @@ export const NonModalDrawer = ({
       <DialogPrimitive.Content
         ref={setMergedRef}
         aria-describedby={props['aria-describedby'] ?? undefined}
+        data-fixed-bottom-bar={fixedBottomBar ? 'true' : undefined}
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
         onPointerDownOutside={handlePointerDownOutside}
