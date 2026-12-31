@@ -33,6 +33,8 @@
  *     children on healthy render, or design-token recovery screen on caught error
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Stored returned Sentry eventId in state to surface incident
+ *     reference IDs and added plain anchor Contact Support and Recover a Report links.
  *   - 2026-12-21: Extracted from src/main.tsx and migrated off inline red HTML
  *     onto CapeWise design tokens with production stack-trace gating.
  *
@@ -42,9 +44,10 @@
  * ============================================================
  */
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, Home, WifiOff } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Home, WifiOff, LifeBuoy, FileSearch } from 'lucide-react';
 import { captureException } from '@/lib/sentry';
 import { isChunkLoadError, hasAttemptedChunkReload } from '@/lib/chunkErrorRecovery';
+import { buildSupportUrl } from '@/lib/supportTickets';
 
 export interface RootErrorBoundaryProps {
   children: ReactNode;
@@ -58,6 +61,7 @@ interface RootErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
   componentStack: string | null;
+  eventId: string | null;
 }
 
 const isProdEnvironment = (): boolean =>
@@ -71,6 +75,7 @@ export class RootErrorBoundary extends Component<
     hasError: false,
     error: null,
     componentStack: null,
+    eventId: null,
   };
 
   static getDerivedStateFromError(error: Error): Partial<RootErrorBoundaryState> {
@@ -87,7 +92,7 @@ export class RootErrorBoundary extends Component<
     this.setState({ componentStack });
 
     const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const rawEventId = reporter(error, {
       tags: {
         boundary: 'root',
       },
@@ -95,10 +100,17 @@ export class RootErrorBoundary extends Component<
         componentStack,
       },
     });
+    const eventId =
+      typeof rawEventId === 'string' && rawEventId.trim().length > 0
+        ? rawEventId.trim()
+        : null;
+    if (eventId) {
+      this.setState({ eventId });
+    }
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, error: null, componentStack: null });
+    this.setState({ hasError: false, error: null, componentStack: null, eventId: null });
   };
 
   handleReload = () => {
@@ -132,6 +144,13 @@ export class RootErrorBoundary extends Component<
         : 'There was a problem loading the latest page files. Please check your connection and try again.'
       : 'We encountered an unexpected issue while rendering CapeWise. You can try again, reload the page, or return to the home screen.';
 
+    const currentRoute =
+      typeof window !== 'undefined' ? window.location.pathname : '';
+    const supportUrl = buildSupportUrl({
+      route: currentRoute,
+      ref: this.state.eventId,
+    });
+
     return (
       <div
         role="alert"
@@ -160,6 +179,20 @@ export class RootErrorBoundary extends Component<
             </div>
           </div>
 
+          {this.state.eventId && (
+            <div
+              data-testid="error-incident-id"
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-border-default bg-muted px-3 py-2 text-xs text-fg-secondary"
+            >
+              <span className="font-semibold uppercase tracking-wider text-[11px]">
+                Incident ID
+              </span>
+              <code className="font-mono font-semibold text-fg-primary break-all">
+                {this.state.eventId}
+              </code>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -186,6 +219,22 @@ export class RootErrorBoundary extends Component<
               <Home className="h-4 w-4" aria-hidden="true" />
               <span>Return Home</span>
             </button>
+
+            <a
+              href={supportUrl}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-transparent px-4 py-2 text-sm font-semibold text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
+            >
+              <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+              <span>Contact Support</span>
+            </a>
+
+            <a
+              href="/support/report-recovery"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-transparent px-4 py-2 text-sm font-semibold text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
+            >
+              <FileSearch className="h-4 w-4" aria-hidden="true" />
+              <span>Recover a Report</span>
+            </a>
           </div>
 
           {!isProd && this.state.error && (

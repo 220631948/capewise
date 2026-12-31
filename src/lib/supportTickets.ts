@@ -30,6 +30,8 @@
  *   Output: validated/sanitized ticket records or prefill parameters
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Extended buildSupportUrl and parseSupportSearchParams with
+ *     sanitized optional route and incident ref query parameters.
  *   - 2026-12-21: Created to back persistent support ticket intake and
  *     prefilled parcel-issue links from RightDetailDrawer.
  *
@@ -174,6 +176,8 @@ export function buildSupportUrl(params?: {
   category?: SupportTicketCategory;
   erf?: string | null;
   suburb?: string | null;
+  route?: string | null;
+  ref?: string | null;
 }): string {
   if (!params) return '/support';
 
@@ -189,6 +193,14 @@ export function buildSupportUrl(params?: {
   if (suburb) {
     search.set('suburb', suburb);
   }
+  const route = sanitizeSupportText(params.route, 200).trim();
+  if (route) {
+    search.set('route', route);
+  }
+  const ref = sanitizeSupportText(params.ref, 64).trim();
+  if (ref) {
+    search.set('ref', ref);
+  }
 
   const query = search.toString();
   return query ? `/support?${query}` : '/support';
@@ -198,6 +210,8 @@ export function parseSupportSearchParams(search: string | URLSearchParams): {
   category: SupportTicketCategory;
   erfNumber: string;
   suburb: string;
+  route: string;
+  ref: string;
 } {
   const params = typeof search === 'string' ? new URLSearchParams(search) : search;
   const rawCategory = sanitizeSupportText(params.get('category'), 40).trim().toLowerCase();
@@ -206,10 +220,14 @@ export function parseSupportSearchParams(search: string | URLSearchParams): {
     : 'general_question';
   const erfNumber = sanitizeSupportText(params.get('erf') ?? params.get('erfNumber'), 32).trim();
   const suburb = sanitizeSupportText(params.get('suburb'), 120).trim();
+  const route = sanitizeSupportText(params.get('route'), 200).trim();
+  const ref = sanitizeSupportText(params.get('ref'), 64).trim();
 
   return {
     category,
     erfNumber,
     suburb,
+    route,
+    ref,
   };
 }

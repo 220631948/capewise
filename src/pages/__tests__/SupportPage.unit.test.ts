@@ -22,7 +22,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { SupportPage } from '@/pages/SupportPage';
 
@@ -79,6 +79,95 @@ describe('SupportPage interactive & accessibility suite', () => {
     assert.ok(html.includes('id="support-form"'), 'support form must be rendered');
     assert.ok(html.includes('href="#support-form"'), 'reminders FAQ must link to #support-form');
     assert.ok(!html.includes('href="/support"'), 'must not contain self-referential /support link');
+    assert.ok(html.includes('href="/app/watchlists"'), 'reminders FAQ must link to /app/watchlists');
+    assert.ok(html.includes('Watchlist Alerts'), 'reminders FAQ must describe shipped Watchlist Alerts');
+    assert.ok(
+      !html.includes('does not yet ship a notification/reminder service'),
+      'FAQ must not deny shipped Watchlist Alerts',
+    );
+    const recoveryLinks = html.match(/href="\/support\/report-recovery"/g) ?? [];
+    assert.ok(
+      recoveryLinks.length >= 2,
+      'SupportPage must link to /support/report-recovery in header and related resources',
+    );
+  });
+
+  it('prefills message with incident ref and route without overwriting user-typed text', async () => {
+    const { container, root, cleanup } = await setupDom();
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/support?ref=evt-12345&route=%2Fapp%2Fanalytics'] },
+            React.createElement(SupportPage),
+          ),
+        );
+      });
+
+      const messageInput = container.querySelector('#support-message') as HTMLTextAreaElement;
+      assert.ok(messageInput.value.includes('evt-12345'), 'message must include incident ref');
+      assert.ok(messageInput.value.includes('/app/analytics'), 'message must include route');
+
+      await act(async () => {
+        root.unmount();
+      });
+
+      // Verify searchParams update never overwrites a message the user already typed
+      const { createRoot } = await import('react-dom/client');
+      const root2 = createRoot(container);
+      function SupportHarness() {
+        const navigate = useNavigate();
+        return React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              'data-testid': 'apply-incident-query',
+              onClick: () => navigate('/support?ref=evt-99999&route=%2Fapp%2Fmap'),
+            },
+            'Apply query',
+          ),
+          React.createElement(SupportPage),
+        );
+      }
+
+      await act(async () => {
+        root2.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/support'] },
+            React.createElement(SupportHarness),
+          ),
+        );
+      });
+
+      const msg2 = container.querySelector('#support-message') as HTMLTextAreaElement;
+      assert.strictEqual(msg2.value, '');
+
+      await act(async () => {
+        setNativeValue(msg2, 'Custom user typed message');
+      });
+      assert.strictEqual(msg2.value, 'Custom user typed message');
+
+      const applyBtn = container.querySelector('[data-testid="apply-incident-query"]') as HTMLButtonElement;
+      await act(async () => {
+        applyBtn.click();
+      });
+      assert.strictEqual(
+        msg2.value,
+        'Custom user typed message',
+        'query param updates must never overwrite user-typed message',
+      );
+
+      await act(async () => {
+        root2.unmount();
+      });
+    } finally {
+      cleanup();
+    }
   });
 
   it('prefills category, erf number, and suburb from URL query parameters', async () => {

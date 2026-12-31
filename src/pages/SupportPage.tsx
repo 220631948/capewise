@@ -35,6 +35,9 @@
  *   Output: POST /api/support/tickets -> confirmation card with referenceId.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added incident ref/route message prefill (without overwriting typed
+ *     messages), synced Watchlist Alerts FAQ copy with /app/watchlists, and added
+ *     /support/report-recovery links in header and related resources.
  *   - 2026-12-29: Reconciled pricing & checkout FAQ copy with PricingSection and /pilot
  *     so guest PayFast dossier checkout, self-serve ZAR plans, and /pilot assisted requests align.
  *   - 2026-12-21: Added interactive support ticket form with URL query prefill,
@@ -81,6 +84,14 @@ type SubmitStatus = 'idle' | 'submitting' | 'success' | 'error';
 const linkClass =
   'text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]';
 
+function buildIncidentPrefillMessage(ref: string, route: string): string {
+  if (!ref && !route) return '';
+  const lines: string[] = ['I encountered an unexpected error in CapeWise.'];
+  if (ref) lines.push(`Incident ID: ${ref}`);
+  if (route) lines.push(`Route: ${route}`);
+  return lines.join('\n');
+}
+
 export const SupportPage: React.FC = () => {
   useRouteMeta({
     title: 'Support & FAQ — CapeWise GIS',
@@ -95,7 +106,9 @@ export const SupportPage: React.FC = () => {
   const [category, setCategory] = useState<SupportTicketCategory>(initialPrefill.category);
   const [erfNumber, setErfNumber] = useState<string>(initialPrefill.erfNumber);
   const [suburb, setSuburb] = useState<string>(initialPrefill.suburb);
-  const [message, setMessage] = useState<string>('');
+  const [message, setMessage] = useState<string>(() =>
+    buildIncidentPrefillMessage(initialPrefill.ref, initialPrefill.route),
+  );
   const [status, setStatus] = useState<SubmitStatus>('idle');
   const [referenceId, setReferenceId] = useState<string>('');
   const [submittedCategory, setSubmittedCategory] = useState<SupportTicketCategory>(
@@ -119,6 +132,12 @@ export const SupportPage: React.FC = () => {
     }
     if (searchParams.has('suburb')) {
       setSuburb(parsed.suburb);
+    }
+    if (searchParams.has('ref') || searchParams.has('route')) {
+      const prefillMessage = buildIncidentPrefillMessage(parsed.ref, parsed.route);
+      if (prefillMessage) {
+        setMessage((prev) => (prev.trim().length === 0 ? prefillMessage : prev));
+      }
     }
   }, [searchParams]);
 
@@ -145,20 +164,24 @@ export const SupportPage: React.FC = () => {
 
   const faqs: FAQ[] = [
     {
-      q: 'How do I set a reminder for a parcel?',
+      q: 'How do I set a reminder or alert for a parcel?',
       a: (
         <>
-          Open the parcel on the map, then use the bookmark or draw tools to save it. CapeWise does
-          not yet ship a notification/reminder service — saved parcels appear in your{' '}
+          Property and area alerts are managed per watchlist. After signing in, configure Watchlist
+          Alerts in{' '}
+          <Link to="/app/watchlists" className={linkClass}>
+            Watchlists
+          </Link>{' '}
+          (also accessible from Notifications in your profile settings), or save parcels to your{' '}
           <Link to="/app/bookmarks" className={linkClass}>
             Bookmarks
           </Link>{' '}
-          (after sign in) so you can return to them. If you need alerts for zoning changes or
-          valuation updates, let us know via{' '}
+          to return to them quickly. If you need help with alert settings or a specific parcel, let
+          us know via{' '}
           <a href="#support-form" onClick={handleFocusSupportForm} className={linkClass}>
             the support form above
-          </a>{' '}
-          and we will prioritize it.
+          </a>
+          .
         </>
       ),
     },
@@ -373,7 +396,11 @@ export const SupportPage: React.FC = () => {
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
             Submit a support enquiry, report a parcel data discrepancy, or log a POPIA, PAIA, or
-            account deletion request. You can also browse common answers below or review{' '}
+            account deletion request. You can also{' '}
+            <Link to="/support/report-recovery" className={linkClass}>
+              Recover a Report
+            </Link>{' '}
+            if a paid dossier download link has expired, browse common answers below, or review{' '}
             <Link to="/privacy" className={linkClass}>
               Privacy &amp; Your Data
             </Link>{' '}
@@ -681,6 +708,10 @@ export const SupportPage: React.FC = () => {
                 Data Catalog
               </Link>{' '}
               for source limits,{' '}
+              <Link to="/support/report-recovery" className={linkClass}>
+                recover an expired report link
+              </Link>
+              ,{' '}
               <Link to="/app/map" className={linkClass}>
                 open the map
               </Link>{' '}
