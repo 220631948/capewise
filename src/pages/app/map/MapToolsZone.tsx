@@ -338,7 +338,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   ? "Hide Buffer — parametric buffer tools"
                   : "Buffer Tools — show parametric buffer tools"
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-default/70 bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-control bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <Ruler
                 className="h-4 w-4 text-primary-600 dark:text-primary-400"

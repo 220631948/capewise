@@ -31,6 +31,11 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Use process.exitCode instead of process.exit() at script exit so
  *     buffered piped stdout (>16 KiB) flushes completely under parallel CI test runs.
+ *   - 2026-12-31: Added fail-closed AST check rejecting active border-border-default
+ *     on <button>, <Button>, <IconButton>, and role="button" elements (and shared
+ *     Button/IconButton primitive variant maps) while preserving verified WCAG 2.2
+ *     SC 1.4.11 exclusions (directional dividers, disabled-only branches, hover-only
+ *     rules, and high-contrast filled buttons).
  *   - 2026-12-30: Expanded .dark and .public-editorial --link-prose AA (4.5:1) contrast
  *     checks to cover bg-canvas, bg-elevated, and bg-muted; removed dark/editorial
  *     color-only G183 pairs since dark inline links rely on resting underlines for SC 1.4.1.
@@ -566,6 +571,7 @@ const findings = {
   stateOpacityContrast: [],
   stateTextOpacityDimming: [],
   rawControlContrast: [],
+  buttonBorderContrast: [],
   deprecatedTailwindV3: [],
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
@@ -663,6 +669,19 @@ const NON_STATE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*text-(?:fg-[a-z-]+|surface-\d{2,3}|primary-\d{2,3}|white|black)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DECORATIVE_CONTROL_BORDER_RE =
   /(?<![a-zA-Z0-9_:-])border-(?:surface-(?:100|200|300)(?:\/\d{1,3})?|border-default)\b/;
+const ACTIVE_DECORATIVE_BUTTON_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:dark:)?border-border-default(?:\/\d{1,3})?\b/;
+const FULL_PERIMETER_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])border(?:-(?:2|4|8|\[\d+[^\]]*\]))?(?![a-zA-Z0-9_-])/;
+const DIRECTIONAL_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])border-[tblrxyse](?:-(?:\d+|\[[^\]]+\]))?(?![a-zA-Z0-9_-])/;
+const HIGH_CONTRAST_FILLED_BUTTON_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:primary-(?:fill|500|600|700)|state-(?:success|warning|error|info)-solid|inverse)(?![a-zA-Z0-9_/-])/;
+const CHROMATIC_SOLID_CONTAINER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:bg-state-(?:success|warning|error|info)-solid|bg-primary-(?:fill|500|600|700)|(?:from|via|to)-state-(?:success|warning|error|info)(?![-a-zA-Z0-9/])|(?:from|via|to)-primary-(?:500|600|700)(?![-a-zA-Z0-9/]))/;
+const OPAQUE_CONTRASTING_FILL_ON_BANNER_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:surface-50|canvas|elevated)(?![a-zA-Z0-9_/-])/;
+const BUTTON_PRIMITIVE_FILE_RE = /(?:^|\/)components\/ui\/(?:Button|IconButton)\.tsx$/;
 const LOW_CONTRAST_PLACEHOLDER_RE =
   /(?<![a-zA-Z0-9_:-])(?:placeholder:text-surface-(?:300|400|500|900\/40)|placeholder-surface-300)\b/;
 const OPAQUE_LIGHT_SURFACE_BG_RE =
@@ -721,21 +740,54 @@ function findUnDarkPrimaryTintTokens(classText) {
   return missing;
 }
 
-function extractClassVariants(node, sourceFile) {
+function unwrapParens(node) {
+  let cur = node;
+  while (cur && ts.isParenthesizedExpression(cur)) cur = cur.expression;
+  return cur;
+}
+
+function getDisabledSpec(openingNode, sourceFile) {
+  const attr = openingNode.attributes.properties.find(
+    (p) => ts.isJsxAttribute(p) && p.name.getText(sourceFile) === 'disabled'
+  );
+  if (!attr || !ts.isJsxAttribute(attr)) return null;
+  if (!attr.initializer) return { alwaysDisabled: true };
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    if (expr.kind === ts.SyntaxKind.TrueKeyword) return { alwaysDisabled: true };
+    if (expr.kind === ts.SyntaxKind.FalseKeyword) return null;
+    if (ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.ExclamationToken) {
+      const inner = unwrapParens(expr.operand);
+      return {
+        alwaysDisabled: false,
+        disabledWhenExprText: expr.getText(sourceFile).replace(/\s+/g, ''),
+        enabledWhenExprText: inner.getText(sourceFile).replace(/\s+/g, ''),
+      };
+    }
+    return {
+      alwaysDisabled: false,
+      disabledWhenExprText: expr.getText(sourceFile).replace(/\s+/g, ''),
+      enabledWhenExprText: null,
+    };
+  }
+  return null;
+}
+
+function extractClassVariants(node, sourceFile, disabledSpec = null) {
   if (!node) return [''];
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return [node.text];
   }
   if (ts.isJsxExpression(node)) {
-    return node.expression ? extractClassVariants(node.expression, sourceFile) : [''];
+    return node.expression ? extractClassVariants(node.expression, sourceFile, disabledSpec) : [''];
   }
   if (ts.isParenthesizedExpression(node)) {
-    return extractClassVariants(node.expression, sourceFile);
+    return extractClassVariants(node.expression, sourceFile, disabledSpec);
   }
   if (ts.isTemplateExpression(node)) {
     let variants = [node.head.text];
     for (const span of node.templateSpans) {
-      const exprVariants = extractClassVariants(span.expression, sourceFile);
+      const exprVariants = extractClassVariants(span.expression, sourceFile, disabledSpec);
       const next = [];
       for (const prefix of variants) {
         for (const ev of exprVariants) {
@@ -747,19 +799,34 @@ function extractClassVariants(node, sourceFile) {
     return variants;
   }
   if (ts.isConditionalExpression(node)) {
+    if (disabledSpec && !disabledSpec.alwaysDisabled) {
+      const condText = unwrapParens(node.condition).getText(sourceFile).replace(/\s+/g, '');
+      if (disabledSpec.enabledWhenExprText && condText === disabledSpec.enabledWhenExprText) {
+        return extractClassVariants(node.whenTrue, sourceFile, disabledSpec);
+      }
+      if (disabledSpec.disabledWhenExprText && condText === disabledSpec.disabledWhenExprText) {
+        return extractClassVariants(node.whenFalse, sourceFile, disabledSpec);
+      }
+    }
     return [
-      ...extractClassVariants(node.whenTrue, sourceFile),
-      ...extractClassVariants(node.whenFalse, sourceFile),
+      ...extractClassVariants(node.whenTrue, sourceFile, disabledSpec),
+      ...extractClassVariants(node.whenFalse, sourceFile, disabledSpec),
     ];
   }
   if (ts.isBinaryExpression(node)) {
     if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-      return ['', ...extractClassVariants(node.right, sourceFile)];
+      if (disabledSpec && !disabledSpec.alwaysDisabled) {
+        const leftText = unwrapParens(node.left).getText(sourceFile).replace(/\s+/g, '');
+        if (disabledSpec.disabledWhenExprText && leftText === disabledSpec.disabledWhenExprText) {
+          return [''];
+        }
+      }
+      return ['', ...extractClassVariants(node.right, sourceFile, disabledSpec)];
     }
     if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken || node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
       return [
-        ...extractClassVariants(node.left, sourceFile),
-        ...extractClassVariants(node.right, sourceFile),
+        ...extractClassVariants(node.left, sourceFile, disabledSpec),
+        ...extractClassVariants(node.right, sourceFile, disabledSpec),
       ];
     }
   }
@@ -775,7 +842,7 @@ function extractClassVariants(node, sourceFile) {
   if (ts.isCallExpression(node)) {
     let variants = [''];
     for (const arg of node.arguments) {
-      const argVariants = extractClassVariants(arg, sourceFile);
+      const argVariants = extractClassVariants(arg, sourceFile, disabledSpec);
       const next = [];
       for (const prefix of variants) {
         for (const av of argVariants) {
@@ -859,6 +926,52 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
+  const checkButtonBorderContrast = (openingNode, inheritedState) => {
+    const tag = openingNode.tagName.getText(sourceFile);
+    const hasRoleButton = openingNode.attributes.properties.some((attr) => {
+      if (!ts.isJsxAttribute(attr) || attr.name.getText(sourceFile) !== 'role' || !attr.initializer) return false;
+      if (ts.isStringLiteral(attr.initializer)) return attr.initializer.text === 'button';
+      if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression && ts.isStringLiteral(attr.initializer.expression)) {
+        return attr.initializer.expression.text === 'button';
+      }
+      return false;
+    });
+    const isButtonPrimitive = tag === 'Button' || tag === 'IconButton';
+    if (tag !== 'button' && !isButtonPrimitive && !hasRoleButton) return;
+
+    const disabledSpec = getDisabledSpec(openingNode, sourceFile);
+    if (disabledSpec?.alwaysDisabled) return;
+
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
+
+    const activeVariants = extractClassVariants(classAttr.initializer, sourceFile, disabledSpec);
+    const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+    const inheritedChromaticContainer = Boolean(inheritedState?.chromaticSolidContainer);
+
+    for (const variantText of activeVariants) {
+      const borderMatch = variantText.match(ACTIVE_DECORATIVE_BUTTON_BORDER_RE)?.[0];
+      if (!borderMatch) continue;
+      // Exempt directional-only dividers (e.g. border-b / border-l) on raw buttons without a full-perimeter border.
+      if (!isButtonPrimitive && DIRECTIONAL_BORDER_RE.test(variantText) && !FULL_PERIMETER_BORDER_RE.test(variantText)) {
+        continue;
+      }
+      // Exempt high-contrast filled buttons (WCAG 2.2 SC 1.4.11: contrasting fill identifies boundary).
+      if (HIGH_CONTRAST_FILLED_BUTTON_BG_RE.test(variantText)) {
+        continue;
+      }
+      if (inheritedChromaticContainer && OPAQUE_CONTRASTING_FILL_ON_BANNER_RE.test(variantText)) {
+        continue;
+      }
+      const elementLabel = hasRoleButton && tag !== 'button' && !isButtonPrimitive ? `<${tag} role="button">` : `<${tag}>`;
+      findings.buttonBorderContrast.push(
+        `${rel}:${line} (${elementLabel} uses ${borderMatch}; use border-border-control or inherit from Button/IconButton)`
+      );
+      break;
+    }
+  };
   const checkRawFormControlContrast = (openingNode) => {
     const tag = openingNode.tagName.getText(sourceFile);
     if (tag !== 'input' && tag !== 'select' && tag !== 'textarea') return;
@@ -958,6 +1071,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const inheritedDarkSurf = inheritedState?.darkSurf ?? null;
     const inheritedLightSurf = inheritedState?.lightSurf ?? null;
     const inheritedStateContainer = inheritedState?.stateContainer ?? null;
+    const inheritedChromaticContainer = Boolean(inheritedState?.chromaticSolidContainer);
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
     const attrLabel = isPrimaryClassName ? '' : `${attrName} `;
 
@@ -973,6 +1087,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     let ownDarkSurf = null;
     let ownLightSurf = null;
     let ownStateContainer = null;
+    let ownChromaticContainer = false;
     let allVariantsLeaveStateContainer = true;
     let allVariantsHaveOwnBg = true;
     if (isPrimaryClassName) {
@@ -1004,6 +1119,9 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       const variantStateContainer = variantText.match(STATE_CONTAINER_RE)?.[0] ?? null;
       if (variantStateContainer && !ownStateContainer) {
         ownStateContainer = variantStateContainer;
+      }
+      if (CHROMATIC_SOLID_CONTAINER_RE.test(variantText)) {
+        ownChromaticContainer = true;
       }
       const leavesState =
         !variantStateContainer &&
@@ -1193,11 +1311,17 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       : allVariantsLeaveStateContainer
         ? null
         : inheritedStateContainer;
+    const nextChromaticContainer = ownChromaticContainer
+      ? true
+      : allVariantsHaveOwnBg
+        ? false
+        : inheritedChromaticContainer;
     return {
       polarityBg: nextPolarityBg,
       darkSurf: nextDarkSurf,
       lightSurf: nextLightSurf,
       stateContainer: nextStateContainer,
+      chromaticSolidContainer: nextChromaticContainer,
     };
   };
 
@@ -1241,6 +1365,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       checkRawFormControlContrast(node.openingElement);
+      checkButtonBorderContrast(node.openingElement, inheritedBg);
       checkInlineStyleContracts(node.openingElement);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
@@ -1260,9 +1385,27 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     } else if (ts.isJsxSelfClosingElement(node)) {
       const nextBg = checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
+      checkButtonBorderContrast(node, inheritedBg);
       checkInlineStyleContracts(node);
       visitAttributes(node, nextBg);
       return;
+    } else if (
+      BUTTON_PRIMITIVE_FILE_RE.test(rel.replace(/\\/g, '/')) &&
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'variants' &&
+      node.initializer
+    ) {
+      for (const seg of collectClassSegments(node.initializer)) {
+        const borderMatch = seg.match(ACTIVE_DECORATIVE_BUTTON_BORDER_RE)?.[0];
+        if (borderMatch) {
+          const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+          findings.buttonBorderContrast.push(
+            `${rel}:${line} (button primitive variants uses ${borderMatch}; use border-border-control)`
+          );
+          break;
+        }
+      }
     } else if (
       isAuthenticatedAppFile &&
       !inClassNameAttr &&
@@ -1411,6 +1554,7 @@ gatesFailed += report('Icon-only button without accessible name', findings.iconA
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Dimmed semantic state text (remove text-state-*/* slash-alpha and opacity-{0..95} on text in semantic state containers; use full-opacity text-state-* or text-fg-secondary)', findings.stateTextOpacityDimming, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
+gatesFailed += report('Active button with decorative border-border-default (use border-border-control or inherit from Button/IconButton)', findings.buttonBorderContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
