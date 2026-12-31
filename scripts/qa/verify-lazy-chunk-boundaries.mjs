@@ -25,9 +25,9 @@
  *     OpportunityScoreCard, or Planning3DMassingView
  *   - Verify RatesCalculatorPage does not statically import (directly or
  *     transitively) vendor-turf
- *   - Verify Landing, CustomerSolutionsSection, and ParcelSchematicPreview do
- *     not statically import (directly or transitively) vendor-turf or
- *     SpatialComputationService
+ *   - Verify Landing, CustomerSolutionsSection, ParcelSchematicPreview, and
+ *     StrScreenerPage do not statically import (directly or transitively)
+ *     vendor-turf or SpatialComputationService
  *   - Verify locationQueryWorker statically imports vendor-turf as an ES module
  *     (preventing regression to an isolated IIFE duplicating jsts/polyclip)
  *   - Verify SelectionWorkbench does not directly statically import vendor-turf
@@ -118,6 +118,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   },
   {
     sourcePrefix: 'ParcelSchematicPreview',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
+  {
+    sourcePrefix: 'StrScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
   },
 ];
