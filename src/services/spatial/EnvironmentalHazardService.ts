@@ -55,6 +55,7 @@ import type {
   HazardZoneProperties,
   HazardIntersectionDetail,
   EnvironmentalHazardResult,
+  EnvironmentalHazardEvaluationOptions,
   IEnvironmentalHazardService,
 } from '@/types/environmentalHazard';
 import {
@@ -95,9 +96,11 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
    * Enforces EPSG:4326, guards against Null Island [0, 0], and never throws on bad inputs.
    */
   public evaluateCoordinate(
-    lngLat: [number, number] | { lat: number; lng: number } | null | undefined
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    options?: EnvironmentalHazardEvaluationOptions
   ): EnvironmentalHazardResult {
     const evaluatedAt = new Date().toISOString();
+    const includeCoastalSetback = options?.includeCoastalSetback ?? true;
 
     const coords = extractValidLngLat(lngLat, NULL_ISLAND_EPSILON_1E4);
 
@@ -120,7 +123,14 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
 
     try {
       const evalPt = point([lng, lat]);
-      const hazardFeatures = this.repository.getAllHazards();
+      const allFeatures = this.repository.getAllHazards();
+      const hazardFeatures = includeCoastalSetback
+        ? allFeatures
+        : allFeatures.filter(
+            (feature) =>
+              feature.properties.category !== 'COASTAL_SETBACK' &&
+              feature.properties.category !== 'HIGH_WATER_MARK'
+          );
 
       const intersectingHazards: HazardIntersectionDetail[] = [];
       const proximalHazards: HazardIntersectionDetail[] = [];
@@ -222,7 +232,9 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           ? Math.max(101, Math.round(minDistanceMeters))
           : 9999,
         statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
-        citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
+        citations: includeCoastalSetback
+          ? [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr]
+          : [HAZARD_CITATIONS.flood_1_100],
         evaluatedAt,
       };
     } catch {
@@ -395,9 +407,10 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
    * Static evaluation shortcut for coordinate.
    */
   public static evaluateCoordinate(
-    lngLat: [number, number] | { lat: number; lng: number } | null | undefined
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    options?: EnvironmentalHazardEvaluationOptions
   ): EnvironmentalHazardResult {
-    return new EnvironmentalHazardService().evaluateCoordinate(lngLat);
+    return new EnvironmentalHazardService().evaluateCoordinate(lngLat, options);
   }
 
   /**
