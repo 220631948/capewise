@@ -36,6 +36,8 @@
  *     Unified MapFilters object; synchronized URL + store mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added defensive validation on `location` search parameters via
+ *     filterKnownWesternCapeLocations so malformed deep links never wipe out parcels.
  *   - 2026-12-27: Serialized and hydrated areaMin, areaMax, and merged
  *     deduplicated zoning/zonings params; restored bidirectional URL <-> store sync.
  *   - 2026-12-24: Added allotmentAreas (`allotmentArea` param) and zonings (`zoning` param) for watchlist map preview sync.
@@ -52,6 +54,7 @@ import {
   areMapFiltersEqual,
   countActiveMapFilters,
   EMPTY_MAP_FILTERS,
+  filterKnownWesternCapeLocations,
   mapFilterStore,
   normalizeMapFilters,
   useMapFilterStore,
@@ -104,8 +107,12 @@ function mergeUniqueStrings(primary?: string[], secondary?: string[]): string[] 
 
 export function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters {
   const zoningValues = mergeUniqueStrings(searchParams.getAll('zoning'));
+  const validLocations = filterKnownWesternCapeLocations(
+    searchParams.getAll('location'),
+    'useMapFilters',
+  );
   return normalizeMapFilters({
-    locations: searchParams.getAll('location'),
+    locations: validLocations,
     allotmentAreas: searchParams.getAll('allotmentArea'),
     zonings: zoningValues,
     zoning: zoningValues,

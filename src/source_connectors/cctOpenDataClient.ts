@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
+ *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
+ *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
+ *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -478,11 +482,15 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 export { CCT_OPEN_DATA_CONFIG };
 
-async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
+async function proxiedFetch(
+  url: string,
+  options: RequestInit & { throwOnError?: boolean } = {},
+): Promise<any> {
   // No loopback fallback. In the browser getApiBaseUrl() always returns a base
   // (production Azure backend or the serving origin). Server-side, a missing base is a
   // deployment misconfiguration, so it fails loudly instead of silently proxying to a
   // developer's machine.
+  const { throwOnError = true, ...fetchOptions } = options;
   const configuredBase = getApiBaseUrl();
   const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
   if (!origin) {
@@ -498,18 +506,36 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   }
 
   try {
-    return await fetchJson(targetUrl, options);
+    const data = await fetchJson(targetUrl, fetchOptions);
+    if (data && typeof data === 'object' && 'error' in data && data.error) {
+      const errPayload = data.error as { code?: number | string; message?: string; details?: unknown[] } | string;
+      if (typeof errPayload === 'object' && errPayload !== null) {
+        const codePart = errPayload.code != null ? ` ${errPayload.code}` : '';
+        const msgPart =
+          typeof errPayload.message === 'string' && errPayload.message.trim().length > 0
+            ? errPayload.message.trim()
+            : 'ArcGIS query failed';
+        const detailsPart =
+          Array.isArray(errPayload.details) && errPayload.details.length > 0
+            ? ` (${errPayload.details.map(String).join('; ')})`
+            : '';
+        throw new Error(`[CCT Connector] ArcGIS error${codePart}: ${msgPart}${detailsPart}`);
+      }
+      throw new Error(`[CCT Connector] ArcGIS error: ${String(errPayload)}`);
+    }
+    return data;
   } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) or caller
-    // cancellation actually stops the lookup instead of being masked as an empty result.
+    // Propagate upstream HTTP/ArcGIS errors by default (and always on abort) so
+    // callers and error-alert UIs see failures instead of silent empty collections.
     if (
-      options.signal?.aborted ||
+      throwOnError ||
+      fetchOptions.signal?.aborted ||
       (error instanceof Error && error.name === 'AbortError') ||
       (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
     ) {
       throw error;
     }
-    return { type: "FeatureCollection", features: [] };
+    return { features: [] };
   }
 }
 
@@ -535,9 +561,9 @@ export const ZONING_OUT_FIELDS =
 export const STREET_ADDRESS_OUT_FIELDS =
   'OBJECTID,ADR_NO,ADR_NO_PRF,ADR_NO_SFX,STR_NAME,FULL_ADR,OFC_SBRB_NAME,LU_ADR_STS_KEY,LU_ADR_TYPE_KEY';
 
-export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL';
+export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
-export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE';
+export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
 export const SUBURB_WARDS_MAX_ALLOWABLE_OFFSET = 0.0002;
 
@@ -809,12 +835,11 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
 /** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
 export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
   const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
-  try {
-    const data = await proxiedFetch(url);
-    return data ?? { type: 'FeatureCollection', features: [] };
-  } catch {
-    return { type: 'FeatureCollection', features: [] };
+  const data = await proxiedFetch(url);
+  if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new Error('[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards');
   }
+  return data;
 }
 
 // ============================================================
@@ -832,18 +857,24 @@ export const SUBURB_WATER_BILLING_ENDPOINT =
   CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint;
 
 export type CctBillingService = 'electricity' | 'water';
+export type CctBillingConsumptionUnit = 'kWh' | 'kL';
 
 export interface CctSuburbBillingPoint {
   /** Billing period, 'YYYY-MM' (monthly, 2021-01 through 2026-09). */
   period: string | null;
+  /** Consumption volume in the series unit (kWh for electricity, kL for water). */
+  consumption: number | null;
+  /** Electricity consumption in kWh (null for water billing series). */
   consumptionKwh: number | null;
+  /** Water consumption in kilolitres / kL (null for electricity billing series). */
+  consumptionKl: number | null;
   billedAmountZar: number | null;
 }
 
 export interface CctSuburbBillingSeries {
   suburb: string;
   service: CctBillingService;
-  unit: 'kWh' | 'ZAR';
+  unit: CctBillingConsumptionUnit;
   points: readonly CctSuburbBillingPoint[];
   /** True only when the upstream returned at least one record for this suburb. */
   available: boolean;
@@ -852,23 +883,27 @@ export interface CctSuburbBillingSeries {
   provenance: string;
   /** Human-readable explanation when the series is unavailable (null values). */
   note: string | null;
+  /** Upstream error message when the request failed (null when request succeeded or returned empty). */
+  error?: string | null;
 }
 
 function billingUnavailable(
   suburb: string,
   service: CctBillingService,
   note: string,
+  error: string | null = null,
 ): CctSuburbBillingSeries {
   return {
     suburb,
     service,
-    unit: service === 'electricity' ? 'kWh' : 'ZAR',
+    unit: service === 'electricity' ? 'kWh' : 'kL',
     points: [],
     available: false,
     source: `cct-odp-suburb-billing-${service}`,
     retrievedAt: new Date().toISOString(),
     provenance: `cct-odp-suburb-billing-${service}`,
     note,
+    error,
   };
 }
 
@@ -887,27 +922,45 @@ async function queryCctSuburbBillingSeries(
     `${endpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=120`;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, { throwOnError: true });
     const features = data?.features ?? [];
     const points: CctSuburbBillingPoint[] = features
       .map((f: any) => {
         const p = f?.properties ?? f?.attributes ?? {};
         const period =
           p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null;
+        const consumptionValue =
+          service === 'water'
+            ? coerceNumber(
+                p.CONSUMPTION_KL ??
+                  p.WATER_CONSUMPTION_KL ??
+                  p.KL ??
+                  p.TOTAL_KL ??
+                  p.KILOLITRES ??
+                  p.VOLUME_KL ??
+                  p.CONSUMPTION ??
+                  null,
+              )
+            : coerceNumber(
+                p.CONSUMPTION_KWH ??
+                  p.ELECTRICITY_CONSUMPTION_KWH ??
+                  p.KWH ??
+                  p.TOTAL_KWH ??
+                  p.CONSUMPTION ??
+                  null,
+              );
         return {
           period,
-          consumptionKwh:
-            p.CONSUMPTION_KWH ??
-            p.CONSUMPTION ??
-            p.KWH ??
-            p.TOTAL_KWH ??
-            null,
-          billedAmountZar:
+          consumption: consumptionValue,
+          consumptionKwh: service === 'electricity' ? consumptionValue : null,
+          consumptionKl: service === 'water' ? consumptionValue : null,
+          billedAmountZar: coerceNumber(
             p.BILLED_AMOUNT_ZAR ??
-            p.BILLED_AMOUNT ??
-            p.AMOUNT_ZAR ??
-            p.TOTAL_TARIFF ??
-            null,
+              p.BILLED_AMOUNT ??
+              p.AMOUNT_ZAR ??
+              p.TOTAL_TARIFF ??
+              null,
+          ),
         };
       })
       .filter((p: CctSuburbBillingPoint) => p.period != null)
@@ -918,7 +971,7 @@ async function queryCctSuburbBillingSeries(
     return {
       suburb: trimmed,
       service,
-      unit: service === 'electricity' ? 'kWh' : 'ZAR',
+      unit: service === 'electricity' ? 'kWh' : 'kL',
       points,
       available: points.length > 0,
       source: `cct-odp-suburb-billing-${service}`,
@@ -935,6 +988,7 @@ async function queryCctSuburbBillingSeries(
       suburb,
       service,
       `Unable to load ${service} billing series for ${trimmed}.`,
+      'The City of Cape Town Open Data Portal billing service did not respond. Please try again.',
     );
   }
 }
@@ -956,7 +1010,7 @@ export async function queryCctSuburbElectricityBilling(
 }
 
 /**
- * Monthly water billing series for a suburb (consumption kWh +
+ * Monthly water billing series for a suburb (consumption kL +
  * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
  * (points: [], available: false) when the upstream billing layer is not
  * reachable or returns no records.
@@ -1152,7 +1206,7 @@ function coerceString(value: unknown): string | null {
 }
 
 async function queryCctMunicipalTable<R>(
-  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string },
+  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string | null },
   mapRecord: (record: Record<string, unknown>) => R,
   opts?: { signal?: AbortSignal },
 ): Promise<CctDatasetResult<R[]>> {
@@ -1164,7 +1218,7 @@ async function queryCctMunicipalTable<R>(
       state: 'UNAVAILABLE',
       retrievedAt,
       sourceAttribution,
-      note: `${dataset.title}: query endpoint not configured. Dataset rights are unreleased (layerDataRights('${dataset.rightsLayerId}') !== 'approved'), so no rows are fetched or rendered.`,
+      note: `${dataset.title} is not yet available from the City of Cape Town Open Data Portal pending dataset rights clearance and endpoint configuration.`,
       error: null,
     };
   }

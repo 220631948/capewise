@@ -168,10 +168,10 @@ function StudioProvenanceBar({ provenance }: { provenance?: StudioProvenance }) 
           {provenance.availability}
         </span>
         <span className="font-semibold text-fg-primary">{provenance.source}</span>
-        <span className="text-surface-400">•</span>
+        <span className="text-fg-secondary">•</span>
         <span>Custodian: {provenance.custodian}</span>
       </div>
-      <div className="flex items-center gap-2 font-mono text-[10px] text-surface-400">
+      <div className="flex items-center gap-2 font-mono text-[10px] text-fg-secondary">
         <span>Version: {provenance.version}</span>
         <span>•</span>
         <span>Updated: {provenance.lastUpdated}</span>
@@ -599,7 +599,7 @@ export const PlanningPage: React.FC = () => {
                   type="button"
                   onClick={handleClearErf}
                   aria-label="Clear selected Erf"
-                  className="absolute right-1.5 p-2 rounded text-surface-400 hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute right-1.5 p-2 rounded text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden />
                 </button>
@@ -831,7 +831,7 @@ export const PlanningPage: React.FC = () => {
                 <ul className="space-y-1.5 text-xs max-h-48 overflow-y-auto">
                   {agentActivities.slice(0, 10).map((a) => (
                     <li key={a.id} className="flex flex-wrap items-center gap-2 text-[11px] text-fg-secondary">
-                      <span className="font-mono text-surface-400">{a.timestamp}</span>
+                      <span className="font-mono text-fg-secondary">{a.timestamp}</span>
                       <span className="font-semibold text-fg-primary">{a.toolInvoked}</span>
                       <span className="px-1.5 py-0.5 rounded bg-muted font-mono">{a.status}</span>
                       <span className="truncate max-w-full">{a.message}</span>
@@ -892,7 +892,7 @@ export const PlanningPage: React.FC = () => {
                 <span className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
                   Evaluated Parcels ({housingScores.length})
                 </span>
-                <span className="text-[10px] text-surface-400">Bounded parcel-scoped evaluation only.</span>
+                <span className="text-[10px] text-fg-secondary">Bounded parcel-scoped evaluation only.</span>
               </div>
               {housingScores.length === 0 ? (
                 <p role="status" className="p-4 text-xs text-surface-500">
@@ -902,7 +902,7 @@ export const PlanningPage: React.FC = () => {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs min-w-[720px]">
                     <caption className="sr-only">Evaluated affordable-housing candidate parcels with MCDA score, tier, and estimated yield</caption>
-                    <thead className="bg-elevated/60 border-b border-border-default text-[10px] uppercase font-bold text-surface-400">
+                    <thead className="bg-elevated/60 border-b border-border-default text-[10px] uppercase font-bold text-fg-secondary">
                       <tr>
                         <th scope="col" className="px-4 py-2.5">Erf / Address</th>
                         <th scope="col" className="px-4 py-2.5">Extent (m²)</th>
@@ -1077,7 +1077,7 @@ export const PlanningPage: React.FC = () => {
 
                 {infraResult && (
                   <div className="text-right">
-                    <span className="text-xs text-surface-400 block">Model Confidence</span>
+                    <span className="text-xs text-fg-secondary block">Model Confidence</span>
                     <span className="text-xs font-bold text-state-success font-mono">{infraResult.confidenceScore}% Advisory</span>
                   </div>
                 )}
@@ -1107,7 +1107,7 @@ export const PlanningPage: React.FC = () => {
                 {/* Impact Metric Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Daily Water Demand</span>
+                    <span className="text-[10px] uppercase font-bold text-fg-secondary block">Daily Water Demand</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.waterDailyDemandKilolitres} kL/day
                     </div>
@@ -1117,7 +1117,7 @@ export const PlanningPage: React.FC = () => {
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Peak Power Grid Demand</span>
+                    <span className="text-[10px] uppercase font-bold text-fg-secondary block">Peak Power Grid Demand</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.peakElectricityDemandMva} MVA
                     </div>
@@ -1125,7 +1125,7 @@ export const PlanningPage: React.FC = () => {
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Required Classrooms</span>
+                    <span className="text-[10px] uppercase font-bold text-fg-secondary block">Required Classrooms</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       {infraResult.projected.requiredSchoolClassrooms} Classrooms
                     </div>
@@ -1133,7 +1133,7 @@ export const PlanningPage: React.FC = () => {
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Weekly Primary Healthcare</span>
+                    <span className="text-[10px] uppercase font-bold text-fg-secondary block">Weekly Primary Healthcare</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.requiredPrimaryHealthCareHoursWeekly} hrs/week
                     </div>
@@ -1224,7 +1224,7 @@ export const PlanningPage: React.FC = () => {
                 {accessProfile && (
                   <div className="text-right">
                     <span className="text-2xl font-black text-state-success font-mono">{accessProfile.overallScore}/100</span>
-                    <span className="text-[10px] block text-surface-400">Overall Accessibility Index</span>
+                    <span className="text-[10px] block text-fg-secondary">Overall Accessibility Index</span>
                   </div>
                 )}
               </div>
@@ -1311,7 +1311,7 @@ export const PlanningPage: React.FC = () => {
                       </span>
                     </div>
                     {c.notes && <p className="text-[11px] text-fg-secondary">{c.notes}</p>}
-                    <span className="text-[10px] text-surface-400 block font-mono">
+                    <span className="text-[10px] text-fg-secondary block font-mono">
                       Shift: +{c.areaChangeM2}m² footprint • {c.baselineDate} to {c.observationDate}
                     </span>
                   </div>
@@ -1391,7 +1391,7 @@ export const PlanningPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-[11px] text-fg-secondary">{h.anonymisedDescription}</p>
-                  <div className="flex items-center justify-between text-[10px] text-surface-400 font-mono pt-2 border-t border-border-default">
+                  <div className="flex items-center justify-between text-[10px] text-fg-secondary font-mono pt-2 border-t border-border-default">
                     <span>30d Volume: {h.requestCount30Days} logs</span>
                     <span className="text-state-error">Velocity: +{h.trendVelocityPct}%</span>
                     <span>Recurrence: {h.recurrenceScore}/100</span>
@@ -1494,7 +1494,7 @@ export const PlanningPage: React.FC = () => {
 
             <StudioProvenanceBar provenance={workspace?.studios.community.provenance} />
 
-            <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-surface-400 italic">
+            <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-fg-secondary italic">
               Community submissions are POPIA-anonymised derived inputs — advisory only, never authoritative for statutory decisions.
             </p>
 
@@ -1551,7 +1551,7 @@ export const PlanningPage: React.FC = () => {
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono text-surface-400">
+                <span className="text-[10px] font-mono text-fg-secondary">
                   Location: [{workspaceCenter[0].toFixed(4)}, {workspaceCenter[1].toFixed(4)}] (EPSG:4326)
                 </span>
                 <Button type="submit" size="sm" disabled={isSubmittingPin} className="min-h-[44px] text-xs font-semibold cursor-pointer">
@@ -1575,7 +1575,7 @@ export const PlanningPage: React.FC = () => {
                       <span className="text-[10px] font-semibold text-primary-600 bg-primary-500/10 px-1.5 py-0.5 rounded capitalize">
                         {post.category.replace(/_/g, ' ')}
                       </span>
-                      <span className="text-[10px] text-surface-400 font-mono">by {post.anonymisedAuthorTag}</span>
+                      <span className="text-[10px] text-fg-secondary font-mono">by {post.anonymisedAuthorTag}</span>
                     </div>
                     <p className="text-[11px] text-fg-secondary">{post.description}</p>
                   </div>
@@ -1662,13 +1662,13 @@ export const PlanningPage: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-[11px] text-fg-secondary">{rule.message}</p>
-                    <p className="text-[10px] text-surface-400 font-mono">
+                    <p className="text-[10px] text-fg-secondary font-mono">
                       Threshold: {String(rule.thresholdValue)} • Proposed: {String(rule.proposedValue)} • Policy: {rule.policyReference}
                     </p>
                     <p className="text-[10px] font-semibold text-primary-600">{rule.recommendedFollowUp}</p>
                   </div>
                 ))}
-                <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-surface-400 italic">
+                <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-fg-secondary italic">
                   {screeningResult.advisoryDisclaimer}
                 </p>
               </div>
@@ -1736,7 +1736,7 @@ export const PlanningPage: React.FC = () => {
                       Advisory Planning Dossier — Not Statutory Approval
                     </span>
                     <h3 className="text-base font-bold text-fg-primary mt-0.5">{activeReport.title}</h3>
-                    <p className="text-xs text-surface-400 mt-0.5">Generated: {activeReport.createdAt}</p>
+                    <p className="text-xs text-fg-secondary mt-0.5">Generated: {activeReport.createdAt}</p>
                   </div>
                   <Button
                     size="sm"
@@ -1824,7 +1824,7 @@ export const PlanningPage: React.FC = () => {
                         Source: {cit.sourceName} • Custodian: {cit.custodian} • Date: {cit.date} • License: {cit.license}
                       </li>
                     ))}
-                    <li className="text-surface-400">
+                    <li className="text-fg-secondary">
                       Compiled: {activeReport.createdAt} • Derived/community inputs are advisory only, never authoritative.
                     </li>
                   </ul>
