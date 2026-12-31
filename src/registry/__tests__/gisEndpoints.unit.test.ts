@@ -37,11 +37,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  COCT_AGOL_LAYERS,
+  COCT_AGOL_SERVICES,
   COCT_AGSEXT_THEME_BASE,
+  COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
 } from '@/registry/gisEndpoints';
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 import {
   CURATED_OPEN_DATASETS,
   getOpenDatasetById,
@@ -178,5 +182,28 @@ describe('GIS endpoint centralization contract', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  it('registers Hub item IDs and static services6.arcgis.com billing endpoints for electricity and water', () => {
+    assert.match(COCT_HUB_ITEM_IDS.suburbElectricityBilling, /^[a-f0-9]{32}$/);
+    assert.match(COCT_HUB_ITEM_IDS.suburbWaterBilling, /^[a-f0-9]{32}$/);
+    assert.ok(
+      COCT_AGOL_SERVICES.suburbElectricityBilling.includes(
+        'Suburb_Level_Electricity_Billing_2021_to_March_2026/FeatureServer',
+      ),
+    );
+    assert.ok(
+      COCT_AGOL_SERVICES.suburbWaterBilling.includes(
+        'Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer',
+      ),
+    );
+    assert.equal(
+      CCT_OPEN_DATA_CONFIG.suburbElectricityBillingEndpoint,
+      COCT_AGOL_LAYERS.suburbElectricityBilling.url,
+    );
+    assert.equal(
+      CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint,
+      COCT_AGOL_LAYERS.suburbWaterBilling.url,
+    );
   });
 });

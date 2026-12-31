@@ -46,6 +46,11 @@ import {
   queryCctSuburbElectricityBilling,
   queryCctSuburbWaterBilling,
 } from '@/source_connectors/cctOpenDataClient';
+import {
+  COCT_AGOL_LAYERS,
+  COCT_HUB_ITEM_IDS,
+  resetResolvedHubUrlCache,
+} from '@/registry/gisEndpoints';
 import { hasLayer, layerDataRights } from '@/registry/mapLayerRegistry';
 import {
   APP_ROUTE_MANIFEST_BY_PATH,
@@ -252,87 +257,251 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(billingEntry?.description.includes('kWh'));
   });
 
-  it('reads kilolitre fields with unit kL for water billing and kWh for electricity billing', async () => {
+  it('resolves Hub-backed AGOL billing tables with static fallback, paginates, parses live schema, and surfaces HTTP 200 ArcGIS errors', async () => {
     env = setupDom('http://localhost/app/services/billing');
+    resetResolvedHubUrlCache();
+
+    // 1. Live Hub resolution + pagination + formatted Amount/Quantity + "*" redaction + Billing_Class breakdown
+    const hubResolvedElecBase =
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Electricity_Billing_2021_to_Oct_2026/FeatureServer';
+    const requestedUrls: string[] = [];
+
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('FeatureServer%2F8') || url.includes('FeatureServer/8')) {
+      requestedUrls.push(url);
+      const decoded = decodeURIComponent(url);
+
+      // Hub item resolution: electricity resolves to a newer date-stamped URL; water returns 503 to trigger static fallback
+      if (decoded.includes(`www.arcgis.com/sharing/rest/content/items/${COCT_HUB_ITEM_IDS.suburbElectricityBilling}`)) {
+        return jsonResponse({ url: hubResolvedElecBase });
+      }
+      if (decoded.includes(`www.arcgis.com/sharing/rest/content/items/${COCT_HUB_ITEM_IDS.suburbWaterBilling}`)) {
+        return new Response('Hub temporarily unavailable', { status: 503 });
+      }
+
+      // Water table (static fallback URL) with 2 pages via exceededTransferLimit
+      if (decoded.includes(COCT_AGOL_LAYERS.suburbWaterBilling.url)) {
+        if (decoded.includes('resultOffset=0')) {
+          return jsonResponse({
+            exceededTransferLimit: true,
+            features: [
+              {
+                attributes: {
+                  // 2026-08-01 00:00:00 SAST (UTC+2)
+                  Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+                  Billing_Class: 'Domestic customers',
+                  Suburb: 'CLAREMONT',
+                  Amount: '12 450.50 ZAR',
+                  Quantity: '1 250.250 KL',
+                  Number_of_Records: '320',
+                  Number_of_Contract_accounts: '210',
+                },
+              },
+            ],
+          });
+        }
         return jsonResponse({
-          type: 'FeatureCollection',
+          exceededTransferLimit: false,
           features: [
             {
-              properties: {
-                PERIOD: '2026-08',
-                CONSUMPTION_KL: 420.5,
-                BILLED_AMOUNT_ZAR: 18500,
+              attributes: {
+                Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+                Billing_Class: 'Other',
+                Suburb: 'CLAREMONT',
+                Amount: '6 049.50 ZAR',
+                Quantity: '*',
+                Number_of_Records: '14',
+                Number_of_Contract_accounts: '5',
               },
             },
           ],
         });
       }
-      return jsonResponse({
-        type: 'FeatureCollection',
-        features: [
-          {
-            properties: {
-              PERIOD: '2026-08',
-              CONSUMPTION_KWH: 125000,
-              BILLED_AMOUNT_ZAR: 410000,
+
+      // Electricity table (Hub-resolved URL)
+      if (decoded.includes(`${hubResolvedElecBase}/0/query`)) {
+        return jsonResponse({
+          exceededTransferLimit: false,
+          features: [
+            {
+              attributes: {
+                Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+                Billing_Class: 'Domestic customers',
+                Suburb: 'CLAREMONT',
+                Amount: '150 000.00 ZAR',
+                Quantity: 45000,
+                Number_of_Records: '980',
+                Number_of_Contract_accounts: '520',
+              },
             },
-          },
-        ],
-      });
+            {
+              attributes: {
+                Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+                Billing_Class: 'Commercial customers',
+                Suburb: 'CLAREMONT',
+                Amount: '260 000.00 ZAR',
+                Quantity: null,
+                Number_of_Records: '120',
+                Number_of_Contract_accounts: '65',
+              },
+            },
+          ],
+        });
+      }
+
+      return jsonResponse({ features: [] });
     }) as typeof fetch;
 
     const water = await queryCctSuburbWaterBilling('Claremont');
     assert.strictEqual(water.unit, 'kL');
     assert.strictEqual(water.available, true);
-    assert.strictEqual(water.points[0]?.consumptionKl, 420.5);
-    assert.strictEqual(water.points[0]?.consumption, 420.5);
+    assert.strictEqual(water.points.length, 1);
+    assert.strictEqual(water.points[0]?.period, '2026-08');
+    assert.strictEqual(water.points[0]?.consumptionKl, 1250.25);
+    assert.strictEqual(water.points[0]?.consumption, 1250.25);
     assert.strictEqual(water.points[0]?.consumptionKwh, null);
     assert.strictEqual(water.points[0]?.billedAmountZar, 18500);
+    assert.strictEqual(water.points[0]?.recordCount, 334);
+    assert.strictEqual(water.points[0]?.contractAccountCount, 215);
+    assert.strictEqual(water.points[0]?.hasRedactedQuantity, true);
+    assert.strictEqual(water.redactedQuantityCount, 1);
+    assert.deepStrictEqual(water.billingClasses, ['Domestic customers', 'Other']);
+    assert.strictEqual(water.byBillingClass['Other']?.[0]?.consumptionKl, null);
+    assert.strictEqual(water.byBillingClass['Other']?.[0]?.hasRedactedQuantity, true);
+    assert.strictEqual(water.byBillingClass['Domestic customers']?.[0]?.consumptionKl, 1250.25);
+    assert.ok(
+      requestedUrls.some((u) => decodeURIComponent(u).includes('resultOffset=1')),
+      'Expected paginated query with resultOffset=1 when exceededTransferLimit is true',
+    );
+    assert.ok(
+      requestedUrls.some((u) => decodeURIComponent(u).includes('f=json')),
+      'Expected ArcGIS queries to request f=json',
+    );
 
     const electricity = await queryCctSuburbElectricityBilling('Claremont');
     assert.strictEqual(electricity.unit, 'kWh');
     assert.strictEqual(electricity.available, true);
-    assert.strictEqual(electricity.points[0]?.consumptionKwh, 125000);
-    assert.strictEqual(electricity.points[0]?.consumption, 125000);
+    assert.strictEqual(electricity.points[0]?.period, '2026-08');
+    assert.strictEqual(electricity.points[0]?.consumptionKwh, 45000);
+    assert.strictEqual(electricity.points[0]?.consumption, 45000);
     assert.strictEqual(electricity.points[0]?.consumptionKl, null);
+    assert.strictEqual(electricity.points[0]?.billedAmountZar, 410000);
+    assert.deepStrictEqual(electricity.billingClasses, [
+      'Commercial customers',
+      'Domestic customers',
+    ]);
+    assert.strictEqual(electricity.byBillingClass['Commercial customers']?.[0]?.consumptionKwh, null);
+    assert.ok(
+      requestedUrls.some((u) => decodeURIComponent(u).includes(hubResolvedElecBase)),
+      'Expected electricity lookup to use Hub-resolved FeatureServer URL',
+    );
+
+    // 2. HTTP 200 ArcGIS { error } payload must return available: false with surfaced error message
+    resetResolvedHubUrlCache();
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const decoded = decodeURIComponent(String(input));
+      if (decoded.includes('www.arcgis.com/sharing/rest/content/items/')) {
+        return new Response('Unavailable', { status: 503 });
+      }
+      return jsonResponse({
+        error: {
+          code: 400,
+          message: 'Unable to complete operation.',
+          details: ['Invalid query parameter'],
+        },
+      });
+    }) as typeof fetch;
+
+    const failedWater = await queryCctSuburbWaterBilling('Claremont');
+    assert.strictEqual(failedWater.available, false);
+    assert.ok(
+      String(failedWater.error ?? '').includes('Unable to complete operation.'),
+      `Expected HTTP 200 ArcGIS error message to surface, got: ${failedWater.error}`,
+    );
 
     const arrears = await queryCctMunicipalArrears();
     assert.strictEqual(arrears.state, 'UNAVAILABLE');
     assert.ok(!String(arrears.note ?? '').includes('layerDataRights'));
   });
 
-  it('renders BillingExplorerPage with ?suburb= hydration, loading skeletons, kL/kWh units, Table toggle, CSV export, Open in Map link, and zero leaked symbols', async () => {
+  it('renders BillingExplorerPage with ?suburb= hydration, loading skeletons, Billing_Class filter without extra fetches, redaction note, Table toggle, CSV export, Open in Map link, and zero leaked symbols', async () => {
     env = setupDom('http://localhost/app/services/billing?suburb=Sea%20Point');
+    resetResolvedHubUrlCache();
 
     let resolveBillingFetch: (() => void) | null = null;
     const billingGate = new Promise<void>((resolve) => {
       resolveBillingFetch = resolve;
     });
+    let billingQueryFetches = 0;
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
+      const decoded = decodeURIComponent(url);
       if (url.startsWith('/api/suburbs')) {
         return jsonResponse({ suburbs: [], total: 0, page: 1, pageSize: 25, totalPages: 0 });
       }
-      if (url.includes('FeatureServer%2F6') || url.includes('FeatureServer/6')) {
+      if (decoded.includes('FeatureServer/6')) {
         return jsonResponse({ type: 'FeatureCollection', features: [{ properties: { WARD_NAME: 'Ward 54' } }] });
       }
+      if (decoded.includes('www.arcgis.com/sharing/rest/content/items/')) {
+        return new Response('Fallback to static', { status: 503 });
+      }
       await billingGate;
-      if (url.includes('FeatureServer%2F8') || url.includes('FeatureServer/8')) {
+      billingQueryFetches += 1;
+      if (decoded.includes('Suburb_Level_Water_Billing')) {
         return jsonResponse({
-          type: 'FeatureCollection',
+          exceededTransferLimit: false,
           features: [
-            { properties: { PERIOD: '2026-08', CONSUMPTION_KL: 312, BILLED_AMOUNT_ZAR: 14200 } },
+            {
+              attributes: {
+                Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+                Billing_Class: 'Domestic customers',
+                Suburb: 'SEA POINT',
+                Amount: '10 000.00 ZAR',
+                Quantity: '312.000 KL',
+                Number_of_Records: '180',
+                Number_of_Contract_accounts: '140',
+              },
+            },
+            {
+              attributes: {
+                Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+                Billing_Class: 'Other',
+                Suburb: 'SEA POINT',
+                Amount: '4 200.00 ZAR',
+                Quantity: '*',
+                Number_of_Records: '8',
+                Number_of_Contract_accounts: '3',
+              },
+            },
           ],
         });
       }
       return jsonResponse({
-        type: 'FeatureCollection',
+        exceededTransferLimit: false,
         features: [
-          { properties: { PERIOD: '2026-08', CONSUMPTION_KWH: 98500, BILLED_AMOUNT_ZAR: 325000 } },
+          {
+            attributes: {
+              Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+              Billing_Class: 'Domestic customers',
+              Suburb: 'SEA POINT',
+              Amount: '200 000.00 ZAR',
+              Quantity: 60000,
+              Number_of_Records: '420',
+              Number_of_Contract_accounts: '310',
+            },
+          },
+          {
+            attributes: {
+              Date: Date.UTC(2026, 6, 31, 22, 0, 0),
+              Billing_Class: 'Commercial customers',
+              Suburb: 'SEA POINT',
+              Amount: '125 000.00 ZAR',
+              Quantity: 38500,
+              Number_of_Records: '95',
+              Number_of_Contract_accounts: '44',
+            },
+          },
         ],
       });
     }) as typeof fetch;
@@ -368,7 +537,18 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(renderedText.includes('Sea Point'), 'Suburb should hydrate from ?suburb=');
     assert.ok(renderedText.includes('Consumption (kL)'), 'Water panel must label Consumption (kL)');
     assert.ok(renderedText.includes('Consumption (kWh)'), 'Electricity panel must label Consumption (kWh)');
+    assert.ok(
+      env.container.querySelector('[data-testid="redacted-quantity-note"]'),
+      'Expected redacted-quantity suppression note when "*" rows are present',
+    );
     assertNoLeakedSymbols(renderedText, 'BillingExplorerPage (Chart view)');
+
+    // Default state must be "All classes"
+    const classSelect = env.container.querySelector(
+      '#billing-class-filter',
+    ) as HTMLSelectElement | null;
+    assert.ok(classSelect, 'Expected Billing class filter <select>');
+    assert.strictEqual(classSelect.value, 'all');
 
     // Toggle to Table view
     const tableBtn = Array.from(env.container.querySelectorAll('button')).find((b) =>
@@ -383,8 +563,12 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(tableText.includes('Water (kL)'), 'Table view must include Water (kL) column');
     assert.ok(tableText.includes('Electricity (kWh)'), 'Table view must include Electricity (kWh) column');
     assert.ok(tableText.includes('2026-08'), 'Table view must render fetched period row');
+    assert.ok(
+      tableText.includes('All classes'),
+      'Table view caption/header must display active billing class',
+    );
 
-    // Export CSV
+    // Export CSV for "All classes"
     const exportBtn = Array.from(env.container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Export CSV'),
     );
@@ -396,8 +580,51 @@ describe('Municipal services connectors, registry, and pages', () => {
 
     assert.strictEqual(env.downloadedFiles.length, 1);
     assert.strictEqual(env.downloadedFiles[0].filename, 'sea-point-municipal-billing.csv');
+    assert.ok(env.downloadedFiles[0].content.includes('Billing class'));
     assert.ok(env.downloadedFiles[0].content.includes('Water consumption (kL)'));
-    assert.ok(env.downloadedFiles[0].content.includes('2026-08,98500,325000,312,14200'));
+    assert.ok(env.downloadedFiles[0].content.includes('2026-08,All classes,98500,325000,312,14200'));
+
+    // Switch Billing_Class filter to "Domestic customers" — must NOT trigger extra billing fetches
+    const fetchesBeforeFilter = billingQueryFetches;
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLSelectElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      nativeSetter?.call(classSelect, 'Domestic customers');
+      classSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    await flushMicrotasks(4);
+
+    assert.strictEqual(
+      billingQueryFetches,
+      fetchesBeforeFilter,
+      'Switching Billing_Class must filter client-side without extra network requests',
+    );
+    assert.strictEqual(
+      env.container.querySelector('[data-testid="redacted-quantity-note"]'),
+      null,
+      'Domestic customers has no "*" rows so suppression note should hide',
+    );
+    assert.ok(
+      (env.container.textContent ?? '').includes('Domestic customers'),
+      'Table heading and caption must reflect selected Billing_Class',
+    );
+
+    // Export CSV for "Domestic customers"
+    await act(async () => {
+      exportBtn.click();
+    });
+    await flushMicrotasks(4);
+
+    assert.strictEqual(env.downloadedFiles.length, 2);
+    assert.strictEqual(
+      env.downloadedFiles[1].filename,
+      'sea-point-domestic-customers-municipal-billing.csv',
+    );
+    assert.ok(
+      env.downloadedFiles[1].content.includes('2026-08,Domestic customers,60000,200000,312,10000'),
+    );
 
     // Open in Map with active suburb
     const mapBtn = Array.from(env.container.querySelectorAll('button')).find((b) =>
@@ -412,28 +639,59 @@ describe('Municipal services connectors, registry, and pages', () => {
 
   it('shows an error alert with Retry on BillingExplorerPage when billing fetches fail and recovers on retry', async () => {
     env = setupDom('http://localhost/app/services/billing?suburb=Claremont');
+    resetResolvedHubUrlCache();
     let shouldFail = true;
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
+      const decoded = decodeURIComponent(url);
       if (url.startsWith('/api/suburbs')) {
         return jsonResponse({ suburbs: [], total: 0, page: 1, pageSize: 25, totalPages: 0 });
       }
-      if (url.includes('FeatureServer%2F6') || url.includes('FeatureServer/6')) {
+      if (decoded.includes('FeatureServer/6')) {
         return jsonResponse({ type: 'FeatureCollection', features: [] });
       }
-      if (shouldFail) {
-        return new Response('Upstream unavailable', { status: 400 });
+      if (decoded.includes('www.arcgis.com/sharing/rest/content/items/')) {
+        return new Response('Hub fallback', { status: 503 });
       }
-      if (url.includes('FeatureServer%2F8') || url.includes('FeatureServer/8')) {
+      if (shouldFail) {
         return jsonResponse({
-          type: 'FeatureCollection',
-          features: [{ properties: { PERIOD: '2026-09', CONSUMPTION_KL: 500, BILLED_AMOUNT_ZAR: 21000 } }],
+          error: { code: 500, message: 'Billing service temporarily unavailable' },
+        });
+      }
+      if (decoded.includes('Suburb_Level_Water_Billing')) {
+        return jsonResponse({
+          exceededTransferLimit: false,
+          features: [
+            {
+              attributes: {
+                Date: Date.UTC(2026, 7, 31, 22, 0, 0),
+                Billing_Class: 'Domestic customers',
+                Suburb: 'CLAREMONT',
+                Amount: '21 000.00 ZAR',
+                Quantity: '500 KL',
+                Number_of_Records: '200',
+                Number_of_Contract_accounts: '150',
+              },
+            },
+          ],
         });
       }
       return jsonResponse({
-        type: 'FeatureCollection',
-        features: [{ properties: { PERIOD: '2026-09', CONSUMPTION_KWH: 110000, BILLED_AMOUNT_ZAR: 380000 } }],
+        exceededTransferLimit: false,
+        features: [
+          {
+            attributes: {
+              Date: Date.UTC(2026, 7, 31, 22, 0, 0),
+              Billing_Class: 'Domestic customers',
+              Suburb: 'CLAREMONT',
+              Amount: '380 000.00 ZAR',
+              Quantity: 110000,
+              Number_of_Records: '400',
+              Number_of_Contract_accounts: '300',
+            },
+          },
+        ],
       });
     }) as typeof fetch;
 
@@ -449,6 +707,10 @@ describe('Municipal services connectors, registry, and pages', () => {
 
     const alertNode = env.container.querySelector('[role="alert"]');
     assert.ok(alertNode, 'Expected error alert when billing fetches fail');
+    assert.ok(
+      (alertNode.textContent ?? '').includes('Billing service temporarily unavailable'),
+      'Expected surfaced ArcGIS error message inside alert',
+    );
     const retryBtn = Array.from(alertNode.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Retry'),
     );

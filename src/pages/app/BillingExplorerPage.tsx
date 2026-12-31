@@ -158,6 +158,7 @@ interface BillingLineChartProps {
   available: boolean;
   note: string | null;
   accent: string;
+  classLabel?: string;
 }
 
 const ELECTRICITY_ACCENT = CHART_COLORS.series1;
@@ -213,6 +214,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
   available,
   note,
   accent,
+  classLabel,
 }) => {
   const rawGradientId = useId();
   const gradientId = `billing-area-${rawGradientId.replace(/:/g, '')}`;
@@ -241,7 +243,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
             {title}
           </h3>
           <p className="text-xs text-fg-secondary">
-            {measure}, monthly &middot; 2021-01 &rarr; 2026-09
+            {measure}, monthly &middot; {classLabel ?? 'All classes'} &middot; 2021-01 &rarr; 2026-09
           </p>
         </div>
         {!available && (
@@ -263,7 +265,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
               : `No ${measure.toLowerCase()} series returned; all values render as null. ${note ?? ''}`
           }
           tableData={{
-            caption: `${title} — ${measure} history`,
+            caption: `${title} — ${measure} history (${classLabel ?? 'All classes'})`,
             headers: ['Period', measure],
             rows: tableRows,
           }}
@@ -337,6 +339,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
 
 const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 25;
+const ALL_BILLING_CLASSES = 'all';
 
 export const BillingExplorerPage: React.FC = () => {
   useRouteMeta({ title: 'Municipal Billing Explorer — CapeWise GIS' });
@@ -356,6 +359,7 @@ export const BillingExplorerPage: React.FC = () => {
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const [selectedBillingClass, setSelectedBillingClass] = useState<string>(ALL_BILLING_CLASSES);
 
   const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
 
@@ -367,6 +371,7 @@ export const BillingExplorerPage: React.FC = () => {
       suburbRef.current = urlSuburb;
       setSuburb(urlSuburb);
       setSearchQuery(urlSuburb ?? '');
+      setSelectedBillingClass(ALL_BILLING_CLASSES);
     }
   }, [urlSuburb]);
 
@@ -466,6 +471,7 @@ export const BillingExplorerPage: React.FC = () => {
     suburbRef.current = trimmed;
     setSuburb(trimmed);
     setSearchQuery(trimmed);
+    setSelectedBillingClass(ALL_BILLING_CLASSES);
     setSuburbs([]);
     const next = new URLSearchParams(searchParams);
     next.set('suburb', trimmed);
@@ -476,18 +482,60 @@ export const BillingExplorerPage: React.FC = () => {
     suburbRef.current = null;
     setSuburb(null);
     setSearchQuery('');
+    setSelectedBillingClass(ALL_BILLING_CLASSES);
     setSuburbs([]);
     const next = new URLSearchParams(searchParams);
     next.delete('suburb');
     setSearchParams(next, { replace: true });
   };
 
-  const seriesFor = (service: 'electricity' | 'water') =>
-    service === 'electricity' ? electricitySeries : waterSeries;
+  const availableBillingClasses = useMemo(() => {
+    const set = new Set<string>();
+    for (const cls of electricitySeries?.billingClasses ?? []) set.add(cls);
+    for (const cls of waterSeries?.billingClasses ?? []) set.add(cls);
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [electricitySeries, waterSeries]);
+
+  const activeBillingClass =
+    selectedBillingClass !== ALL_BILLING_CLASSES &&
+    availableBillingClasses.includes(selectedBillingClass)
+      ? selectedBillingClass
+      : ALL_BILLING_CLASSES;
+
+  const activeClassLabel =
+    activeBillingClass === ALL_BILLING_CLASSES ? 'All classes' : activeBillingClass;
+
+  const seriesFor = useCallback(
+    (service: 'electricity' | 'water') =>
+      service === 'electricity' ? electricitySeries : waterSeries,
+    [electricitySeries, waterSeries],
+  );
+
+  const pointsFor = useCallback(
+    (service: 'electricity' | 'water') => {
+      const series = seriesFor(service);
+      if (!series) return [];
+      if (activeBillingClass === ALL_BILLING_CLASSES) return series.points;
+      return series.byBillingClass?.[activeBillingClass] ?? [];
+    },
+    [seriesFor, activeBillingClass],
+  );
+
+  const activeRedactedQuantityCount = useMemo(() => {
+    if (activeBillingClass === ALL_BILLING_CLASSES) {
+      return (
+        (electricitySeries?.redactedQuantityCount ?? 0) +
+        (waterSeries?.redactedQuantityCount ?? 0)
+      );
+    }
+    const elecCount = pointsFor('electricity').filter((p) => p.hasRedactedQuantity).length;
+    const waterCount = pointsFor('water').filter((p) => p.hasRedactedQuantity).length;
+    return elecCount + waterCount;
+  }, [activeBillingClass, electricitySeries, waterSeries, pointsFor]);
 
   const panel = (service: 'electricity' | 'water', measure: 'consumption' | 'billedAmountZar') => {
     const series = seriesFor(service);
-    const points = series?.points ?? [];
+    const points = pointsFor(service);
     const spec = getBillingSeriesSpec(service, measure);
     const data: BillingChartDataPoint[] = points.map((p) => ({
       period: p.period ?? '—',
@@ -498,7 +546,7 @@ export const BillingExplorerPage: React.FC = () => {
             ? (p.consumptionKl ?? p.consumption)
             : (p.consumptionKwh ?? p.consumption),
     }));
-    const available = Boolean(series?.available);
+    const available = Boolean(series?.available && points.length > 0);
     return (
       <BillingLineChart
         key={`${service}-${measure}`}
@@ -507,11 +555,14 @@ export const BillingExplorerPage: React.FC = () => {
         unit={spec.unit}
         data={data}
         available={available}
+        classLabel={activeClassLabel}
         note={
-          available && points.length > 0
+          available
             ? null
-            : series?.note ??
-              `No ${service} ${spec.plainMeasure} series returned for ${suburb ?? '—'}.`
+            : activeBillingClass !== ALL_BILLING_CLASSES && series?.available
+              ? `No ${service} ${spec.plainMeasure} records returned for ${suburb ?? '—'} (${activeClassLabel}).`
+              : series?.note ??
+                `No ${service} ${spec.plainMeasure} series returned for ${suburb ?? '—'}.`
         }
         accent={spec.accent}
       />
@@ -519,11 +570,11 @@ export const BillingExplorerPage: React.FC = () => {
   };
 
   const latestValue = (
-    series: CctSuburbBillingSeries | null,
     service: 'electricity' | 'water',
     measure: 'consumption' | 'billedAmountZar',
   ): string => {
-    const point = series?.points[series.points.length - 1];
+    const points = pointsFor(service);
+    const point = points[points.length - 1];
     if (!point) return '—';
     const spec = getBillingSeriesSpec(service, measure);
     const value =
@@ -547,7 +598,7 @@ export const BillingExplorerPage: React.FC = () => {
       }
     >();
 
-    for (const p of electricitySeries?.points ?? []) {
+    for (const p of pointsFor('electricity')) {
       if (!p.period) continue;
       const existing = byPeriod.get(p.period) ?? {
         period: p.period,
@@ -561,7 +612,7 @@ export const BillingExplorerPage: React.FC = () => {
       byPeriod.set(p.period, existing);
     }
 
-    for (const p of waterSeries?.points ?? []) {
+    for (const p of pointsFor('water')) {
       if (!p.period) continue;
       const existing = byPeriod.get(p.period) ?? {
         period: p.period,
@@ -576,15 +627,20 @@ export const BillingExplorerPage: React.FC = () => {
     }
 
     return [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period));
-  }, [electricitySeries, waterSeries]);
+  }, [pointsFor]);
 
   const handleExportCsv = () => {
     if (!suburb || combinedRows.length === 0) return;
     const slug = suburb.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'suburb';
+    const classSlug =
+      activeBillingClass === ALL_BILLING_CLASSES
+        ? ''
+        : `-${activeBillingClass.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
     downloadCsv(
-      `${slug}-municipal-billing.csv`,
+      `${slug}${classSlug}-municipal-billing.csv`,
       [
         'Period',
+        'Billing class',
         'Electricity consumption (kWh)',
         'Electricity billed (ZAR)',
         'Water consumption (kL)',
@@ -592,6 +648,7 @@ export const BillingExplorerPage: React.FC = () => {
       ],
       combinedRows.map((row) => [
         row.period,
+        activeClassLabel,
         row.electricityKwh,
         row.electricityZar,
         row.waterKl,
@@ -855,6 +912,30 @@ export const BillingExplorerPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {availableBillingClasses.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="billing-class-filter"
+                        className="text-xs font-medium text-fg-secondary whitespace-nowrap"
+                      >
+                        Billing class
+                      </label>
+                      <select
+                        id="billing-class-filter"
+                        aria-label="Billing class"
+                        value={activeBillingClass}
+                        onChange={(e) => setSelectedBillingClass(e.target.value)}
+                        className="min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-medium text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      >
+                        <option value={ALL_BILLING_CLASSES}>All classes</option>
+                        {availableBillingClasses.map((cls) => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div
                     role="group"
                     aria-label="Billing view mode"
@@ -942,6 +1023,32 @@ export const BillingExplorerPage: React.FC = () => {
                 </div>
               ) : (
                 <>
+                  {activeRedactedQuantityCount > 0 && (
+                    <div
+                      role="note"
+                      data-testid="redacted-quantity-note"
+                      className="flex items-start gap-2.5 rounded-xl border border-border-default bg-muted px-4 py-3 text-xs text-fg-secondary"
+                    >
+                      <Info
+                        className="h-4 w-4 text-primary-500 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <p className="min-w-0 whitespace-normal break-words">
+                        <span className="font-medium text-fg-primary">
+                          Suppressed consumption quantities:
+                        </span>{' '}
+                        City of Cape Town suppresses (&ldquo;*&rdquo;) small-cell consumption
+                        quantities to protect account privacy (
+                        {activeRedactedQuantityCount.toLocaleString()}{' '}
+                        {activeRedactedQuantityCount === 1
+                          ? 'suppressed entry'
+                          : 'suppressed entries'}{' '}
+                        in this view). Suppressed values display as &ldquo;&mdash;&rdquo; and are
+                        never estimated.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Latest KPI summary strip */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -949,7 +1056,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest electricity
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(electricitySeries, 'electricity', 'consumption')}
+                        {latestValue('electricity', 'consumption')}
                       </div>
                     </div>
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -957,7 +1064,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest electricity billed
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(electricitySeries, 'electricity', 'billedAmountZar')}
+                        {latestValue('electricity', 'billedAmountZar')}
                       </div>
                     </div>
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -965,7 +1072,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest water
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(waterSeries, 'water', 'consumption')}
+                        {latestValue('water', 'consumption')}
                       </div>
                     </div>
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -973,7 +1080,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest water billed
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(waterSeries, 'water', 'billedAmountZar')}
+                        {latestValue('water', 'billedAmountZar')}
                       </div>
                     </div>
                   </div>
@@ -989,21 +1096,23 @@ export const BillingExplorerPage: React.FC = () => {
                     <section className="rounded-xl border border-border-default bg-canvas overflow-hidden">
                       <div className="px-4 py-3 border-b border-border-default bg-muted">
                         <h3 className="text-sm font-bold text-fg-primary">
-                          {suburb} — Monthly billing table
+                          {suburb} — Monthly billing table ({activeClassLabel})
                         </h3>
                         <p className="text-xs text-fg-secondary">
-                          Electricity (kWh / ZAR) and water (kL / ZAR) monthly billing records.
+                          Electricity (kWh / ZAR) and water (kL / ZAR) monthly billing records for{' '}
+                          {activeClassLabel.toLowerCase()}.
                         </p>
                       </div>
                       <div className="p-4 overflow-x-auto">
                         {combinedRows.length === 0 ? (
                           <p className="text-sm text-fg-secondary text-center py-6">
-                            No billing rows returned for {suburb}.
+                            No billing rows returned for {suburb} ({activeClassLabel}).
                           </p>
                         ) : (
                           <Table>
                             <TableCaption className="sr-only">
-                              Monthly electricity and water billing records for {suburb}
+                              Monthly electricity and water billing records for {suburb} (
+                              {activeClassLabel})
                             </TableCaption>
                             <TableHeader>
                               <TableRow>

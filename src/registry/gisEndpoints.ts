@@ -75,7 +75,8 @@ export const COCT_AGSEXT_FAILOVER_BASE =
 /** Known CoCT ArcGIS Hub Item IDs for resilient endpoint discovery against date-stamped URL rot. */
 export const COCT_HUB_ITEM_IDS = Object.freeze({
   serviceRequests: '40565d7524324252ab3971a9c00fb7e9',
-  suburbWaterBilling: '078c03cf1a5343f79221d697f902e639',
+  suburbElectricityBilling: 'f764cc3a7371414a914be4f64699618e',
+  suburbWaterBilling: 'a3e3fda17c1e4ab8b94fa8cf3d2e2328',
   valuations2022_2025: '94b789328f524c979a74c60cc72c2a3a',
   buildingPlans: 'd2f2b741b87d44ea9df3d2b9a5c7e1e2',
   propertyDisposals: '1a647f9e60a44f66a658df1a3f2d74c8',
@@ -150,6 +151,11 @@ export async function fetchWithCoctFailover(
 }
 
 const resolvedHubUrlCache = new Map<string, { url: string; expiresAtMs: number }>();
+
+/** Clears the in-memory ArcGIS Hub resolved URL cache (primarily for deterministic tests). */
+export function resetResolvedHubUrlCache(): void {
+  resolvedHubUrlCache.clear();
+}
 
 /**
  * Resolves a CoCT service URL via ArcGIS Hub Item metadata with static fallback
@@ -244,6 +250,7 @@ export const COCT_AGOL_SERVICES = Object.freeze({
   wetlands: coctAgolFeatureServer('Wetlands'),
   buildingPlans: coctAgolFeatureServer('Building_Plan_Approvals_2014_to_2025'),
   serviceRequests: coctAgolFeatureServer('Service_Requests_2023_until_20_May_2026'),
+  suburbElectricityBilling: coctAgolFeatureServer('Suburb_Level_Electricity_Billing_2021_to_March_2026'),
   suburbWaterBilling: coctAgolFeatureServer('Suburb_Level_Water_Billing_2021_to_March_2026'),
   airQualityPm10: coctAgolFeatureServer('Air_Quality___Particulate_Matter(PM10)_2022_to_2024'),
   propertyDisposals: coctAgolFeatureServer('Property_Disposals_Jan_2025_to_June_2026'),
@@ -259,6 +266,7 @@ export const COCT_AGOL_LAYERS = Object.freeze({
   wetlands: makeLayerEndpoint(COCT_AGOL_SERVICES.wetlands, 0),
   buildingPlans: makeLayerEndpoint(COCT_AGOL_SERVICES.buildingPlans, 0),
   serviceRequests: makeLayerEndpoint(COCT_AGOL_SERVICES.serviceRequests, 0),
+  suburbElectricityBilling: makeLayerEndpoint(COCT_AGOL_SERVICES.suburbElectricityBilling, 0),
   suburbWaterBilling: makeLayerEndpoint(COCT_AGOL_SERVICES.suburbWaterBilling, 0),
   airQualityPm10: makeLayerEndpoint(COCT_AGOL_SERVICES.airQualityPm10, 0),
   propertyDisposals: makeLayerEndpoint(COCT_AGOL_SERVICES.propertyDisposals, 0),

@@ -483,7 +483,32 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import { COCT_AGOL_LAYERS, resolveCoctHubServiceUrl } from '@/registry/gisEndpoints';
 export { CCT_OPEN_DATA_CONFIG };
+
+function resolveProxyOrigin(): string {
+  const configuredBase = getApiBaseUrl();
+  const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
+  if (!origin) {
+    throw new Error('[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.');
+  }
+  return origin;
+}
+
+function toProxiedUrl(url: string): string {
+  const origin = resolveProxyOrigin();
+  if (url.startsWith('/')) {
+    return `${origin}${url}`;
+  }
+  const proxyUrl = new URL('/api/proxy', origin);
+  proxyUrl.searchParams.set('url', url);
+  return proxyUrl.toString();
+}
+
+const proxiedHubFetch: typeof fetch = (input, init) => {
+  const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  return fetch(toProxiedUrl(rawUrl), init);
+};
 
 async function proxiedFetch(
   url: string,
@@ -876,13 +901,28 @@ export interface CctSuburbBillingPoint {
   /** Water consumption in kilolitres / kL (null for electricity billing series). */
   consumptionKl: number | null;
   billedAmountZar: number | null;
+  /** Billing class label on per-class series points (null for combined totals). */
+  billingClass?: string | null;
+  /** Number of billing records aggregated into this point (Number_of_Records). */
+  recordCount?: number | null;
+  /** Number of contract accounts aggregated into this point (Number_of_Contract_accounts). */
+  contractAccountCount?: number | null;
+  /** True when at least one underlying row had a City-redacted ("*") consumption quantity. */
+  hasRedactedQuantity?: boolean;
 }
 
 export interface CctSuburbBillingSeries {
   suburb: string;
   service: CctBillingService;
   unit: CctBillingConsumptionUnit;
+  /** Combined monthly totals across all billing classes. */
   points: readonly CctSuburbBillingPoint[];
+  /** Sorted unique Billing_Class values returned for this suburb. */
+  billingClasses: readonly string[];
+  /** Per-Billing_Class monthly series keyed by Billing_Class label. */
+  byBillingClass: Readonly<Record<string, readonly CctSuburbBillingPoint[]>>;
+  /** Count of source rows where Quantity was redacted as "*". */
+  redactedQuantityCount: number;
   /** True only when the upstream returned at least one record for this suburb. */
   available: boolean;
   source: string;
@@ -892,6 +932,172 @@ export interface CctSuburbBillingSeries {
   note: string | null;
   /** Upstream error message when the request failed (null when request succeeded or returned empty). */
   error?: string | null;
+}
+
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
+const BILLING_PAGE_SIZE = 1000;
+const MAX_BILLING_PAGES = 20;
+
+function roundBillingMetric(value: number, decimals: number): number {
+  const factor = Math.pow(10, decimals);
+  return Math.round(value * factor) / factor;
+}
+
+function parseBillingDateToMonth(raw: unknown): string | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const sast = new Date(raw + SAST_OFFSET_MS);
+    if (Number.isNaN(sast.getTime())) return null;
+    const year = sast.getUTCFullYear();
+    const month = String(sast.getUTCMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 7);
+    }
+    if (/^-?\d+$/.test(trimmed)) {
+      const ms = Number(trimmed);
+      if (Number.isFinite(ms)) return parseBillingDateToMonth(ms);
+    }
+    const parsedMs = Date.parse(trimmed);
+    if (Number.isFinite(parsedMs)) {
+      return parseBillingDateToMonth(parsedMs);
+    }
+  }
+  return null;
+}
+
+function parseBillingMeasure(raw: unknown): { value: number | null; redacted: boolean } {
+  if (raw === null || raw === undefined) {
+    return { value: null, redacted: false };
+  }
+  if (typeof raw === 'number') {
+    return { value: Number.isFinite(raw) ? raw : null, redacted: false };
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed === '*') {
+      return { value: null, redacted: true };
+    }
+    if (!trimmed) {
+      return { value: null, redacted: false };
+    }
+    const cleaned = trimmed
+      .replace(/\b(ZAR|KL|KWH)\b/gi, '')
+      .replace(/^R\s*/i, '')
+      .replace(/[\s\u00a0,]+/g, '');
+    if (/^-?\d+(?:\.\d+)?$/.test(cleaned)) {
+      const parsed = Number(cleaned);
+      return { value: Number.isFinite(parsed) ? parsed : null, redacted: false };
+    }
+  }
+  return { value: null, redacted: false };
+}
+
+function parseBillingCount(raw: unknown): number | null {
+  const { value } = parseBillingMeasure(raw);
+  return value === null ? null : Math.round(value);
+}
+
+interface BillingBucketAccumulator {
+  period: string;
+  billingClass: string | null;
+  consumptionSum: number;
+  hasConsumption: boolean;
+  amountSum: number;
+  hasAmount: boolean;
+  recordCountSum: number;
+  hasRecordCount: boolean;
+  contractAccountSum: number;
+  hasContractAccountCount: boolean;
+  hasRedactedQuantity: boolean;
+}
+
+function createBillingBucket(period: string, billingClass: string | null): BillingBucketAccumulator {
+  return {
+    period,
+    billingClass,
+    consumptionSum: 0,
+    hasConsumption: false,
+    amountSum: 0,
+    hasAmount: false,
+    recordCountSum: 0,
+    hasRecordCount: false,
+    contractAccountSum: 0,
+    hasContractAccountCount: false,
+    hasRedactedQuantity: false,
+  };
+}
+
+function addRowToBillingBucket(
+  bucket: BillingBucketAccumulator,
+  consumption: number | null,
+  amountZar: number | null,
+  recordCount: number | null,
+  contractAccountCount: number | null,
+  redactedQuantity: boolean,
+): void {
+  if (consumption !== null) {
+    bucket.consumptionSum += consumption;
+    bucket.hasConsumption = true;
+  }
+  if (amountZar !== null) {
+    bucket.amountSum += amountZar;
+    bucket.hasAmount = true;
+  }
+  if (recordCount !== null) {
+    bucket.recordCountSum += recordCount;
+    bucket.hasRecordCount = true;
+  }
+  if (contractAccountCount !== null) {
+    bucket.contractAccountSum += contractAccountCount;
+    bucket.hasContractAccountCount = true;
+  }
+  if (redactedQuantity) {
+    bucket.hasRedactedQuantity = true;
+  }
+}
+
+function finalizeBillingBucket(
+  bucket: BillingBucketAccumulator,
+  service: CctBillingService,
+): CctSuburbBillingPoint {
+  const consumptionValue = bucket.hasConsumption
+    ? roundBillingMetric(bucket.consumptionSum, 3)
+    : null;
+  return {
+    period: bucket.period,
+    consumption: consumptionValue,
+    consumptionKwh: service === 'electricity' ? consumptionValue : null,
+    consumptionKl: service === 'water' ? consumptionValue : null,
+    billedAmountZar: bucket.hasAmount ? roundBillingMetric(bucket.amountSum, 2) : null,
+    billingClass: bucket.billingClass,
+    recordCount: bucket.hasRecordCount ? bucket.recordCountSum : null,
+    contractAccountCount: bucket.hasContractAccountCount ? bucket.contractAccountSum : null,
+    hasRedactedQuantity: bucket.hasRedactedQuantity,
+  };
+}
+
+function extractArcGisErrorMessage(errorPayload: unknown, fallback: string): string {
+  if (typeof errorPayload === 'string' && errorPayload.trim().length > 0) {
+    return errorPayload.trim();
+  }
+  if (typeof errorPayload === 'object' && errorPayload !== null) {
+    const err = errorPayload as { code?: number | string; message?: unknown; details?: unknown[] };
+    const codePart = err.code != null ? ` (code ${err.code})` : '';
+    const msgPart =
+      typeof err.message === 'string' && err.message.trim().length > 0
+        ? err.message.trim()
+        : fallback;
+    const detailsPart =
+      Array.isArray(err.details) && err.details.length > 0
+        ? `: ${err.details.map(String).join('; ')}`
+        : '';
+    return `${msgPart}${codePart}${detailsPart}`;
+  }
+  return fallback;
 }
 
 function billingUnavailable(
@@ -905,6 +1111,9 @@ function billingUnavailable(
     service,
     unit: service === 'electricity' ? 'kWh' : 'kL',
     points: [],
+    billingClasses: [],
+    byBillingClass: {},
+    redactedQuantityCount: 0,
     available: false,
     source: `cct-odp-suburb-billing-${service}`,
     retrievedAt: new Date().toISOString(),
@@ -923,63 +1132,175 @@ async function queryCctSuburbBillingSeries(
   if (!trimmed) {
     return billingUnavailable(suburb, service, 'Suburb name is required.');
   }
+
+  const hubKey = service === 'electricity' ? 'suburbElectricityBilling' : 'suburbWaterBilling';
+  const layerId = COCT_AGOL_LAYERS[hubKey].layerId;
+  const staticServiceUrl = endpoint.replace(/\/\d+$/, '');
+
+  let resolvedEndpoint = endpoint;
+  try {
+    const resolvedServiceUrl = await resolveCoctHubServiceUrl(
+      hubKey,
+      staticServiceUrl,
+      proxiedHubFetch,
+    );
+    resolvedEndpoint = /\/\d+$/.test(resolvedServiceUrl)
+      ? resolvedServiceUrl
+      : `${resolvedServiceUrl}/${layerId}`;
+  } catch {
+    resolvedEndpoint = endpoint;
+  }
+
   // Single quotes doubled to keep the ArcGIS where-clause safe (VQ-005).
-  const where = `UPPER(SUBURB) = UPPER('${trimmed.replace(/'/g, "''")}')`;
-  const url =
-    `${endpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=120`;
+  const where = `UPPER(Suburb) = UPPER('${trimmed.replace(/'/g, "''")}')`;
 
   try {
-    const data = await proxiedFetch(url, { throwOnError: true });
-    const features = data?.features ?? [];
-    const points: CctSuburbBillingPoint[] = features
-      .map((f: any) => {
-        const p = f?.properties ?? f?.attributes ?? {};
-        const period =
-          p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null;
-        const consumptionValue =
-          service === 'water'
-            ? coerceNumber(
-                p.CONSUMPTION_KL ??
-                  p.WATER_CONSUMPTION_KL ??
-                  p.KL ??
-                  p.TOTAL_KL ??
-                  p.KILOLITRES ??
-                  p.VOLUME_KL ??
-                  p.CONSUMPTION ??
-                  null,
-              )
-            : coerceNumber(
-                p.CONSUMPTION_KWH ??
-                  p.ELECTRICITY_CONSUMPTION_KWH ??
-                  p.KWH ??
-                  p.TOTAL_KWH ??
-                  p.CONSUMPTION ??
-                  null,
-              );
-        return {
-          period,
-          consumption: consumptionValue,
-          consumptionKwh: service === 'electricity' ? consumptionValue : null,
-          consumptionKl: service === 'water' ? consumptionValue : null,
-          billedAmountZar: coerceNumber(
-            p.BILLED_AMOUNT_ZAR ??
-              p.BILLED_AMOUNT ??
-              p.AMOUNT_ZAR ??
-              p.TOTAL_TARIFF ??
-              null,
-          ),
-        };
-      })
-      .filter((p: CctSuburbBillingPoint) => p.period != null)
-      .sort((a: CctSuburbBillingPoint, b: CctSuburbBillingPoint) =>
-        String(a.period).localeCompare(String(b.period)),
+    const allFeatures: any[] = [];
+    let resultOffset = 0;
+
+    for (let page = 0; page < MAX_BILLING_PAGES; page += 1) {
+      const url =
+        `${resolvedEndpoint}/query?f=json&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=false&resultRecordCount=${BILLING_PAGE_SIZE}&resultOffset=${resultOffset}`;
+      const data = await proxiedFetch(url, { throwOnError: true });
+
+      if (data?.error) {
+        const detail = extractArcGisErrorMessage(
+          data.error,
+          `Upstream ${service} billing query returned an error.`,
+        );
+        return billingUnavailable(
+          trimmed,
+          service,
+          `Unable to load ${service} billing series for ${trimmed}.`,
+          detail,
+        );
+      }
+
+      const pageFeatures = Array.isArray(data?.features) ? data.features : [];
+      allFeatures.push(...pageFeatures);
+
+      if (!data?.exceededTransferLimit || pageFeatures.length === 0) {
+        break;
+      }
+      resultOffset += pageFeatures.length;
+    }
+
+    const totalBuckets = new Map<string, BillingBucketAccumulator>();
+    const classBuckets = new Map<string, Map<string, BillingBucketAccumulator>>();
+    let redactedQuantityCount = 0;
+
+    for (const feature of allFeatures) {
+      const p = feature?.attributes ?? feature?.properties ?? {};
+      const period = parseBillingDateToMonth(
+        p.Date ?? p.DATE ?? p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null,
       );
+      if (!period) continue;
+
+      const rawClass = p.Billing_Class ?? p.BILLING_CLASS ?? null;
+      const billingClass =
+        typeof rawClass === 'string' && rawClass.trim().length > 0
+          ? rawClass.trim()
+          : 'Unspecified';
+
+      const quantityRaw =
+        p.Quantity !== undefined
+          ? p.Quantity
+          : p.QUANTITY !== undefined
+            ? p.QUANTITY
+            : service === 'water'
+              ? (p.CONSUMPTION_KL ??
+                p.WATER_CONSUMPTION_KL ??
+                p.KL ??
+                p.TOTAL_KL ??
+                p.KILOLITRES ??
+                p.VOLUME_KL ??
+                p.CONSUMPTION ??
+                null)
+              : (p.CONSUMPTION_KWH ??
+                p.ELECTRICITY_CONSUMPTION_KWH ??
+                p.KWH ??
+                p.TOTAL_KWH ??
+                p.CONSUMPTION ??
+                null);
+      const quantityParsed = parseBillingMeasure(quantityRaw);
+      if (quantityParsed.redacted) {
+        redactedQuantityCount += 1;
+      }
+
+      const amountParsed = parseBillingMeasure(
+        p.Amount ??
+          p.AMOUNT ??
+          p.BILLED_AMOUNT_ZAR ??
+          p.BILLED_AMOUNT ??
+          p.AMOUNT_ZAR ??
+          p.TOTAL_TARIFF ??
+          null,
+      );
+
+      const recordCount = parseBillingCount(
+        p.Number_of_Records ?? p.NUMBER_OF_RECORDS ?? null,
+      );
+      const contractAccountCount = parseBillingCount(
+        p.Number_of_Contract_accounts ?? p.NUMBER_OF_CONTRACT_ACCOUNTS ?? null,
+      );
+
+      let totalBucket = totalBuckets.get(period);
+      if (!totalBucket) {
+        totalBucket = createBillingBucket(period, null);
+        totalBuckets.set(period, totalBucket);
+      }
+      addRowToBillingBucket(
+        totalBucket,
+        quantityParsed.value,
+        amountParsed.value,
+        recordCount,
+        contractAccountCount,
+        quantityParsed.redacted,
+      );
+
+      let perClassMap = classBuckets.get(billingClass);
+      if (!perClassMap) {
+        perClassMap = new Map<string, BillingBucketAccumulator>();
+        classBuckets.set(billingClass, perClassMap);
+      }
+      let classBucket = perClassMap.get(period);
+      if (!classBucket) {
+        classBucket = createBillingBucket(period, billingClass);
+        perClassMap.set(period, classBucket);
+      }
+      addRowToBillingBucket(
+        classBucket,
+        quantityParsed.value,
+        amountParsed.value,
+        recordCount,
+        contractAccountCount,
+        quantityParsed.redacted,
+      );
+    }
+
+    const points: CctSuburbBillingPoint[] = [...totalBuckets.values()]
+      .map((bucket) => finalizeBillingBucket(bucket, service))
+      .sort((a, b) => String(a.period).localeCompare(String(b.period)));
+
+    const billingClasses = [...classBuckets.keys()].sort((a, b) => a.localeCompare(b));
+    const byBillingClass: Record<string, readonly CctSuburbBillingPoint[]> = {};
+    for (const billingClass of billingClasses) {
+      const perClassMap = classBuckets.get(billingClass);
+      byBillingClass[billingClass] = perClassMap
+        ? [...perClassMap.values()]
+            .map((bucket) => finalizeBillingBucket(bucket, service))
+            .sort((a, b) => String(a.period).localeCompare(String(b.period)))
+        : [];
+    }
 
     return {
       suburb: trimmed,
       service,
       unit: service === 'electricity' ? 'kWh' : 'kL',
       points,
+      billingClasses,
+      byBillingClass,
+      redactedQuantityCount,
       available: points.length > 0,
       source: `cct-odp-suburb-billing-${service}`,
       retrievedAt: new Date().toISOString(),
@@ -988,14 +1309,19 @@ async function queryCctSuburbBillingSeries(
         points.length === 0
           ? `No ${service} billing records returned for ${trimmed}.`
           : null,
+      error: null,
     };
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
+    const rawMessage =
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message.replace(/^\[CCT Connector\]\s*/, '').trim()
+        : 'The City of Cape Town Open Data Portal billing service did not respond. Please try again.';
     return billingUnavailable(
-      suburb,
+      trimmed,
       service,
       `Unable to load ${service} billing series for ${trimmed}.`,
-      'The City of Cape Town Open Data Portal billing service did not respond. Please try again.',
+      rawMessage,
     );
   }
 }

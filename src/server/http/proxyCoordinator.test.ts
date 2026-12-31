@@ -679,4 +679,40 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('enforces strict domainPathPrefixes scoping for www.arcgis.com Hub item metadata', async () => {
+    const handlers = createProxyHandlers({
+      allowedDomains: new Set(['www.arcgis.com']),
+      domainPathPrefixes: new Map([['www.arcgis.com', ['/sharing/rest/content/items/']]]),
+      lookup: makePublicLookup(),
+      fetchImpl: async () =>
+        makeMockResponse(
+          JSON.stringify({
+            id: 'f764cc3a7371414a914be4f64699618e',
+            url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Electricity_Billing_2021_to_March_2026/FeatureServer',
+          }),
+        ),
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const allowedRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://www.arcgis.com/sharing/rest/content/items/f764cc3a7371414a914be4f64699618e?f=json')}`,
+        );
+        assert.equal(allowedRes.status, 200);
+        const body = (await allowedRes.json()) as { id: string };
+        assert.equal(body.id, 'f764cc3a7371414a914be4f64699618e');
+
+        const blockedRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://www.arcgis.com/home/item.html?id=f764cc3a7371414a914be4f64699618e')}`,
+        );
+        assert.equal(blockedRes.status, 403);
+        const blockedBody = (await blockedRes.json()) as { error: string };
+        assert.match(blockedBody.error, /Path not allowlisted/);
+      },
+    );
+  });
 });
