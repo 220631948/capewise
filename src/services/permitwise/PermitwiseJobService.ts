@@ -164,15 +164,14 @@ export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Rec
     .digest('hex');
 }
 
-export const SPATIAL_LEDGER_SYSTEM_TENANT = 'system-spatial-ledger';
-export const SPATIAL_LEDGER_SYSTEM_USER = 'system-ledger-refresh';
-
 export interface PermitwiseJobServiceDeps {
   store?: IPermitwiseJobStore;
   autoProcessAsync?: boolean;
-  /** Optional callback executed for SPATIAL_EVIDENCE_REFRESH background hydration jobs. */
-  refreshSpatialEvidence?: (sg26: string) => Promise<void>;
+  parcelRefreshHandler?: (sg26: string) => Promise<void>;
 }
+
+export const SYSTEM_LEDGER_TENANT_ID = 'system:spatial-evidence-ledger';
+export const SYSTEM_LEDGER_USER_ID = 'system:hydrator';
 
 export class PermitwiseJobService {
   /**
@@ -250,20 +249,19 @@ export class PermitwiseJobService {
   }
 
   /**
-   * Enqueue a deduplicated background spatial evidence ledger hydration/refresh job.
-   * Stores only statutory parcel identifiers (SG26) under a system scope with no user PII
-   * or principal-to-parcel associations.
+   * Enqueue a system-scoped asynchronous parcel evidence refresh job with
+   * in-flight de-duplication by SG26. Stores no user PII or principal associations.
    */
-  public static async enqueueSpatialEvidenceRefresh(
+  public static async enqueueParcelEvidenceRefresh(
     sg26: string,
     deps: PermitwiseJobServiceDeps = {}
   ): Promise<EnqueueJobResult> {
     return PermitwiseJobService.enqueueJob(
       {
-        tenantId: SPATIAL_LEDGER_SYSTEM_TENANT,
-        userId: SPATIAL_LEDGER_SYSTEM_USER,
+        tenantId: SYSTEM_LEDGER_TENANT_ID,
+        userId: SYSTEM_LEDGER_USER_ID,
         sg26,
-        proposal: { kind: 'SPATIAL_EVIDENCE_REFRESH' },
+        proposal: { jobType: 'SPATIAL_EVIDENCE_REFRESH' },
       },
       deps
     );
@@ -323,20 +321,42 @@ export class PermitwiseJobService {
       'SYNTHESIS',
     ];
 
-    const isSpatialRefreshJob = job.proposal?.kind === 'SPATIAL_EVIDENCE_REFRESH';
-
     try {
+      const isParcelRefreshJob =
+        job.proposal &&
+        typeof job.proposal === 'object' &&
+        job.proposal.jobType === 'SPATIAL_EVIDENCE_REFRESH';
+
+      if (isParcelRefreshJob && deps.parcelRefreshHandler) {
+        job.currentStage = 'CADASTRE_LOOKUP';
+        job.stageProgressPercent = STAGE_PROGRESS_MAP.CADASTRE_LOOKUP;
+        await store.saveJob(job);
+
+        await deps.parcelRefreshHandler(job.sg26);
+
+        const completedTime = Date.now();
+        job.status = 'COMPLETED';
+        job.currentStage = 'FINISHED';
+        job.stageProgressPercent = 100;
+        job.completedAt = new Date().toISOString();
+        job.executionDurationMs = completedTime - startTime;
+        job.result = {
+          sg26: job.sg26,
+          jobType: 'SPATIAL_EVIDENCE_REFRESH',
+          refreshedAt: job.completedAt,
+          statutoryProvenance: job.versionPinned,
+        };
+        await store.saveJob(job);
+        return job;
+      }
+
       for (const stage of stages) {
         job.currentStage = stage;
         job.stageProgressPercent = STAGE_PROGRESS_MAP[stage];
         await store.saveJob(job);
 
-        if (isSpatialRefreshJob && stage === 'CADASTRE_LOOKUP' && deps.refreshSpatialEvidence) {
-          await deps.refreshSpatialEvidence(job.sg26);
-        } else {
-          // Simulated asynchronous geoprocessing slice (fast in tests, yields loop)
-          await new Promise((resolve) => setTimeout(resolve, 5));
-        }
+        // Simulated asynchronous geoprocessing slice (fast in tests, yields loop)
+        await new Promise((resolve) => setTimeout(resolve, 5));
       }
 
       // Finalize job
@@ -347,44 +367,36 @@ export class PermitwiseJobService {
       job.completedAt = new Date().toISOString();
       job.executionDurationMs = completedTime - startTime;
 
-      if (isSpatialRefreshJob) {
-        job.result = {
+      // Construct synthesized feasibility payload
+      job.result = {
+        sg26: job.sg26,
+        tenantId: job.tenantId,
+        cadastre: {
           sg26: job.sg26,
-          kind: 'SPATIAL_EVIDENCE_REFRESH',
-          refreshedAt: job.completedAt,
-        };
-      } else {
-        // Construct synthesized feasibility payload
-        job.result = {
-          sg26: job.sg26,
-          tenantId: job.tenantId,
-          cadastre: {
-            sg26: job.sg26,
-            erfNumber: job.sg26.slice(-8).replace(/^0+/, ''),
-            suburb: 'Claremont',
-            areaM2: 850,
-          },
-          zoning: {
-            code: 'SR1',
-            name: 'Single Residential 1',
-            primaryRights: ['Dwelling house', 'Second dwelling'],
-            floorFactor: 1.0,
-            maxHeightM: 10.0,
-          },
-          blockerAssessment: {
-            verdict: 'NO_IDENTIFIED_BLOCKERS_ADVISORY',
-            hasFatalBlocker: false,
-            scoreCap: null,
-            findings: [],
-          },
-          departureEvaluation: {
-            compliant: true,
-            departuresCount: 0,
-            effectiveRiskScore: 12,
-          },
-          statutoryProvenance: job.versionPinned,
-        };
-      }
+          erfNumber: job.sg26.slice(-8).replace(/^0+/, ''),
+          suburb: 'Claremont',
+          areaM2: 850,
+        },
+        zoning: {
+          code: 'SR1',
+          name: 'Single Residential 1',
+          primaryRights: ['Dwelling house', 'Second dwelling'],
+          floorFactor: 1.0,
+          maxHeightM: 10.0,
+        },
+        blockerAssessment: {
+          verdict: 'NO_IDENTIFIED_BLOCKERS_ADVISORY',
+          hasFatalBlocker: false,
+          scoreCap: null,
+          findings: [],
+        },
+        departureEvaluation: {
+          compliant: true,
+          departuresCount: 0,
+          effectiveRiskScore: 12,
+        },
+        statutoryProvenance: job.versionPinned,
+      };
 
       await store.saveJob(job);
       return job;

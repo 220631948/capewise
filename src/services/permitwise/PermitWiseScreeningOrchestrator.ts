@@ -89,6 +89,13 @@ import type {
   SpatialBlockerContext,
   SubScreenerAdapters,
 } from './StatutoryHardBlockerService';
+import {
+  DEFAULT_SPATIAL_EVIDENCE_TTL_MS,
+  type PersistedEnvironmentalVerdict,
+  type PersistedHeritageVerdict,
+  type SpatialEvidenceLedgerRecord,
+  type SpatialEvidenceSourceDatasets,
+} from './SpatialEvidenceLedger';
 
 export type LayerAttestationStatus =
   | 'ATTESTED'
@@ -120,6 +127,14 @@ export interface AttestedSpatialEvidence {
   readonly assembledAt: string;
 }
 
+export interface PersistedParcelSnapshot {
+  readonly heritageVerdict?: PersistedHeritageVerdict;
+  readonly environmentalVerdict?: PersistedEnvironmentalVerdict;
+  readonly sourceDatasets: SpatialEvidenceSourceDatasets;
+  readonly verifiedAt: string;
+  readonly expiresAt: string;
+}
+
 export interface AdaptedParcelRecord {
   readonly sg26: string;
   readonly zoningCode?: string;
@@ -128,35 +143,8 @@ export interface AdaptedParcelRecord {
   readonly geometry?: Feature<Polygon | MultiPolygon>;
   readonly provenance: BlockerEvidenceStatus;
   readonly spatialFlags: Readonly<Omit<SpatialBlockerContext, 'evidenceProvenance' | 'subScreeners'>>;
-  readonly subScreeners?: Readonly<SubScreenerAdapters>;
-  readonly layers?: {
-    readonly heritage: LayerAttestation;
-    readonly coastal: LayerAttestation;
-    readonly flood: LayerAttestation;
-  };
-  readonly sourceDatasets?: readonly string[];
-  readonly verifiedAt?: string;
-  readonly expiresAt?: string;
-  readonly snapshotFresh?: boolean;
-  readonly snapshotExpired?: boolean;
-}
-
-export interface PersistedScreeningSnapshot {
-  readonly sg26: string;
-  readonly zoningCode?: string;
-  readonly areaSqm?: number;
-  readonly coordinates?: readonly [number, number];
-  readonly geometry?: Feature<Polygon | MultiPolygon>;
-  readonly provenance: 'SERVER_VERIFIED_SPATIAL';
-  readonly spatialFlags: Readonly<Omit<SpatialBlockerContext, 'evidenceProvenance' | 'subScreeners'>>;
-  readonly subScreeners: Readonly<SubScreenerAdapters>;
-  readonly layers: {
-    readonly heritage: LayerAttestation;
-    readonly coastal: LayerAttestation;
-    readonly flood: LayerAttestation;
-  };
-  readonly sourceDatasets: readonly string[];
-  readonly verifiedAt: string;
+  readonly persistedSnapshot?: PersistedParcelSnapshot;
+  readonly sourceDatasets?: SpatialEvidenceSourceDatasets;
 }
 
 export interface ParcelResolveOptions {
@@ -169,9 +157,8 @@ export interface ParcelEvidenceAdapter {
     sg26: string,
     options?: ParcelResolveOptions
   ): Promise<AdaptedParcelRecord | null> | AdaptedParcelRecord | null;
-  persistScreeningSnapshot?(
-    snapshot: PersistedScreeningSnapshot
-  ): Promise<void> | void;
+  persistSnapshot?(record: SpatialEvidenceLedgerRecord): Promise<void> | void;
+  getTtlMs?(): number;
 }
 
 export interface StoreParcelEvidenceAdapterOptions {
@@ -192,7 +179,7 @@ export interface ScreenParcelOptions {
   matchMode?: PermitwiseParcelMatchMode;
   /** Optional NHRA section 34 heritage check options. */
   heritageOptions?: HeritageCheckOptions;
-  /** Bypass fresh ledger cache and force live upstream hydration + sub-screener execution. */
+  /** Bypass any cached ledger snapshot and trigger live hydration/re-screening. */
   forceRefresh?: boolean;
 }
 
@@ -597,8 +584,7 @@ function extractUserSpatialContext(
   const moratoriumExplicit = pickOptionalBoolean(raw.hasCriticalInfrastructureMoratorium);
 
   // Deliberately ignore raw.evidenceProvenance and raw.subScreeners so untrusted
-  // callers cannot spoof SERVER_VERIFIED_SPATIAL provenance or inject forged
-  // sub-screener verdicts to self-attest clean layers.
+  // callers cannot spoof provenance or self-attest sub-screener verdicts.
   return {
     isHeritageGrade1Or2: pickOptionalBoolean(raw.isHeritageGrade1Or2),
     isHeritageProtected: pickOptionalBoolean(raw.isHeritageProtected, raw.isHeritage),
@@ -738,7 +724,8 @@ export class PermitWiseScreeningOrchestrator {
     sg26: string,
     options?: ScreenParcelOptions
   ): Promise<AttestedSpatialEvidence> {
-    const assembledAt = this.now().toISOString();
+    const nowDate = this.now();
+    const assembledAt = nowDate.toISOString();
     const userCtx = extractUserSpatialContext(options?.userSpatialContext);
     const parcel = await this.adapter.resolveParcel(sg26, {
       matchMode: options?.matchMode,
@@ -787,97 +774,124 @@ export class PermitWiseScreeningOrchestrator {
     const isProtectedNatureReserve =
       parcelFlags.isProtectedNatureReserve ?? userCtx.isProtectedNatureReserve;
 
-    // Only server-verified ledger snapshots may seed subScreeners; untrusted caller
-    // payloads are never allowed to supply subScreeners.
-    const mergedSubScreeners: SubScreenerAdapters =
-      isServerVerified && parcel?.subScreeners ? { ...parcel.subScreeners } : {};
+    // Never seed subScreeners from caller-supplied payloads.
+    const mergedSubScreeners: SubScreenerAdapters = {};
 
-    const hasFreshPersistedSnapshot = Boolean(
-      isServerVerified &&
-        parcel?.snapshotFresh &&
-        parcel.subScreeners &&
-        !options?.forceRefresh
-    );
-
-    const serverHeritageFlagAttested =
+    const heritageServerAttested =
       isServerVerified &&
       (parcelFlags.isHeritageProtected !== undefined ||
-        parcelFlags.isHeritageGrade1Or2 !== undefined ||
-        Boolean(
-          mergedSubScreeners.heritageScreener?.verdict &&
-            HERITAGE_ATTESTED_VERDICTS.has(mergedSubScreeners.heritageScreener.verdict)
-        ));
+        parcelFlags.isHeritageGrade1Or2 !== undefined);
+    const coastalServerAttested =
+      isServerVerified && parcelFlags.isCoastalHazardZone !== undefined;
+    const floodServerAttested =
+      isServerVerified && parcelFlags.isFloodLineHazard !== undefined;
 
-    const serverCoastalFlagAttested =
-      isServerVerified &&
-      (parcelFlags.isCoastalHazardZone !== undefined ||
-        Boolean(
-          mergedSubScreeners.environmentalScreener?.verdict &&
-            ENVIRONMENTAL_ATTESTED_VERDICTS.has(mergedSubScreeners.environmentalScreener.verdict)
-        ));
+    let heritageLayer: LayerAttestation = {
+      layer: 'heritage',
+      attested: heritageServerAttested,
+      status: heritageServerAttested ? 'ATTESTED' : 'UNVERIFIED',
+      provenance: evidenceProvenance,
+    };
 
-    const serverFloodFlagAttested =
-      isServerVerified &&
-      (parcelFlags.isFloodLineHazard !== undefined ||
-        Boolean(
-          mergedSubScreeners.environmentalScreener?.verdict &&
-            ENVIRONMENTAL_ATTESTED_VERDICTS.has(mergedSubScreeners.environmentalScreener.verdict)
-        ));
+    let coastalLayer: LayerAttestation = {
+      layer: 'coastal',
+      attested: coastalServerAttested,
+      status: coastalServerAttested ? 'ATTESTED' : 'UNVERIFIED',
+      provenance: evidenceProvenance,
+    };
 
-    let heritageLayer: LayerAttestation =
-      hasFreshPersistedSnapshot && parcel?.layers?.heritage
-        ? { ...parcel.layers.heritage, provenance: 'SERVER_VERIFIED_SPATIAL' }
-        : {
-            layer: 'heritage',
-            attested: serverHeritageFlagAttested,
-            status: serverHeritageFlagAttested
-              ? 'ATTESTED'
-              : isServerVerified &&
-                  mergedSubScreeners.heritageScreener?.verdict === 'UNKNOWN_COVERAGE'
-                ? 'UNKNOWN_COVERAGE'
-                : 'UNVERIFIED',
-            provenance: evidenceProvenance,
-          };
+    let floodLayer: LayerAttestation = {
+      layer: 'flood',
+      attested: floodServerAttested,
+      status: floodServerAttested ? 'ATTESTED' : 'UNVERIFIED',
+      provenance: evidenceProvenance,
+    };
 
-    let coastalLayer: LayerAttestation =
-      hasFreshPersistedSnapshot && parcel?.layers?.coastal
-        ? { ...parcel.layers.coastal, provenance: 'SERVER_VERIFIED_SPATIAL' }
-        : {
-            layer: 'coastal',
-            attested: serverCoastalFlagAttested,
-            status: serverCoastalFlagAttested
-              ? 'ATTESTED'
-              : isServerVerified &&
-                  (mergedSubScreeners.environmentalScreener?.verdict === 'UNKNOWN_COVERAGE' ||
-                    mergedSubScreeners.environmentalScreener?.verdict === 'UNKNOWN')
-                ? 'UNKNOWN_COVERAGE'
-                : 'UNVERIFIED',
-            provenance: evidenceProvenance,
-          };
+    // Reuse fresh persisted ledger sub-screener verdicts when available without
+    // repeating upstream ArcGIS / sub-screener queries.
+    const snapshot = isServerVerified ? parcel?.persistedSnapshot : undefined;
+    const snapshotHeritage = snapshot?.heritageVerdict;
+    const snapshotEnv = snapshot?.environmentalVerdict;
+    const hasFreshPersistedSubScreeners = Boolean(
+      snapshot &&
+        snapshotHeritage?.verdict &&
+        HERITAGE_ATTESTED_VERDICTS.has(snapshotHeritage.verdict) &&
+        snapshotEnv?.verdict &&
+        ENVIRONMENTAL_ATTESTED_VERDICTS.has(snapshotEnv.verdict)
+    );
 
-    let floodLayer: LayerAttestation =
-      hasFreshPersistedSnapshot && parcel?.layers?.flood
-        ? { ...parcel.layers.flood, provenance: 'SERVER_VERIFIED_SPATIAL' }
-        : {
-            layer: 'flood',
-            attested: serverFloodFlagAttested,
-            status: serverFloodFlagAttested
-              ? 'ATTESTED'
-              : isServerVerified &&
-                  (mergedSubScreeners.environmentalScreener?.verdict === 'UNKNOWN_COVERAGE' ||
-                    mergedSubScreeners.environmentalScreener?.verdict === 'UNKNOWN')
-                ? 'UNKNOWN_COVERAGE'
-                : 'UNVERIFIED',
-            provenance: evidenceProvenance,
-          };
+    if (hasFreshPersistedSubScreeners && snapshotHeritage && snapshotEnv) {
+      const hVerdict = snapshotHeritage.verdict!;
+      const isInside = hVerdict === 'INSIDE_MAPPED_HPOZ' || hVerdict === 'TRIGGERED';
+      const grade = snapshotHeritage.grade ?? heritageGrade;
+      const isDeclaredGrade =
+        grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
+
+      isHeritageProtected = isInside;
+      isHeritageGrade1Or2 = isInside && isDeclaredGrade;
+      heritageGrade = grade ?? undefined;
+      if (
+        snapshotHeritage.isStructureAge60Plus !== null &&
+        snapshotHeritage.isStructureAge60Plus !== undefined
+      ) {
+        isStructureAge60Plus = snapshotHeritage.isStructureAge60Plus;
+      }
+      if (
+        snapshotHeritage.structureAgeYears !== null &&
+        snapshotHeritage.structureAgeYears !== undefined
+      ) {
+        structureAgeYears = snapshotHeritage.structureAgeYears;
+      }
+
+      mergedSubScreeners.heritageScreener = {
+        verdict: hVerdict,
+        grade: grade ?? undefined,
+        isStructureAge60Plus: snapshotHeritage.isStructureAge60Plus,
+        structureAgeYears: snapshotHeritage.structureAgeYears,
+        source: snapshotHeritage.source,
+        section34: snapshotHeritage.section34,
+      };
+      heritageLayer = {
+        layer: 'heritage',
+        attested: true,
+        status: 'ATTESTED',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: snapshotHeritage.dataSource ?? snapshotHeritage.datasetId,
+      };
+
+      const hazardTypes = snapshotEnv.hazardTypes ?? [];
+      const intersects = snapshotEnv.verdict === 'HAZARD_INTERSECTS';
+      isCoastalHazardZone = intersects && hazardTypes.includes('COASTAL_HIGH_HAZARD');
+      isCoastalSetbackZone = intersects && hazardTypes.includes('COASTAL_CPZ');
+      isFloodLineHazard = intersects && hazardTypes.includes('100YR_FLOOD');
+
+      mergedSubScreeners.environmentalScreener = {
+        verdict: snapshotEnv.verdict,
+        hazardTypes: [...hazardTypes],
+      };
+      coastalLayer = {
+        layer: 'coastal',
+        attested: true,
+        status: 'ATTESTED',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: snapshotEnv.dataSource ?? 'coct-environmental-hazards',
+      };
+      floodLayer = {
+        layer: 'flood',
+        attested: true,
+        status: 'ATTESTED',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: snapshotEnv.dataSource ?? 'coct-environmental-hazards',
+      };
+    }
 
     // Invoke live heritage and environmental sub-screeners only when verified
     // parcel geometry/coordinates are available (SERVER_VERIFIED_SPATIAL) and
-    // no fresh persisted ledger snapshot is already satisfying the request.
+    // no fresh persisted sub-screener snapshot was served.
     const hasVerifiedGeometry =
       isServerVerified &&
-      Boolean(parcel?.coordinates || parcel?.geometry) &&
-      !hasFreshPersistedSnapshot;
+      !hasFreshPersistedSubScreeners &&
+      Boolean(parcel?.coordinates || parcel?.geometry);
 
     if (hasVerifiedGeometry && parcel) {
       const coords: [number, number] | undefined = parcel.coordinates
@@ -909,6 +923,9 @@ export class PermitWiseScreeningOrchestrator {
           this.subScreenerTimeoutMs
         ),
       ]);
+
+      let persistedHeritage: PersistedHeritageVerdict | undefined;
+      let persistedEnvironmental: PersistedEnvironmentalVerdict | undefined;
 
       // Process heritage sub-screener result
       if (heritageOutcome.status === 'ok') {
@@ -944,6 +961,13 @@ export class PermitWiseScreeningOrchestrator {
                   source: res.section34.source,
                 }
               : undefined,
+          };
+
+          persistedHeritage = {
+            ...mergedSubScreeners.heritageScreener,
+            datasetId: res.datasetId,
+            dataSource: res.dataSource,
+            retrievedAt: res.retrievedAt ?? assembledAt,
           };
 
           heritageLayer = {
@@ -1003,6 +1027,13 @@ export class PermitWiseScreeningOrchestrator {
               | 'BUFFER_PROXIMITY'
               | 'NO_MAPPED_INTERSECTION',
             hazardTypes,
+          };
+
+          persistedEnvironmental = {
+            ...mergedSubScreeners.environmentalScreener,
+            datasetId: 'coct-environmental-hazards',
+            dataSource: 'coct-environmental-hazards',
+            evaluatedAt: res.evaluatedAt ?? assembledAt,
           };
 
           coastalLayer = {
@@ -1072,59 +1103,47 @@ export class PermitWiseScreeningOrchestrator {
         };
       }
 
-      // Persist fully attested SERVER_VERIFIED_SPATIAL snapshots to the ledger adapter
+      // Persist fully attested SERVER_VERIFIED_SPATIAL snapshot to ledger when supported
       if (
-        this.adapter.persistScreeningSnapshot &&
+        this.adapter.persistSnapshot &&
         heritageLayer.attested &&
         coastalLayer.attested &&
-        floodLayer.attested
+        floodLayer.attested &&
+        persistedHeritage &&
+        persistedEnvironmental
       ) {
-        const sourceDatasets = Array.from(
-          new Set(
-            [
-              ...(parcel.sourceDatasets ?? []),
-              heritageLayer.source,
-              coastalLayer.source,
-              floodLayer.source,
-            ].filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
-          )
-        );
-        const persistedFlags: Omit<SpatialBlockerContext, 'evidenceProvenance' | 'subScreeners'> = {
-          isHeritageGrade1Or2,
-          heritageGrade,
-          isHeritageProtected,
-          isStructureAge60Plus,
-          structureAgeYears,
-          isCoastalHazardZone,
-          isCoastalSetbackZone,
-          isFloodLineHazard,
-          hasRoadReservation: parcelFlags.hasRoadReservation,
-          hasCriticalInfrastructureMoratorium: parcelFlags.hasCriticalInfrastructureMoratorium,
-          infrastructureTier: parcelFlags.infrastructureTier,
-          slopePercentage: parcelFlags.slopePercentage,
-          isProtectedNatureReserve: parcelFlags.isProtectedNatureReserve,
+        const ttlMs = this.adapter.getTtlMs
+          ? this.adapter.getTtlMs()
+          : DEFAULT_SPATIAL_EVIDENCE_TTL_MS;
+        const expiresAt = new Date(nowDate.getTime() + ttlMs).toISOString();
+        const ledgerRecord: SpatialEvidenceLedgerRecord = {
+          sg26: parcel.sg26,
+          ...(parcel.geometry ? { geometry: parcel.geometry } : {}),
+          ...(parcel.coordinates ? { centroid: parcel.coordinates } : {}),
+          ...(parcel.zoningCode ? { zoningCode: parcel.zoningCode } : {}),
+          ...(parcel.areaSqm !== undefined ? { areaSqm: parcel.areaSqm } : {}),
+          heritageVerdict: persistedHeritage,
+          environmentalVerdict: persistedEnvironmental,
+          sourceDatasets: {
+            ...(parcel.sourceDatasets ?? {}),
+            ...(persistedHeritage.datasetId || persistedHeritage.dataSource
+              ? { heritage: persistedHeritage.datasetId ?? persistedHeritage.dataSource }
+              : {}),
+            ...(persistedEnvironmental.datasetId || persistedEnvironmental.dataSource
+              ? {
+                  environmental:
+                    persistedEnvironmental.datasetId ?? persistedEnvironmental.dataSource,
+                }
+              : {}),
+          },
+          verifiedAt: assembledAt,
+          expiresAt,
+          ttlMs,
         };
-
         try {
-          await this.adapter.persistScreeningSnapshot({
-            sg26,
-            zoningCode: parcel.zoningCode,
-            areaSqm: parcel.areaSqm,
-            coordinates: parcel.coordinates,
-            geometry: parcel.geometry,
-            provenance: 'SERVER_VERIFIED_SPATIAL',
-            spatialFlags: Object.freeze(persistedFlags),
-            subScreeners: deepFreezeSubScreeners(mergedSubScreeners) ?? Object.freeze({}),
-            layers: Object.freeze({
-              heritage: Object.freeze({ ...heritageLayer }),
-              coastal: Object.freeze({ ...coastalLayer }),
-              flood: Object.freeze({ ...floodLayer }),
-            }),
-            sourceDatasets: Object.freeze(sourceDatasets),
-            verifiedAt: assembledAt,
-          });
+          await this.adapter.persistSnapshot(ledgerRecord);
         } catch {
-          // Ledger write failures must not mask verified screening results.
+          // Ledger write failure must not abort an already-screened response
         }
       }
     }

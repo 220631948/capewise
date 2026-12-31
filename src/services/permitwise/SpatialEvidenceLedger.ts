@@ -2,109 +2,101 @@
  * ============================================================
  * FILE: src/services/permitwise/SpatialEvidenceLedger.ts
  * PURPOSE:
- *   Persisted spatial evidence ledger and PersistedParcelEvidenceAdapter
- *   for live City of Cape Town SG26 cadastral hydration, TTL-bounded
- *   sub-screener snapshot reuse, and deduplicated background refresh
- *   via PermitwiseJobService.
+ *   Persistent spatial evidence ledger for PermitWise statutory
+ *   parcel screening. Stores verified City of Cape Town SG26 parcel
+ *   geometry, EPSG:4326 centroid coordinates, zoning code, area,
+ *   live heritage and environmental sub-screener verdicts, source
+ *   dataset identifiers, and verifiedAt / expiresAt TTL metadata.
  *
  * RESPONSIBILITIES:
- *   - Store strictly statutory parcel metadata and live screening verdicts
- *     (SG26 geometry, WGS84 centroid, zoning code, area, sub-screener
- *     verdicts, source dataset identifiers, verifiedAt, and expiresAt)
- *     with zero user PII or principal-to-parcel associations
- *   - Serve fresh SERVER_VERIFIED_SPATIAL snapshots within TTL without
- *     repeating upstream ArcGIS FeatureServer or sub-screener queries
- *   - Trigger bounded live CoCT ArcGIS SG26_CODE hydration on cache miss
- *     or expiry, with strict SG26 validation and SQL literal escaping
- *   - Enqueue deduplicated background refresh via PermitwiseJobService
- *     when snapshots approach expiry or live hydration fails
- *   - Fail closed on expired snapshots when live refresh fails (never
- *     treating expired records as SERVER_VERIFIED_SPATIAL)
+ *   - Define the canonical SpatialEvidenceLedgerRecord schema
+ *   - Enforce strict TTL freshness and refresh-ahead window checks
+ *   - Store only statutory parcel metadata and screening verdicts
+ *     (zero user PII or principal-to-parcel associations)
+ *   - Provide MemorySpatialEvidenceLedgerStore and
+ *     FirestoreSpatialEvidenceLedgerStore implementations
+ *   - Serialize GeoJSON polygon geometries safely for Firestore
+ *     (avoiding Firestore nested-array rejection) and strip undefined keys
  *
  * ARCHITECTURE ROLE:
- *   Production ParcelEvidenceAdapter wired into PermitWiseScreeningOrchestrator
- *   in server.ts for /api/permitwise/parcels/:sg26/blockers and
- *   /api/permitwise/parcels/:sg26/departure-eval.
+ *   Persistence layer for PersistedParcelEvidenceAdapter and
+ *   PermitWiseScreeningOrchestrator in src/services/permitwise/.
  *
  * KEY ELEMENTS:
- *   - SpatialEvidenceLedgerRecord, ISpatialEvidenceLedgerStore
- *   - InMemorySpatialEvidenceLedgerStore, FirestoreSpatialEvidenceLedgerStore
+ *   - SpatialEvidenceLedgerRecord, PersistedHeritageVerdict,
+ *     PersistedEnvironmentalVerdict, SpatialEvidenceSourceDatasets
+ *   - DEFAULT_SPATIAL_EVIDENCE_TTL_MS, DEFAULT_REFRESH_AHEAD_MS
  *   - isLedgerRecordFresh(), isLedgerRecordExpiringSoon()
- *   - hydrateLiveCoctParcelBySg26()
- *   - PersistedParcelEvidenceAdapter, createPersistedParcelEvidenceAdapter()
+ *   - ISpatialEvidenceLedgerStore
+ *   - MemorySpatialEvidenceLedgerStore, FirestoreSpatialEvidenceLedgerStore
  *
  * DEPENDENCIES:
- *   - geojson (type-only)
- *   - ../../config/cctOpenDataConfig (CCT_OPEN_DATA_CONFIG)
- *   - ../../source_connectors/cctOpenDataClient (PARCEL_OUT_FIELDS)
- *   - ../../utils/coordinateGuards (NULL_ISLAND_EPSILON_1E4, extractValidLngLat, isValidLngLat)
- *   - ./sg26 (isValidSg26, normalizeSg26)
- *   - ./PermitwiseJobService (PermitwiseJobService, PermitwiseJobServiceDeps)
- *   - ./PermitWiseScreeningOrchestrator (type-only)
- *   - ./StatutoryHardBlockerService (type-only)
+ *   - geojson (Feature, Polygon, MultiPolygon)
+ *   - ./sg26 (normalizeSg26)
+ *   - ../../utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - ./StatutoryHardBlockerService (type-only SubScreenerAdapters)
  *
  * DATA FLOW:
- *   Input:  Validated SG26 cadastral code + optional forceRefresh
- *   Output: AdaptedParcelRecord backed by fresh ledger snapshot or live CoCT
- *           hydration; fails closed to unverified/null when unavailable
+ *   Input:  Normalized SG26 code and verified SpatialEvidenceLedgerRecord
+ *   Output: Persisted or retrieved SpatialEvidenceLedgerRecord with TTL checks
  *
  * CHANGE NOTES:
- *   - Created to replace CADASTRE_PARCELS_STORE fixture binding in production
- *     PermitWise screening routes with a persisted TTL-governed spatial ledger.
+ *   - Created to persist server-verified CoCT parcel geometries and
+ *     sub-screener snapshots with explicit TTL expiry.
  *
  * AI AGENT NOTES:
- *   - Never store user IDs, tenant IDs, emails, or principal-to-parcel mappings
- *     in the spatial evidence ledger.
- *   - Coordinates are strictly EPSG:4326 [longitude, latitude] with Null Island
- *     [0, 0] rejected.
+ *   - Never store user IDs, tenant IDs, emails, or principal-to-parcel
+ *     associations in SpatialEvidenceLedgerRecord.
+ *   - Coordinates are strictly EPSG:4326 [longitude, latitude] with
+ *     Null Island [0, 0] rejection.
  * ============================================================
  */
 
-import type { Feature, MultiPolygon, Polygon, Position } from 'geojson';
-import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig';
-import { PARCEL_OUT_FIELDS } from '../../source_connectors/cctOpenDataClient';
+import type { Feature, MultiPolygon, Polygon } from 'geojson';
+import { normalizeSg26 } from './sg26';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
-  isValidLngLat,
 } from '../../utils/coordinateGuards';
-import { isValidSg26, normalizeSg26 } from './sg26';
-import {
-  PermitwiseJobService,
-  type PermitwiseJobServiceDeps,
-} from './PermitwiseJobService';
-import type {
-  AdaptedParcelRecord,
-  LayerAttestation,
-  ParcelEvidenceAdapter,
-  ParcelResolveOptions,
-  PersistedScreeningSnapshot,
-} from './PermitWiseScreeningOrchestrator';
-import type {
-  SpatialBlockerContext,
-  SubScreenerAdapters,
-} from './StatutoryHardBlockerService';
+import type { SubScreenerAdapters } from './StatutoryHardBlockerService';
 
-export const SPATIAL_EVIDENCE_LEDGER_COLLECTION = 'spatial_evidence_ledger';
-export const DEFAULT_LEDGER_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-export const DEFAULT_LEDGER_REFRESH_WINDOW_MS = 2 * 60 * 60 * 1000; // 2 hours before expiry
-export const DEFAULT_HYDRATION_TIMEOUT_MS = 5_000;
+export const DEFAULT_SPATIAL_EVIDENCE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const DEFAULT_REFRESH_AHEAD_MS = 2 * 60 * 60 * 1000; // 2 hours before expiry
 
+export type PersistedHeritageVerdict = NonNullable<SubScreenerAdapters['heritageScreener']> & {
+  datasetId?: string;
+  dataSource?: string;
+  retrievedAt?: string;
+};
+
+export type PersistedEnvironmentalVerdict = NonNullable<
+  SubScreenerAdapters['environmentalScreener']
+> & {
+  datasetId?: string;
+  dataSource?: string;
+  evaluatedAt?: string;
+};
+
+export interface SpatialEvidenceSourceDatasets {
+  readonly cadastre?: string;
+  readonly zoning?: string;
+  readonly heritage?: string;
+  readonly environmental?: string;
+}
+
+/**
+ * Statutory-only persisted snapshot for a Cape Town SG26 parcel.
+ * Deliberately excludes all user PII and principal-to-parcel associations.
+ */
 export interface SpatialEvidenceLedgerRecord {
   readonly sg26: string;
+  readonly geometry?: Feature<Polygon | MultiPolygon>;
+  readonly centroid?: readonly [number, number];
   readonly zoningCode?: string;
   readonly areaSqm?: number;
-  readonly coordinates?: readonly [number, number];
-  readonly geometry?: Feature<Polygon | MultiPolygon>;
-  readonly provenance: 'SERVER_VERIFIED_SPATIAL';
-  readonly spatialFlags: Readonly<Omit<SpatialBlockerContext, 'evidenceProvenance' | 'subScreeners'>>;
-  readonly subScreeners: Readonly<SubScreenerAdapters>;
-  readonly layers: {
-    readonly heritage: LayerAttestation;
-    readonly coastal: LayerAttestation;
-    readonly flood: LayerAttestation;
-  };
-  readonly sourceDatasets: readonly string[];
+  readonly heritageVerdict?: PersistedHeritageVerdict;
+  readonly environmentalVerdict?: PersistedEnvironmentalVerdict;
+  readonly sourceDatasets: SpatialEvidenceSourceDatasets;
   readonly verifiedAt: string;
   readonly expiresAt: string;
   readonly ttlMs: number;
@@ -117,14 +109,14 @@ export interface ISpatialEvidenceLedgerStore {
 }
 
 /**
- * Pure freshness check: a ledger record is fresh only if it carries
- * SERVER_VERIFIED_SPATIAL provenance and valid timestamps with expiresAt > now.
+ * Returns true strictly when a ledger record has valid ISO timestamps and
+ * its explicit expiresAt deadline is strictly in the future relative to `now`.
  */
 export function isLedgerRecordFresh(
   record: SpatialEvidenceLedgerRecord | null | undefined,
   now: Date = new Date()
 ): boolean {
-  if (!record || record.provenance !== 'SERVER_VERIFIED_SPATIAL') {
+  if (!record || typeof record.verifiedAt !== 'string' || typeof record.expiresAt !== 'string') {
     return false;
   }
   const verifiedMs = Date.parse(record.verifiedAt);
@@ -136,42 +128,96 @@ export function isLedgerRecordFresh(
   if (expiresMs <= verifiedMs) {
     return false;
   }
-  return nowMs < expiresMs;
+  return expiresMs > nowMs;
 }
 
 /**
- * Returns true when a fresh ledger record is within the pre-expiry background
- * refresh window.
+ * Returns true when a ledger record is still fresh, but its remaining TTL
+ * falls within `refreshAheadMs` and should trigger asynchronous background refresh.
  */
 export function isLedgerRecordExpiringSoon(
   record: SpatialEvidenceLedgerRecord | null | undefined,
   now: Date = new Date(),
-  refreshWindowMs: number = DEFAULT_LEDGER_REFRESH_WINDOW_MS
+  refreshAheadMs: number = DEFAULT_REFRESH_AHEAD_MS
 ): boolean {
-  if (!record || !isLedgerRecordFresh(record, now)) {
+  if (!isLedgerRecordFresh(record, now) || !record) {
     return false;
   }
   const expiresMs = Date.parse(record.expiresAt);
-  const nowMs = now.getTime();
-  return expiresMs - nowMs <= Math.max(0, refreshWindowMs);
+  const remainingMs = expiresMs - now.getTime();
+  return remainingMs <= Math.max(0, refreshAheadMs);
 }
 
 /**
- * In-memory spatial evidence ledger store (used for unit tests and L1 caching).
+ * Sanitizes and clones a SpatialEvidenceLedgerRecord so only statutory parcel
+ * fields are persisted and invalid/Null-Island coordinates are dropped.
  */
-export class InMemorySpatialEvidenceLedgerStore implements ISpatialEvidenceLedgerStore {
+function sanitizeLedgerRecord(record: SpatialEvidenceLedgerRecord): SpatialEvidenceLedgerRecord {
+  const sg26 = normalizeSg26(record.sg26);
+  const validCentroid = record.centroid
+    ? extractValidLngLat([record.centroid[0], record.centroid[1]], NULL_ISLAND_EPSILON_1E4)
+    : null;
+
+  const clean: Record<string, unknown> = {
+    sg26,
+    sourceDatasets: {
+      ...(record.sourceDatasets.cadastre ? { cadastre: record.sourceDatasets.cadastre } : {}),
+      ...(record.sourceDatasets.zoning ? { zoning: record.sourceDatasets.zoning } : {}),
+      ...(record.sourceDatasets.heritage ? { heritage: record.sourceDatasets.heritage } : {}),
+      ...(record.sourceDatasets.environmental
+        ? { environmental: record.sourceDatasets.environmental }
+        : {}),
+    },
+    verifiedAt: record.verifiedAt,
+    expiresAt: record.expiresAt,
+    ttlMs: record.ttlMs,
+  };
+
+  if (record.geometry) {
+    clean.geometry = record.geometry;
+  }
+  if (validCentroid) {
+    clean.centroid = [validCentroid[0], validCentroid[1]] as const;
+  }
+  if (typeof record.zoningCode === 'string' && record.zoningCode.trim().length > 0) {
+    clean.zoningCode = record.zoningCode.trim();
+  }
+  if (typeof record.areaSqm === 'number' && Number.isFinite(record.areaSqm)) {
+    clean.areaSqm = record.areaSqm;
+  }
+  if (record.heritageVerdict) {
+    clean.heritageVerdict = { ...record.heritageVerdict };
+  }
+  if (record.environmentalVerdict) {
+    clean.environmentalVerdict = {
+      ...record.environmentalVerdict,
+      ...(record.environmentalVerdict.hazardTypes
+        ? { hazardTypes: [...record.environmentalVerdict.hazardTypes] }
+        : {}),
+    };
+  }
+
+  return clean as unknown as SpatialEvidenceLedgerRecord;
+}
+
+/**
+ * In-memory spatial evidence ledger store (used for unit tests, local dev,
+ * and L1 fallback when Firestore is unavailable).
+ */
+export class MemorySpatialEvidenceLedgerStore implements ISpatialEvidenceLedgerStore {
   private readonly records = new Map<string, SpatialEvidenceLedgerRecord>();
 
   public async get(sg26: string): Promise<SpatialEvidenceLedgerRecord | null> {
     const key = normalizeSg26(sg26);
     if (!key) return null;
-    return this.records.get(key) ?? null;
+    const found = this.records.get(key);
+    return found ? sanitizeLedgerRecord(found) : null;
   }
 
   public async put(record: SpatialEvidenceLedgerRecord): Promise<void> {
-    const key = normalizeSg26(record.sg26);
-    if (!key) return;
-    this.records.set(key, record);
+    const clean = sanitizeLedgerRecord(record);
+    if (!clean.sg26) return;
+    this.records.set(clean.sg26, clean);
   }
 
   public async delete(sg26: string): Promise<void> {
@@ -189,524 +235,189 @@ export class InMemorySpatialEvidenceLedgerStore implements ISpatialEvidenceLedge
   }
 }
 
-export interface FirestoreLikeDocRef {
-  get(): Promise<{ exists: boolean; data(): unknown }>;
-  set(data: Record<string, unknown>, options?: { merge?: boolean }): Promise<unknown>;
-  delete?(): Promise<unknown>;
+export interface FirestoreLikeDoc {
+  get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  set: (data: Record<string, unknown>) => Promise<unknown>;
+  delete?: () => Promise<unknown>;
+}
+
+export interface FirestoreLikeCollection {
+  doc: (id: string) => FirestoreLikeDoc;
 }
 
 export interface FirestoreLikeDb {
-  collection(name: string): {
-    doc(docKey: string): FirestoreLikeDocRef;
-  };
+  collection: (name: string) => FirestoreLikeCollection;
+}
+
+export interface FirestoreSpatialEvidenceLedgerStoreDeps {
+  db?: FirestoreLikeDb | null;
+  getDb?: () => FirestoreLikeDb | null;
+  collectionName?: string;
+  fallbackStore?: ISpatialEvidenceLedgerStore;
 }
 
 function stripUndefinedDeep(value: unknown): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedDeep(item)).filter((item) => item !== undefined);
+    return value.map(stripUndefinedDeep);
   }
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v !== undefined) {
-        const cleaned = stripUndefinedDeep(v);
-        if (cleaned !== undefined) {
-          out[k] = cleaned;
-        }
-      }
-    }
-    return out;
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, stripUndefinedDeep(entry)])
+    );
   }
   return value;
 }
 
 /**
- * Firestore-backed spatial evidence ledger store with an in-memory L1 cache.
- * Falls back gracefully to the L1 cache if Firestore is unavailable or offline.
+ * Firestore-backed spatial evidence ledger store.
+ *
+ * Serializes GeoJSON polygon geometry to `geometryJson` so Firestore never
+ * rejects nested GeoJSON coordinate arrays, and gracefully falls back to an
+ * in-memory store when Firestore is not initialized.
  */
 export class FirestoreSpatialEvidenceLedgerStore implements ISpatialEvidenceLedgerStore {
-  private readonly getDb: () => FirestoreLikeDb | null;
+  private readonly db?: FirestoreLikeDb | null;
+  private readonly getDb?: () => FirestoreLikeDb | null;
   private readonly collectionName: string;
-  private readonly l1Cache = new InMemorySpatialEvidenceLedgerStore();
+  private readonly fallbackStore: ISpatialEvidenceLedgerStore;
 
-  constructor(
-    getDb: () => FirestoreLikeDb | null,
-    collectionName: string = SPATIAL_EVIDENCE_LEDGER_COLLECTION
-  ) {
-    this.getDb = getDb;
-    this.collectionName = collectionName;
+  constructor(deps: FirestoreSpatialEvidenceLedgerStoreDeps = {}) {
+    this.db = deps.db;
+    this.getDb = deps.getDb;
+    this.collectionName = deps.collectionName ?? 'spatial_evidence_ledger';
+    this.fallbackStore = deps.fallbackStore ?? new MemorySpatialEvidenceLedgerStore();
+  }
+
+  private resolveDb(): FirestoreLikeDb | null {
+    if (this.getDb) {
+      return this.getDb() ?? null;
+    }
+    return this.db ?? null;
   }
 
   public async get(sg26: string): Promise<SpatialEvidenceLedgerRecord | null> {
     const key = normalizeSg26(sg26);
     if (!key) return null;
 
-    const cached = await this.l1Cache.get(key);
-    if (cached) {
-      return cached;
-    }
-
-    const db = this.getDb();
-    if (!db || typeof db.collection !== 'function') {
-      return null;
+    const db = this.resolveDb();
+    if (!db) {
+      return this.fallbackStore.get(key);
     }
 
     try {
       const snap = await db.collection(this.collectionName).doc(key).get();
-      if (!snap.exists) return null;
-      const raw = snap.data() as SpatialEvidenceLedgerRecord | undefined;
-      if (!raw || typeof raw !== 'object' || typeof raw.sg26 !== 'string') {
+      if (!snap.exists) {
+        return this.fallbackStore.get(key);
+      }
+      const raw = snap.data();
+      if (!raw || typeof raw !== 'object') {
         return null;
       }
-      await this.l1Cache.put(raw);
-      return raw;
+
+      let geometry: Feature<Polygon | MultiPolygon> | undefined;
+      if (typeof raw.geometryJson === 'string' && raw.geometryJson.length > 0) {
+        try {
+          geometry = JSON.parse(raw.geometryJson) as Feature<Polygon | MultiPolygon>;
+        } catch {
+          geometry = undefined;
+        }
+      }
+
+      const record: Record<string, unknown> = {
+        sg26: typeof raw.sg26 === 'string' ? raw.sg26 : key,
+        sourceDatasets:
+          raw.sourceDatasets && typeof raw.sourceDatasets === 'object'
+            ? raw.sourceDatasets
+            : {},
+        verifiedAt: typeof raw.verifiedAt === 'string' ? raw.verifiedAt : '',
+        expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : '',
+        ttlMs:
+          typeof raw.ttlMs === 'number' && Number.isFinite(raw.ttlMs)
+            ? raw.ttlMs
+            : DEFAULT_SPATIAL_EVIDENCE_TTL_MS,
+      };
+
+      if (geometry) record.geometry = geometry;
+      if (Array.isArray(raw.centroid) && raw.centroid.length === 2) {
+        record.centroid = raw.centroid;
+      }
+      if (typeof raw.zoningCode === 'string') record.zoningCode = raw.zoningCode;
+      if (typeof raw.areaSqm === 'number') record.areaSqm = raw.areaSqm;
+      if (raw.heritageVerdict && typeof raw.heritageVerdict === 'object') {
+        record.heritageVerdict = raw.heritageVerdict;
+      }
+      if (raw.environmentalVerdict && typeof raw.environmentalVerdict === 'object') {
+        record.environmentalVerdict = raw.environmentalVerdict;
+      }
+
+      return sanitizeLedgerRecord(record as unknown as SpatialEvidenceLedgerRecord);
     } catch {
-      return null;
+      return this.fallbackStore.get(key);
     }
   }
 
   public async put(record: SpatialEvidenceLedgerRecord): Promise<void> {
-    const key = normalizeSg26(record.sg26);
-    if (!key) return;
+    const clean = sanitizeLedgerRecord(record);
+    if (!clean.sg26) return;
 
-    await this.l1Cache.put(record);
+    await this.fallbackStore.put(clean);
 
-    const db = this.getDb();
-    if (!db || typeof db.collection !== 'function') {
-      return;
-    }
+    const db = this.resolveDb();
+    if (!db) return;
 
-    try {
-      const sanitized = stripUndefinedDeep(record) as Record<string, unknown>;
-      await db.collection(this.collectionName).doc(key).set(sanitized);
-    } catch {
-      // Best-effort durable write; L1 cache still retains the verified snapshot.
-    }
-  }
-}
-
-export interface LiveCoctSg26HydrationResult {
-  readonly sg26: string;
-  readonly zoningCode?: string;
-  readonly areaSqm?: number;
-  readonly coordinates?: readonly [number, number];
-  readonly geometry?: Feature<Polygon | MultiPolygon>;
-  readonly sourceDatasets: readonly string[];
-}
-
-export interface LiveCoctSg26HydrationOptions {
-  fetchFn?: typeof fetch;
-  timeoutMs?: number;
-}
-
-function escapeArcGisSqlLiteral(val: string): string {
-  return val.replace(/'/g, "''");
-}
-
-function isValidPolygonGeometry(geom: unknown): geom is Polygon | MultiPolygon {
-  if (!geom || typeof geom !== 'object') return false;
-  const g = geom as { type?: unknown; coordinates?: unknown };
-  if (g.type === 'Polygon' && Array.isArray(g.coordinates) && g.coordinates.length > 0) {
-    const outerRing = g.coordinates[0];
-    return Array.isArray(outerRing) && outerRing.length >= 4;
-  }
-  if (g.type === 'MultiPolygon' && Array.isArray(g.coordinates) && g.coordinates.length > 0) {
-    const firstPoly = g.coordinates[0];
-    return (
-      Array.isArray(firstPoly) &&
-      firstPoly.length > 0 &&
-      Array.isArray(firstPoly[0]) &&
-      firstPoly[0].length >= 4
-    );
-  }
-  return false;
-}
-
-function extractCentroid(geometry: Polygon | MultiPolygon): [number, number] | undefined {
-  const ring: Position[] | undefined =
-    geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates[0]?.[0];
-  if (!ring || ring.length < 4) return undefined;
-
-  let sumLng = 0;
-  let sumLat = 0;
-  let count = 0;
-  for (let i = 0; i < ring.length - 1; i++) {
-    const pt = extractValidLngLat([ring[i][0], ring[i][1]], NULL_ISLAND_EPSILON_1E4);
-    if (pt) {
-      sumLng += pt[0];
-      sumLat += pt[1];
-      count++;
-    }
-  }
-  if (count === 0) return undefined;
-  const avgLng = Number((sumLng / count).toFixed(6));
-  const avgLat = Number((sumLat / count).toFixed(6));
-  return isValidLngLat(avgLng, avgLat, NULL_ISLAND_EPSILON_1E4) ? [avgLng, avgLat] : undefined;
-}
-
-async function fetchLiveCoctZoningCode(
-  landParcelKey: string | undefined,
-  coordinates: readonly [number, number] | undefined,
-  fetchFn: typeof fetch,
-  timeoutMs: number
-): Promise<string | undefined> {
-  try {
-    const params = new URLSearchParams({
-      f: 'geojson',
-      outFields: 'SL_LAND_PRCL_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE,LU_IZNG_CD_KEY',
-      returnGeometry: 'false',
-      resultRecordCount: '1',
-    });
-
-    if (landParcelKey && landParcelKey.trim().length > 0) {
-      const escapedKey = escapeArcGisSqlLiteral(landParcelKey.trim());
-      params.set('where', `SL_LAND_PRCL_KEY = '${escapedKey}'`);
-    } else if (coordinates) {
-      params.set('where', '1=1');
-      params.set(
-        'geometry',
-        JSON.stringify({ x: coordinates[0], y: coordinates[1], spatialReference: { wkid: 4326 } })
-      );
-      params.set('geometryType', 'esriGeometryPoint');
-      params.set('inSR', '4326');
-      params.set('spatialRel', 'esriSpatialRelIntersects');
-    } else {
-      return undefined;
-    }
-
-    const res = await fetchFn(`${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) return undefined;
-    const json = (await res.json()) as {
-      features?: Array<{ properties?: Record<string, unknown> }>;
+    const payload: Record<string, unknown> = {
+      sg26: clean.sg26,
+      sourceDatasets: clean.sourceDatasets,
+      verifiedAt: clean.verifiedAt,
+      expiresAt: clean.expiresAt,
+      ttlMs: clean.ttlMs,
     };
-    const props = json?.features?.[0]?.properties;
-    if (!props) return undefined;
-    const zone = String(props.INT_ZONE_CODE || props.INT_ZONE_VALUE || props.INT_ZONE_DESC || '').trim();
-    return zone.length > 0 ? zone : undefined;
-  } catch {
-    return undefined;
-  }
-}
+    if (clean.geometry) {
+      payload.geometryJson = JSON.stringify(clean.geometry);
+    }
+    if (clean.centroid) {
+      payload.centroid = [clean.centroid[0], clean.centroid[1]];
+    }
+    if (clean.zoningCode !== undefined) {
+      payload.zoningCode = clean.zoningCode;
+    }
+    if (clean.areaSqm !== undefined) {
+      payload.areaSqm = clean.areaSqm;
+    }
+    if (clean.heritageVerdict) {
+      payload.heritageVerdict = clean.heritageVerdict;
+    }
+    if (clean.environmentalVerdict) {
+      payload.environmentalVerdict = clean.environmentalVerdict;
+    }
 
-/**
- * Queries live City of Cape Town ArcGIS Property FeatureServer by validated
- * SG26_CODE with SQL literal escaping and bounded timeout.
- * Returns null if the parcel is not found, invalid, or upstream is unreachable.
- */
-export async function hydrateLiveCoctParcelBySg26(
-  rawSg26: string,
-  options?: LiveCoctSg26HydrationOptions
-): Promise<LiveCoctSg26HydrationResult | null> {
-  if (!isValidSg26(rawSg26)) {
-    return null;
-  }
-  const cleanSg26 = normalizeSg26(rawSg26);
-  const escapedSg26 = escapeArcGisSqlLiteral(cleanSg26);
-  const fetchFn = options?.fetchFn ?? globalThis.fetch;
-  const timeoutMs =
-    options?.timeoutMs !== undefined && options.timeoutMs > 0
-      ? options.timeoutMs
-      : DEFAULT_HYDRATION_TIMEOUT_MS;
-
-  const queryParams = new URLSearchParams({
-    f: 'geojson',
-    where: `SG26_CODE = '${escapedSg26}'`,
-    outFields: PARCEL_OUT_FIELDS,
-    returnGeometry: 'true',
-    outSR: '4326',
-    resultRecordCount: '1',
-  });
-
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
-
-  let response: Response;
-  try {
-    response = await fetchFn(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    return null;
-  }
-
-  if (!response.ok) {
-    return null;
-  }
-
-  let data: {
-    error?: unknown;
-    features?: Array<{
-      geometry?: unknown;
-      properties?: Record<string, unknown>;
-    }>;
-  };
-  try {
-    data = (await response.json()) as typeof data;
-  } catch {
-    return null;
-  }
-
-  if (data?.error || !Array.isArray(data?.features) || data.features.length === 0) {
-    return null;
-  }
-
-  const feature = data.features[0];
-  const props = feature?.properties ?? {};
-  const rawGeom = feature?.geometry;
-  const geometry: Feature<Polygon | MultiPolygon> | undefined = isValidPolygonGeometry(rawGeom)
-    ? {
-        type: 'Feature',
-        properties: {},
-        geometry: rawGeom,
-      }
-    : undefined;
-
-  const coordinates = geometry ? extractCentroid(geometry.geometry) : undefined;
-  if (!geometry && !coordinates) {
-    return null;
-  }
-
-  const rawArea = props.Shape__Area ?? props.AREA_SQM ?? props.areaSqm;
-  const parsedArea =
-    typeof rawArea === 'number'
-      ? rawArea
-      : typeof rawArea === 'string' && rawArea.trim().length > 0
-        ? Number(rawArea)
-        : Number.NaN;
-  const areaSqm = Number.isFinite(parsedArea) && parsedArea > 0 ? Math.round(parsedArea) : undefined;
-
-  const sourceDatasets: string[] = ['coct-property-featureserver'];
-  let zoningCode =
-    typeof props.ZONING === 'string' && props.ZONING.trim().length > 0
-      ? props.ZONING.trim()
-      : undefined;
-
-  if (!zoningCode) {
-    const landParcelKey =
-      props.SL_LAND_PRCL_KEY !== undefined && props.SL_LAND_PRCL_KEY !== null
-        ? String(props.SL_LAND_PRCL_KEY)
-        : undefined;
-    const enrichedZone = await fetchLiveCoctZoningCode(
-      landParcelKey,
-      coordinates,
-      fetchFn,
-      Math.min(timeoutMs, 3_000)
-    );
-    if (enrichedZone) {
-      zoningCode = enrichedZone;
-      sourceDatasets.push('coct-zoning-featureserver');
+    try {
+      await db
+        .collection(this.collectionName)
+        .doc(clean.sg26)
+        .set(stripUndefinedDeep(payload) as Record<string, unknown>);
+    } catch {
+      // Fallback store already holds the sanitized snapshot; never crash request path
     }
   }
 
-  return Object.freeze({
-    sg26: cleanSg26,
-    zoningCode,
-    areaSqm,
-    coordinates: coordinates
-      ? (Object.freeze([coordinates[0], coordinates[1]]) as readonly [number, number])
-      : undefined,
-    geometry,
-    sourceDatasets: Object.freeze(sourceDatasets),
-  });
-}
-
-export type LiveParcelHydratorFn = (
-  sg26: string
-) => Promise<LiveCoctSg26HydrationResult | null>;
-
-export type BackgroundRefreshEnqueuerFn = (sg26: string) => Promise<unknown> | void;
-
-export interface PersistedParcelEvidenceAdapterOptions {
-  ledger: ISpatialEvidenceLedgerStore;
-  hydrateParcel?: LiveParcelHydratorFn;
-  fetchFn?: typeof fetch;
-  hydrationTimeoutMs?: number;
-  ttlMs?: number;
-  refreshWindowMs?: number;
-  now?: () => Date;
-  enqueueRefresh?: BackgroundRefreshEnqueuerFn;
-  jobServiceDeps?: PermitwiseJobServiceDeps;
-}
-
-/**
- * Production ParcelEvidenceAdapter backed by the persisted spatial evidence ledger.
- *
- * - Fresh ledger hits return SERVER_VERIFIED_SPATIAL with persisted sub-screener
- *   snapshots (zero upstream ArcGIS calls). Expiring-soon records trigger a
- *   deduplicated background refresh via PermitwiseJobService.
- * - Cache misses and expired records attempt bounded live CoCT SG26_CODE hydration.
- * - If live hydration fails, expired records are NEVER treated as
- *   SERVER_VERIFIED_SPATIAL: the adapter queues asynchronous hydration and
- *   degrades fail-closed so evaluators emit INSUFFICIENT_EVIDENCE.
- */
-export class PersistedParcelEvidenceAdapter implements ParcelEvidenceAdapter {
-  private readonly ledger: ISpatialEvidenceLedgerStore;
-  private readonly hydrateParcel: LiveParcelHydratorFn;
-  private readonly ttlMs: number;
-  private readonly refreshWindowMs: number;
-  private readonly now: () => Date;
-  private readonly enqueueRefresh: BackgroundRefreshEnqueuerFn;
-
-  constructor(options: PersistedParcelEvidenceAdapterOptions) {
-    this.ledger = options.ledger;
-    this.ttlMs =
-      options.ttlMs !== undefined && options.ttlMs > 0 ? options.ttlMs : DEFAULT_LEDGER_TTL_MS;
-    this.refreshWindowMs =
-      options.refreshWindowMs !== undefined && options.refreshWindowMs >= 0
-        ? options.refreshWindowMs
-        : DEFAULT_LEDGER_REFRESH_WINDOW_MS;
-    this.now = options.now ?? (() => new Date());
-
-    const hydrationTimeoutMs =
-      options.hydrationTimeoutMs !== undefined && options.hydrationTimeoutMs > 0
-        ? options.hydrationTimeoutMs
-        : DEFAULT_HYDRATION_TIMEOUT_MS;
-
-    this.hydrateParcel =
-      options.hydrateParcel ??
-      ((sg26) =>
-        hydrateLiveCoctParcelBySg26(sg26, {
-          fetchFn: options.fetchFn,
-          timeoutMs: hydrationTimeoutMs,
-        }));
-
-    this.enqueueRefresh =
-      options.enqueueRefresh ??
-      ((sg26) =>
-        PermitwiseJobService.enqueueSpatialEvidenceRefresh(sg26, options.jobServiceDeps ?? {}));
-  }
-
-  private triggerBackgroundRefresh(sg26: string): void {
+  public async delete(sg26: string): Promise<void> {
+    const key = normalizeSg26(sg26);
+    if (!key) return;
+    if (this.fallbackStore.delete) {
+      await this.fallbackStore.delete(key);
+    }
+    const db = this.resolveDb();
+    if (!db) return;
     try {
-      const pending = this.enqueueRefresh(sg26);
-      if (pending && typeof (pending as Promise<unknown>).catch === 'function') {
-        (pending as Promise<unknown>).catch(() => {});
+      const docRef = db.collection(this.collectionName).doc(key);
+      if (docRef.delete) {
+        await docRef.delete();
       }
     } catch {
-      // Background refresh enqueue must never fail the active screening request.
+      // Best-effort cleanup
     }
-  }
-
-  public async resolveParcel(
-    rawSg26: string,
-    options?: ParcelResolveOptions
-  ): Promise<AdaptedParcelRecord | null> {
-    if (!isValidSg26(rawSg26)) {
-      return null;
-    }
-    const cleanSg26 = normalizeSg26(rawSg26);
-    const currentNow = this.now();
-
-    const existing = await this.ledger.get(cleanSg26);
-    const existingIsFresh = Boolean(existing && isLedgerRecordFresh(existing, currentNow));
-
-    if (existing && existingIsFresh && !options?.forceRefresh) {
-      if (isLedgerRecordExpiringSoon(existing, currentNow, this.refreshWindowMs)) {
-        this.triggerBackgroundRefresh(cleanSg26);
-      }
-
-      return Object.freeze({
-        sg26: cleanSg26,
-        zoningCode: existing.zoningCode,
-        areaSqm: existing.areaSqm,
-        coordinates: existing.coordinates,
-        geometry: existing.geometry,
-        provenance: 'SERVER_VERIFIED_SPATIAL' as const,
-        spatialFlags: Object.freeze({ ...existing.spatialFlags }),
-        subScreeners: existing.subScreeners,
-        layers: existing.layers,
-        sourceDatasets: existing.sourceDatasets,
-        verifiedAt: existing.verifiedAt,
-        expiresAt: existing.expiresAt,
-        snapshotFresh: true,
-        snapshotExpired: false,
-      });
-    }
-
-    // Cache miss, expired snapshot, or explicit forceRefresh: attempt bounded live hydration.
-    let hydrated: LiveCoctSg26HydrationResult | null = null;
-    try {
-      hydrated = await this.hydrateParcel(cleanSg26);
-    } catch {
-      hydrated = null;
-    }
-
-    if (hydrated) {
-      return Object.freeze({
-        sg26: cleanSg26,
-        zoningCode: hydrated.zoningCode ?? existing?.zoningCode,
-        areaSqm: hydrated.areaSqm ?? existing?.areaSqm,
-        coordinates: hydrated.coordinates,
-        geometry: hydrated.geometry,
-        provenance: 'SERVER_VERIFIED_SPATIAL' as const,
-        spatialFlags: Object.freeze({}),
-        sourceDatasets: hydrated.sourceDatasets,
-        snapshotFresh: false,
-        snapshotExpired: false,
-      });
-    }
-
-    // Live hydration failed: queue asynchronous hydration and fail closed.
-    this.triggerBackgroundRefresh(cleanSg26);
-
-    if (existing) {
-      // Expired snapshot MUST NEVER be treated as SERVER_VERIFIED_SPATIAL.
-      // Return only non-attested cadastral metadata under USER_SUPPLIED_UNVERIFIED
-      // with empty spatialFlags and no subScreeners so evaluators fail closed to
-      // INSUFFICIENT_EVIDENCE.
-      return Object.freeze({
-        sg26: cleanSg26,
-        zoningCode: existing.zoningCode,
-        areaSqm: existing.areaSqm,
-        provenance: 'USER_SUPPLIED_UNVERIFIED' as const,
-        spatialFlags: Object.freeze({}),
-        snapshotFresh: false,
-        snapshotExpired: true,
-      });
-    }
-
-    return null;
-  }
-
-  public async persistScreeningSnapshot(snapshot: PersistedScreeningSnapshot): Promise<void> {
-    if (!isValidSg26(snapshot.sg26) || snapshot.provenance !== 'SERVER_VERIFIED_SPATIAL') {
-      return;
-    }
-    const cleanSg26 = normalizeSg26(snapshot.sg26);
-    const verifiedMs = Date.parse(snapshot.verifiedAt);
-    const baseMs = Number.isFinite(verifiedMs) ? verifiedMs : this.now().getTime();
-    const verifiedAt = new Date(baseMs).toISOString();
-    const expiresAt = new Date(baseMs + this.ttlMs).toISOString();
-
-    const record: SpatialEvidenceLedgerRecord = Object.freeze({
-      sg26: cleanSg26,
-      zoningCode: snapshot.zoningCode,
-      areaSqm: snapshot.areaSqm,
-      coordinates: snapshot.coordinates,
-      geometry: snapshot.geometry,
-      provenance: 'SERVER_VERIFIED_SPATIAL' as const,
-      spatialFlags: Object.freeze({ ...snapshot.spatialFlags }),
-      subScreeners: snapshot.subScreeners,
-      layers: snapshot.layers,
-      sourceDatasets: Object.freeze([...snapshot.sourceDatasets]),
-      verifiedAt,
-      expiresAt,
-      ttlMs: this.ttlMs,
-    });
-
-    await this.ledger.put(record);
   }
 }
-
-export function createPersistedParcelEvidenceAdapter(
-  options: PersistedParcelEvidenceAdapterOptions
-): PersistedParcelEvidenceAdapter {
-  return new PersistedParcelEvidenceAdapter(options);
-}
-
-export {
-  LiveCoctParcelEvidenceAdapter,
-  createLiveCoctParcelEvidenceAdapter,
-  type LiveCoctParcelEvidenceAdapterOptions,
-} from './LiveCoctParcelEvidenceAdapter';
