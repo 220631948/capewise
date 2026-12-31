@@ -679,84 +679,105 @@ describe('stac_sentinel_ndvi guards', () => {
 
 describe('osm_geocoder guards', () => {
   it('rejects oversized forward query before any network call', async () => {
-    let fetchCalls = 0;
-    const tool = createOsmGeocoderTool(
-      makeDeps(async () => {
-        fetchCalls += 1;
-        return new Response('[]');
-      })
-    );
+    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
+    try {
+      let fetchCalls = 0;
+      const tool = createOsmGeocoderTool(
+        makeDeps(async () => {
+          fetchCalls += 1;
+          return new Response('[]');
+        })
+      );
 
-    await assert.rejects(
-      async () => {
-        await tool.handler({ query: 'Cape Town '.repeat(30) }, baseCtx);
-      },
-      new RegExp(`maximum length of ${MAX_GEOCODER_QUERY_LENGTH}`)
-    );
-    assert.equal(fetchCalls, 0);
+      await assert.rejects(
+        async () => {
+          await tool.handler({ query: 'Cape Town '.repeat(30) }, baseCtx);
+        },
+        new RegExp(`maximum length of ${MAX_GEOCODER_QUERY_LENGTH}`)
+      );
+      assert.equal(fetchCalls, 0);
+    } finally {
+      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
+    }
   });
 
   it('aborts on ctx.signal cancellation and rejects >2 MB Nominatim responses', async () => {
-    const controller = new AbortController();
-    let seenSignal: AbortSignal | null | undefined;
+    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
+    try {
+      const controller = new AbortController();
+      let seenSignal: AbortSignal | null | undefined;
 
-    const abortTool = createOsmGeocoderTool(
-      makeDeps(async (_url, init) => {
-        seenSignal = init?.signal;
-        controller.abort();
-        assert.equal(seenSignal?.aborted, true, 'combined signal must reflect ctx.signal abort');
-        const err = new Error('aborted');
-        err.name = 'AbortError';
-        throw err;
-      })
-    );
+      const abortTool = createOsmGeocoderTool(
+        makeDeps(async (_url, init) => {
+          seenSignal = init?.signal;
+          controller.abort();
+          assert.equal(seenSignal?.aborted, true, 'combined signal must reflect ctx.signal abort');
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          throw err;
+        })
+      );
 
-    await assert.rejects(
-      async () => {
-        await abortTool.handler(
-          { query: 'Table Mountain, Cape Town' },
-          { ...baseCtx, signal: controller.signal }
-        );
-      },
-      (err: unknown) => err instanceof Error && err.name === 'AbortError'
-    );
+      await assert.rejects(
+        async () => {
+          await abortTool.handler(
+            { query: 'Table Mountain, Cape Town' },
+            { ...baseCtx, signal: controller.signal }
+          );
+        },
+        (err: unknown) => err instanceof Error && err.name === 'AbortError'
+      );
 
-    const bigBody = `[{"place_id":1,"display_name":"${'x'.repeat(MAX_RESPONSE_BYTES + 100)}"}]`;
-    const bigTool = createOsmGeocoderTool(
-      makeDeps(async () => new Response(bigBody, { status: 200 }))
-    );
+      const bigBody = `[{"place_id":1,"display_name":"${'x'.repeat(MAX_RESPONSE_BYTES + 100)}"}]`;
+      const bigTool = createOsmGeocoderTool(
+        makeDeps(async () => new Response(bigBody, { status: 200 }))
+      );
 
-    await assert.rejects(
-      async () => {
-        await bigTool.handler({ query: 'Sea Point, Cape Town' }, baseCtx);
-      },
-      /exceeded maximum response size/
-    );
+      await assert.rejects(
+        async () => {
+          await bigTool.handler({ query: 'Sea Point, Cape Town' }, baseCtx);
+        },
+        /exceeded maximum response size/
+      );
+    } finally {
+      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
+    }
   });
 
   it('succeeds on valid Cape Town forward geocode query', async () => {
-    const tool = createOsmGeocoderTool(
-      makeDeps(async () =>
-        new Response(
-          JSON.stringify([
-            {
-              place_id: 1,
-              osm_type: 'node',
-              osm_id: 100,
-              lat: '-33.9249',
-              lon: '18.4241',
-              display_name: 'Cape Town, Western Cape, South Africa',
-              category: 'place',
-              type: 'city',
-            },
-          ]),
-          { status: 200 }
+    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
+    try {
+      const tool = createOsmGeocoderTool(
+        makeDeps(async () =>
+          new Response(
+            JSON.stringify([
+              {
+                place_id: 1,
+                osm_type: 'node',
+                osm_id: 100,
+                lat: '-33.9249',
+                lon: '18.4241',
+                display_name: 'Cape Town, Western Cape, South Africa',
+                category: 'place',
+                type: 'city',
+              },
+            ]),
+            { status: 200 }
+          )
         )
-      )
-    );
+      );
 
-    const res = await tool.handler({ query: 'Cape Town' }, baseCtx);
-    assert.equal(res.evidence.length, 1);
-    assert.match(res.evidence[0].assertions[0], /Cape Town/);
+      const res = await tool.handler({ query: 'Cape Town' }, baseCtx);
+      assert.equal(res.evidence.length, 1);
+      assert.match(res.evidence[0].assertions[0], /Cape Town/);
+    } finally {
+      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
+    }
   });
 });
