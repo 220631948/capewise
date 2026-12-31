@@ -41,6 +41,7 @@
  *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="name" to the display name input (#profile-display-name-input) for WCAG 2.2 SC 1.3.5.
  *   - Avatar upload validated to image type and 2MB size
  *   - 2026-09-07: Upgraded appearance theme switcher cards with surface-* tokens,
  *     accessible aria-pressed attributes, and high contrast active/hover states.
@@ -412,6 +413,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                     <Input 
                       id="profile-display-name-input"
                       name="profileDisplayName"
+                      autoComplete="name"
                       value={displayName} 
                       onChange={(e) => setDisplayName(e.target.value)} 
                       placeholder="Jane Doe" 

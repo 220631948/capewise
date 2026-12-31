@@ -36,6 +36,7 @@
  *     updateTenant Firestore writes; settings UI
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="organization" to the organization name input (#tenant-org-name) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-24: Hydrated all 11 tenant settings and logoUrl from Firestore,
  *     replaced mock logo upload with PNG/200KB validation + Firebase Storage
  *     upload on save, and wired authenticated GET/POST/DELETE /api/keys with a
@@ -1137,7 +1138,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <input 
                       id="tenant-org-name"
                       name="tenantOrgName"
-                      type="text" 
+                      type="text"
+                      autoComplete="organization"
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"

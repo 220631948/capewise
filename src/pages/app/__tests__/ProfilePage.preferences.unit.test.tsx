@@ -402,4 +402,23 @@ describe('ProfilePage notifications and map preferences', () => {
       },
     );
   });
+
+  it('sets autocomplete="name" on #profile-display-name-input when editing display name', async () => {
+    await withProfilePageDom(async ({ container }) => {
+      const editNameBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Edit display name"]');
+      assert.ok(editNameBtn, 'Edit display name button must render');
+
+      await act(async () => {
+        editNameBtn.click();
+      });
+
+      const displayNameInput = container.querySelector<HTMLInputElement>('#profile-display-name-input');
+      assert.ok(displayNameInput, 'Display name input (#profile-display-name-input) must render in edit mode');
+      assert.equal(
+        displayNameInput.getAttribute('autocomplete'),
+        'name',
+        '#profile-display-name-input must emit autocomplete="name" for WCAG 2.2 SC 1.3.5',
+      );
+    });
+  });
 });

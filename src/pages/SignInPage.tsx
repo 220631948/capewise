@@ -33,6 +33,7 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="email" to the password recovery email input (#recovery-email) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -324,7 +325,7 @@ export const SignInPage = () => {
                 <form onSubmit={handleForgotPassword} className="space-y-6 pt-2">
                    <div className="space-y-2">
                      <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">{AUTH_COPY.emailLabel}</label>
-                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
+                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" autoComplete="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
                    </div>
                    
                    <AnimatePresence mode="wait">

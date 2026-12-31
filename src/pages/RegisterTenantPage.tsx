@@ -34,6 +34,7 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="organization" to the workspace name input (#tenantName) for WCAG 2.2 SC 1.3.5.
  *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
  *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
  *     aria-invalid/aria-describedby and receives focus when submission fails.
@@ -193,6 +194,7 @@ export const RegisterTenantPage: React.FC = () => {
                 aria-describedby={error ? 'register-tenant-error' : undefined}
                 name="tenantName"
                 type="text"
+                autoComplete="organization"
                 required
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}

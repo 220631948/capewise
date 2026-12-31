@@ -1331,4 +1331,36 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('sets autocomplete="organization" on #tenant-org-name and omits autocomplete on #tenant-primary-domain', async () => {
+    const tenant: Tenant = {
+      id: 'tenant-autocomplete-1',
+      name: 'Cape Town Property Analysts',
+      primaryDomain: 'analysts.example.com',
+      tier: 'standard',
+      ownerId: 'user-1',
+      createdAt: new Date(),
+      maxUsers: 10,
+      currentUsers: 1,
+      status: 'active',
+    };
+
+    await withTenantSettingsDom(tenant, async ({ container }) => {
+      const orgNameInput = container.querySelector<HTMLInputElement>('#tenant-org-name');
+      assert.ok(orgNameInput, 'Organization Name input (#tenant-org-name) must render');
+      assert.equal(
+        orgNameInput.getAttribute('autocomplete'),
+        'organization',
+        '#tenant-org-name must emit autocomplete="organization" for WCAG 2.2 SC 1.3.5'
+      );
+
+      const primaryDomainInput = container.querySelector<HTMLInputElement>('#tenant-primary-domain');
+      assert.ok(primaryDomainInput, 'Primary Sub-domain input (#tenant-primary-domain) must render');
+      assert.equal(
+        primaryDomainInput.getAttribute('autocomplete'),
+        null,
+        '#tenant-primary-domain must not emit a personal autocomplete token'
+      );
+    });
+  });
 });
