@@ -388,18 +388,11 @@ import {
   getAdminDb,
 } from './src/server/firebaseAdmin.ts';
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
-import {
-  invalidateLayerTileCache,
-  buildLayerTileCacheKey,
-  setTileCacheEntry,
-} from './src/server/http/tileCache.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import geojsonvt from 'geojson-vt';
-import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
@@ -484,6 +477,7 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import { createImportedLayerTileService } from './src/server/tiles/importedLayerTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -705,6 +699,8 @@ import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -1886,6 +1882,13 @@ async function startServer() {
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
+  const importedLayerTileService = createImportedLayerTileService({
+    referenceProviders: {
+      provincial_cadastre: () => getProvincialCadastreGeoJson() as GeoJSON.FeatureCollection,
+      coct_udz: () => COCT_UDZ_GEOJSON as GeoJSON.FeatureCollection,
+    },
+  });
+
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -1893,7 +1896,13 @@ async function startServer() {
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, getAdminApp }));
+  app.use(createImportRouter({
+    getDb,
+    getAdminApp,
+    invalidateLayerTileCache: (layerIds) => {
+      importedLayerTileService.invalidateLayers(layerIds);
+    },
+  }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -5037,7 +5046,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -5105,7 +5113,7 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
+          importedLayerTileService.invalidateLayers([
             'wcg-provincial-cadastre',
             'provincial_cadastre',
             'wcg_cadastre',
@@ -5129,68 +5137,42 @@ async function startServer() {
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
 
-    // Set cache headers
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
-    // non-admin buckets and one tenant never renders another tenant's layer tiles.
-    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
-    
     try {
-      let tileIndex = tileCache[cacheKey];
-      if (!tileIndex) {
-        let geojson: unknown = null;
-        const db = getDb();
-        if (db) {
-          try {
-            const doc = await db.collection('imported_geojson').doc(layerId).get();
-            if (doc.exists) {
-              const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
-              // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
-                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
-              }
-              geojson = data?.geojson;
-              if (!geojson && data?.features) {
-                geojson = { type: 'FeatureCollection', features: data.features };
-              }
-            }
-          } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
-          }
-        }
+      const result = await importedLayerTileService.getTilePbf({
+        db: getDb() as any,
+        layerId,
+        z,
+        x,
+        y,
+        callerTenant,
+        isSuper,
+      });
 
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
-        }
-
-        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
-        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
-          geojson = COCT_UDZ_GEOJSON;
-        }
-
-        if (!geojson) {
-          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
-          return res.status(204).end();
-        }
-        
-        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+      if (result.status === 'invalid_coords') {
+        return res.status(400).json({
+          error: result.error,
+          code: 'INVALID_TILE_COORDINATES',
+        });
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
+
+      if (result.status === 'forbidden') {
+        return res.status(403).json({
+          error: result.error,
+          code: result.code,
+        });
       }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
-      res.send(pbfBuffer);
+
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Type', 'application/x-protobuf');
+
+      if (result.status === 'empty') {
+        return res.status(204).end();
+      }
+
+      return res.send(result.pbf);
     } catch (err) {
       console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      return res.status(500).send('Tile generation failed');
     }
   });
 
@@ -7967,6 +7949,37 @@ async function startServer() {
           code: err.code,
         });
       }
+      planningError(res, err);
+    }
+  });
+
+  // 4a-iii. Public hospitality 500m sensitive-use proximity & nearest fire-station screen.
+  // Queries live CoCT ODP schools, health facilities, and fire stations with failover;
+  // rejects invalid or [0, 0] coordinates and fails closed per layer on upstream outages.
+  app.get('/api/commercial/hospitality/proximity', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenHospitalityProximity([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
       planningError(res, err);
     }
   });
