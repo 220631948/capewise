@@ -29,14 +29,23 @@
  *     "no approval history on record" state — those are different claims.
  * ============================================================
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, WifiOff, Lock } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
-import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import type {
+  DevelopmentPrecedentResult,
+  DevelopmentPrecedentTeaserSummary,
+} from '@/types/developmentPrecedent';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { DevelopmentPrecedentCard } from './DevelopmentPrecedentCard';
 import {
   extractParcelIdentity,
   fetchDevelopmentPrecedent,
+  type DevelopmentPrecedentClientDeps,
   type DevelopmentPrecedentFetchOutcome,
 } from '@/services/planning/developmentPrecedentClient';
 import { Button } from '@/components/ui/Button';
@@ -44,6 +53,7 @@ import { Button } from '@/components/ui/Button';
 type SectionState =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: DevelopmentPrecedentResult }
+  | { kind: 'preview'; summary: DevelopmentPrecedentTeaserSummary }
   | { kind: 'empty' }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -52,7 +62,52 @@ type SectionState =
 
 const SLOW_NETWORK_MS = 6000;
 
-export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
+export interface DevelopmentPrecedentSectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
+  clientDeps?: DevelopmentPrecedentClientDeps;
+}
+
+function buildPrecedentTeaserMetrics(
+  summary: DevelopmentPrecedentTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const activityLabel =
+    summary.latestActivityWindow === 'recent'
+      ? 'Last 5 yrs'
+      : summary.latestActivityWindow === 'historical'
+        ? 'Older'
+        : 'None';
+
+  return [
+    {
+      label: 'Recorded plans',
+      value: summary.recordCountBand === 'none' ? 'None recorded' : summary.recordCountBand,
+      tone: summary.hasRecords ? 'info' : 'neutral',
+    },
+    {
+      label: 'Completed works',
+      value: summary.hasCompletedWorks ? 'Yes' : 'None recorded',
+      tone: summary.hasCompletedWorks ? 'success' : 'neutral',
+    },
+    {
+      label: 'Latest activity',
+      value: activityLabel,
+      tone: 'neutral',
+    },
+  ];
+}
+
+export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
+  clientDeps,
+}) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
   const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}`;
 
@@ -66,7 +121,7 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
       if (runIdRef.current === runId) setState({ kind: 'loading', slow: true });
     }, SLOW_NETWORK_MS);
 
-    fetchDevelopmentPrecedent(identity)
+    fetchDevelopmentPrecedent(identity, clientDeps)
       .then((outcome: DevelopmentPrecedentFetchOutcome) => {
         clearTimeout(slowTimer);
         if (runIdRef.current !== runId) return;
@@ -74,6 +129,9 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
           case 'ok':
           case 'unavailable':
             setState({ kind: 'ready', result: outcome.result });
+            break;
+          case 'preview':
+            setState({ kind: 'preview', summary: outcome.summary });
             break;
           case 'unauthorized':
             setState({ kind: 'unauthorized' });
@@ -98,14 +156,29 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
         if (runIdRef.current !== runId) return;
         setState({ kind: 'error', message: 'Development precedent could not be loaded.' });
       });
-  }, [identity]);
+  }, [identity, clientDeps]);
 
   useEffect(() => {
     run();
-  }, [run, identityKey]);
+  }, [run, identityKey, authUid]);
 
   if (state.kind === 'ready') {
     return <DevelopmentPrecedentCard result={state.result} />;
+  }
+
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Building-Plan Approval History"
+        description="Sign in to inspect full municipal case records, approval dates, floor areas, and declared work values for this parcel."
+        teaserMetrics={buildPrecedentTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-precedent-gate"
+      />
+    );
   }
 
   if (state.kind === 'empty') {
@@ -131,14 +204,25 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
     );
   }
 
-  if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
+  if (state.kind === 'unauthorized') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Building-Plan Approval History"
+        description="Sign in to view this parcel’s official approval history."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-precedent-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'forbidden') {
     return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to view this parcel’s official approval history.'
-            : 'Your account does not have access to this parcel’s approval history.'}
+          Your account does not have access to this parcel’s approval history.
         </p>
       </div>
     );
