@@ -34,6 +34,9 @@
  *   Output: assertions on store state, callback invocations, and static listener count
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added quota-monitor-flyout and map-utilities-flyout coverage
+ *     for HudExclusiveExpandSource, ControlFlyoutId, self-broadcast retention,
+ *     and dismissal on external HUD expansion.
  *   - 2026-12-26: Initial unit tests for Zustand HUD exclusivity centralization.
  *
  * AI AGENT NOTES:
@@ -147,6 +150,9 @@ describe('overlayRegistryStore HUD exclusivity', () => {
       'fab-menu',
       'basemap-flyout',
       'viewpoints-3d-flyout',
+      'camera-pad-flyout',
+      'quota-monitor-flyout',
+      'map-utilities-flyout',
     ];
 
     assert.equal(useOverlayRegistry.getState().lastExclusiveExpand, null);
@@ -375,5 +381,37 @@ describe('overlayRegistryStore HUD exclusivity', () => {
     }
 
     assert.deepEqual(listenerFiles, ['src/pages/app/MapPage.tsx']);
+  });
+
+  it('keeps quota-monitor-flyout and map-utilities-flyout mutually exclusive and dismisses them when external HUD surfaces expand', () => {
+    const store = useOverlayRegistry.getState();
+
+    // Opening quota-monitor-flyout sets activeControlFlyout and broadcasts exclusive expand
+    store.setActiveControlFlyout('quota-monitor-flyout');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'quota-monitor-flyout');
+    assert.equal(useOverlayRegistry.getState().lastExclusiveExpand?.source, 'quota-monitor-flyout');
+
+    // Self-broadcast keeps quota-monitor-flyout open
+    store.requestHudExclusiveExpand('quota-monitor-flyout');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'quota-monitor-flyout');
+
+    // Switching to map-utilities-flyout replaces quota-monitor-flyout
+    store.setActiveControlFlyout('map-utilities-flyout');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'map-utilities-flyout');
+    assert.equal(useOverlayRegistry.getState().lastExclusiveExpand?.source, 'map-utilities-flyout');
+
+    // Self-broadcast keeps map-utilities-flyout open
+    store.requestHudExclusiveExpand('map-utilities-flyout');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'map-utilities-flyout');
+
+    // External HUD surface expansion dismisses map-utilities-flyout
+    store.requestHudExclusiveExpand('map-legend');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'none');
+
+    // External HUD surface expansion also dismisses quota-monitor-flyout
+    store.setActiveControlFlyout('quota-monitor-flyout');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'quota-monitor-flyout');
+    store.requestHudExclusiveExpand('time-series');
+    assert.equal(useOverlayRegistry.getState().activeControlFlyout, 'none');
   });
 });

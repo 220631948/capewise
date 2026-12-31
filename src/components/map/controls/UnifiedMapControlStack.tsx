@@ -69,6 +69,10 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified quota-monitor-flyout and grouped secondary toggles
+ *     (Locate, Crosshair, Fullscreen) into map-utilities-flyout under
+ *     useOverlayRegistry.activeControlFlyout to compact 3D stack height to <=424px,
+ *     enforce mutual exclusion across all control popovers, and restore trigger focus on Escape.
  *   - 2026-12-28: Re-anchored basemap-flyout and viewpoints-3d-flyout to bottom-0
  *     right-full with responsive viewport-bounded max-height and mobile width
  *     constraints, and wired basemap, viewpoints, and camera-pad flyouts into
@@ -116,7 +120,7 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useEffect, useId, useCallback } from 'react';
+import React, { useRef, useEffect, useId, useCallback } from 'react';
 import { MapRef } from 'react-map-gl/maplibre';
 import {
   ZoomIn,
@@ -137,6 +141,7 @@ import {
   Globe,
   Navigation,
   Move,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -279,21 +284,32 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 }) => {
   const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
   const setActiveControlFlyout = useOverlayRegistry((s) => s.setActiveControlFlyout);
+  const hasUtilities = Boolean(onLocate || onToggleCrosshair || onToggleFullscreen);
   const layersMenuOpen = activeControlFlyout === 'basemap-flyout';
   const viewpointsMenuOpen = is3D && activeControlFlyout === 'viewpoints-3d-flyout';
   const cameraPadOpen = activeControlFlyout === 'camera-pad-flyout';
-  const [quotaExpanded, setQuotaExpanded] = useState(false);
+  const quotaExpanded = activeControlFlyout === 'quota-monitor-flyout';
+  const utilitiesMenuOpen = hasUtilities && activeControlFlyout === 'map-utilities-flyout';
   const menuRef = useRef<HTMLDivElement>(null);
   const cameraTriggerRef = useRef<HTMLButtonElement>(null);
-  const cameraPadOpenRef = useRef(cameraPadOpen);
-  cameraPadOpenRef.current = cameraPadOpen;
+  const quotaTriggerRef = useRef<HTMLButtonElement>(null);
+  const utilitiesTriggerRef = useRef<HTMLButtonElement>(null);
+  const activeControlFlyoutRef = useRef(activeControlFlyout);
+  activeControlFlyoutRef.current = activeControlFlyout;
   const cameraPadId = useId();
+  const quotaFlyoutId = useId();
+  const utilitiesMenuId = useId();
   const { isMotionReduced } = useMotionPreference();
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
 
   const closeCameraPadAndFocus = useCallback(() => {
     setActiveControlFlyout('none');
     cameraTriggerRef.current?.focus();
+  }, [setActiveControlFlyout]);
+
+  const closeUtilitiesAndFocus = useCallback(() => {
+    setActiveControlFlyout('none');
+    utilitiesTriggerRef.current?.focus();
   }, [setActiveControlFlyout]);
 
   const handleCameraPanBy = useCallback(
@@ -363,6 +379,12 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   }, [is3D, activeControlFlyout, setActiveControlFlyout]);
 
   useEffect(() => {
+    if (!hasUtilities && activeControlFlyout === 'map-utilities-flyout') {
+      setActiveControlFlyout('none');
+    }
+  }, [hasUtilities, activeControlFlyout, setActiveControlFlyout]);
+
+  useEffect(() => {
     return () => {
       if (useOverlayRegistry.getState().activeControlFlyout !== 'none') {
         useOverlayRegistry.getState().setActiveControlFlyout('none');
@@ -374,12 +396,18 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
-        const wasCameraPadOpen = cameraPadOpenRef.current;
+        const currentFlyout = activeControlFlyoutRef.current;
+        if (currentFlyout === 'none') return;
         setActiveControlFlyout('none');
-        setQuotaExpanded(false);
-        if (wasCameraPadOpen) {
+        if (currentFlyout === 'camera-pad-flyout') {
           e.preventDefault();
           cameraTriggerRef.current?.focus();
+        } else if (currentFlyout === 'quota-monitor-flyout') {
+          e.preventDefault();
+          quotaTriggerRef.current?.focus();
+        } else if (currentFlyout === 'map-utilities-flyout') {
+          e.preventDefault();
+          utilitiesTriggerRef.current?.focus();
         }
       }
     };
@@ -686,12 +714,111 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         )}
       </AnimatePresence>
 
+      {/* Map Utilities Flyout Popover */}
+      <AnimatePresence>
+        {hasUtilities && utilitiesMenuOpen && (
+          <motion.div
+            id={utilitiesMenuId}
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: isMotionReduced ? 0 : 0.15 }}
+            data-overlay-id="map-utilities-flyout"
+            role="region"
+            aria-label="Map utilities"
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(15rem,calc(100vw-6.75rem))] sm:w-56 max-h-[min(320px,calc(100vh-19rem))] sm:max-h-[min(360px,calc(100vh-29.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                Map utilities
+              </span>
+              <button
+                type="button"
+                onClick={closeUtilitiesAndFocus}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Close map utilities menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {onLocate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLocate();
+                    setActiveControlFlyout('none');
+                  }}
+                  aria-label="Zoom to my location"
+                  title="Zoom to my location"
+                  className="flex w-full min-h-[44px] min-w-[44px] items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-border-default/70 text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <LocateFixed className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Zoom to my location</span>
+                </button>
+              )}
+
+              {onToggleCrosshair && (
+                <button
+                  type="button"
+                  onClick={onToggleCrosshair}
+                  aria-pressed={showCrosshair}
+                  aria-label="Toggle crosshair"
+                  title="Toggle coordinate crosshair"
+                  className={cn(
+                    'flex w-full min-h-[44px] min-w-[44px] items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    showCrosshair
+                      ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                      : 'border-border-default/70 hover:bg-muted text-fg-secondary hover:text-fg-primary'
+                  )}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Target className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Toggle crosshair</span>
+                  </span>
+                  {showCrosshair && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />}
+                </button>
+              )}
+
+              {onToggleFullscreen && (
+                <button
+                  type="button"
+                  onClick={onToggleFullscreen}
+                  aria-pressed={isMapFullscreen}
+                  aria-label={isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  title={isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  className={cn(
+                    'flex w-full min-h-[44px] min-w-[44px] items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    isMapFullscreen
+                      ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                      : 'border-border-default/70 hover:bg-muted text-fg-secondary hover:text-fg-primary'
+                  )}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    {isMapFullscreen ? (
+                      <Minimize2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}</span>
+                  </span>
+                  {isMapFullscreen && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />}
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Quota Monitor (collapsible pill) */}
       <div className="flex flex-col items-end gap-1">
         <button
+          ref={quotaTriggerRef}
           type="button"
-          onClick={() => setQuotaExpanded(!quotaExpanded)}
+          onClick={() => setActiveControlFlyout(quotaExpanded ? 'none' : 'quota-monitor-flyout')}
           aria-expanded={quotaExpanded}
+          aria-controls={quotaFlyoutId}
           className={cn(
             'relative z-controls flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-mono tabular-nums border backdrop-blur-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isExceeded
@@ -713,11 +840,14 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         <AnimatePresence>
           {quotaExpanded && (
             <motion.div
+              id={quotaFlyoutId}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               data-overlay-id="quota-monitor-flyout"
-              className="absolute bottom-0 right-full mr-3 z-drawer w-48 rounded-xl border border-border-default/70 bg-elevated/85 p-2.5 backdrop-blur-md shadow-xl overflow-hidden"
+              role="region"
+              aria-label="API quota details"
+              className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(14rem,calc(100vw-6.75rem))] sm:w-48 max-h-[min(240px,calc(100vh-19rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-2.5 backdrop-blur-md shadow-xl"
             >
               <div className="flex items-center justify-between text-[11px] text-surface-500 font-mono tabular-nums mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-fg-secondary">
@@ -841,22 +971,6 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
         <div className="h-px w-6 bg-muted/70 my-0.5" aria-hidden="true" />
 
-        {/* Locate me */}
-        {onLocate && (
-          <button
-            type="button"
-            onClick={onLocate}
-            aria-label="Zoom to my location"
-            title="Zoom to my location"
-            className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
-            )}
-          >
-            <LocateFixed className="w-4 h-4" />
-          </button>
-        )}
-
         {/* Zoom In */}
         <button
           type="button"
@@ -885,44 +999,24 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <ZoomOut className="w-4 h-4" />
         </button>
 
-        <div className="h-px w-6 bg-muted/70 my-0.5" aria-hidden="true" />
-
-        {/* Optional Secondary Toggles */}
-        {(onToggleCrosshair || onToggleFullscreen) && (
-          <>
-            {onToggleCrosshair && (
-              <button
-                type="button"
-                onClick={onToggleCrosshair}
-                aria-pressed={showCrosshair}
-                aria-label="Toggle crosshair"
-                title="Toggle coordinate crosshair"
-                className={cn(
-                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  showCrosshair && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                )}
-              >
-                <Target className="w-4 h-4" />
-              </button>
+        {/* Grouped Map Utilities Trigger (Locate, Crosshair, Fullscreen) */}
+        {hasUtilities && (
+          <button
+            ref={utilitiesTriggerRef}
+            type="button"
+            onClick={() => setActiveControlFlyout(utilitiesMenuOpen ? 'none' : 'map-utilities-flyout')}
+            aria-expanded={utilitiesMenuOpen}
+            aria-controls={utilitiesMenuId}
+            aria-label="Map utilities"
+            title="Map utilities"
+            className={cn(
+              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              utilitiesMenuOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
             )}
-
-            {onToggleFullscreen && (
-              <button
-                type="button"
-                onClick={onToggleFullscreen}
-                aria-pressed={isMapFullscreen}
-                aria-label={isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                title={isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                className={cn(
-                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
-                )}
-              >
-                {isMapFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
-            )}
-          </>
+          >
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+          </button>
         )}
       </div>
     </div>
