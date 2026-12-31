@@ -34,6 +34,7 @@ import {
   SUBURB_WARDS_MAX_ALLOWABLE_OFFSET,
   type CctSuburbWardRecord,
 } from '../src/source_connectors/cctOpenDataClient';
+import { validateOutFieldsAgainstMetadata } from './verify-open-data-catalog';
 
 const originalFetch = globalThis.fetch as typeof fetch | undefined;
 
@@ -91,12 +92,13 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(Array.isArray(result), true);
   });
 
-  test('AC-2/AC-3: live query maps ward records with verified provenance', async () => {
+  test('AC-2/AC-3: live query maps ward records with verified provenance and null unavailable fields', async () => {
     mockFetch({
       type: 'FeatureCollection',
       features: [
         {
           type: 'Feature',
+          id: 654,
           geometry: {
             type: 'Polygon',
             coordinates: [[
@@ -104,14 +106,14 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
             ]],
           },
           properties: {
-            OBJECTID: 1,
-            WARD_NAME: 'Sea Point',
-            WARD_CODE: '101',
-            SUB_COUNCIL: 'Sub-Council 16',
+            OBJECTID: 654,
+            WARD_NAME: '5',
+            WARD_YEAR: 2026,
           },
         },
         {
           type: 'Feature',
+          id: 655,
           geometry: {
             type: 'Polygon',
             coordinates: [[
@@ -119,10 +121,9 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
             ]],
           },
           properties: {
-            OBJECTID: 2,
-            WARD_NAME: 'Woodstock',
-            WARD_CODE: '102',
-            SUB_COUNCIL: 'Sub-Council 15',
+            OBJECTID: 655,
+            WARD_NAME: '54',
+            WARD_YEAR: 2026,
           },
         },
       ],
@@ -138,23 +139,35 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(first.provenance, 'cct-odp-suburb-wards');
     assert.equal(typeof first.retrievedAt, 'string');
     assert.equal(isNaN(Date.parse(first.retrievedAt)), false);
-    assert.equal(first.objectId, 1);
-    assert.equal(first.wardName, 'Sea Point');
-    assert.equal(first.wardCode, '101');
-    assert.equal(first.subCouncil, 'Sub-Council 16');
+    assert.equal(first.objectId, 654);
+    assert.equal(first.wardName, '5');
+    assert.equal(first.wardCode, null);
+    assert.equal(first.subCouncil, null);
 
     const second = result[1];
-    assert.equal(second.objectId, 2);
-    assert.equal(second.wardName, 'Woodstock');
-    assert.equal(second.wardCode, '102');
-    assert.equal(second.subCouncil, 'Sub-Council 15');
+    assert.equal(second.objectId, 655);
+    assert.equal(second.wardName, '54');
+    assert.equal(second.wardCode, null);
+    assert.equal(second.subCouncil, null);
   });
 
-  test('AC-4: service unavailable returns graceful fallback (empty array)', async () => {
+  test('AC-4: service unavailable and HTTP 200 ArcGIS error payloads return graceful empty array for queryAllCctSuburbWards', async () => {
     mockFetchServerError();
-    const result = await queryAllCctSuburbWards();
-    assert.equal(Array.isArray(result), true);
-    assert.equal(result.length, 0);
+    const serverErrResult = await queryAllCctSuburbWards();
+    assert.equal(Array.isArray(serverErrResult), true);
+    assert.equal(serverErrResult.length, 0);
+
+    mockFetch({
+      error: {
+        code: 400,
+        extendedCode: -2147467259,
+        message: 'Unable to complete operation.',
+        details: [],
+      },
+    });
+    const arcgisErrResult = await queryAllCctSuburbWards();
+    assert.equal(Array.isArray(arcgisErrResult), true);
+    assert.equal(arcgisErrResult.length, 0);
   });
 
   test('AC-5: queryAllCctSuburbWardsGeoJson returns FeatureCollection', async () => {
@@ -163,13 +176,14 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
       features: [
         {
           type: 'Feature',
+          id: 654,
           geometry: {
             type: 'Polygon',
             coordinates: [[
               [18.4, -33.95], [18.55, -33.95], [18.55, -33.85], [18.4, -33.85], [18.4, -33.95],
             ]],
           },
-          properties: { OBJECTID: 1, WARD_NAME: 'Sea Point' },
+          properties: { OBJECTID: 654, WARD_NAME: '5', WARD_YEAR: 2026 },
         },
       ],
     });
@@ -180,14 +194,55 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal(Array.isArray(result.features), true);
     assert.equal(result.features.length, 1);
     assert.equal(result.features[0].type, 'Feature');
-    assert.equal((result.features[0].properties as { WARD_NAME?: string }).WARD_NAME, 'Sea Point');
+    assert.equal((result.features[0].properties as { OBJECTID?: number }).OBJECTID, 654);
+    assert.equal((result.features[0].properties as { WARD_NAME?: string }).WARD_NAME, '5');
   });
 
-  test('AC-6: queryAllCctSuburbWardsGeoJson service unavailable returns empty FeatureCollection', async () => {
+  test('AC-6: queryAllCctSuburbWardsGeoJson rejects on HTTP 500 and HTTP 200 ArcGIS error payloads', async () => {
     mockFetchServerError();
-    const result = await queryAllCctSuburbWardsGeoJson();
-    assert.equal(result.type, 'FeatureCollection');
-    assert.equal(result.features.length, 0);
+    await assert.rejects(
+      () => queryAllCctSuburbWardsGeoJson(),
+      /HTTP 500/,
+      'HTTP 500 must reject instead of returning an empty FeatureCollection',
+    );
+
+    mockFetch({
+      error: {
+        code: 400,
+        extendedCode: -2147467259,
+        message: 'Unable to complete operation.',
+        details: [],
+      },
+    });
+    await assert.rejects(
+      () => queryAllCctSuburbWardsGeoJson(),
+      /ArcGIS error 400: Unable to complete operation\./,
+      'HTTP 200 ArcGIS error payload must reject with descriptive error',
+    );
+  });
+
+  test('AC-6b: ward outFields constants request only verified ODP_SPLIT_5/FeatureServer/6 fields', () => {
+    const liveWardFields = [
+      { name: 'OBJECTID' },
+      { name: 'WARD_NAME' },
+      { name: 'WARD_YEAR' },
+      { name: 'Shape__Area' },
+      { name: 'Shape__Length' },
+    ];
+    assert.equal(SUBURB_WARDS_OUT_FIELDS, 'OBJECTID,WARD_NAME,WARD_YEAR');
+    assert.equal(SUBURB_WARDS_GEOJSON_OUT_FIELDS, 'OBJECTID,WARD_NAME,WARD_YEAR');
+
+    const attrCheck = validateOutFieldsAgainstMetadata(SUBURB_WARDS_OUT_FIELDS, liveWardFields);
+    assert.deepEqual(attrCheck.missingFields, []);
+
+    const geoCheck = validateOutFieldsAgainstMetadata(SUBURB_WARDS_GEOJSON_OUT_FIELDS, liveWardFields);
+    assert.deepEqual(geoCheck.missingFields, []);
+
+    const brokenCheck = validateOutFieldsAgainstMetadata(
+      'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL',
+      liveWardFields,
+    );
+    assert.deepEqual(brokenCheck.missingFields, ['WARD_CODE', 'SUB_COUNCIL']);
   });
 
   test('AC-7: all eight ArcGIS query functions use explicit outFields, prune ward geometry, and simplify ward GeoJSON', async () => {
