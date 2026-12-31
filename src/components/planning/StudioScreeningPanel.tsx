@@ -424,7 +424,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
           <h2 className="text-base font-bold text-fg-primary">
             Advisory Development Pre-Screening (Not Approval)
           </h2>
-          <p className="text-xs text-surface-500">
+          <p className="text-xs text-fg-secondary">
             {activeParcel
               ? `Rule check for Erf ${activeParcel.erfNumber || activeParcel.id} (${selectedGeography}) against CoCT Municipal Planning By-Law parameters.`
               : `Select a live Cape Town Erf in the header search box to run advisory MPBL pre-screening for ${selectedGeography}.`}
@@ -446,7 +446,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
       {!activeParcel ? (
         <p
           role="status"
-          className="p-4 rounded-xl border border-dashed border-border-default text-xs text-surface-500"
+          className="p-4 rounded-xl border border-dashed border-border-default text-xs text-fg-secondary"
         >
           No parcel selected for pre-screening. Search and select a Cape Town Erf in the workspace header.
         </p>
@@ -463,7 +463,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
                 <h3 className="text-sm font-bold text-fg-primary">
                   Custom Development Proposal
                 </h3>
-                <p className="text-xs text-surface-500">
+                <p className="text-xs text-fg-secondary">
                   Adjust land use, bulk, height, parking, and heritage assumptions for Erf{' '}
                   {activeParcel.erfNumber || activeParcel.id}.
                 </p>
@@ -479,7 +479,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
               <div>
                 <label
                   htmlFor="prescreen-land-use-select"
-                  className="block text-xs font-semibold text-surface-500 mb-1"
+                  className="block text-xs font-semibold text-fg-secondary mb-1"
                 >
                   Proposed Land Use
                 </label>
@@ -500,7 +500,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
               <div>
                 <label
                   htmlFor="prescreen-floor-area-input"
-                  className="block text-xs font-semibold text-surface-500 mb-1"
+                  className="block text-xs font-semibold text-fg-secondary mb-1"
                 >
                   Estimated Floor Area (m²)
                 </label>
@@ -519,7 +519,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
               <div>
                 <label
                   htmlFor="prescreen-units-input"
-                  className="block text-xs font-semibold text-surface-500 mb-1"
+                  className="block text-xs font-semibold text-fg-secondary mb-1"
                 >
                   Estimated Units
                 </label>
@@ -538,7 +538,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
               <div>
                 <label
                   htmlFor="prescreen-height-input"
-                  className="block text-xs font-semibold text-surface-500 mb-1"
+                  className="block text-xs font-semibold text-fg-secondary mb-1"
                 >
                   Proposed Height (m)
                 </label>
@@ -557,7 +557,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
               <div>
                 <label
                   htmlFor="prescreen-parking-input"
-                  className="block text-xs font-semibold text-surface-500 mb-1"
+                  className="block text-xs font-semibold text-fg-secondary mb-1"
                 >
                   Parking Bays Provided
                 </label>
@@ -617,7 +617,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
                 </Button>
               </div>
 
-              <span className="text-[11px] text-surface-500">
+              <span className="text-[11px] text-fg-secondary">
                 Bounds: 1–100,000 m² • 1–5,000 units • 1–150 m • 0–10,000 bays
               </span>
             </div>
@@ -644,7 +644,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
           {!screeningResult ? (
             <p
               role="status"
-              className="p-4 rounded-xl border border-dashed border-border-default text-xs text-surface-500"
+              className="p-4 rounded-xl border border-dashed border-border-default text-xs text-fg-secondary"
             >
               Configure your proposal above and click Run Pre-Screen to evaluate CoCT Municipal Planning By-Law compliance.
             </p>
@@ -679,7 +679,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
                   </div>
                   <p className="text-xs text-fg-secondary">{screeningResult.summaryNarrative}</p>
                 </div>
-                <div className="text-[11px] font-mono text-surface-500">
+                <div className="text-[11px] font-mono text-fg-secondary">
                   {screeningResult.proposal.estimatedFloorAreaM2} m² •{' '}
                   {screeningResult.proposal.estimatedUnits ?? 0} units •{' '}
                   {screeningResult.proposal.proposedHeightM} m
@@ -703,7 +703,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-fg-secondary">{rule.message}</p>
-                  <p className="text-[10px] text-surface-400 font-mono">
+                  <p className="text-[10px] text-fg-secondary font-mono">
                     Threshold: {String(rule.thresholdValue)} • Proposed: {String(rule.proposedValue)} • Policy:{' '}
                     {rule.policyReference}
                   </p>
@@ -713,7 +713,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
                 </div>
               ))}
 
-              <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-surface-400 italic">
+              <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-fg-secondary italic">
                 {screeningResult.advisoryDisclaimer}
               </p>
             </div>
