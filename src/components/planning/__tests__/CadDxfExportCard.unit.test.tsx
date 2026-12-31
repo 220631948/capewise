@@ -292,4 +292,33 @@ describe('CadDxfExportCard', () => {
       env.cleanup();
     }
   });
+
+  it('renders progressive auth gate with resolved zoning code when unauthenticated user requests 3D Massing DXF', async () => {
+    const env = setupJsdom();
+    try {
+      const { CadDxfExportCard } = await import('../CadDxfExportCard');
+      const root = createRoot(env.container);
+
+      await act(async () => {
+        root.render(React.createElement(CadDxfExportCard, { feature: makeParcel({ zoning: 'GR2' }) }));
+      });
+
+      await act(async () => {
+        findButtonByText(env.container, '3D Massing DXF').click();
+      });
+
+      const gate = env.container.querySelector('[data-testid="cad-dxf-auth-gate"]');
+      assert.ok(gate, 'Expected progressive auth gate card to render');
+      assert.ok(
+        gate.textContent?.includes('GR2'),
+        'Expected progressive auth gate teaser metrics to display resolved zoning code',
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });
