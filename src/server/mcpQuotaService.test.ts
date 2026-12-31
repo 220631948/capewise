@@ -12,6 +12,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { PLAN_CATALOG } from '../services/billing/planCatalog.ts';
 import { getActiveMcpTier } from '../mcp/capewiseMcpServer.ts';
 import { hashApiKey, verifyTenantApiKey } from './apiKeyAuth.ts';
@@ -329,6 +330,7 @@ describe('Monthly MCP quota metering & HTTP 429 JSON-RPC error', () => {
     });
     app.get(
       '/api/mcp/usage',
+      rateLimit({ windowMs: 60_000, max: 100 }),
       requireAuth,
       createGetMcpUsageHandler({ getDb: () => db, getAdminApp: () => ({}), increment, now: () => fixedNow }),
     );

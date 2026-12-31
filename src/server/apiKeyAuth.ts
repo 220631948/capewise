@@ -9,7 +9,7 @@
  *   strictly to the key owner tenant.
  *
  * RESPONSIBILITIES:
- *   - Hash raw API keys with SHA-256 (never persist or log plaintext keys)
+ *   - Hash raw API keys with scrypt (never persist or log plaintext keys)
  *   - Extract API keys from `x-api-key` or `Authorization: Bearer cw_live_*`
  *   - Verify active keys via `/api_key_hashes/{keyHash}` and reject revoked/invalid keys
  *   - Record `lastUsedAt` on `/tenants/{tenantId}/apiKeys/{keyId}` upon valid use
@@ -26,7 +26,7 @@
  *   - createRequireAuthOrApiKey
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
+ *   - node:crypto (scryptSync)
  *   - express, firebase-admin/auth (type-only)
  *   - ./authGuard.ts
  *
@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
@@ -56,9 +56,10 @@ import {
 
 export const API_KEY_PREFIX = 'cw_live_';
 const MIN_API_KEY_LENGTH = API_KEY_PREFIX.length + 16;
+const API_KEY_HASH_SALT = 'capewise-api-key-v1';
 
 export function hashApiKey(rawKey: string): string {
-  return createHash('sha256').update(rawKey).digest('hex');
+  return scryptSync(rawKey, API_KEY_HASH_SALT, 32).toString('hex');
 }
 
 export function isApiKeyToken(token: string | null | undefined): token is string {

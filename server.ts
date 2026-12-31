@@ -5265,29 +5265,28 @@ async function startServer() {
 
     // Tenant-scoped cw_live_* API key via X-CapeWise-API-Key or Authorization: Bearer cw_live_*
     const bearerCandidate = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const tenantApiKeyCandidate = isApiKeyToken(apiKey)
-      ? apiKey
-      : isApiKeyToken(bearerCandidate)
-        ? bearerCandidate
-        : undefined;
-
-    if (tenantApiKeyCandidate) {
-      try {
-        const verified = await verifyTenantApiKey(tenantApiKeyCandidate, { getDb });
-        if (verified.valid) {
-          return {
-            authed: true,
-            tenantApiKey: {
-              keyId: verified.keyId,
-              tenantId: verified.tenantId,
-              name: verified.name,
-              keyPrefix: verified.keyPrefix,
-            },
-          };
-        }
-      } catch {
-        // Fail closed without logging plaintext API keys or internal metadata.
+    const rawCredential = apiKey ?? bearerCandidate ?? '';
+    let tenantKeyAttempted = false;
+    try {
+      const verified = await verifyTenantApiKey(rawCredential, { getDb });
+      if (verified.valid) {
+        return {
+          authed: true,
+          tenantApiKey: {
+            keyId: verified.keyId,
+            tenantId: verified.tenantId,
+            name: verified.name,
+            keyPrefix: verified.keyPrefix,
+          },
+        };
       }
+      tenantKeyAttempted = ('reason' in verified && verified.reason !== 'malformed') || isApiKeyToken(rawCredential);
+    } catch {
+      // Fail closed without logging plaintext API keys or internal metadata.
+      tenantKeyAttempted = isApiKeyToken(rawCredential);
+    }
+
+    if (tenantKeyAttempted) {
       res.status(401).json({
         error: 'Unauthorized: Invalid or revoked API key',
         code: 'UNAUTHORIZED_MCP',
@@ -5320,6 +5319,7 @@ async function startServer() {
 
   app.get(
     '/api/mcp/usage',
+    mcpLimiter,
     requireAuth(),
     createGetMcpUsageHandler({
       getDb,

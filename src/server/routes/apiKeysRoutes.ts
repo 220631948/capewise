@@ -40,6 +40,7 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response, RequestHandler } from 'express';
+import { hashApiKey } from '../apiKeyAuth.ts';
 import { normalizeRoleName, type AuthedRequest, type RequesterIdentity } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import { isValidTenantSegment, resolveTenantAccess } from '../tenantAuthorization.ts';
@@ -73,6 +74,7 @@ interface StoredApiKeyDoc {
   tenantId: string;
   name: string;
   tokenHash: string;
+  lookupHash?: string;
   keyPrefix: string;
   last4: string;
   status: 'active' | 'revoked';
@@ -197,6 +199,7 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
     const keyId = deps.generateId ? deps.generateId() : crypto.randomUUID();
     const plaintextToken = deps.generateToken ? deps.generateToken() : defaultGenerateToken();
     const tokenHash = hashToken(plaintextToken);
+    const lookupHash = deps.syncHashIndex ? hashApiKey(plaintextToken) : undefined;
     const keyPrefix = plaintextToken.slice(0, Math.min(12, plaintextToken.length));
     const last4 = plaintextToken.slice(-4);
 
@@ -205,6 +208,7 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
       tenantId: authz.tenantId,
       name: rawName,
       tokenHash,
+      ...(lookupHash ? { lookupHash } : {}),
       keyPrefix,
       last4,
       status: 'active',
@@ -222,10 +226,10 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         .doc(keyId)
         .set(record);
 
-      if (deps.syncHashIndex) {
+      if (deps.syncHashIndex && lookupHash) {
         await db
           .collection('api_key_hashes')
-          .doc(tokenHash)
+          .doc(lookupHash)
           .set({
             keyId,
             tenantId: authz.tenantId,
@@ -298,10 +302,16 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         revokedBy: authz.identity.uid,
       });
 
-      if (deps.syncHashIndex && typeof data.tokenHash === 'string' && data.tokenHash.length > 0) {
+      const hashIndexDocId =
+        typeof data.lookupHash === 'string' && data.lookupHash.length > 0
+          ? data.lookupHash
+          : typeof data.tokenHash === 'string' && data.tokenHash.length > 0
+            ? data.tokenHash
+            : null;
+      if (deps.syncHashIndex && hashIndexDocId) {
         await db
           .collection('api_key_hashes')
-          .doc(data.tokenHash)
+          .doc(hashIndexDocId)
           .set(
             {
               status: 'revoked',
