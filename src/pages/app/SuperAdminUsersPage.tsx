@@ -238,7 +238,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <button
             onClick={fetchUsersAndDiagnostics}
             disabled={loading}
-            className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="p-2 bg-elevated border border-border-control text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync Profiles: reload users and diagnostics"
             aria-label="Sync Profiles: reload users and diagnostics"
           >
@@ -449,7 +449,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             className={`inline-flex items-center gap-1 min-h-6 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
                                 ? 'bg-state-warning-solid hover:bg-state-warning-solid/90 text-state-warning-on-solid border-state-warning-border shadow-xs'
-                                : 'bg-elevated hover:bg-muted text-fg-secondary border-border-default'
+                                : 'bg-elevated hover:bg-muted text-fg-secondary border-border-control'
                             }`}
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
                             aria-label={syncingUid === user.id ? `Syncing... roles for ${user.email}` : `Sync Roles for ${user.email}`}
@@ -465,7 +465,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id || isImpersonating}
-                              className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-control hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
                             >

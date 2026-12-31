@@ -43,6 +43,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Filtered synthetic/demo-provenance features (`SYNTHETIC_SEED` /
+ *     `DEMO_FIXTURE_CADASTRE`) out of `geoJsonFeaturesToCadastreSeeds` and
+ *     `hydrateLiveCadastreRecords` in `searchSuggestions` and `searchByErfNumber`,
+ *     and assigned `status: 'demo'` instead of `status: 'live'` for demo features.
  *   - 2026-12-28: Added client-side WGS84 coordinate pin short-circuit via parseCoordinateQuery()
  *     at the start of searchSuggestions so decimal-degree and DMS lookups return a selectable
  *     coordinate-pin ParcelRecord locally without calling searchCCTParcels or geocodeAddress
@@ -85,7 +89,11 @@ import { db } from '@/lib/firebase';
 import centroid from '@turf/centroid';
 
 const turf = { centroid };
-import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import {
+  searchCCTParcels,
+  getLiveErfRecordById,
+  CADASTRE_PARCELS_STORE,
+} from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,
@@ -101,6 +109,7 @@ import {
   type OfflineParcelGeometry,
   type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
+import { isSyntheticFeatureOrRecord } from '@/services/cadastreProvenance';
 import { isAbortError } from '@/utils/apiConfig';
 import {
   parseCoordinateQuery,
@@ -142,6 +151,9 @@ interface CCTFeatureProperties {
   ZONING?: string;
   zoning?: string;
   SG26_CODE?: string;
+  recordProvenance?: OfflineCadastreRecordProvenance | string;
+  dataProvenance?: string;
+  provenance?: string;
   [key: string]: unknown;
 }
 
@@ -597,7 +609,13 @@ export function useErfSearch() {
        // Prioritize live open data layer search
        const liveData = await searchCCTParcels(erfNumber);
        if (liveData && liveData.features) {
+          const demoAllowed = isSyntheticSeedHydrationAllowed();
+          const verifiedLiveFeatures = liveData.features.filter(
+            (f: CCTSearchFeature) => !isSyntheticFeatureOrRecord(f)
+          );
           const parsed = (liveData.features.map((f: CCTSearchFeature) => {
+             const isSynthetic = isSyntheticFeatureOrRecord(f);
+             if (isSynthetic && !demoAllowed) return null;
              const props = f.properties || {};
              let lat = 0, lng = 0;
              const centroid = f.geometry ? turf.centroid(f) : null;
@@ -612,20 +630,23 @@ export function useErfSearch() {
              const valid = toValidGeoPoint(lng, lat);
              if (!valid) return null;
              return {
-                id: `cct-${props.OBJECTID}`,
-                erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
-                allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
-                address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
+                id: isSynthetic ? `wcgp-${props.OBJECTID}` : `cct-${props.OBJECTID}`,
+                erfNumber: props.ERF_NMBR || props.PRTY_NMBR || props.TAG_VALUE || 'Unknown',
+                allotmentArea: props.ALLOTMENT_AREA || props.Town_name || 'City of Cape Town',
+                address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO ? `${props.ADRS_STRT_NO} ` : ''}${props.ADRS_STRT_NAME}${props.ADRS_SBRB ? `, ${props.ADRS_SBRB}` : ''}`.trim() : null,
                 center: valid,
-                status: 'live',
+                status: isSynthetic ? ('demo' as const) : ('live' as const),
+                ...(isSynthetic ? { recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED } : {}),
                 zoning: props.ZONING || 'Not available from source',
                 geometry: f.geometry,
                 parcelFeature: f
              };
           }).filter(Boolean) as ParcelRecord[]);
-          const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
-          if (liveSeeds.length > 0) {
-            void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'erf-search' }).catch(() => {});
+          if (verifiedLiveFeatures.length > 0) {
+            const liveSeeds = geoJsonFeaturesToCadastreSeeds(verifiedLiveFeatures);
+            if (liveSeeds.length > 0) {
+              void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'erf-search' }).catch(() => {});
+            }
           }
           setResults(parsed);
           return;
@@ -732,12 +753,20 @@ export function useErfSearch() {
               const liveData = await searchCCTParcels(searchTerm, { signal });
               if (isStale()) return [];
               if (liveData && liveData.features && liveData.features.length > 0) {
-                const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
-                if (liveSeeds.length > 0) {
-                  void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
+                const demoAllowed = isSyntheticSeedHydrationAllowed();
+                const verifiedLiveFeatures = liveData.features.filter(
+                  (f: CCTSearchFeature) => !isSyntheticFeatureOrRecord(f)
+                );
+                if (verifiedLiveFeatures.length > 0) {
+                  const liveSeeds = geoJsonFeaturesToCadastreSeeds(verifiedLiveFeatures);
+                  if (liveSeeds.length > 0) {
+                    void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
+                  }
                 }
                 return liveData.features
                   .map((f: CCTSearchFeature) => {
+                    const isSynthetic = isSyntheticFeatureOrRecord(f);
+                    if (isSynthetic && !demoAllowed) return null;
                     const props = f.properties || {};
                     let lat = 0, lng = 0;
                     const centroid = f.geometry ? turf.centroid(f) : null;
@@ -784,13 +813,14 @@ export function useErfSearch() {
                       : (erfNumber && erfNumber !== 'Unknown' ? formatSg26Code(erfNumber, suburbName) : undefined);
 
                     return {
-                      id: `cct-${props.OBJECTID}`,
+                      id: isSynthetic ? `wcgp-${props.OBJECTID}` : `cct-${props.OBJECTID}`,
                       erfNumber,
                       allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
                       suburb: suburbName,
                       address: formattedAddress,
                       center: valid,
-                      status: 'live',
+                      status: isSynthetic ? ('demo' as const) : ('live' as const),
+                      ...(isSynthetic ? { recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED } : {}),
                       zoning: props.ZONING || props.zoning || 'Not available from source',
                       sg26Code: cctSg26,
                       properties: props,
