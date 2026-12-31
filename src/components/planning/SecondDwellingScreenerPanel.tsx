@@ -44,10 +44,11 @@
  *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
+ *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
  *   - 2026-12-30: Replaced SG26-only lookup with unified PublicParcelLookupCard
- *     (address autocomplete + Erf/suburb + SG26), wired PublicParcelContext,
- *     added parcel params + tab=planning on /app/map links, and passed
- *     state={{ from: location }} on all /sign-in links.
+ *     (address autocomplete + Erf/suburb + SG26), wired PublicParcelContext, and
+ *     added parcel params + tab=planning on /app/map links.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -58,7 +59,7 @@
  */
 
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import {
   AlertTriangle,
   ArrowRight,
@@ -97,6 +98,7 @@ import {
   isSingleResidentialZone,
   type ScreenerParkingZone,
 } from '@/utils/secondDwellingScreenerUrl';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -186,7 +188,6 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
   onStateChange,
 }) => {
   const auth = useOptionalAuth();
-  const location = useLocation();
   const publicParcel = useOptionalPublicParcel();
 
   const [zoningCode, setZoningCode] = useState<string>(initialZone ?? DEFAULT_ZONE);
@@ -325,16 +326,36 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     });
   }, [publicParcel, activeErf, activeSuburb, activeSg26]);
 
+  const currentScreenerPath = useMemo(
+    () =>
+      buildSecondDwellingPath({
+        zone: lookupMissingZoning ? null : zoningCode,
+        area: parsedErfArea > 0 ? parsedErfArea : DEFAULT_ERF_AREA_SQM,
+        gfa: parsedExistingGfa ?? null,
+        parking: parkingZone,
+        sg26: activeSg26 ?? null,
+        erf: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+      }),
+    [
+      lookupMissingZoning,
+      zoningCode,
+      parsedErfArea,
+      parsedExistingGfa,
+      parkingZone,
+      activeSg26,
+      activeErf,
+      activeSuburb,
+    ],
+  );
+
+  const signInReturnUrl = useMemo(
+    () => buildAuthRouteUrl('/sign-in', { returnTo: currentScreenerPath }),
+    [currentScreenerPath],
+  );
+
   const handleCopyShareLink = async () => {
-    const sharePath = buildSecondDwellingPath({
-      zone: lookupMissingZoning ? null : zoningCode,
-      area: parsedErfArea > 0 ? parsedErfArea : DEFAULT_ERF_AREA_SQM,
-      gfa: parsedExistingGfa ?? null,
-      parking: parkingZone,
-      sg26: activeSg26 ?? null,
-      erf: activeErf ?? null,
-      suburb: activeSuburb ?? null,
-    });
+    const sharePath = currentScreenerPath;
     const fullUrl =
       typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}${sharePath}`
@@ -432,8 +453,8 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                       'Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.'}
                   </span>
                   <Link
-                    to="/sign-in"
-                    state={{ from: location }}
+                    to={signInReturnUrl}
+                    state={{ from: currentScreenerPath }}
                     className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Sign in for full matrix
@@ -607,8 +628,8 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               Inspect parcel on Live Map
             </Link>
             <Link
-              to="/sign-in"
-              state={{ from: location }}
+              to={signInReturnUrl}
+              state={{ from: currentScreenerPath }}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
