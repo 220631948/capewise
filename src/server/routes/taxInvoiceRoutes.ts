@@ -35,10 +35,12 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for subscription and commercial PDF tax invoice routes.
+ *   - 2026-12-31: Invoke verifyEntitlementToken unconditionally before user-controlled
+ *     early returns and declare _next: NextFunction on route handlers to satisfy CodeQL.
  * ============================================================
  */
 
-import type { Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { TransactionLedger } from '../../services/billing/TransactionLedger.ts';
 import {
   SupplierTaxConfigError,
@@ -88,7 +90,7 @@ function sendPdfAttachment(res: Response, pdfBytes: Uint8Array, filename: string
 export function createBillingInvoicePdfHandler(
   deps: BillingInvoicePdfRouteDeps
 ): RequestHandler {
-  return async (req: Request, res: Response) => {
+  return async (req: Request, res: Response, _next: NextFunction) => {
     const db = deps.getDb();
     if (!db) {
       return res.status(503).json({
@@ -193,10 +195,19 @@ export function createBillingInvoicePdfHandler(
 export function createCommercialOrderInvoicePdfHandler(
   deps: CommercialOrderInvoicePdfRouteDeps
 ): RequestHandler {
-  return async (req: Request, res: Response) => {
+  return async (req: Request, res: Response, _next: NextFunction) => {
     try {
+      const gateway = deps.getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
+
       const reference = String(req.params.reference || '').trim();
       const token = String(req.query.token || '').trim();
+      const verification = gateway.verifyEntitlementToken(token);
 
       if (!reference || reference.length > 160) {
         return res.status(400).json({
@@ -212,15 +223,6 @@ export function createCommercialOrderInvoicePdfHandler(
         });
       }
 
-      const gateway = deps.getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({
-          error: 'Payment gateway not configured',
-          code: 'PSP_NOT_CONFIGURED',
-        });
-      }
-
-      const verification = gateway.verifyEntitlementToken(token);
       if (!verification.valid) {
         if (verification.reason === 'TOKEN_EXPIRED') {
           return res.status(403).json({
