@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -108,6 +108,7 @@ import {
   ShieldAlert,
   Plus,
   Landmark,
+  HeartPulse,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import {
@@ -122,6 +123,12 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+const SocialFacilitySitingWorkbench = lazy(() =>
+  import('@/components/planning/SocialFacilitySitingWorkbench').then((m) => ({
+    default: m.SocialFacilitySitingWorkbench,
+  }))
+);
+
 type StudioTab =
   | 'observatory'
   | 'housing'
@@ -134,7 +141,8 @@ type StudioTab =
   | 'screening'
   | 'reports'
   | 'tax_udz'
-  | 'disposals';
+  | 'disposals'
+  | 'social_facility';
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -702,6 +710,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
+          { id: 'social_facility', label: '13. Social Facility Siting', icon: HeartPulse },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -716,7 +725,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'social_facility'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1875,6 +1884,36 @@ export const PlanningPage: React.FC = () => {
               selectedGeography={selectedGeography}
               housingWeights={housingWeights}
             />
+          </div>
+        )}
+
+        {/* STUDIO 13: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
+        {activeTab === 'social_facility' && (
+          <div id="studio-panel-social_facility" role="tabpanel" aria-labelledby="studio-tab-social_facility">
+            <Suspense
+              fallback={
+                <div className="space-y-4">
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <SocialFacilitySitingWorkbench
+                selectedSuburb={selectedGeography}
+                activeParcel={
+                  activeParcel
+                    ? {
+                        erfNumber: activeParcel.erfNumber ? String(activeParcel.erfNumber) : null,
+                        zoning: activeParcel.zoning ?? null,
+                        areaSqm: activeParcel.areaSqm ?? null,
+                        suburb: activeParcel.suburb ?? selectedGeography,
+                        coordinates: extractValidLngLat(activeParcel),
+                      }
+                    : null
+                }
+                workspaceCenter={workspaceCenter}
+              />
+            </Suspense>
           </div>
         )}
       </div>

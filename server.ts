@@ -679,6 +679,7 @@ import { createDevelopmentPipelineRouter } from './src/server/routes/development
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createSocialFacilityRouter } from './src/server/routes/socialFacilityRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
@@ -5690,6 +5691,7 @@ async function startServer() {
   app.use(createGridCapacityRouter(requireAuth()));
   app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
   app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createSocialFacilityRouter(mapsLimiter));
   app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({

@@ -61,7 +61,9 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
   | 'DMS_SCHEDULE_3_SDP'
-  | 'DMS_ITEM_137_PARKING';
+  | 'DMS_ITEM_137_PARKING'
+  | 'SANS_10400_T_FIRE_SAFETY'
+  | 'CHILDRENS_ACT_PARTIAL_CARE';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -219,6 +221,40 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'CoCT MPBL Schedule 3 (DMS) Item 126; National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)',
     verificationNote:
       'Primary source: DMS Item 126 regulates earth banks, retaining structures, and slope modifications; foundation geotechnical engineering falls under the National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H). Main MPBL has 142 sections.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SANS_10400_T_FIRE_SAFETY: {
+    key: 'SANS_10400_T_FIRE_SAFETY',
+    statuteName:
+      'National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-T) & City of Cape Town Community Fire Safety By-law',
+    sectionRef:
+      'SANS 10400-T (Fire Protection) & CoCT Community Fire Safety By-law',
+    fullCitation:
+      'National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-T) & City of Cape Town Community Fire Safety By-law',
+    noticePrefix: 'SANS 10400-T / CoCT Community Fire Safety By-law',
+    checklistLabel: 'Fire Protection (SANS 10400-T) & Municipal Fire-Safety Clearance',
+    sourceRef:
+      'National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-T); City of Cape Town Community Fire Safety By-law',
+    verificationNote:
+      'Primary source: SANS 10400-T governs fire protection, escape routes, and occupancy safety for institutional, educational, and healthcare premises; the City of Cape Town Community Fire Safety By-law requires a municipal Fire Safety Clearance / Population Certificate.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  CHILDRENS_ACT_PARTIAL_CARE: {
+    key: 'CHILDRENS_ACT_PARTIAL_CARE',
+    statuteName:
+      'Children\'s Act 38 of 2005 & City of Cape Town Environmental Health By-law',
+    sectionRef:
+      'Children\'s Act 38 of 2005 (Partial Care & ECD Norms) & City Health Clearance',
+    fullCitation:
+      'Children\'s Act 38 of 2005 (Partial Care & ECD Space Norms) & City of Cape Town Environmental Health Clearance',
+    noticePrefix: 'Children\'s Act 38 of 2005 / City Health Clearance',
+    checklistLabel: 'Children\'s Act Partial Care Space Norms & City Health Certificate',
+    sourceRef:
+      'Children\'s Act 38 of 2005 (Partial Care Norms: 1.5 m2 indoor & 2.0 m2 outdoor per child); City of Cape Town City Health Environmental Health Clearance',
+    verificationNote:
+      'Primary source: Children\'s Act 38 of 2005 requires partial care and ECD facilities to meet minimum indoor (1.5 m2/child) and outdoor (2.0 m2/child) norms and hold a City Health Environmental Health Certificate prior to provincial registration.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

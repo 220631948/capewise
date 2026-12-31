@@ -158,6 +158,11 @@ const StrHospitalityWorkbenchTab = lazy(() =>
     default: m.StrHospitalityWorkbenchTab,
   }))
 );
+const SocialFacilityWorkbenchTab = lazy(() =>
+  import('@/components/property/SocialFacilityWorkbenchTab').then((m) => ({
+    default: m.SocialFacilityWorkbenchTab,
+  }))
+);
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
@@ -504,6 +509,7 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'social_facility', label: 'Social Facility Siting' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'risk', label: 'Risk Analysis' },
@@ -1098,6 +1104,21 @@ const ParcelDetailPageContent = () => {
               <StrHospitalityWorkbenchTab
                 zoningCode={parcelData?.zoning ?? null}
                 officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="social_facility" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <SocialFacilityWorkbenchTab
+                zoningCode={parcelData?.zoning ?? null}
+                parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
               />

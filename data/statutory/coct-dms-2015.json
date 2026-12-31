@@ -177,7 +177,26 @@
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 21(c)",
-          "description": "Crèche, nursery school, preschool, or instructional facility."
+          "conditions": [
+            "Small ECD / partial care tier (7-34 children): Section 42(i) Consent Use with indoor (1.5 m2/child) and outdoor (2.0 m2/child) play space and City Health / fire clearance",
+            "Large ECD / school tier (35+ children): Section 42(i) Consent Use with traffic/stop-and-drop assessment, noise mitigation, and full SANS 10400-T fire clearance"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "Small-scale Place of instruction / ECD centre (7 to 34 children) requires Section 42(i) Consent Use",
+              "citation": "CoCT MPBL Item 21(c)"
+            },
+            {
+              "metric": "children",
+              "min": 35,
+              "policyNote": "Large-scale Place of instruction / ECD centre (35+ children) requires Section 42(i) Consent Use with enhanced traffic and community impact review",
+              "citation": "CoCT MPBL Item 21(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -242,10 +261,44 @@
       ],
       "additionalUses": [
         { "useName": "House shop", "sectionReference": "CoCT MPBL Item 26(b)" },
-        { "useName": "Home child care", "sectionReference": "CoCT MPBL Item 26(b)" }
+        {
+          "useName": "Home child care",
+          "sectionReference": "CoCT MPBL Item 26(b)",
+          "conditions": [
+            "Maximum 6 children",
+            "Must not cause public nuisance"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 6,
+              "policyNote": "Maximum 6 children",
+              "citation": "CoCT MPBL Item 26(b)"
+            }
+          ]
+        }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 26(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 26(c)",
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "Small-scale Place of instruction / ECD centre (7 to 34 children) requires Section 42(i) Consent Use",
+              "citation": "CoCT MPBL Item 26(c)"
+            },
+            {
+              "metric": "children",
+              "min": 35,
+              "policyNote": "Large-scale Place of instruction / ECD centre (35+ children) requires Section 42(i) Consent Use with enhanced traffic and fire-safety review",
+              "citation": "CoCT MPBL Item 26(c)"
+            }
+          ]
+        },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 26(c)" },
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 26(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 26(c)" }
@@ -274,7 +327,17 @@
         { "useName": "Home occupation", "sectionReference": "CoCT MPBL Item 34(b)" }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 34(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 34(c)",
+          "scaleConditions": [
+            { "metric": "children", "min": 7, "max": 34, "policyNote": "Small-scale ECD / Place of instruction (7 to 34 children)", "citation": "CoCT MPBL Item 34(c)" },
+            { "metric": "children", "min": 35, "policyNote": "Large-scale ECD / Place of instruction (35+ children)", "citation": "CoCT MPBL Item 34(c)" }
+          ]
+        },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 34(c)" },
+        { "useName": "Medical consulting rooms", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 34(c)" },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 34(c)" },
         { "useName": "Flats", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 34(c)" }
       ],
@@ -306,7 +369,17 @@
         { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 39(b)" }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "scaleConditions": [
+            { "metric": "children", "min": 7, "max": 34, "policyNote": "Small-scale ECD / Place of instruction (7 to 34 children)", "citation": "CoCT MPBL Item 39(c)" },
+            { "metric": "children", "min": 35, "policyNote": "Large-scale ECD / Place of instruction (35+ children)", "citation": "CoCT MPBL Item 39(c)" }
+          ]
+        },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
+        { "useName": "Medical consulting rooms", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" }
@@ -339,7 +412,17 @@
         { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 39(b)" }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "scaleConditions": [
+            { "metric": "children", "min": 7, "max": 34, "policyNote": "Small-scale ECD / Place of instruction (7 to 34 children)", "citation": "CoCT MPBL Item 39(c)" },
+            { "metric": "children", "min": 35, "policyNote": "Large-scale ECD / Place of instruction (35+ children)", "citation": "CoCT MPBL Item 39(c)" }
+          ]
+        },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
+        { "useName": "Medical consulting rooms", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 39(c)" },
@@ -371,7 +454,17 @@
         { "useName": "Bed and breakfast establishment", "sectionReference": "CoCT MPBL Item 41(b)" }
       ],
       "consentUses": [
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "scaleConditions": [
+            { "metric": "children", "min": 7, "max": 34, "policyNote": "Small-scale ECD / Place of instruction (7 to 34 children)", "citation": "CoCT MPBL Item 41(c)" },
+            { "metric": "children", "min": 35, "policyNote": "Large-scale ECD / Place of instruction (35+ children)", "citation": "CoCT MPBL Item 41(c)" }
+          ]
+        },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        { "useName": "Medical consulting rooms", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Place of worship", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
@@ -405,7 +498,17 @@
       "consentUses": [
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "scaleConditions": [
+            { "metric": "children", "min": 7, "max": 34, "policyNote": "Small-scale ECD / Place of instruction (7 to 34 children)", "citation": "CoCT MPBL Item 41(c)" },
+            { "metric": "children", "min": 35, "policyNote": "Large-scale ECD / Place of instruction (35+ children)", "citation": "CoCT MPBL Item 41(c)" }
+          ]
+        },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        { "useName": "Medical consulting rooms", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -436,7 +539,17 @@
       "consentUses": [
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Hotel", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
-        { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "scaleConditions": [
+            { "metric": "children", "min": 7, "max": 34, "policyNote": "Small-scale ECD / Place of instruction (7 to 34 children)", "citation": "CoCT MPBL Item 41(c)" },
+            { "metric": "children", "min": 35, "policyNote": "Large-scale ECD / Place of instruction (35+ children)", "citation": "CoCT MPBL Item 41(c)" }
+          ]
+        },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
+        { "useName": "Medical consulting rooms", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" },
         { "useName": "Institution", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 41(c)" }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -458,6 +571,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 55(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 55(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Second dwelling", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 55(a)" },
@@ -493,6 +608,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 56(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 56(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 56(a)" },
         { "useName": "Guest house", "sectionReference": "CoCT MPBL Item 56(a)" },
@@ -526,6 +643,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 57(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 57(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 57(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 57(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 57(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 57(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 57(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 57(a)" }
@@ -557,6 +676,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 58(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 58(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 58(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 58(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 58(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 58(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 58(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 58(a)" },
@@ -590,6 +711,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 59(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 59(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 59(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 59(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 59(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 59(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 59(a)" }
@@ -621,6 +744,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 60(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 60(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 60(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 60(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 60(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 60(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 60(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 60(a)" },
@@ -653,6 +778,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 61(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 61(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 61(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 61(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 61(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 61(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 61(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 61(a)" },
@@ -685,6 +812,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 67(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 67(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 67(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 67(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 67(a)" },
         { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 67(a)" },
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 67(a)" }
@@ -716,6 +845,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 70(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 70(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 70(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 70(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 70(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 70(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 70(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 70(a)" }
@@ -747,6 +878,8 @@
         { "useName": "Business premises", "sectionReference": "CoCT MPBL Item 71(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 71(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 71(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 71(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 71(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 71(a)" },
         { "useName": "Hotel", "sectionReference": "CoCT MPBL Item 71(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 71(a)" }
@@ -840,6 +973,7 @@
       "bylawSection": "CoCT MPBL Items 50-51",
       "primaryUses": [
         { "useName": "Office", "sectionReference": "CoCT MPBL Item 50(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 50(a)" },
         { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 50(a)" },
         { "useName": "Boarding house", "sectionReference": "CoCT MPBL Item 50(a)" },
         { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 50(a)" }
@@ -852,6 +986,7 @@
       "consentUses": [
         { "useName": "Business premises", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
         { "useName": "Place of instruction", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
+        { "useName": "Clinic", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
         { "useName": "Restaurant", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" },
         { "useName": "Guest house", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 50(c)" }
       ],
@@ -873,6 +1008,8 @@
       "primaryUses": [
         { "useName": "Shop", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Office", "sectionReference": "CoCT MPBL Item 55(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 55(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Dwelling house", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Flats", "sectionReference": "CoCT MPBL Item 55(a)" },
         { "useName": "Restaurant", "sectionReference": "CoCT MPBL Item 55(a)" }
@@ -987,6 +1124,7 @@
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 46(a)" },
         { "useName": "Place of worship", "sectionReference": "CoCT MPBL Item 46(a)" },
         { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 46(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 46(a)" },
         { "useName": "Open space", "sectionReference": "CoCT MPBL Item 46(a)" }
       ],
       "additionalUses": [
@@ -1016,6 +1154,8 @@
         { "useName": "Institution", "sectionReference": "CoCT MPBL Item 49(a)" },
         { "useName": "Hospital", "sectionReference": "CoCT MPBL Item 49(a)" },
         { "useName": "Place of instruction", "sectionReference": "CoCT MPBL Item 49(a)" },
+        { "useName": "Clinic", "sectionReference": "CoCT MPBL Item 49(a)" },
+        { "useName": "Medical consulting rooms", "sectionReference": "CoCT MPBL Item 49(a)" },
         { "useName": "Place of worship", "sectionReference": "CoCT MPBL Item 49(a)" },
         { "useName": "Place of assembly", "sectionReference": "CoCT MPBL Item 49(a)" }
       ],
