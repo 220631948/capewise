@@ -53,6 +53,9 @@
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
+ *   - 2026-12-30: Wired reauthenticateWithCredential, updatePassword, and multiFactor
+ *     helpers for self-serve password rotation, MFA enrollment/removal, and
+ *     re-authenticated account deletion.
  *   - 2026-12-24: Removed dead exports, unused __FIREBASE_AUTH_SINGLETON__ global,
  *     dead-only SDK imports, and restricted internal-only symbols to module-private scope.
  *   - 2026-12-31: Locked incremental Google Meet consent to the active Firebase user
@@ -70,13 +73,20 @@ import {
   inMemoryPersistence,
   browserPopupRedirectResolver,
   GoogleAuthProvider,
+  EmailAuthProvider,
   signInWithPopup,
   reauthenticateWithPopup,
   linkWithPopup,
   signOut,
   connectAuthEmulator,
+  reauthenticateWithCredential,
+  updatePassword,
+  multiFactor,
+  TotpMultiFactorGenerator,
   type PopupRedirectResolver,
   type User,
+  type MultiFactorInfo,
+  type TotpSecret,
 } from 'firebase/auth';
 import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
@@ -435,6 +445,161 @@ export async function signOutUser(tokenOverride?: string | null) {
     // Best-effort revocation must never block Firebase sign-out.
   }
   await signOut(auth);
+}
+
+export { reauthenticateWithCredential, updatePassword, multiFactor };
+
+export type EnrolledMfaFactor = {
+  uid: string;
+  factorId: string;
+  displayName: string | null;
+  enrollmentTime: string | null;
+};
+
+export type TotpEnrollmentChallenge = {
+  secret: TotpSecret;
+  secretKey: string;
+  qrCodeUrl: string;
+};
+
+export class MfaUnavailableError extends Error {
+  readonly code = 'MFA_UNAVAILABLE';
+  constructor(message = 'Multi-factor authentication is not enabled for this environment.') {
+    super(message);
+    this.name = 'MfaUnavailableError';
+  }
+}
+
+const MFA_UNAVAILABLE_CODES = new Set([
+  'auth/operation-not-allowed',
+  'auth/admin-restricted-operation',
+  'auth/unsupported-first-factor',
+  'auth/unverified-email',
+  'auth/internal-error',
+]);
+
+export function getUserAuthProviders(user: Pick<User, 'providerData'> | null | undefined): string[] {
+  if (!user || !Array.isArray(user.providerData)) {
+    return [];
+  }
+  return user.providerData
+    .map((entry) => entry?.providerId)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+}
+
+export function isPasswordAuthUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(EmailAuthProvider.PROVIDER_ID);
+}
+
+export function isGoogleOnlyUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(GoogleAuthProvider.PROVIDER_ID) && !providerIds.has(EmailAuthProvider.PROVIDER_ID);
+}
+
+export async function reauthenticateCurrentUser(
+  user: User,
+  options: { currentPassword?: string } = {},
+): Promise<string> {
+  if (isPasswordAuthUser(user)) {
+    const email = user.email?.trim();
+    if (!email) {
+      throw new Error('Your account does not have an email address for password verification.');
+    }
+    const password = options.currentPassword ?? '';
+    if (!password) {
+      throw new Error('Enter your current password to verify your identity.');
+    }
+    const credential = EmailAuthProvider.credential(email, password);
+    await reauthenticateWithCredential(user, credential);
+  } else {
+    const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
+    await reauthenticateWithPopup(user, googleProvider, resolver);
+  }
+
+  const freshToken = await user.getIdToken(true);
+  cachedFirebaseIdToken = freshToken;
+  return freshToken;
+}
+
+export async function changeCurrentUserPassword(
+  user: User,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  if (!isPasswordAuthUser(user)) {
+    throw new Error('Password changes are managed by your sign-in provider.');
+  }
+  await reauthenticateCurrentUser(user, { currentPassword });
+  await updatePassword(user, newPassword);
+}
+
+export function getEnrolledMfaFactors(user: User | null | undefined): EnrolledMfaFactor[] {
+  if (!user) return [];
+  try {
+    const mfaUser = multiFactor(user);
+    const factors: MultiFactorInfo[] = Array.isArray(mfaUser?.enrolledFactors)
+      ? mfaUser.enrolledFactors
+      : [];
+    return factors.map((factor) => ({
+      uid: factor.uid,
+      factorId: factor.factorId,
+      displayName: factor.displayName ?? null,
+      enrollmentTime: factor.enrollmentTime ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function startTotpMfaEnrollment(user: User): Promise<TotpEnrollmentChallenge> {
+  try {
+    const mfaUser = multiFactor(user);
+    const session = await mfaUser.getSession();
+    const secret = await TotpMultiFactorGenerator.generateSecret(session);
+    const accountName = user.email || user.displayName || user.uid;
+    const qrCodeUrl = secret.generateQrCodeUrl(accountName, 'CapeWise');
+    return {
+      secret,
+      secretKey: secret.secretKey,
+      qrCodeUrl,
+    };
+  } catch (err: unknown) {
+    const code = typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+    if (MFA_UNAVAILABLE_CODES.has(code) || /operation-not-allowed|not enabled|tenant|identity platform/i.test(String(err))) {
+      throw new MfaUnavailableError(
+        code === 'auth/unverified-email'
+          ? 'Verify your email address before enrolling multi-factor authentication.'
+          : 'Multi-factor authentication requires Firebase Identity Platform MFA to be enabled for this environment.',
+      );
+    }
+    throw err;
+  }
+}
+
+export async function completeTotpMfaEnrollment(
+  user: User,
+  secret: TotpSecret,
+  verificationCode: string,
+  displayName = 'Authenticator app',
+): Promise<EnrolledMfaFactor[]> {
+  const cleanCode = verificationCode.replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter the 6-digit verification code from your authenticator app.');
+  }
+  const assertion = TotpMultiFactorGenerator.assertionForEnrollment(secret, cleanCode);
+  await multiFactor(user).enroll(assertion, displayName.trim() || 'Authenticator app');
+  return getEnrolledMfaFactors(user);
+}
+
+export async function unenrollMfaFactor(
+  user: User,
+  factorUid: string,
+): Promise<EnrolledMfaFactor[]> {
+  await multiFactor(user).unenroll(factorUid);
+  return getEnrolledMfaFactors(user);
 }
 
 export async function ensureUserDocuments(user: User) {
