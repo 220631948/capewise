@@ -171,10 +171,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
   // Color mappings for risk score
   const getScoreBadgeColor = (score: number, fatal: boolean) => {
-    if (fatal) return 'bg-state-error/10 text-state-error border-state-error/30';
-    if (score >= 75) return 'bg-state-success/10 text-state-success border-state-success/30';
-    if (score >= 45) return 'bg-state-warning/10 text-state-warning border-state-warning/30';
-    return 'bg-state-error/10 text-state-error border-state-error/30';
+    if (fatal) return 'bg-state-error-bg text-state-error border-state-error-border';
+    if (score >= 75) return 'bg-state-success-bg text-state-success border-state-success-border';
+    if (score >= 45) return 'bg-state-warning-bg text-state-warning border-state-warning-border';
+    return 'bg-state-error-bg text-state-error border-state-error-border';
   };
 
   return (
@@ -213,7 +213,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
       {/* 2. Fatal Blocker Alert Banner (if triggered) */}
       {evaluation.fatalBlockerDetected && (
-        <div className="rounded-xl border border-state-error/40 bg-state-error/10 p-4 text-state-error">
+        <div className="rounded-xl border border-state-error-border bg-state-error-bg p-4 text-state-error">
           <div className="flex items-start gap-3">
             <ShieldAlert className="w-6 h-6 shrink-0 text-state-error mt-0.5" />
             <div className="space-y-2">
@@ -221,7 +221,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <h5 className="text-sm font-bold tracking-tight">
                   STATUTORY FATAL BLOCKER DETECTED
                 </h5>
-                <p className="text-xs mt-0.5 opacity-90 leading-relaxed">
+                <p className="text-xs mt-0.5 leading-relaxed">
                   A non-negotiable statutory constraint impedes development approval on this erf.
                   Overall feasibility score is hard-capped at{' '}
                   <span className="font-bold underline">25/100</span> per statutory planning safety rules.
@@ -267,16 +267,16 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             )}`}
           >
             {evaluation.feasibilityScore}
-            <span className="text-lg font-normal opacity-70">/100</span>
+            <span className="text-lg font-normal">/100</span>
           </div>
           <div className="mt-2 flex items-center gap-1.5">
             <span
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 evaluation.riskCategory === 'LOW'
-                  ? 'bg-state-success/10 text-state-success'
+                  ? 'bg-state-success-bg text-state-success'
                   : evaluation.riskCategory === 'MODERATE'
-                  ? 'bg-state-warning/10 text-state-warning'
-                  : 'bg-state-error/10 text-state-error'
+                  ? 'bg-state-warning-bg text-state-warning'
+                  : 'bg-state-error-bg text-state-error'
               }`}
             >
               {evaluation.riskCategory.replace('_', ' ')}
@@ -349,8 +349,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedHeightM > zoningRules.maxHeightM
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedHeightM.toFixed(1)}m
@@ -386,8 +386,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedFloorFactor > zoningRules.maxFloorFactor
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedFloorFactor.toFixed(2)}
@@ -419,8 +419,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedCoveragePct > zoningRules.maxCoveragePct
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedCoveragePct}%
@@ -452,8 +452,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedStreetSetbackM < (zoningRules.streetSetbackM ?? 3.5)
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedStreetSetbackM.toFixed(1)}m
@@ -485,8 +485,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedCommonSetbackM < (zoningRules.commonSetbackM ?? 3.0)
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedCommonSetbackM.toFixed(1)}m

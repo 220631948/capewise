@@ -259,7 +259,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
             variant="ghost"
             size="icon"
             aria-label="Regenerate Insight"
-            className="h-6 w-6 text-surface-400 hover:text-primary-600"
+            className="h-6 w-6 text-fg-secondary hover:text-primary-600"
             onClick={generateInsight}
             title="Regenerate Insight"
             disabled={loadingContext}
@@ -272,7 +272,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
         {stream ? (
           <AIStreamingText streamGenerator={stream} onRetry={generateInsight} />
         ) : (
-          <div className="text-xs text-surface-400 italic">
+          <div className="text-xs text-fg-secondary italic">
             {loadingContext ? "Gathering Google Maps API context (Solar, Places)..." : "Initializing AI synthesis..."}
           </div>
         )}
