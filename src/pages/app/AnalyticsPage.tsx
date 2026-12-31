@@ -41,6 +41,7 @@
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
  *   - 2026-12-28: Attached Firebase ID bearer token to POST /api/analytics/bigquery, enforced canonical lowercase role checks via normalizeRole, replaced dropped gis:highlight dispatch with React Router buildCameraHandoff navigation to /app/map, replaced raw wcgp-1029 anchor with React Router Link to /app/map, added real BigQuery CSV export via downloadBlob, and removed simulated Python CLI console.
+ *   - 2026-12-30: Replaced duplicate raw /app/suburbs and /app/areas anchors with a single SafeRouterLink to /app/suburbs.
  *   - 2026-12-29: Added SEED DATA — DEMO labeling and /app/suburbs + /app/areas links to the Embedded AI Analyst card, added AbortController cancellation on region switches, and replaced Settings API key error copy with accurate sign-in, quota, and proxy messages.
  *
  * AI AGENT NOTES:
@@ -2189,18 +2190,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <a
-                href="/app/suburbs"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              <SafeRouterLink
+                to="/app/suburbs"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Live Suburbs
-              </a>
-              <a
-                href="/app/areas"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                Live Areas
-              </a>
+              </SafeRouterLink>
             </div>
           </div>
         </div>
@@ -2238,7 +2233,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }`}
                     >
                       <span className="font-bold">{tmpl.title}</span>
-                      <span className="text-[10px] font-mono text-surface-400 line-clamp-1">{tmpl.id} · limit {tmpl.defaultLimit}</span>
+                      <span className="text-[10px] font-mono text-fg-secondary line-clamp-1">{tmpl.id} · limit {tmpl.defaultLimit}</span>
                     </button>
                   ))}
                 </div>
@@ -2362,7 +2357,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-3 font-sans">
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-bold text-surface-900 font-sans">Query Results ({bqRows.length} rows returned)</h2>
-                    <p className="text-[11px] text-surface-400 font-sans">Direct tabular visualization of query schema assets.</p>
+                    <p className="text-[11px] text-fg-secondary font-sans">Direct tabular visualization of query schema assets.</p>
                   </div>
                   <div className="flex items-center gap-2">
                     {bqRows.length > 0 && (
@@ -2384,7 +2379,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {bqRows.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-center text-surface-400 gap-2 font-sans">
+                  <div className="flex flex-col items-center justify-center py-16 text-center text-fg-secondary gap-2 font-sans">
                     <Database className="w-9 h-9 text-surface-200 mb-2" />
                     <p className="text-xs">
                       {canRunBigQuery
@@ -2417,7 +2412,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                   {row.amenity || row.building || row.highway || row.feature_type || 'Point Option'}
                                 </span>
                               </td>
-                              <td className="p-3 font-mono text-[10px] text-surface-400 max-w-[200px] truncate">
+                              <td className="p-3 font-mono text-[10px] text-fg-secondary max-w-[200px] truncate">
                                 {row.geom || (hasValidCoords ? `POINT(${row.lng} ${row.lat})` : '—')}
                               </td>
                               <td className="p-3 text-right">
@@ -2430,7 +2425,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                     Locate on Map
                                   </button>
                                 ) : (
-                                  <span className="text-[10px] italic text-surface-400 font-sans">No geo values</span>
+                                  <span className="text-[10px] italic text-fg-secondary font-sans">No geo values</span>
                                 )}
                               </td>
                             </tr>
@@ -2528,7 +2523,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       <label htmlFor="analytics-price-limit-input" className="text-xs font-bold text-surface-600 font-sans">Target Valuation Limit (ZAR)</label>
                       <div className="relative rounded-lg shadow-sm">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                          <span className="text-surface-400 text-xs">R</span>
+                          <span className="text-fg-secondary text-xs">R</span>
                         </div>
                         <input
                           id="analytics-price-limit-input"
