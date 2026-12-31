@@ -737,8 +737,8 @@ describe('cadDxfRoutes handlers', () => {
     });
 
     assertValidR2000Structure(local.dxf);
-    const pairs = parseDxfPairs(local.dxf);
 
+    const pairs = parseDxfPairs(local.dxf);
     const lwPolylines: Array<{ layer: string; closedFlag: number; vertexCount: number }> = [];
     for (let i = 0; i < pairs.length; i += 1) {
       if (pairs[i].code === 0 && pairs[i].value === 'LWPOLYLINE') {
@@ -749,7 +749,7 @@ describe('cadDxfRoutes handlers', () => {
           if (pairs[j].code === 0) break;
           if (pairs[j].code === 8) layer = pairs[j].value;
           if (pairs[j].code === 70) closedFlag = Number(pairs[j].value);
-          if (pairs[j].code === 90) vertexCount = Number(pairs[j].value);
+          if (pairs[j].code === 10) vertexCount += 1;
         }
         lwPolylines.push({ layer, closedFlag, vertexCount });
       }
