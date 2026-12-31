@@ -78,7 +78,13 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
-import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import {
+  isBillingCycle,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '@/services/billing/planCatalog';
+import type { BillingCycle, CreditPackId } from '@/services/billing/types';
 import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
@@ -188,9 +194,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
     ? rawRequestedPlan
     : resolveDefaultPlanForUpgradeSource(upgradeContextSource);
+  const rawRequestedPack = searchParams.get('pack')?.trim().toLowerCase() ?? '';
+  const highlightedPackId: CreditPackId | null = isCreditPackId(rawRequestedPack)
+    ? rawRequestedPack
+    : null;
+  const rawRequestedCycle = searchParams.get('cycle')?.trim().toLowerCase() ?? '';
+  const initialBillingCycle: BillingCycle = isBillingCycle(rawRequestedCycle)
+    ? rawRequestedCycle
+    : 'monthly';
   const billingReturnParam = searchParams.get('billing');
-  const billingReturnStatus: 'success' | 'cancelled' | null =
-    billingReturnParam === 'success' || billingReturnParam === 'cancelled'
+  const billingReturnStatus: 'success' | 'cancelled' | 'card_updated' | null =
+    billingReturnParam === 'success' ||
+    billingReturnParam === 'cancelled' ||
+    billingReturnParam === 'card_updated'
       ? billingReturnParam
       : null;
   // Tab states & active setting values
@@ -910,7 +926,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+        <h1 className="sr-only">Loading organization settings</h1>
         <div className="flex flex-col items-center space-y-4">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
           <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
@@ -945,6 +962,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Visual Feedback Alerts */}
       {loadError && (
         <ErrorState
+          headingAs="h2"
           title="Failed to load organization settings"
           error={loadError}
           onRetry={() => { void loadTenantData(); }}
@@ -1929,6 +1947,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
                 highlightedPlanId={highlightedPlanId}
+                highlightedPackId={highlightedPackId}
+                initialBillingCycle={initialBillingCycle}
                 upgradeContextErf={upgradeContextErf}
                 upgradeContextSource={upgradeContextSource}
                 onSubscriptionChanged={async () => {

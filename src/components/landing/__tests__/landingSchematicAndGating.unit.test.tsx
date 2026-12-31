@@ -79,8 +79,6 @@ async function withDom(
       onchange: null,
       addEventListener: () => {},
       removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
       dispatchEvent: () => false,
     }),
   });
