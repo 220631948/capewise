@@ -301,6 +301,9 @@
  *     handleMapMouseMove with imperative MapLibre GeoJSONSource.setData() and
  *     DOM-ref tooltip positioning via parcelHoverController, added style-reload
  *     re-sync, and fixed stale viewState closures in onMove/onMoveEnd.
+ *   - 2026-12-30: Routed draw-mode cursor hint and right-click context menu
+ *     through shared mapOverlayPosition.ts 4-edge clamping, raised context menu
+ *     action buttons to min-h-[44px], and removed animate-spin from Disc3 icon.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -372,11 +375,26 @@ import {
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+import type {
+  CorridorLngLat,
+  CorridorWayleaveScreeningResult,
+} from "@/services/corridor/corridorWayleaveService";
 import {
   createMapRefBridge,
   clampPitch,
   normalizeBearing,
 } from "@/components/map/mapRefBridge";
+import {
+  APP_ROOT_CONTAINER_ID,
+  CONTEXT_MENU_SIZE,
+  DEFAULT_OVERLAY_PADDING,
+  DRAW_HINT_OFFSET,
+  DRAW_HINT_SIZE,
+  MAP_CONTAINER_ELEMENT_ID,
+  computeClampedOverlayPosition,
+  getMapContainerBounds,
+  getRelativeMapContainerBounds,
+} from "@/components/map/mapOverlayPosition";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
@@ -410,7 +428,9 @@ import {
   resolvePreferredLayers,
 } from "@/utils/mapPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { mapLayerStore } from "@/store/mapLayerStore";
 import { useMapHoverStore } from "@/store/mapHoverStore";
+import { needsLiveParcelLookup } from "@/lib/mapNavigationState";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
@@ -884,6 +904,84 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+
+  // Linear corridor trenching & wayleave conflict screener state (lazy service load)
+  const [isCorridorPanelOpen, setIsCorridorPanelOpen] = useState(false);
+  const [corridorCoordinates, setCorridorCoordinates] = useState<CorridorLngLat[] | null>(null);
+  const [corridorHalfWidthMeters, setCorridorHalfWidthMeters] = useState<number>(15);
+  const [isCorridorScreening, setIsCorridorScreening] = useState(false);
+  const [corridorScreeningError, setCorridorScreeningError] = useState<string | null>(null);
+  const [corridorResult, setCorridorResult] = useState<CorridorWayleaveScreeningResult | null>(null);
+  const corridorRunIdRef = useRef(0);
+
+  const runCorridorScreening = useCallback(
+    async (coords: readonly CorridorLngLat[], halfWidthM: number) => {
+      const runId = ++corridorRunIdRef.current;
+      setIsCorridorScreening(true);
+      setCorridorScreeningError(null);
+      try {
+        const { screenCorridorWayleave } = await import(
+          '@/services/corridor/corridorWayleaveService'
+        );
+        const screened = await screenCorridorWayleave({
+          coordinates: coords,
+          halfWidthMeters: halfWidthM,
+        });
+        if (corridorRunIdRef.current !== runId) return;
+        setCorridorResult(screened);
+      } catch (err) {
+        if (corridorRunIdRef.current !== runId) return;
+        setCorridorResult(null);
+        setCorridorScreeningError(
+          err instanceof Error ? err.message : 'Unable to screen corridor geometry.'
+        );
+      } finally {
+        if (corridorRunIdRef.current === runId) {
+          setIsCorridorScreening(false);
+        }
+      }
+    },
+    []
+  );
+
+  const handleCorridorHalfWidthChange = useCallback(
+    (meters: number) => {
+      setCorridorHalfWidthMeters(meters);
+      if (corridorCoordinates && corridorCoordinates.length >= 2) {
+        void runCorridorScreening(corridorCoordinates, meters);
+      }
+    },
+    [corridorCoordinates, runCorridorScreening]
+  );
+
+  const handleClearCorridor = useCallback(() => {
+    corridorRunIdRef.current += 1;
+    setCorridorCoordinates(null);
+    setCorridorResult(null);
+    setCorridorScreeningError(null);
+    setIsCorridorScreening(false);
+  }, []);
+
+  const corridorConflictsGeoJson = useMemo(() => {
+    if (!corridorResult || corridorResult.conflictMarkers.length === 0) return null;
+    return {
+      type: 'FeatureCollection' as const,
+      features: corridorResult.conflictMarkers.map((marker, idx) => ({
+        type: 'Feature' as const,
+        id: `corridor-conflict-${marker.layerKey}-${idx}`,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: marker.coordinates,
+        },
+        properties: {
+          layerKey: marker.layerKey,
+          layerLabel: marker.layerLabel,
+          label: marker.label,
+          distanceMeters: marker.distanceMeters,
+        },
+      })),
+    };
+  }, [corridorResult]);
 
   // Stable layer toggle — declared here (before first use at the
   // map:add-custom-source listener) to satisfy exhaustive-deps TDZ.
@@ -3179,7 +3277,7 @@ export const MapPage = () => {
           }));
         }
       }
-      if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
+      if (!urlOverrides.hasLayers && !mapLayerStore.getState().hasUserMutated && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
         const allDesiredLayers = resolvePreferredLayers(
           layerPrefs?.defaultViews,
           profile?.preferredLayers,
@@ -3536,6 +3634,9 @@ export const MapPage = () => {
   const compareItemsRef = useRef(compareItems);
   compareItemsRef.current = compareItems;
   const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
+  const fetchParcelAtCoordinatesRef = useRef<
+    (lng: number, lat: number, fallbackParcel?: ParcelRecord | null) => Promise<void>
+  >(async () => {});
 
   const restoreRequestIdRef = useRef(0);
 
@@ -4056,19 +4157,29 @@ export const MapPage = () => {
       const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
       if (handledFocusErfIdRef.current !== erfKey) {
         handledFocusErfIdRef.current = erfKey;
-        setSelectedErf(focusedParcel);
-        if (intent.targetCoordinates) {
-          moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
+        const validCoords = extractValidLngLat(
+          intent.targetCoordinates ??
+            focusedParcel.center ??
+            (focusedParcel.geometry?.type === 'Point' ? focusedParcel.geometry.coordinates : null),
+        );
+        if (needsLiveParcelLookup(focusedParcel) && validCoords) {
+          moveCamera(validCoords, intent.targetZoom ?? 17);
+          void fetchParcelAtCoordinatesRef.current(validCoords[0], validCoords[1], focusedParcel);
         } else {
-          zoomToErfPolygonRef.current(focusedParcel);
-          if (!mapRef.current) {
-            const parcelCenter = extractValidLngLat(focusedParcel.center);
-            if (parcelCenter) {
-              moveCamera(parcelCenter, intent.targetZoom ?? 18);
+          setSelectedErf(focusedParcel);
+          if (intent.targetCoordinates) {
+            moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
+          } else {
+            zoomToErfPolygonRef.current(focusedParcel);
+            if (!mapRef.current) {
+              const parcelCenter = extractValidLngLat(focusedParcel.center);
+              if (parcelCenter) {
+                moveCamera(parcelCenter, intent.targetZoom ?? 18);
+              }
             }
           }
+          setDrawerOpen(true);
         }
-        setDrawerOpen(true);
       }
     } else if (resolved.savedMapId && savedMaps.length > 0) {
       if (handledSavedMapIdRef.current !== resolved.savedMapId) {
@@ -4183,13 +4294,22 @@ export const MapPage = () => {
   useEffect(() => {
     const handleOmniSelect = (e: CustomEvent<any>) => {
       if (e.detail) {
-        const record = e.detail;
-        setSelectedErf(record);
-        zoomToErfPolygonRef.current(record);
-        setDrawerOpen(true);
+        const record = e.detail as ParcelRecord;
         setShowGisAgent(false);
         setShowMarketChat(false);
         setIsToolsOpen(false);
+        const validCoords = extractValidLngLat(
+          record.center ??
+            (record.geometry?.type === 'Point' ? record.geometry.coordinates : null),
+        );
+        if (needsLiveParcelLookup(record) && validCoords) {
+          zoomToErfPolygonRef.current(record);
+          void fetchParcelAtCoordinatesRef.current(validCoords[0], validCoords[1], record);
+        } else {
+          setSelectedErf(record);
+          zoomToErfPolygonRef.current(record);
+          setDrawerOpen(true);
+        }
       }
     };
 
@@ -4479,7 +4599,7 @@ export const MapPage = () => {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
   }, [setActiveLayers, setOamHealth]);
-  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
+  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number, fallbackParcel?: ParcelRecord | null) => {
     if (isFetchingFeatureRef.current) return;
     await executeMapParcelLookup({
       lng,
@@ -4491,12 +4611,14 @@ export const MapPage = () => {
       setParcelLookupError,
       setSelectedErf,
       setDrawerOpen,
+      fallbackParcel,
       onSuccess: () => {
         // Parcel selection supersedes the Cmd+K command palette (INV-05).
         window.dispatchEvent(new CustomEvent('omni:close'));
       },
     });
   }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
+  fetchParcelAtCoordinatesRef.current = fetchParcelAtCoordinates;
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
@@ -4601,6 +4723,18 @@ export const MapPage = () => {
 
   const onDrawCreate = async (evt: any) => {
     const feature = evt.features[0];
+    // Linear corridor wayleave screener: capture drawn LineString even for guest sessions
+    if (isCorridorPanelOpen && feature?.geometry?.type === 'LineString') {
+      const rawCoords = Array.isArray(feature.geometry.coordinates)
+        ? (feature.geometry.coordinates as CorridorLngLat[])
+        : [];
+      setCorridorCoordinates(rawCoords);
+      void runCorridorScreening(rawCoords, corridorHalfWidthMeters);
+      drawRef.current?.delete(feature.id);
+      setDrawMode('select');
+      drawRef.current?.changeMode('simple_select');
+      return;
+    }
     // Lasso/Box selection mode: treat drawn polygon as selection query, not persisted drawing
     if (spatialSelection.mode === 'lasso' || spatialSelection.mode === 'box') {
       try {
@@ -4680,6 +4814,13 @@ export const MapPage = () => {
 
   const onDrawUpdate = async (evt: any) => {
     const feature = evt.features[0];
+    if (isCorridorPanelOpen && feature?.geometry?.type === 'LineString') {
+      const rawCoords = Array.isArray(feature.geometry.coordinates)
+        ? (feature.geometry.coordinates as CorridorLngLat[])
+        : [];
+      setCorridorCoordinates(rawCoords);
+      void runCorridorScreening(rawCoords, corridorHalfWidthMeters);
+    }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
     if (feature.id) {
@@ -4693,6 +4834,13 @@ export const MapPage = () => {
   const onSelectionChange = (evt: any) => {
     const feature = evt.features[0];
     if (feature) {
+      if (isCorridorPanelOpen && feature.geometry?.type === 'LineString') {
+        const rawCoords = Array.isArray(feature.geometry.coordinates)
+          ? (feature.geometry.coordinates as CorridorLngLat[])
+          : [];
+        setCorridorCoordinates(rawCoords);
+        void runCorridorScreening(rawCoords, corridorHalfWidthMeters);
+      }
       checkProximityToCriticalUtilities(feature);
       setSelectedDrawingId(feature.id as string);
       calculateLiveMeasurement(feature);
@@ -5943,7 +6091,7 @@ export const MapPage = () => {
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
-          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+          <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading rail…</div>}>
             <LeftDiscoveryRail
               activeTool={leftDiscoveryTool}
               onToolChange={setLeftDiscoveryTool}
@@ -5952,14 +6100,14 @@ export const MapPage = () => {
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <MapErrorBoundary fallbackTitle="Filters unavailable">
-                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading filters...</div>}>
                     <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
                   </Suspense>
                 </MapErrorBoundary>
               </div>
             }
             bookmarksContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading bookmarks...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading bookmarks...</div>}>
                 <RailBookmarksPanel
                   bookmarks={activeBookmarks}
                   savedMaps={activeSavedMaps}
@@ -5980,7 +6128,7 @@ export const MapPage = () => {
               </Suspense>
             }
             projectsContent={
-              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading projects...</div>}>
+              <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading projects...</div>}>
                 <RailProjectsPanel
                   drawings={activeDrawings}
                   annotations={activeAnnotations}
@@ -6149,6 +6297,24 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                isCorridorPanelOpen={isCorridorPanelOpen}
+                onToggleCorridorPanel={() => setIsCorridorPanelOpen((prev) => !prev)}
+                corridorCoordinates={corridorCoordinates}
+                corridorHalfWidthMeters={corridorHalfWidthMeters}
+                onCorridorHalfWidthChange={handleCorridorHalfWidthChange}
+                onStartCorridorDraw={() => {
+                  setIsCorridorPanelOpen(true);
+                  handleModeChange('line');
+                }}
+                isCorridorScreening={isCorridorScreening}
+                corridorScreeningError={corridorScreeningError}
+                corridorResult={corridorResult}
+                onRescreenCorridor={() => {
+                  if (corridorCoordinates && corridorCoordinates.length >= 2) {
+                    void runCorridorScreening(corridorCoordinates, corridorHalfWidthMeters);
+                  }
+                }}
+                onClearCorridor={handleClearCorridor}
                 topLeftHudSlot={
                   <MapTopLeftHud
                     viewState={viewState}
@@ -7374,7 +7540,68 @@ export const MapPage = () => {
               )}
 
               {/* Selected ERF highlight */}
-                            {/* Buffer Layer */}
+                            {/* Linear Corridor Trenching & Wayleave Conflict Overlay */}
+              {corridorResult && (
+                <>
+                  <Source
+                    id="corridor-buffer-source"
+                    type="geojson"
+                    data={corridorResult.geometry.bufferFeature}
+                  >
+                    <Layer
+                      id="corridor-buffer-fill"
+                      type="fill"
+                      paint={{
+                        "fill-color": "#0e98d9",
+                        "fill-opacity": 0.16,
+                      }}
+                    />
+                    <Layer
+                      id="corridor-buffer-outline"
+                      type="line"
+                      paint={{
+                        "line-color": "#0e98d9",
+                        "line-width": 2,
+                        "line-dasharray": [3, 2],
+                      }}
+                    />
+                  </Source>
+                  <Source
+                    id="corridor-centerline-source"
+                    type="geojson"
+                    data={corridorResult.geometry.lineFeature}
+                  >
+                    <Layer
+                      id="corridor-centerline-line"
+                      type="line"
+                      paint={{
+                        "line-color": "#0284c7",
+                        "line-width": 3,
+                      }}
+                    />
+                  </Source>
+                </>
+              )}
+              {corridorConflictsGeoJson && (
+                <Source
+                  id="corridor-conflicts-source"
+                  type="geojson"
+                  data={corridorConflictsGeoJson}
+                >
+                  <Layer
+                    id="corridor-conflicts-circle"
+                    type="circle"
+                    paint={{
+                      "circle-radius": 6,
+                      "circle-color": "#ef4444",
+                      "circle-stroke-color": "#ffffff",
+                      "circle-stroke-width": 2,
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* Buffer Layer */}
               {showBuffer && bufferFeature && (
                 <Source
                   id="buffer-source"
@@ -8054,17 +8281,28 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
-               <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
-                 style={{ 
-                   left: mousePos.x + 15,
-                   top: mousePos.y + 15,
-                 }}
-               >
-                 Double-click or press Enter to finish
-               </div>
-            )}
+            {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (() => {
+               const hintPos = computeClampedOverlayPosition({
+                 point: mousePos,
+                 containerBounds: getMapContainerBounds(MAP_CONTAINER_ELEMENT_ID),
+                 overlaySize: DRAW_HINT_SIZE,
+                 offset: DRAW_HINT_OFFSET,
+                 padding: DEFAULT_OVERLAY_PADDING,
+                 coordinateSpace: 'container',
+               });
+               return (
+                 <div 
+                   data-testid="draw-cursor-hint"
+                   className="pointer-events-none absolute z-[var(--z-drawer,50)] whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
+                   style={{ 
+                     left: hintPos.x,
+                     top: hintPos.y,
+                   }}
+                 >
+                   Double-click or press Enter to finish
+                 </div>
+               );
+            })()}
                {osintPending && (
               <Suspense fallback={null}>
                 <OsintVerificationModal
@@ -8274,7 +8512,7 @@ export const MapPage = () => {
           // drawer's Radix Dialog.Root mounted with controlled isOpen so onCloseAutoFocus runs
           // while at most one right-side drawer renders DOM content at any time.
           drawerMounted ? (
-          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-fg-secondary">Loading property details...</div>}>
             <div className="h-full w-full">
             {(hasOpenedOsintDrawer || isOsintDrawerActive) && (
               <OsintDrawer
@@ -8451,15 +8689,27 @@ export const MapPage = () => {
 
       {/* Custom Right-Click Context Menu */}
       <AnimatePresence>
-        {contextMenu && (
+        {contextMenu && (() => {
+          const menuPos = computeClampedOverlayPosition({
+            point: { x: contextMenu.x, y: contextMenu.y },
+            containerBounds: getRelativeMapContainerBounds(
+              MAP_CONTAINER_ELEMENT_ID,
+              APP_ROOT_CONTAINER_ID
+            ),
+            overlaySize: CONTEXT_MENU_SIZE,
+            padding: DEFAULT_OVERLAY_PADDING,
+            coordinateSpace: 'viewport',
+          });
+          return (
           <motion.div
             key="custom-context-menu"
+            data-testid="map-context-menu"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
             className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
-            style={{ top: contextMenu.y, left: contextMenu.x }}
+            style={{ top: menuPos.y, left: menuPos.x }}
           >
             <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
@@ -8467,30 +8717,34 @@ export const MapPage = () => {
             </div>
             
             <button
+              type="button"
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Center Here</span>
             </button>
 
             <button
+              type="button"
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Copy className="h-4 w-4 text-fg-secondary" />
               <span>Copy Coordinates</span>
             </button>
 
             <button
+              type="button"
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Create New Annotation</span>
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 // Canonical buffer entry: route through ParametricBufferPanel
                 // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
@@ -8507,13 +8761,14 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-2 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Disc3 className="h-4 w-4 text-state-error animate-spin" />
+              <Disc3 className="h-4 w-4 text-state-error" />
               <span>Start Radius Search</span>
             </button>
           </motion.div>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {/* Real-Time Context Menu Success Toast Notification */}
@@ -8554,7 +8809,7 @@ export const MapPage = () => {
             <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
-            <span className="text-[11px] text-surface-300">
+            <span className="text-[11px] text-fg-secondary">
               Offline cached data — verify latest DMS zoning before legal/commercial reliance.
             </span>
           </div>
@@ -8575,7 +8830,7 @@ export const MapPage = () => {
               icon={X}
               label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="text-surface-400 hover:text-white hover:bg-surface-800"
+              className="text-fg-secondary hover:text-fg-primary hover:bg-muted"
             />
           </div>
         </div>
