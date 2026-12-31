@@ -23,6 +23,7 @@
  *
  * KEY ELEMENTS:
  *   - calibrateReflectance()
+ *   - buildLookbackWindows()
  *   - sampleSentinelCogParcel()
  *   - searchAndSampleSentinelCog()
  *   - createCogReflectanceSampler()
@@ -40,6 +41,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (real zero-cost COG engine).
+ *   - 2026-12-31: Added shared deadline budgets, refcounted in-flight cancellation,
+ *     optional-band degradation telemetry with 60s cache TTL, and normalized lookback windows.
  *
  * AI AGENT NOTES:
  *   - Never instantiate geotiff Pool (breaks monolithic CJS dist/server.cjs).
@@ -73,9 +76,86 @@ const STAC_SEARCH_ENDPOINT = 'https://earth-search.aws.element84.com/v1/search';
 const ATTRIBUTION = 'Copernicus Sentinel-2 (ESA) via Element84 STAC';
 const DEFAULT_TIMEOUT_MS = 12_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const DEGRADED_CACHE_TTL_MS = 60 * 1000;
 const CACHE_MAX_ENTRIES = 256;
 const MAX_10M_WINDOW = 64;
 const MAX_20M_WINDOW = 32;
+
+function createAbortError(message = 'aborted'): Error {
+  const err = new Error(message);
+  err.name = 'AbortError';
+  return err;
+}
+
+interface DeadlineBudget {
+  readonly signal: AbortSignal;
+  readonly deadlineAt: number;
+  remainingMs(): number;
+  isExpired(): boolean;
+  isCallerAborted(): boolean;
+  dispose(): void;
+}
+
+function createDeadlineBudget(timeoutMs: number, parentSignal?: AbortSignal): DeadlineBudget {
+  const boundedTimeoutMs = Math.max(0, timeoutMs);
+  const deadlineAt = Date.now() + boundedTimeoutMs;
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const onParentAbort = () => {
+    controller.abort(parentSignal?.reason ?? createAbortError('aborted'));
+  };
+
+  if (parentSignal?.aborted) {
+    controller.abort(parentSignal.reason ?? createAbortError('aborted'));
+  } else if (boundedTimeoutMs === 0) {
+    timedOut = true;
+    controller.abort(createAbortError('timeout'));
+  } else {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(createAbortError('timeout'));
+    }, boundedTimeoutMs);
+    if (parentSignal) {
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+  }
+
+  return {
+    signal: controller.signal,
+    deadlineAt,
+    remainingMs(): number {
+      return Math.max(0, deadlineAt - Date.now());
+    },
+    isExpired(): boolean {
+      return timedOut || Date.now() >= deadlineAt;
+    },
+    isCallerAborted(): boolean {
+      return Boolean(parentSignal?.aborted);
+    },
+    dispose(): void {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (parentSignal) {
+        parentSignal.removeEventListener('abort', onParentAbort);
+      }
+    },
+  };
+}
+
+/**
+ * Builds a deduplicated, strictly monotonic list of STAC lookback windows in days.
+ */
+export function buildLookbackWindows(daysLookback: number, singleWindowOnly = false): number[] {
+  const primary = Number.isFinite(daysLookback) ? Math.max(1, Math.floor(daysLookback)) : 60;
+  if (singleWindowOnly || primary >= 120) {
+    return [primary];
+  }
+  return [primary, 120];
+}
 
 // Clear-sky Sentinel-2 SCL classes used in spectral means.
 // Class 2 (Dark Area / Shadow) is tracked separately in darkShadowPixels and excluded.
@@ -284,12 +364,82 @@ interface CacheEntry {
   value: SpectralSampleResult;
 }
 
+interface InFlightEntry {
+  promise: Promise<SpectralSampleResult>;
+  controller: AbortController;
+  waiters: number;
+  settled: boolean;
+}
+
 const cache = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<SpectralSampleResult>>();
+const inFlight = new Map<string, InFlightEntry>();
 
 export function clearSentinelCogCache(): void {
   cache.clear();
   inFlight.clear();
+}
+
+async function waitOnInFlightEntry(
+  key: string,
+  entry: InFlightEntry,
+  signal?: AbortSignal,
+): Promise<SpectralSampleResult> {
+  if (signal?.aborted) {
+    throw createAbortError('aborted');
+  }
+
+  entry.waiters += 1;
+  let released = false;
+  const release = (abortIfEmpty: boolean) => {
+    if (released) return;
+    released = true;
+    entry.waiters = Math.max(0, entry.waiters - 1);
+    if (abortIfEmpty && entry.waiters === 0 && !entry.settled) {
+      if (inFlight.get(key) === entry) {
+        inFlight.delete(key);
+      }
+      entry.controller.abort(createAbortError('aborted'));
+    }
+  };
+
+  if (!signal) {
+    try {
+      return await entry.promise;
+    } finally {
+      release(false);
+    }
+  }
+
+  return new Promise<SpectralSampleResult>((resolve, reject) => {
+    const onAbort = () => {
+      release(true);
+      reject(createAbortError('aborted'));
+    };
+
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    entry.promise.then(
+      (result) => {
+        signal.removeEventListener('abort', onAbort);
+        if (!released) {
+          release(false);
+          resolve(result);
+        }
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        if (!released) {
+          release(false);
+          reject(err);
+        }
+      },
+    );
+  });
 }
 
 function evictIfFull(): void {
@@ -344,6 +494,10 @@ export async function sampleSentinelCogParcel(
   input: { bbox: Bbox; scene: CogSceneInput },
   deps: SentinelCogDeps = {},
 ): Promise<SpectralSampleResult> {
+  if (deps.signal?.aborted) {
+    throw createAbortError('aborted');
+  }
+
   const nowDate = (deps.now ?? (() => new Date()))();
   const retrievedAt = nowDate.toISOString();
   const baseProvenance = buildProvenance(input.scene, retrievedAt);
@@ -376,16 +530,40 @@ export async function sampleSentinelCogParcel(
   }
   const existing = inFlight.get(key);
   if (existing) {
-    return existing;
+    return waitOnInFlightEntry(key, existing, deps.signal);
   }
 
   const reader = deps.readBandWindow ?? buildDefaultReader(deps.fetchImpl ?? fetch);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const fallbackOffset = defaultOffsetForBaseline(input.scene.processingBaseline);
+  if (timeoutMs <= 0) {
+    return {
+      status: 'upstream_unavailable',
+      indexComputed: false,
+      indexUnavailableReason: 'Sentinel-2 COG read timed out.',
+      bbox: input.bbox,
+      sceneId: input.scene.id,
+      acquisitionDate: input.scene.acquisitionDate,
+      cloudCoverPercent: input.scene.cloudCoverPercent,
+      ndvi: null,
+      ndwi: null,
+      nbr: null,
+      scl: null,
+      provenance: baseProvenance,
+      unavailableReason: 'timeout',
+    };
+  }
 
-  const task = (async (): Promise<SpectralSampleResult> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const fallbackOffset = defaultOffsetForBaseline(input.scene.processingBaseline);
+  const controller = new AbortController();
+  const entry: InFlightEntry = {
+    promise: Promise.resolve() as unknown as Promise<SpectralSampleResult>,
+    controller,
+    waiters: 0,
+    settled: false,
+  };
+
+  entry.promise = (async (): Promise<SpectralSampleResult> => {
+    const timer = setTimeout(() => controller.abort(createAbortError('timeout')), timeoutMs);
     try {
       const read10Opts = {
         alignTo: 2,
@@ -400,12 +578,21 @@ export async function sampleSentinelCogParcel(
         signal: controller.signal,
       };
 
-      const [redBand, nirBand, greenBand, swirBand, sclBand] = await Promise.all([
-        reader(validatedUrls.red, input.bbox, read10Opts),
-        reader(validatedUrls.nir, input.bbox, read10Opts),
+      // Optional bands (green B03, swir22 B12) settle independently so transient failures
+      // never drop valid NDVI; required bands (red B04, nir B08, requested SCL) stay fail-closed.
+      const optionalPromise = Promise.allSettled([
         validatedUrls.green ? reader(validatedUrls.green, input.bbox, read10Opts) : Promise.resolve(null),
         validatedUrls.swir22 ? reader(validatedUrls.swir22, input.bbox, read20Opts) : Promise.resolve(null),
+      ]);
+      const requiredPromise = Promise.all([
+        reader(validatedUrls.red, input.bbox, read10Opts),
+        reader(validatedUrls.nir, input.bbox, read10Opts),
         validatedUrls.scl ? reader(validatedUrls.scl, input.bbox, read20Opts) : Promise.resolve(null),
+      ]);
+
+      const [[redBand, nirBand, sclBand], [greenOutcome, swirOutcome]] = await Promise.all([
+        requiredPromise,
+        optionalPromise,
       ]);
 
       if (!redBand || !nirBand || redBand.width !== nirBand.width || redBand.height !== nirBand.height) {
@@ -457,6 +644,47 @@ export async function sampleSentinelCogParcel(
           provenance: baseProvenance,
           unavailableReason: 'invalid_response',
         };
+      }
+
+      const degradedBands: Array<'green' | 'swir22'> = [];
+      let greenBand: BandWindowData | null = null;
+      if (validatedUrls.green) {
+        if (greenOutcome.status === 'fulfilled') {
+          if (greenOutcome.value && greenOutcome.value.width === w && greenOutcome.value.height === h) {
+            greenBand = greenOutcome.value;
+          } else {
+            degradedBands.push('green');
+          }
+        } else {
+          degradedBands.push('green');
+          const reason = greenOutcome.reason;
+          if (!(reason instanceof Error && reason.name === 'AbortError')) {
+            console.warn(
+              '[sentinelCogSampler] Optional green (B03) read failed:',
+              reason instanceof Error ? reason.message : String(reason),
+            );
+          }
+        }
+      }
+
+      let swirBand: BandWindowData | null = null;
+      if (validatedUrls.swir22) {
+        if (swirOutcome.status === 'fulfilled') {
+          if (swirOutcome.value && aligns20m(swirOutcome.value)) {
+            swirBand = swirOutcome.value;
+          } else {
+            degradedBands.push('swir22');
+          }
+        } else {
+          degradedBands.push('swir22');
+          const reason = swirOutcome.reason;
+          if (!(reason instanceof Error && reason.name === 'AbortError')) {
+            console.warn(
+              '[sentinelCogSampler] Optional swir22 (B12) read failed:',
+              reason instanceof Error ? reason.message : String(reason),
+            );
+          }
+        }
       }
 
       const calRed: RasterBandCalibration = {
@@ -603,6 +831,7 @@ export async function sampleSentinelCogParcel(
         ndwi: computeStats(ndwiVals),
         nbr: computeStats(nbrVals),
         scl,
+        ...(degradedBands.length > 0 ? { degradedBands } : {}),
         measuredReflectance: {
           red: Math.round((redSum / validPixels) * 1_000_000) / 1_000_000,
           nir: Math.round((nirSum / validPixels) * 1_000_000) / 1_000_000,
@@ -610,10 +839,14 @@ export async function sampleSentinelCogParcel(
         provenance: baseProvenance,
       };
 
+      const ttlMs = degradedBands.length > 0 ? DEGRADED_CACHE_TTL_MS : CACHE_TTL_MS;
       evictIfFull();
-      cache.set(key, { expiresAt: nowDate.getTime() + CACHE_TTL_MS, value: result });
+      cache.set(key, { expiresAt: nowDate.getTime() + ttlMs, value: result });
       return result;
     } catch (err) {
+      if (!controller.signal.aborted) {
+        controller.abort(err);
+      }
       const isAbort = err instanceof Error && err.name === 'AbortError';
       if (!isAbort) {
         console.warn('[sentinelCogSampler] COG read error:', err instanceof Error ? err.message : String(err));
@@ -636,16 +869,16 @@ export async function sampleSentinelCogParcel(
         unavailableReason: isAbort ? 'timeout' : 'upstream_error',
       };
     } finally {
+      entry.settled = true;
       clearTimeout(timer);
+      if (inFlight.get(key) === entry) {
+        inFlight.delete(key);
+      }
     }
   })();
 
-  inFlight.set(key, task);
-  try {
-    return await task;
-  } finally {
-    inFlight.delete(key);
-  }
+  inFlight.set(key, entry);
+  return waitOnInFlightEntry(key, entry, deps.signal);
 }
 
 function extractBandCal(asset: Record<string, unknown> | undefined): RasterBandCalibration | undefined {
@@ -706,94 +939,126 @@ export async function searchAndSampleSentinelCog(
   query: SpectralSampleQueryInput,
   deps: SentinelCogDeps = {},
 ): Promise<SpectralSampleResult> {
+  if (deps.signal?.aborted) {
+    throw createAbortError('aborted');
+  }
+
   const fetchImpl = deps.fetchImpl ?? fetch;
   const nowDate = (deps.now ?? (() => new Date()))();
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  const windows = deps.singleWindowOnly
-    ? [query.daysLookback]
-    : [query.daysLookback, Math.max(query.daysLookback, 120)];
+  const windows = buildLookbackWindows(query.daysLookback, deps.singleWindowOnly);
   const maxBytes = deps.maxResponseBytes ?? 2 * 1024 * 1024;
   let sawReachableStac = false;
+  let sawTimeout = false;
   let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
   let lastMasked: SpectralSampleResult | null = null;
 
-  for (const lookback of windows) {
-    const startDate = new Date(nowDate.getTime() - lookback * 24 * 3600 * 1000);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const onCallerAbort = () => controller.abort(deps.signal?.reason);
-    if (deps.signal) {
-      if (deps.signal.aborted) {
-        clearTimeout(timer);
-        const abortErr = new Error('aborted');
-        abortErr.name = 'AbortError';
-        throw abortErr;
-      }
-      deps.signal.addEventListener('abort', onCallerAbort, { once: true });
-    }
-    try {
-      const res = await fetchImpl(STAC_SEARCH_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          collections: ['sentinel-2-l2a'],
-          bbox: query.bbox,
-          datetime: `${startDate.toISOString()}/${nowDate.toISOString()}`,
-          query: { 'eo:cloud_cover': { lte: query.maxCloudCover } },
-          sortby: [{ field: 'properties.eo:cloud_cover', direction: 'asc' }],
-          limit: 3,
-        }),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        lastReason = 'upstream_error';
-        if (deps.throwOnStacError) {
-          throw new Error(`STAC Sentinel-2 search failed (HTTP ${res.status})`);
-        }
-        continue;
-      }
-      sawReachableStac = true;
-      const declaredLength = Number(res.headers?.get?.('content-length') ?? 0);
-      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-        throw new Error(`STAC response exceeded maximum response size of ${maxBytes} bytes`);
-      }
-      const rawText = await res.text();
-      if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
-        throw new Error(`STAC response exceeded maximum response size of ${maxBytes} bytes`);
-      }
-      const json = JSON.parse(rawText) as { features?: Array<Record<string, unknown>> };
-      const features = Array.isArray(json.features) ? json.features : [];
-      if (features.length === 0) continue;
+  const budget = createDeadlineBudget(timeoutMs, deps.signal);
 
-      for (const feat of features) {
-        const scene = parseStacFeatureToCogScene(feat);
-        if (!scene) continue;
-        const sampled = await sampleSentinelCogParcel({ bbox: query.bbox, scene }, deps);
-        if (sampled.indexComputed) return sampled;
-        if (sampled.status === 'cloud_masked') lastMasked = sampled;
+  try {
+    for (const lookback of windows) {
+      if (budget.isCallerAborted()) {
+        throw createAbortError('aborted');
       }
-    } catch (err) {
-      if (err instanceof Error && err.message.includes('exceeded maximum response size')) {
-        throw err;
+      if (budget.isExpired() || budget.signal.aborted) {
+        sawTimeout = true;
+        lastReason = 'timeout';
+        break;
       }
-      if (err instanceof Error && err.name === 'AbortError' && (deps.signal?.aborted || deps.throwOnStacError)) {
-        throw err;
-      }
-      if (deps.throwOnStacError) {
-        if (err instanceof Error && err.message.startsWith('STAC Sentinel-2 search failed')) {
+
+      const startDate = new Date(nowDate.getTime() - lookback * 24 * 3600 * 1000);
+      try {
+        const res = await fetchImpl(STAC_SEARCH_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            collections: ['sentinel-2-l2a'],
+            bbox: query.bbox,
+            datetime: `${startDate.toISOString()}/${nowDate.toISOString()}`,
+            query: { 'eo:cloud_cover': { lte: query.maxCloudCover } },
+            sortby: [{ field: 'properties.eo:cloud_cover', direction: 'asc' }],
+            limit: 3,
+          }),
+          signal: budget.signal,
+        });
+        if (!res.ok) {
+          lastReason = 'upstream_error';
+          if (deps.throwOnStacError) {
+            throw new Error(`STAC Sentinel-2 search failed (HTTP ${res.status})`);
+          }
+          continue;
+        }
+        sawReachableStac = true;
+        const declaredLength = Number(res.headers?.get?.('content-length') ?? 0);
+        if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+          throw new Error(`STAC response exceeded maximum response size of ${maxBytes} bytes`);
+        }
+        const rawText = await res.text();
+        if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
+          throw new Error(`STAC response exceeded maximum response size of ${maxBytes} bytes`);
+        }
+        const json = JSON.parse(rawText) as { features?: Array<Record<string, unknown>> };
+        const features = Array.isArray(json.features) ? json.features : [];
+        if (features.length === 0) continue;
+
+        let budgetExhausted = false;
+        for (const feat of features) {
+          if (budget.isCallerAborted()) {
+            throw createAbortError('aborted');
+          }
+          const remaining = budget.remainingMs();
+          if (budget.isExpired() || budget.signal.aborted || remaining <= 0) {
+            sawTimeout = true;
+            lastReason = 'timeout';
+            budgetExhausted = true;
+            break;
+          }
+
+          const scene = parseStacFeatureToCogScene(feat);
+          if (!scene) continue;
+          const sampled = await sampleSentinelCogParcel(
+            { bbox: query.bbox, scene },
+            { ...deps, signal: budget.signal, timeoutMs: remaining },
+          );
+          if (sampled.indexComputed) return sampled;
+          if (sampled.status === 'cloud_masked') lastMasked = sampled;
+          if (sampled.unavailableReason === 'timeout') {
+            sawTimeout = true;
+            lastReason = 'timeout';
+          }
+          if (budget.isExpired() || budget.signal.aborted) {
+            sawTimeout = true;
+            lastReason = 'timeout';
+            budgetExhausted = true;
+            break;
+          }
+        }
+        if (budgetExhausted) break;
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('exceeded maximum response size')) {
           throw err;
         }
-        const msg = err instanceof Error ? err.message : String(err);
-        throw new Error(`STAC Sentinel-2 search failed: ${msg}`, { cause: err });
-      }
-      lastReason = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error';
-    } finally {
-      clearTimeout(timer);
-      if (deps.signal) {
-        deps.signal.removeEventListener('abort', onCallerAbort);
+        if (err instanceof Error && err.name === 'AbortError' && (budget.isCallerAborted() || deps.throwOnStacError)) {
+          throw err;
+        }
+        if (deps.throwOnStacError) {
+          if (err instanceof Error && err.message.startsWith('STAC Sentinel-2 search failed')) {
+            throw err;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(`STAC Sentinel-2 search failed: ${msg}`, { cause: err });
+        }
+        if ((err instanceof Error && err.name === 'AbortError') || budget.isExpired()) {
+          sawTimeout = true;
+          lastReason = 'timeout';
+          break;
+        }
+        lastReason = 'upstream_error';
       }
     }
+  } finally {
+    budget.dispose();
   }
 
   if (lastMasked) {
@@ -801,11 +1066,36 @@ export async function searchAndSampleSentinelCog(
   }
 
   const retrievedAt = nowDate.toISOString();
+  const maxLookbackDays = windows[windows.length - 1];
+  if (sawTimeout) {
+    return {
+      status: 'upstream_unavailable',
+      indexComputed: false,
+      indexUnavailableReason: 'Sentinel-2 spectral sampling timed out before a clear scene could be read.',
+      bbox: query.bbox,
+      ndvi: null,
+      ndwi: null,
+      nbr: null,
+      scl: null,
+      provenance: {
+        evidenceTier: 1,
+        provider: 'Element84 Earth Search',
+        collection: 'sentinel-2-l2a',
+        attribution: ATTRIBUTION,
+        retrievedAt,
+        sceneId: '',
+        acquisitionDate: '',
+        assetUrls: {},
+      },
+      unavailableReason: 'timeout',
+    };
+  }
+
   return {
     status: sawReachableStac ? 'no_clear_scene' : 'upstream_unavailable',
     indexComputed: false,
     indexUnavailableReason: sawReachableStac
-      ? `No clear Sentinel-2 L2A scenes (<= ${query.maxCloudCover}% cloud cover) matched this bbox within ${windows[1]} days.`
+      ? `No clear Sentinel-2 L2A scenes (<= ${query.maxCloudCover}% cloud cover) matched this bbox within ${maxLookbackDays} days.`
       : 'Sentinel-2 STAC catalog is currently unreachable.',
     bbox: query.bbox,
     ndvi: null,
@@ -822,7 +1112,7 @@ export async function searchAndSampleSentinelCog(
       acquisitionDate: '',
       assetUrls: {},
     },
-    unavailableReason: sawReachableStac ? undefined : lastReason,
+    ...(sawReachableStac ? {} : { unavailableReason: lastReason }),
   };
 }
 

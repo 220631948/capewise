@@ -28,6 +28,7 @@
  *   - Expressions are normalized to one canonical NDVI formula.
  *   - 2026-12-26 (Beyond Limits Cycle 3): Added spectral sampling contracts
  *     for real zero-cost Sentinel-2 L2A COG pixel reads (NDVI/NDWI/NBR + SCL).
+ *   - 2026-12-31: Added optional degradedBands telemetry to SpectralSampleResult.
  *
  * AI AGENT NOTES:
  *   - Coordinates remain EPSG:4326 [longitude, latitude].
@@ -131,6 +132,7 @@ export interface SpectralSampleResult {
   ndwi: SpectralIndexStats | null;
   nbr: SpectralIndexStats | null;
   scl: SclQualitySummary | null;
+  degradedBands?: Array<'green' | 'swir22'>;
   measuredReflectance?: {
     red: number;
     nir: number;

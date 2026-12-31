@@ -3967,71 +3967,93 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier(
-        {
-          erfNumber: erfNumber ? String(erfNumber) : null,
-          coordinates: [numLon, numLat],
-          address: address ?? null,
-          suburb: suburb ?? null,
-          zoningCode: zoningCode ?? null,
-          marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-        },
-        {
-          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-            const dLat = 40 / 111_320;
-            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-            const bbox: [number, number, number, number] = [
-              coords[0] - dLng,
-              coords[1] - dLat,
-              coords[0] + dLng,
-              coords[1] + dLat,
-            ];
-            const now = new Date();
-            const recent = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => now },
-            );
-            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-            const prior = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => priorDate },
-            );
-            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-            const delta = (a: number | null, b: number | null): number | null =>
-              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-            return {
-              status: anyMeasured ? 'measured' : 'unavailable',
-              recentNdvi,
-              recentNdwi,
-              recentNbr,
-              recentSceneDate: recent.acquisitionDate ?? null,
-              priorNdvi,
-              priorNdwi,
-              priorNbr,
-              priorSceneDate: prior.acquisitionDate ?? null,
-              ndviDelta: delta(recentNdvi, priorNdvi),
-              ndwiDelta: delta(recentNdwi, priorNdwi),
-              nbrDelta: delta(recentNbr, priorNbr),
-              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-              unavailableReason: anyMeasured
-                ? null
-                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-            };
-          },
-        },
-      );
+      const dossierAbortController = new AbortController();
+      const onDossierResClose = () => {
+        if (!res.writableEnded) {
+          dossierAbortController.abort(new Error('Client disconnected'));
+        }
+      };
+      res.on('close', onDossierResClose);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
-      return res.json(dossier);
+      try {
+        const dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+          },
+          {
+            resolveNearestFireStation: (coords) => findNearestFireStation(coords),
+            resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
+              const dLat = 40 / 111_320;
+              const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
+              const bbox: [number, number, number, number] = [
+                coords[0] - dLng,
+                coords[1] - dLat,
+                coords[0] + dLng,
+                coords[1] + dLat,
+              ];
+              const now = new Date();
+              const seasonalDeadlineMs = 18_000;
+              const seasonalStartMs = Date.now();
+              const remainingMs = () => Math.max(0, seasonalDeadlineMs - (Date.now() - seasonalStartMs));
+
+              const recent = await searchAndSampleSentinelCog(
+                { bbox, daysLookback: 60, maxCloudCover: 25 },
+                { now: () => now, signal: dossierAbortController.signal, timeoutMs: remainingMs() },
+              );
+              const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
+              const prior = await searchAndSampleSentinelCog(
+                { bbox, daysLookback: 60, maxCloudCover: 25 },
+                { now: () => priorDate, signal: dossierAbortController.signal, timeoutMs: remainingMs() },
+              );
+              const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
+              const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
+              const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
+              const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
+              const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
+              const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
+              const delta = (a: number | null, b: number | null): number | null =>
+                a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
+              const anyMeasured = recentNdvi !== null || priorNdvi !== null;
+              return {
+                status: anyMeasured ? 'measured' : 'unavailable',
+                recentNdvi,
+                recentNdwi,
+                recentNbr,
+                recentSceneDate: recent.acquisitionDate ?? null,
+                priorNdvi,
+                priorNdwi,
+                priorNbr,
+                priorSceneDate: prior.acquisitionDate ?? null,
+                ndviDelta: delta(recentNdvi, priorNdvi),
+                ndwiDelta: delta(recentNdwi, priorNdwi),
+                nbrDelta: delta(recentNbr, priorNbr),
+                attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+                unavailableReason: anyMeasured
+                  ? null
+                  : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
+              };
+            },
+          },
+        );
+
+        if (dossierAbortController.signal.aborted || res.writableEnded) {
+          return;
+        }
+        res.setHeader('content-type', 'application/json');
+        res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+        return res.json(dossier);
+      } finally {
+        res.off('close', onDossierResClose);
+      }
     } catch (err) {
+      if (res.writableEnded || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
       return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
