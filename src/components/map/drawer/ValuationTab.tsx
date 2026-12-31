@@ -235,7 +235,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           <span className="tabular-nums font-mono text-base font-bold text-fg-primary">
             Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
           </span>
-          <span className="text-surface-400">·</span>
+          <span className="text-fg-secondary">·</span>
           <span className="tabular-nums font-mono text-base font-bold text-state-success">
             AVM: {hasVerifiedValuation && valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'}
           </span>
