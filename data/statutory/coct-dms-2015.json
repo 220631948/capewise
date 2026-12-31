@@ -295,6 +295,12 @@
           "sectionReference": "CoCT MPBL Item 26(c)"
         },
         {
+          "useName": "Tavern",
+          "sectionReference": "CoCT MPBL Item 26(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "House tavern in Incremental Housing (SR2) requiring municipal consent use and WCLA Section 34 public-interest compliance."
+        },
+        {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 26(c)",
@@ -949,6 +955,21 @@
           "sectionReference": "CoCT MPBL Item 55(a)"
         },
         {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 55(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 55(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 55(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
           "useName": "EV charging station",
           "sectionReference": "CoCT MPBL Item 55(a)",
           "conditions": [
@@ -989,6 +1010,12 @@
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
           ],
           "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Tavern",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "On-consumption tavern subject to municipal consent use, public participation, and WCLA Section 34 public-interest adjudication."
         },
         {
           "useName": "Freestanding base telecommunication station",
@@ -1054,6 +1081,21 @@
           "sectionReference": "CoCT MPBL Item 56(a)"
         },
         {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 56(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 56(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 56(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
           "useName": "EV charging station",
           "sectionReference": "CoCT MPBL Item 56(a)",
           "conditions": [
@@ -1084,6 +1126,12 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 56(c)"
+        },
+        {
+          "useName": "Tavern",
+          "sectionReference": "CoCT MPBL Item 56(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "On-consumption tavern subject to municipal consent use, public participation, and WCLA Section 34 public-interest adjudication."
         },
         {
           "useName": "Rooftop base telecommunication station",
@@ -1149,6 +1197,21 @@
         {
           "useName": "Place of assembly",
           "sectionReference": "CoCT MPBL Item 57(a)"
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 57(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 57(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 57(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
         },
         {
           "useName": "EV charging station",
@@ -1250,6 +1313,21 @@
         {
           "useName": "Supermarket",
           "sectionReference": "CoCT MPBL Item 58(a)"
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 58(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 58(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 58(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
         },
         {
           "useName": "EV charging station",
@@ -1363,6 +1441,21 @@
           "sectionReference": "CoCT MPBL Item 59(a)"
         },
         {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
           "useName": "EV charging station",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "conditions": [
@@ -1471,6 +1564,21 @@
         {
           "useName": "Conference facility",
           "sectionReference": "CoCT MPBL Item 60(a)"
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 60(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 60(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 60(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
         },
         {
           "useName": "EV charging station",
@@ -1583,6 +1691,21 @@
           "sectionReference": "CoCT MPBL Item 61(a)"
         },
         {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 61(a)",
+          "description": "Off-consumption retail sale of alcoholic beverages permitted within General Business premises, subject to WCLA licensing and CoCT 2013 Liquor Trading By-law."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 61(a)",
+          "description": "Commercial entertainment venue, nightclub, bar, or live performance premises subject to WCLA licensing and municipal noise and fire compliance."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 61(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
           "useName": "EV charging station",
           "sectionReference": "CoCT MPBL Item 61(a)",
           "conditions": [
@@ -1689,6 +1812,11 @@
           "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "description": "Sale of alcoholic beverages ancillary to permitted restaurant or business premises in Mixed Use 1."
+        },
+        {
           "useName": "EV charging station",
           "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
@@ -1724,6 +1852,24 @@
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
           ],
           "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 67(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Off-consumption liquor shop in Mixed Use 1 requiring municipal consent use."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 67(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Commercial entertainment venue or bar in Mixed Use 1 requiring municipal consent use."
+        },
+        {
+          "useName": "Tavern",
+          "sectionReference": "CoCT MPBL Item 67(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "On-consumption tavern in Mixed Use 1 requiring municipal consent use."
         },
         {
           "useName": "Freestanding base telecommunication station",
@@ -1779,6 +1925,21 @@
         {
           "useName": "Place of assembly",
           "sectionReference": "CoCT MPBL Item 70(a)"
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 70(a)",
+          "description": "Off-consumption retail liquor shop permitted within higher-intensity Mixed Use zones."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 70(a)",
+          "description": "Commercial entertainment venue, bar, or nightclub permitted within higher-intensity Mixed Use zones."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 70(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages permitted within Mixed Use 2 and 3."
         },
         {
           "useName": "EV charging station",
@@ -1885,6 +2046,21 @@
         {
           "useName": "Place of assembly",
           "sectionReference": "CoCT MPBL Item 71(a)"
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 71(a)",
+          "description": "Off-consumption retail liquor shop permitted within higher-intensity Mixed Use zones."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 71(a)",
+          "description": "Commercial entertainment venue, bar, or nightclub permitted within higher-intensity Mixed Use zones."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 71(a)",
+          "description": "On-consumption or off-consumption sale of alcoholic beverages permitted within Mixed Use 2 and 3."
         },
         {
           "useName": "EV charging station",
@@ -2055,6 +2231,18 @@
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
           ],
           "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 78(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Off-consumption liquor outlet or factory bottle store in General Industrial requiring municipal consent use."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 78(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "On-consumption tasting room, micro-manufacturer taproom, or wholesale liquor sale in General Industrial requiring consent use."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2152,6 +2340,18 @@
           "sectionReference": "CoCT MPBL Item 81(c)"
         },
         {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 81(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Off-consumption liquor outlet or factory bottle store in General Industrial requiring municipal consent use."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 81(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "On-consumption tasting room, micro-manufacturer taproom, or wholesale liquor sale in General Industrial requiring consent use."
+        },
+        {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 81(c)",
@@ -2242,6 +2442,12 @@
           "useName": "Guest house",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 50(c)"
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 50(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Ancillary sale of alcoholic beverages (e.g. consented restaurant or guest house) requiring municipal consent use in Local Business 1."
         },
         {
           "useName": "Rooftop base telecommunication station",
@@ -2344,6 +2550,30 @@
           "useName": "Guest house",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 55(c)"
+        },
+        {
+          "useName": "Liquor shop",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Off-consumption liquor shop requiring municipal consent use in Local Business 2."
+        },
+        {
+          "useName": "Place of entertainment",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Entertainment venue or pub requiring municipal consent use in Local Business 2."
+        },
+        {
+          "useName": "Tavern",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "On-consumption tavern requiring municipal consent use in Local Business 2."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Sale of alcoholic beverages requiring municipal consent use in Local Business 2."
         },
         {
           "useName": "Rooftop base telecommunication station",
@@ -2475,6 +2705,12 @@
           "sectionReference": "CoCT MPBL Item 86(c)"
         },
         {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 86(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Ancillary sale of alcoholic beverages at a consented restaurant, sports clubhouse, or tourist facility in Open Space."
+        },
+        {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 86(c)",
@@ -2559,6 +2795,12 @@
           "useName": "Utility service",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 89(c)"
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "sectionReference": "CoCT MPBL Item 89(c)",
+          "applicationType": "Section 42(i) Consent Use",
+          "description": "Ancillary sale of alcoholic beverages at a consented restaurant, sports clubhouse, or tourist facility in Open Space."
         },
         {
           "useName": "Rooftop base telecommunication station",
