@@ -346,7 +346,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
                 className={`flex items-center justify-center gap-2 rounded-md border px-3 py-2.5 min-h-[44px] text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   active
                     ? 'border-primary-500 bg-primary-500/10 text-primary-700'
-                    : 'border-border-default bg-muted text-fg-primary hover:bg-muted'
+                    : 'border-border-control bg-muted text-fg-primary hover:bg-muted'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
