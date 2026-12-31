@@ -38,6 +38,10 @@
  *   activeLayers, setActiveLayersRaw, urlOverrides }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired activeLayers and setActiveLayersRaw to shared
+ *     mapLayerStore (useSyncExternalStore) so OmniSearchPalette, AppLayout,
+ *     and MapPage share one canonical active-layer authority while preserving
+ *     URL hydration, saved map restoration, and the 5-layer cold-start cap.
  *   - 2026-12-21: Added shareable URL query hydration (lat, lng, z, layers,
  *     base) with coordinate/Null-Island validation, legacy layer migration,
  *     and 5-layer Lean Core Default cap.
@@ -55,9 +59,10 @@
  * ============================================================
  */
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router';
 import { getSavedMapSessionState, migrateLegacyLayerId, type MapSessionState } from '@/hooks/useMapSessionPersistence';
+import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
 import { detectLighthouseAudit } from './isLighthouseAudit';
 import { findCapeTownViewpoint, type Viewpoint } from './capeTownViewpoints';
 
@@ -276,6 +281,23 @@ export function useMapSessionBinding() {
           ? { pitch: 55, bearing: 30 }
           : {}),
     };
+    const isLighthouse = detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined);
+    if (isLighthouse) {
+      mapLayerStore.seedInitialLayers([], { force: true });
+    } else if (fromUrl.activeLayers && fromUrl.activeLayers.length > 0) {
+      mapLayerStore.seedInitialLayers(fromUrl.activeLayers, { force: true });
+    } else {
+      const rawLayers =
+        merged.activeLayers && merged.activeLayers.length > 0
+          ? merged.activeLayers
+          : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
+      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
+      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
+      const cappedLayers =
+        rawLayers.length <= MAX_URL_LAYERS ? rawLayers : ['erf_boundaries', 'zoning_dms'];
+      mapLayerStore.seedInitialLayers(cappedLayers, { force: false });
+    }
+
     return {
       initialSession: merged,
       urlOverrides: {
@@ -288,23 +310,10 @@ export function useMapSessionBinding() {
     };
   });
 
-  const [activeLayers, setActiveLayersRaw] = useState<string[]>(
-    () => {
-      if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
-        return [];
-      }
-      if (urlOverrides.hasLayers && initialSession.activeLayers.length > 0) {
-        return initialSession.activeLayers;
-      }
-      const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0
-        ? initialSession.activeLayers
-        : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
-      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
-      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= MAX_URL_LAYERS ? rawLayers : ['erf_boundaries', 'zoning_dms'];
-      return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
-    }
-  );
+  const { activeLayers } = useMapLayerStore();
+  const setActiveLayersRaw = useCallback((updater: React.SetStateAction<string[]>) => {
+    mapLayerStore.setActiveLayers(updater);
+  }, []);
 
   return {
     searchParams, setSearchParams,

@@ -537,10 +537,7 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
           },
         },
       },
-      res,
-      {
-        orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore([]),
-      }
+      res
     );
 
     assert.equal(res.statusCode, 200);

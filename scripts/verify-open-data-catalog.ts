@@ -13,6 +13,9 @@
  *     contract (point/line/polygon/table), non-empty responses, and EPSG:4326
  *     spatial sanity (no Null-Island [0,0])
  *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
+ *   - Probe non-null COCT_HUB_ITEM_IDS against ArcGIS Online item metadata
+ *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
+ *     verify all 5 date-stamped dataset matchers resolve expected FeatureServer roots
  *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
  *   - Validate every registered connector `outFields` projection from
@@ -30,13 +33,15 @@
  *   - validateConnectorFieldsAgainstMetadata()
  *   - probeConnectorFieldProjection()
  *   - probeWcgHealth()
+ *   - probeCoctHubItems()
+ *   - probeCoctCatalogDiscovery()
  *   - verifyStoryChapters()
  *   - runVerification()
  *
  * DEPENDENCIES:
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
  *   - ../src/source_connectors/cctOpenDataClient (CCT_CONNECTOR_FIELD_PROJECTIONS)
- *   - ../src/registry/gisEndpoints (WCG_SERVICES)
+ *   - ../src/registry/gisEndpoints (COCT_HUB_ITEM_IDS, WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
  *   - ../src/components/landing/SpatialStorySection (STORY_CHAPTERS)
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
@@ -45,11 +50,15 @@
  *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
+ *     validating all 5 date-stamped dataset matchers in text and `--json` reports.
  *   - 2026-12-30: Extended to audit every registered connector `outFields`
  *     projection in `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS
  *     layer metadata (`?f=json`) and fail when any projected field is missing.
  *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
  *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
+ *   - 2026-12-31: Added probeCoctHubItems() to verify non-null COCT_HUB_ITEM_IDS
+ *     resolve to valid services6.arcgis.com URLs without json.error.
  *
  * AI AGENT NOTES:
  *   - Run manually via `npx tsx scripts/verify-open-data-catalog.ts`
@@ -63,7 +72,17 @@ import {
   CCT_CONNECTOR_FIELD_PROJECTIONS,
   type ConnectorFieldProjectionSpec,
 } from '../src/source_connectors/cctOpenDataClient';
-import { WCG_SERVICES } from '../src/registry/gisEndpoints';
+import {
+  COCT_AGOL_CATALOG_MATCHERS,
+  COCT_AGOL_ORG_BASE,
+  COCT_AGOL_SERVICES,
+  COCT_AGOL_SERVICES_CATALOG_URL,
+  COCT_HUB_ITEM_IDS,
+  WCG_SERVICES,
+  selectCoctCatalogServices,
+  type CoctCatalogDatasetKey,
+  type CoctCatalogServiceEntry,
+} from '../src/registry/gisEndpoints';
 import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
 
@@ -103,6 +122,18 @@ export interface StoryChapterCheckResult {
   errors: string[];
 }
 
+export interface CoctHubItemProbeResult {
+  key: string;
+  itemId: string | null;
+  url: string | null;
+  httpStatus: number | null;
+  resolvedServiceUrl: string | null;
+  skipped: boolean;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
 export interface ConnectorProjectionProbeResult {
   id: string;
   constantName: string;
@@ -116,6 +147,27 @@ export interface ConnectorProjectionProbeResult {
   latencyMs: number;
 }
 
+export interface CoctCatalogDatasetDiscoveryResult {
+  key: CoctCatalogDatasetKey;
+  expectedServiceUrl: string;
+  resolvedServiceName: string | null;
+  resolvedServiceUrl: string | null;
+  matchesExpectedRoot: boolean;
+  passed: boolean;
+  errors: string[];
+}
+
+export interface CoctCatalogDiscoveryProbeResult {
+  catalogUrl: string;
+  httpStatus: number | null;
+  servicesCount: number;
+  datasetsTotal: number;
+  datasetsPassed: number;
+  datasets: CoctCatalogDatasetDiscoveryResult[];
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
 export interface DriftVerificationReport {
   timestamp: string;
   summary: {
@@ -124,11 +176,18 @@ export interface DriftVerificationReport {
     connectorProjectionsTotal: number;
     connectorProjectionsPassed: number;
     wcgHealthPassed: boolean;
+    hubItemsTotal: number;
+    hubItemsPassed: number;
+    coctCatalogDiscoveryPassed: boolean;
+    coctCatalogDatasetsTotal: number;
+    coctCatalogDatasetsPassed: number;
     storyChaptersTotal: number;
     storyChaptersPassed: number;
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
+  hubItems: CoctHubItemProbeResult[];
+  coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
   connectorProjections: ConnectorProjectionProbeResult[];
   storyChapters: StoryChapterCheckResult[];
@@ -361,6 +420,75 @@ export function verifyStoryChapters(
   });
 }
 
+export async function probeCoctHubItems(timeoutMs: number): Promise<CoctHubItemProbeResult[]> {
+  return Promise.all(
+    Object.entries(COCT_HUB_ITEM_IDS).map(async ([key, itemId]): Promise<CoctHubItemProbeResult> => {
+      if (!itemId) {
+        return {
+          key,
+          itemId: null,
+          url: null,
+          httpStatus: null,
+          resolvedServiceUrl: null,
+          skipped: true,
+          passed: true,
+          errors: [],
+          latencyMs: 0,
+        };
+      }
+
+      const start = Date.now();
+      const url = `https://www.arcgis.com/sharing/rest/content/items/${itemId}?f=json`;
+      const errors: string[] = [];
+      let httpStatus: number | null = null;
+      let resolvedServiceUrl: string | null = null;
+
+      try {
+        const res = await fetchJsonWithTimeout(url, timeoutMs);
+        httpStatus = res.status;
+        if (!res.ok) {
+          errors.push(`Hub item endpoint returned HTTP ${res.status}`);
+        } else if (!res.body || typeof res.body !== 'object') {
+          errors.push('Hub item endpoint returned non-JSON payload');
+        } else {
+          const body = res.body as {
+            url?: unknown;
+            error?: { code?: number | string; messageCode?: string; message?: string };
+          };
+          if (body.error) {
+            errors.push(
+              `Hub item ArcGIS error ${body.error.messageCode ?? body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`,
+            );
+          } else if (
+            typeof body.url !== 'string' ||
+            !/^https:\/\/services6\.arcgis\.com\//i.test(body.url)
+          ) {
+            errors.push(
+              `Hub item returned invalid service URL: ${typeof body.url === 'string' ? body.url : 'missing'}`,
+            );
+          } else {
+            resolvedServiceUrl = body.url.replace(/\/+$/, '');
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+
+      return {
+        key,
+        itemId,
+        url,
+        httpStatus,
+        resolvedServiceUrl,
+        skipped: false,
+        passed: errors.length === 0,
+        errors,
+        latencyMs: Date.now() - start,
+      };
+    }),
+  );
+}
+
 export function validateConnectorFieldsAgainstMetadata(
   spec: ConnectorFieldProjectionSpec,
   metaRes: { status: number | null; ok: boolean; body: unknown },
@@ -448,10 +576,101 @@ export async function probeConnectorFieldProjection(
   }
 }
 
+export async function probeCoctCatalogDiscovery(
+  timeoutMs: number,
+): Promise<CoctCatalogDiscoveryProbeResult> {
+  const start = Date.now();
+  const keys = Object.keys(COCT_AGOL_CATALOG_MATCHERS) as CoctCatalogDatasetKey[];
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let servicesCount = 0;
+  let selected = new Map<CoctCatalogDatasetKey, { name: string; url: string }>();
+
+  try {
+    const res = await fetchJsonWithTimeout(COCT_AGOL_SERVICES_CATALOG_URL, timeoutMs);
+    httpStatus = res.status;
+    if (!res.ok) {
+      errors.push(`CoCT AGOL catalog returned HTTP ${res.status}`);
+    } else if (!res.body || typeof res.body !== 'object') {
+      errors.push('CoCT AGOL catalog returned non-JSON payload');
+    } else {
+      const body = res.body as {
+        services?: unknown;
+        error?: { code?: number; message?: string };
+      };
+      if (body.error) {
+        errors.push(`CoCT AGOL catalog ArcGIS error ${body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`);
+      } else if (!Array.isArray(body.services)) {
+        errors.push('CoCT AGOL catalog response missing services array');
+      } else {
+        const entries = body.services.filter(
+          (item): item is CoctCatalogServiceEntry =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as { name?: unknown }).name === 'string' &&
+            typeof (item as { type?: unknown }).type === 'string',
+        );
+        servicesCount = entries.length;
+        selected = selectCoctCatalogServices(entries);
+      }
+    }
+  } catch (err) {
+    errors.push(`CoCT AGOL catalog probe error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const datasets: CoctCatalogDatasetDiscoveryResult[] = keys.map((key) => {
+    const expectedServiceUrl = COCT_AGOL_SERVICES[key];
+    const resolved = selected.get(key) ?? null;
+    const datasetErrors: string[] = [];
+
+    if (!resolved) {
+      datasetErrors.push(`Matcher "${key}" resolved zero FeatureServer services`);
+    } else {
+      if (
+        !resolved.url.startsWith(`${COCT_AGOL_ORG_BASE}/`) ||
+        !resolved.url.endsWith('/FeatureServer')
+      ) {
+        datasetErrors.push(`Resolved URL "${resolved.url}" is outside expected CoCT FeatureServer root`);
+      }
+      if (resolved.url !== expectedServiceUrl) {
+        datasetErrors.push(
+          `Resolved FeatureServer "${resolved.url}" does not match expected canonical root "${expectedServiceUrl}"`,
+        );
+      }
+    }
+
+    return {
+      key,
+      expectedServiceUrl,
+      resolvedServiceName: resolved?.name ?? null,
+      resolvedServiceUrl: resolved?.url ?? null,
+      matchesExpectedRoot: resolved !== null && resolved.url === expectedServiceUrl,
+      passed: errors.length === 0 && datasetErrors.length === 0,
+      errors: datasetErrors,
+    };
+  });
+
+  const datasetsPassed = datasets.filter((d) => d.passed).length;
+
+  return {
+    catalogUrl: COCT_AGOL_SERVICES_CATALOG_URL,
+    httpStatus,
+    servicesCount,
+    datasetsTotal: datasets.length,
+    datasetsPassed,
+    datasets,
+    passed: errors.length === 0 && datasetsPassed === datasets.length,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
 export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
   const metadataCache = new Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>();
-  const [wcgHealth, datasets, connectorProjections] = await Promise.all([
+  const [wcgHealth, hubItems, coctCatalogDiscovery, datasets, connectorProjections] = await Promise.all([
     probeWcgHealth(timeoutMs),
+    probeCoctHubItems(timeoutMs),
+    probeCoctCatalogDiscovery(timeoutMs),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
     Promise.all(
       CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
@@ -462,10 +681,13 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
+  const hubItemsPassed = hubItems.filter((h) => h.passed).length;
   const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const allPassed =
     wcgHealth.passed &&
+    hubItemsPassed === hubItems.length &&
+    coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
     connectorProjectionsPassed === connectorProjections.length &&
     storyChaptersPassed === storyChapters.length;
@@ -478,11 +700,18 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
       connectorProjectionsTotal: connectorProjections.length,
       connectorProjectionsPassed,
       wcgHealthPassed: wcgHealth.passed,
+      hubItemsTotal: hubItems.length,
+      hubItemsPassed,
+      coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
+      coctCatalogDatasetsTotal: coctCatalogDiscovery.datasetsTotal,
+      coctCatalogDatasetsPassed: coctCatalogDiscovery.datasetsPassed,
       storyChaptersTotal: storyChapters.length,
       storyChaptersPassed,
       allPassed,
     },
     wcgHealth,
+    hubItems,
+    coctCatalogDiscovery,
     datasets,
     connectorProjections,
     storyChapters,
@@ -498,6 +727,38 @@ function formatTextReport(report: DriftVerificationReport): string {
   );
   if (report.wcgHealth.errors.length > 0) {
     lines.push(`  Errors: ${report.wcgHealth.errors.join('; ')}`);
+  }
+
+  lines.push('');
+  lines.push(
+    `CoCT AGOL Catalog Discovery (${report.coctCatalogDiscovery.datasetsPassed}/${report.coctCatalogDiscovery.datasetsTotal} passed | HTTP ${report.coctCatalogDiscovery.httpStatus ?? 'ERR'} | services=${report.coctCatalogDiscovery.servicesCount} | ${report.coctCatalogDiscovery.latencyMs}ms):`,
+  );
+  if (report.coctCatalogDiscovery.errors.length > 0) {
+    lines.push(`  Errors: ${report.coctCatalogDiscovery.errors.join('; ')}`);
+  }
+  for (const ds of report.coctCatalogDiscovery.datasets) {
+    const status = ds.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${ds.key.padEnd(22)} -> ${ds.resolvedServiceName ?? 'n/a'} (matchesRoot=${ds.matchesExpectedRoot})`,
+    );
+    if (ds.errors.length > 0) {
+      lines.push(`         Errors: ${ds.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `CoCT Hub Items (${report.summary.hubItemsPassed}/${report.summary.hubItemsTotal} passed):`,
+  );
+  for (const item of report.hubItems) {
+    const status = item.skipped ? 'SKIP' : item.passed ? 'PASS' : 'FAIL';
+    const detail = item.skipped
+      ? 'itemId=null (static fallback)'
+      : `id=${item.itemId} | HTTP ${item.httpStatus ?? 'ERR'} | url="${item.resolvedServiceUrl ?? 'n/a'}" (${item.latencyMs}ms)`;
+    lines.push(`  [${status}] ${item.key.padEnd(22)} | ${detail}`);
+    if (item.errors.length > 0) {
+      lines.push(`         Errors: ${item.errors.join('; ')}`);
+    }
   }
 
   lines.push('');

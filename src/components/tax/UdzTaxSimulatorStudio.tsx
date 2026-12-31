@@ -426,7 +426,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'refurbishment'
                       ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-muted/60 border-border-default hover:border-surface-300'
+                      : 'bg-muted/60 border-border-control hover:border-surface-300'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
@@ -453,7 +453,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'new_erection'
                       ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-muted/60 border-border-default hover:border-surface-300'
+                      : 'bg-muted/60 border-border-control hover:border-surface-300'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
@@ -480,7 +480,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'low_cost_residential'
                       ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-muted/60 border-border-default hover:border-surface-300'
+                      : 'bg-muted/60 border-border-control hover:border-surface-300'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
@@ -513,7 +513,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'direct_cost'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
-                    : 'bg-muted/40 border-border-default text-fg-secondary'
+                    : 'bg-muted/40 border-border-control text-fg-secondary'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
@@ -529,7 +529,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_new'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
-                    : 'bg-muted/40 border-border-default text-fg-secondary'
+                    : 'bg-muted/40 border-border-control text-fg-secondary'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
@@ -545,7 +545,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_refurb'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
-                    : 'bg-muted/40 border-border-default text-fg-secondary'
+                    : 'bg-muted/40 border-border-control text-fg-secondary'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
@@ -612,7 +612,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 className={`min-h-6 text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
                   capexZar === preset.value
                     ? 'bg-primary-50 text-primary-700 border-primary-300 dark:bg-primary-950 dark:text-primary-300 dark:border-primary-800 font-bold'
-                    : 'bg-elevated text-fg-secondary border-border-default hover:border-surface-300'
+                    : 'bg-elevated text-fg-secondary border-border-control hover:border-surface-300'
                 }`}
               >
                 {preset.label}
@@ -638,7 +638,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 27
                   ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
-                  : 'bg-elevated text-fg-secondary border-border-default'
+                  : 'bg-elevated text-fg-secondary border-border-control'
               }`}
             >
               Corporate (27%)
@@ -649,7 +649,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 45
                   ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
-                  : 'bg-elevated text-fg-secondary border-border-default'
+                  : 'bg-elevated text-fg-secondary border-border-control'
               }`}
             >
               Trust / Indiv (45%)

@@ -528,7 +528,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               variant="outline"
               size="sm"
               onClick={() => void handleInspectMap()}
-              className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 h-8"
+              className="bg-elevated hover:bg-muted text-fg-primary text-xs gap-1.5 h-8"
               title="Inspect on Interactive Map"
             >
               <MapIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
@@ -1033,7 +1033,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               type="button"
               variant="outline"
               onClick={handleInspectMap}
-              className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 min-h-[44px]"
+              className="bg-elevated hover:bg-muted text-fg-primary text-xs gap-1.5 min-h-[44px]"
             >
               <ExternalLink className="w-4 h-4 text-primary-600 dark:text-primary-400" />
               <span>Cadastre Map</span>
