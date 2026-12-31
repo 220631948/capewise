@@ -102,7 +102,10 @@ test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline whi
   const code = readCode('src/components/TenantAuthGuard.tsx');
   assert.match(code, /<WorkspaceOnboardingModal\s*\/>/);
   assert.doesNotMatch(code, /<Navigate\s+to="\/register-tenant"/);
-  assert.match(code, /<Navigate\s+to=\{buildAuthEntryPath\('\/sign-in',\s*location\)\}\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
+  assert.match(
+    code,
+    /<Navigate[\s\S]*?to=\{buildAuthRouteUrl\('\/sign-in',\s*\{\s*returnTo:\s*location\s*\}\)\}[\s\S]*?state=\{\{\s*from:\s*location\s*\}\}[\s\S]*?replace/,
+  );
 });
 
 test('Requirement 4: server.ts mounts POST /api/workspace/auto-provision with requireAuth() and autoProvisionLimiter', () => {

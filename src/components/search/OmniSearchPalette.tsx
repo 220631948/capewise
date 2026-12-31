@@ -1406,9 +1406,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           setQuery(prompt);
                           handleExecuteAiQuery(prompt);
                         }}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-50 hover:border-primary-300 border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
+                        className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-tint hover:border-primary-tint border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
                       >
-                        <span className="text-xs font-medium text-surface-800 group-hover:text-primary-700">
+                        <span className="text-xs font-medium text-surface-800 group-hover:text-fg-primary-tint">
                           "{prompt}"
                         </span>
                         <ArrowRight className="w-3.5 h-3.5 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
@@ -1570,7 +1570,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 <span className="text-xs font-bold text-fg-primary truncate">
                                   {suburbItem.suburb}
                                 </span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 shrink-0">
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-tint-strong text-fg-primary-tint shrink-0">
                                   Area profile
                                 </span>
                               </div>

@@ -44,6 +44,8 @@
  *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
+ *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -196,7 +198,6 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 }) => {
   const auth = useOptionalAuth();
   const { getAuthLinkProps } = useAuthRedirect();
-  const signInLinkProps = getAuthLinkProps('/sign-in');
 
   const [zoningCode, setZoningCode] = useState<string>(initialZone ?? DEFAULT_ZONE);
   const [erfAreaInput, setErfAreaInput] = useState<string>(
@@ -422,16 +423,36 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     setZoningCode(nextZone);
   };
 
+  const currentScreenerPath = useMemo(
+    () =>
+      buildSecondDwellingPath({
+        zone: lookupMissingZoning ? null : zoningCode,
+        area: parsedErfArea > 0 ? parsedErfArea : DEFAULT_ERF_AREA_SQM,
+        gfa: parsedExistingGfa ?? null,
+        parking: parkingZone,
+        sg26: activeSg26 ?? null,
+        erf: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+      }),
+    [
+      lookupMissingZoning,
+      zoningCode,
+      parsedErfArea,
+      parsedExistingGfa,
+      parkingZone,
+      activeSg26,
+      activeErf,
+      activeSuburb,
+    ],
+  );
+
+  const signInLinkProps = useMemo(
+    () => getAuthLinkProps('/sign-in', currentScreenerPath),
+    [getAuthLinkProps, currentScreenerPath],
+  );
+
   const handleCopyShareLink = async () => {
-    const sharePath = buildSecondDwellingPath({
-      zone: lookupMissingZoning ? null : zoningCode,
-      area: parsedErfArea > 0 ? parsedErfArea : DEFAULT_ERF_AREA_SQM,
-      gfa: parsedExistingGfa ?? null,
-      parking: parkingZone,
-      sg26: activeSg26 ?? null,
-      erf: activeErf ?? null,
-      suburb: activeSuburb ?? null,
-    });
+    const sharePath = currentScreenerPath;
     const fullUrl =
       typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}${sharePath}`

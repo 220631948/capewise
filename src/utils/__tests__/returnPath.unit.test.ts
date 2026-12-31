@@ -27,6 +27,8 @@
  *   Output: TAP assertions on resolved navigation targets
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added unit tests for resolvePostAuthNavigation (from.state forwarding,
+ *     omission on fallback/rejected targets, open-redirect guards) and isExcludedReturnPath.
  *   - 2026-12-21: Created unit tests for return-path helper.
  *
  * AI AGENT NOTES:
@@ -42,6 +44,7 @@ import {
   buildAuthSwitchPath,
   formatReturnPath,
   isAuthOnlyPath,
+  isExcludedReturnPath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
   parseRequestedPaidPlan,
@@ -50,6 +53,7 @@ import {
   resolveDefaultPlanForUpgradeSource,
   resolveInternalReturnDestination,
   resolvePostAuthDestination,
+  resolvePostAuthNavigation,
   resolveUpgradeSourceMeta,
 } from '../returnPath.ts';
 
@@ -433,4 +437,116 @@ test('resolveUpgradeSourceMeta and resolveDefaultPlanForUpgradeSource map known 
   assert.equal(resolveDefaultPlanForUpgradeSource('commercial_checkout'), 'pro');
   assert.equal(resolveDefaultPlanForUpgradeSource('unknown_source'), null);
   assert.equal(resolveDefaultPlanForUpgradeSource(null), null);
+});
+
+test('isExcludedReturnPath detects canonical auth routes and legacy aliases with query/hash', () => {
+  assert.equal(isExcludedReturnPath('/sign-in'), true);
+  assert.equal(isExcludedReturnPath('/sign-up?returnTo=%2Frates'), true);
+  assert.equal(isExcludedReturnPath('/signin#form'), true);
+  assert.equal(isExcludedReturnPath('/login'), true);
+  assert.equal(isExcludedReturnPath('/signup'), true);
+  assert.equal(isExcludedReturnPath('/'), false);
+  assert.equal(isExcludedReturnPath('/rates?value=2500000'), false);
+  assert.equal(isExcludedReturnPath('/app/planning'), false);
+});
+
+test('resolvePostAuthNavigation forwards safe from.state for validated location.state.from objects', () => {
+  const selectedErf = {
+    id: 'erf-1029',
+    erfNumber: '1029',
+    address: '10 Main Rd, Retreat',
+    suburb: 'Retreat',
+    center: { lng: 18.46, lat: -34.06 },
+  };
+
+  const result = resolvePostAuthNavigation(
+    {
+      pathname: '/app/planning',
+      search: '?tab=observatory',
+      hash: '#parcel',
+      state: { selectedErf },
+    },
+    '?returnTo=%2Fapp%2Fmap',
+  );
+
+  assert.deepEqual(result, {
+    to: {
+      pathname: '/app/planning',
+      search: '?tab=observatory',
+      hash: '#parcel',
+    },
+    state: { selectedErf },
+  });
+});
+
+test('resolvePostAuthNavigation omits state when from has no safe state or is a string', () => {
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '/rates', search: '?value=2500000', hash: '' }),
+    {
+      to: { pathname: '/rates', search: '?value=2500000', hash: '' },
+    },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '/rates', state: null }),
+    {
+      to: { pathname: '/rates', search: '', hash: '' },
+    },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '/rates', state: () => 'unsafe' }),
+    {
+      to: { pathname: '/rates', search: '', hash: '' },
+    },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation('/second-dwelling?zone=SR1&area=650'),
+    {
+      to: '/second-dwelling?zone=SR1&area=650',
+    },
+  );
+});
+
+test('resolvePostAuthNavigation never forwards from.state when destination falls back to ?returnTo=, ?plan=, or /app/map', () => {
+  const leakedState = { selectedErf: { id: 'erf-1029' } };
+
+  // Rejected open-redirect from falling back to ?returnTo=
+  assert.deepEqual(
+    resolvePostAuthNavigation(
+      { pathname: '//evil.com/phish', state: leakedState },
+      '?returnTo=%2Fapp%2Fplanning',
+    ),
+    { to: '/app/planning' },
+  );
+
+  // Rejected backslash open-redirect from falling back to ?plan=
+  assert.deepEqual(
+    resolvePostAuthNavigation(
+      { pathname: '/\\evil.com', state: leakedState },
+      '?plan=pro',
+    ),
+    { to: '/app/settings?tab=billing&plan=pro' },
+  );
+
+  // Rejected external URL from falling back to /app/map
+  assert.deepEqual(
+    resolvePostAuthNavigation(
+      { pathname: 'https://evil.com/steal', state: leakedState },
+      '?returnTo=%2F%2Fevil.com',
+    ),
+    { to: '/app/map' },
+  );
+
+  // Missing from falling back to ?returnTo=, ?plan=, or /app/map
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?returnTo=%2Frates%3Fvalue%3D2500000'),
+    { to: '/rates?value=2500000' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?plan=team'),
+    { to: '/app/settings?tab=billing&plan=team' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, ''),
+    { to: '/app/map' },
+  );
 });

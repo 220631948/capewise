@@ -35,6 +35,8 @@
  *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Forward validated location.state.from.state via resolvePostAuthNavigation
+ *     across all post-auth redirects so guarded parcel context survives sign-up.
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
  *     "Identity Sync" badge `text-surface-500`→`text-surface-400` (3.82:1),
  *     Verified Endpoints `text-surface-600`→`text-surface-400` (2.46:1), and
@@ -68,7 +70,7 @@ import { cn } from '@/lib/utils';
 import {
   buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolvePostAuthDestination,
+  resolvePostAuthNavigation,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
@@ -107,17 +109,17 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(
-    () => resolvePostAuthDestination(location.state?.from, location.search),
-    [location.state, location.search],
-  );
+  const navigateToPostAuthTarget = useCallback(() => {
+    const { to, state } = resolvePostAuthNavigation(location.state?.from, location.search);
+    navigate(to, { replace: true, state });
+  }, [location.state, location.search, navigate]);
   const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, location.search);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthTarget();
     }
-  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigateToPostAuthTarget]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -151,7 +153,7 @@ export const SignUpPage = () => {
       await provisionPersonalWorkspace(currentUser);
       isProvisioningRef.current = false;
       setIsProvisioning(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthTarget();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -190,7 +192,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthTarget();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -227,7 +229,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsGoogleLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthTarget();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;

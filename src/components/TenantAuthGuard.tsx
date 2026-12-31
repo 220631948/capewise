@@ -39,6 +39,8 @@
  *     the guarded children.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Redirect unauthenticated users via buildAuthRouteUrl('/sign-in', { returnTo: location })
+ *     alongside state={{ from: location }} so destination path/query survive reloads.
  *   - Short-circuits on `/register-tenant` to avoid a redirect loop while
  *     the user sets up their workspace.
  *   - `capewise_force_bypass_errors` is a dev-only escape hatch.
@@ -54,7 +56,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
-import { buildAuthEntryPath } from '@/utils/returnPath';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 
 const WorkspaceOnboardingModal = React.lazy(() =>
   import('@/components/WorkspaceOnboardingModal').then((m) => ({
@@ -103,7 +105,13 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
 
   if (!user) {
     // If not authenticated, redirect to sign-in page, storing original target in URL and router state
-    return <Navigate to={buildAuthEntryPath('/sign-in', location)} state={{ from: location }} replace />;
+    return (
+      <Navigate
+        to={buildAuthRouteUrl('/sign-in', { returnTo: location })}
+        state={{ from: location }}
+        replace
+      />
+    );
   }
 
   // Developer force bypass is strictly restricted to non-production environments

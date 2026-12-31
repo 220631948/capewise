@@ -23,12 +23,14 @@
  * KEY ELEMENTS:
  *   - ReturnLocationLike
  *   - ResolvedReturnDestination
+ *   - ResolvedPostAuthNavigation
  *   - AuthEntryRoute
  *   - AUTH_ONLY_PATHS
  *   - AuthRouteParams
  *   - UpgradeSourceMeta
  *   - isSafeInternalPath
  *   - isAuthOnlyPath
+ *   - isExcludedReturnPath
  *   - parseReturnToParam
  *   - formatReturnPath
  *   - buildAuthEntryPath
@@ -41,6 +43,7 @@
  *   - parseRequestedPaidPlan
  *   - resolveBillingPlanReturnPath
  *   - resolvePostAuthDestination
+ *   - resolvePostAuthNavigation
  *
  * DEPENDENCIES:
  *   - ../services/billing/planCatalog.js (isPaidPlanTier, PaidPlanTier)
@@ -50,12 +53,15 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Exported isExcludedReturnPath and added resolvePostAuthNavigation so
+ *     post-auth redirects forward safe location.state.from.state (e.g. selectedErf) only
+ *     when returning to a validated location.state.from route.
  *   - 2026-12-30: Standardized URL ?returnTo= (and legacy ?next=) parsing and
  *     precedence, rejected auth-only paths as return targets, extended
  *     isInviteJoinReturnDestination to read location.search, and added shared
  *     buildAuthEntryPath / buildAuthSwitchPath helpers alongside buildAuthRouteUrl
  *     and upgrade source plan/label mapping.
- *   - 2026-12-30: Used non-Auth-named internal exclusion helper (isExcludedReturnPath)
+ *   - 2026-12-30: Used non-Auth-named exclusion helper (isExcludedReturnPath)
  *     to avoid CodeQL js/user-controlled-bypass false positives.
  *   - 2026-12-28: Added paid-plan query validation (parseRequestedPaidPlan,
  *     resolveBillingPlanReturnPath, resolvePostAuthDestination) so ?plan=<tier>
@@ -75,6 +81,7 @@ export interface ReturnLocationLike {
   pathname?: unknown;
   search?: unknown;
   hash?: unknown;
+  state?: unknown;
 }
 
 export type ResolvedReturnDestination =
@@ -84,6 +91,11 @@ export type ResolvedReturnDestination =
       search: string;
       hash: string;
     };
+
+export interface ResolvedPostAuthNavigation {
+  to: ResolvedReturnDestination;
+  state?: unknown;
+}
 
 export type AuthEntryRoute = '/sign-in' | '/sign-up';
 
@@ -143,7 +155,7 @@ function extractPathname(candidate: string): string {
   return trimmed;
 }
 
-function isExcludedReturnPath(candidate: unknown): boolean {
+export function isExcludedReturnPath(candidate: unknown): boolean {
   let rawPath: string | null = null;
   if (typeof candidate === 'string') {
     rawPath = candidate;
@@ -383,4 +395,53 @@ export function resolvePostAuthDestination(
   }
 
   return fallback;
+}
+
+function extractSafeReturnState(from: unknown): unknown {
+  if (!from || typeof from !== 'object') {
+    return undefined;
+  }
+
+  const candidate = from as ReturnLocationLike;
+  if (!isSafeInternalPath(candidate.pathname)) {
+    return undefined;
+  }
+
+  const rawState = candidate.state;
+  if (
+    rawState === undefined ||
+    rawState === null ||
+    typeof rawState === 'function' ||
+    typeof rawState === 'symbol'
+  ) {
+    return undefined;
+  }
+
+  return rawState;
+}
+
+export function resolvePostAuthNavigation(
+  from: unknown,
+  search?: string | null,
+  fallback = '/app/map',
+): ResolvedPostAuthNavigation {
+  const explicitReturn = resolveInternalReturnDestination(from, '');
+  if (explicitReturn) {
+    const safeState = extractSafeReturnState(from);
+    return safeState !== undefined
+      ? { to: explicitReturn, state: safeState }
+      : { to: explicitReturn };
+  }
+
+  const queryReturn = parseReturnToParam(search);
+  if (queryReturn) {
+    return { to: queryReturn };
+  }
+
+  const planReturn = resolveBillingPlanReturnPath(search);
+  if (planReturn) {
+    return { to: planReturn };
+  }
+
+  return { to: fallback };
 }
