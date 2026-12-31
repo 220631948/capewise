@@ -307,7 +307,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
         {/* Left Side: Filter Rails */}
         <div className="md:col-span-1 space-y-4">
           <div className="bg-surface-50 p-5 rounded-2xl border border-surface-200 shadow-sm space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5">
               <Filter className="w-3.5 h-3.5" />
               Role Segregation
             </h2>
@@ -402,7 +402,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
               <table className="w-full text-left border-collapse tabular-nums">
                 <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
                 <thead>
-                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
+                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-fg-secondary bg-surface-50 font-mono font-bold">
                     <th scope="col" className="px-6 py-3.5">System Identifiers & Profile</th>
                     <th scope="col" className="px-6 py-3.5">Security Role</th>
                     <th scope="col" className="px-6 py-3.5">Access State</th>
@@ -413,7 +413,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                 <tbody className="divide-y divide-surface-100">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-surface-400 text-sm">
+                      <td colSpan={5} className="py-12 text-center text-fg-secondary text-sm">
                         No team members matching filter query. Create or invite users above.
                       </td>
                     </tr>
@@ -433,7 +433,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             </div>
                             <div className="min-w-0">
                               <div id={itemIds.headingId} className="text-sm font-semibold text-surface-900 truncate">{u.fullName || 'Unnamed Analyst'}</div>
-                              <div className="text-[10px] text-surface-400 font-mono truncate">{u.email || u.uid}</div>
+                              <div className="text-[10px] text-fg-secondary font-mono truncate">{u.email || u.uid}</div>
                             </div>
                           </div>
                         </td>
@@ -455,13 +455,13 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             <CheckCircle2 className="w-2.5 h-2.5 text-state-success" /> Active
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-right text-xs text-surface-400 font-mono">
+                        <td className="px-6 py-4 text-right text-xs text-fg-secondary font-mono">
                           {toFirestoreDate(u.createdAt)?.toLocaleDateString() ?? 'N/A'}
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-end gap-1.5">
                             <RBACGuard allowedRoles={['super_admin', 'tenant_admin']} fallback={
-                              <span className="text-surface-400 text-xs italic font-medium">Read Only</span>
+                              <span className="text-fg-secondary text-xs italic font-medium">Read Only</span>
                             }>
                               {u.uid !== profile?.uid && (
                                 <button 

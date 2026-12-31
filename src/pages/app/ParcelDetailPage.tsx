@@ -1049,7 +1049,7 @@ const ParcelDetailPageContent = () => {
                 <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
                 <div>
                   <p className="font-bold">Authoritative Zoning Record</p>
-                  <p className="opacity-90">Extracted from CCT Development Management Scheme (DMS). Use for contextual analysis only.</p>
+                  <p>Extracted from CCT Development Management Scheme (DMS). Use for contextual analysis only.</p>
                 </div>
               </div>
               
