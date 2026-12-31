@@ -363,7 +363,7 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
               type="button"
               onClick={() => void fetchCampusCatchment()}
               disabled={isLoadingCatchment}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 shrink-0 ${isLoadingCatchment ? 'animate-spin' : ''}`}
