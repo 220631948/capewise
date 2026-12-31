@@ -688,9 +688,9 @@ export const HeritagePage: React.FC = () => {
           <div
             className={`p-5 rounded-2xl border flex items-start gap-4 ${
               verdict === 'INSIDE_MAPPED_HPOZ'
-                ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
                 : verdict === 'WITHIN_50M_BUFFER'
-                  ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                  ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
                   : 'bg-primary-500/10 border-primary-500/30 text-primary-700 dark:text-primary-300'
             }`}
           >
@@ -714,7 +714,7 @@ export const HeritagePage: React.FC = () => {
                   {result.assessment.verdict}
                 </span>
               </div>
-              <p className="text-xs opacity-90">{result.assessment.provenanceNote}</p>
+              <p className="text-xs">{result.assessment.provenanceNote}</p>
             </div>
           </div>
 

@@ -201,6 +201,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
   const publicEndpoints = [
     { method: 'get', path: '/api/search' },
     { method: 'get', path: '/api/reports/verify/:sealId' },
+    { method: 'post', path: '/api/reports/verify/artifact' },
     { method: 'get', path: '/api/planning/dossier/verify/:sha256' },
     { method: 'get', path: '/api/layers/udz' },
     { method: 'get', path: '/api/context/weather' },
