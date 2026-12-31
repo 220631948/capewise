@@ -85,6 +85,7 @@ import {
  type CctValuationSuburbRecord,
 } from '@/source_connectors/cctOpenDataClient';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
+import { downloadCsv } from '@/utils/csvExport';
 import {
   Badge,
   Button,
@@ -97,6 +98,13 @@ import {
   EmptyState,
   Separator,
   Skeleton,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@/components/ui';
 import {
   THEMED_TOOLTIP_PROPS,
@@ -115,7 +123,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, Building2, ChevronRight, Info, PiggyBank } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  ChevronRight,
+  Download,
+  Info,
+  PiggyBank,
+  Table as TableIcon,
+} from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const PAGE_TITLE = 'Valuation Services — CapeWise GIS';
@@ -197,18 +214,19 @@ interface BandRow {
 }
 
 function ValuationBandsPanel({
- records,
- error,
- isLoading,
- onRetry,
+  records,
+  error,
+  isLoading,
+  onRetry,
 }: {
- records: CctValuationSuburbRecord[] | null;
- error: string | null;
- isLoading: boolean;
- onRetry: () => void;
+  records: CctValuationSuburbRecord[] | null;
+  error: string | null;
+  isLoading: boolean;
+  onRetry: () => void;
 }): React.ReactElement {
- const rights = layerDataRights('valuations_suburbs');
- const memo = useMemo(() => {
+  const rights = layerDataRights('valuations_suburbs');
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const memo = useMemo(() => {
  const counts = new Map<string, number>();
  for (const band of VALUATION_BANDS) counts.set(band.label, 0);
  let notValued = 0;
@@ -276,53 +294,132 @@ function ValuationBandsPanel({
     );
   }
 
+  const handleExportCsv = () => {
+    downloadCsv(
+      'capewise-gv2025-valuation-bands.csv',
+      ['Valuation band (ZAR)', 'Suburbs on roll'],
+      bandRows.map((row) => [row.label, row.count]),
+    );
+  };
+
   return (
     <Card className="border border-border-default bg-canvas overflow-hidden">
-      <div className="overflow-x-auto p-2 sm:p-4">
-        <ThemedChartFrame
-          label="GV2025 valuation roll: number of Cape Town suburbs per median-valuation band"
-          summary={
-            total > 0
-              ? `${total} suburbs on the roll; median of suburb medians ${formatZar(memo.median)}; ${memo.notValued} suburb(s) not yet valued on the roll.`
-              : 'No suburb valuation records on the roll.'
-          }
-          tableData={{
-            caption: 'Suburbs per GV2025 median-valuation band',
-            headers: ['Valuation band (ZAR)', 'Suburbs on roll'],
-            rows: bandRows.map((row) => [row.label, row.count]),
-          }}
-          className={CHART_WRAPPER}
-          initialDimension={{ width: 440, height: 300 }}
-        >
-          <BarChart data={bandRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
-            <CartesianGrid {...CHART_GRID_PROPS} />
-            <XAxis
-              dataKey="label"
-              axisLine={false}
-              tickLine={false}
-              tick={CHART_AXIS_TICK}
-            />
-            <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
-            <Tooltip
-              {...THEMED_TOOLTIP_PROPS}
-              labelFormatter={(label: number | string) => String(label)}
-              formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
-            />
-            <Bar
-              dataKey="count"
-              fill={CHART_COLORS.series1}
-              radius={[4, 4, 0, 0]}
-              isAnimationActive={false}
-              label={{
-                position: 'top' as const,
-                fill: CHART_COLORS.axis,
-                fontSize: 11,
-                formatter: (value: number) => formatNumberZa(value),
-              }}
-            />
-          </BarChart>
-        </ThemedChartFrame>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(total)} suburbs across {VALUATION_BANDS.length} bands
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Valuation bands view mode"
+            className="inline-flex rounded-lg border border-border-default bg-canvas p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            onClick={handleExportCsv}
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
       </div>
+      {viewMode === 'chart' ? (
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <ThemedChartFrame
+            label="GV2025 valuation roll: number of Cape Town suburbs per median-valuation band"
+            summary={
+              total > 0
+                ? `${total} suburbs on the roll; median of suburb medians ${formatZar(memo.median)}; ${memo.notValued} suburb(s) not yet valued on the roll.`
+                : 'No suburb valuation records on the roll.'
+            }
+            tableData={{
+              caption: 'Suburbs per GV2025 median-valuation band',
+              headers: ['Valuation band (ZAR)', 'Suburbs on roll'],
+              rows: bandRows.map((row) => [row.label, row.count]),
+            }}
+            className={CHART_WRAPPER}
+            initialDimension={{ width: 440, height: 300 }}
+          >
+            <BarChart data={bandRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
+              <XAxis
+                dataKey="label"
+                axisLine={false}
+                tickLine={false}
+                tick={CHART_AXIS_TICK}
+              />
+              <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
+              <Tooltip
+                {...THEMED_TOOLTIP_PROPS}
+                labelFormatter={(label: number | string) => String(label)}
+                formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
+              />
+              <Bar
+                dataKey="count"
+                fill={CHART_COLORS.series1}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+                label={{
+                  position: 'top' as const,
+                  fill: CHART_COLORS.axis,
+                  fontSize: 11,
+                  formatter: (value: number) => formatNumberZa(value),
+                }}
+              />
+            </BarChart>
+          </ThemedChartFrame>
+        </div>
+      ) : (
+        <div className="p-4 overflow-x-auto">
+          <Table>
+            <TableCaption className="sr-only">
+              Suburbs per GV2025 median-valuation band
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Valuation band (ZAR)</TableHead>
+                <TableHead className="text-right">Suburbs on roll</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {bandRows.map((row) => (
+                <TableRow key={row.label}>
+                  <TableCell className="text-sm font-medium text-fg-primary">{row.label}</TableCell>
+                  <TableCell className="text-sm font-mono tabular-nums text-right">
+                    {formatNumberZa(row.count)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       <CardFooter className="border-t border-border-default bg-canvas p-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
@@ -362,18 +459,19 @@ interface TrendRow {
 }
 
 function BuildingPlanApprovalsTrendPanel({
- trend,
- error,
- isLoading,
- onRetry,
+  trend,
+  error,
+  isLoading,
+  onRetry,
 }: {
- trend: CctBuildingPlanYearCount[] | null;
- error: string | null;
- isLoading: boolean;
- onRetry: () => void;
+  trend: CctBuildingPlanYearCount[] | null;
+  error: string | null;
+  isLoading: boolean;
+  onRetry: () => void;
 }): React.ReactElement {
- const rights = layerDataRights('building_plan_approvals');
- const available = (trend ?? []).filter((t) => t.available);
+  const rights = layerDataRights('building_plan_approvals');
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const available = (trend ?? []).filter((t) => t.available);
  const unavailableYears = (trend ?? [])
     .filter((t) => !t.available)
     .map((t) => t.year);
@@ -436,55 +534,143 @@ function BuildingPlanApprovalsTrendPanel({
     );
   }
 
- return (
+  const handleExportCsv = () => {
+    downloadCsv(
+      'capewise-building-plan-approvals.csv',
+      ['Year', 'Building-plan approvals', 'Status'],
+      rows.map((row) => [
+        row.year,
+        row.available ? row.count : null,
+        row.available ? 'Available' : 'Unavailable',
+      ]),
+    );
+  };
+
+  return (
     <Card className="border border-border-default bg-canvas overflow-hidden">
-      <div className="overflow-x-auto p-2 sm:p-4">
-        <ThemedChartFrame
-          label="Building-plan approvals per calendar year since 2014"
-          summary={
-            total > 0
-              ? `${total} building-plan approvals on record from ${firstYear} to ${lastYear}${
-                  peak ? `; peak year ${peak.year} (${formatNumberZa(peak.approvalCount)} approvals)` : ''
-                }.${unavailableYears.length > 0 ? ` Years unavailable: ${unavailableYears.join(', ')}.` : ''}`
-              : 'No approvals on record.'
-          }
-          tableData={{
-            caption: 'Building-plan approvals per calendar year since 2014',
-            headers: ['Year', 'Building-plan approvals'],
-            rows: rows.map((row) => [row.year, row.available ? formatNumberZa(row.count) : '—']),
-          }}
-          className={CHART_WRAPPER}
-          initialDimension={{ width: 440, height: 300 }}
-        >
-          <BarChart data={barRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
-            <CartesianGrid {...CHART_GRID_PROPS} />
-            <XAxis
-              dataKey="year"
-              axisLine={false}
-              tickLine={false}
-              tick={CHART_AXIS_TICK}
-            />
-            <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
-            <Tooltip
-              {...THEMED_TOOLTIP_PROPS}
-              labelFormatter={(label: number | string) => String(label)}
-              formatter={(value: number) => `${formatNumberZa(value)} approvals`}
-            />
-            <Bar
-              dataKey="count"
-              fill={CHART_COLORS.series1}
-              radius={[4, 4, 0, 0]}
-              isAnimationActive={false}
-              label={{
-                position: 'top' as const,
-                fill: CHART_COLORS.axis,
-                fontSize: 11,
-                formatter: (value: number) => formatNumberZa(value),
-              }}
-            />
-          </BarChart>
-        </ThemedChartFrame>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(total)} approvals recorded across {available.length} year(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Building-plan approvals view mode"
+            className="inline-flex rounded-lg border border-border-default bg-canvas p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            disabled={rows.length === 0}
+            onClick={handleExportCsv}
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
       </div>
+      {viewMode === 'chart' ? (
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <ThemedChartFrame
+            label="Building-plan approvals per calendar year since 2014"
+            summary={
+              total > 0
+                ? `${total} building-plan approvals on record from ${firstYear} to ${lastYear}${
+                    peak ? `; peak year ${peak.year} (${formatNumberZa(peak.approvalCount)} approvals)` : ''
+                  }.${unavailableYears.length > 0 ? ` Years unavailable: ${unavailableYears.join(', ')}.` : ''}`
+                : 'No approvals on record.'
+            }
+            tableData={{
+              caption: 'Building-plan approvals per calendar year since 2014',
+              headers: ['Year', 'Building-plan approvals'],
+              rows: rows.map((row) => [row.year, row.available ? formatNumberZa(row.count) : '—']),
+            }}
+            className={CHART_WRAPPER}
+            initialDimension={{ width: 440, height: 300 }}
+          >
+            <BarChart data={barRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
+              <XAxis
+                dataKey="year"
+                axisLine={false}
+                tickLine={false}
+                tick={CHART_AXIS_TICK}
+              />
+              <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
+              <Tooltip
+                {...THEMED_TOOLTIP_PROPS}
+                labelFormatter={(label: number | string) => String(label)}
+                formatter={(value: number) => `${formatNumberZa(value)} approvals`}
+              />
+              <Bar
+                dataKey="count"
+                fill={CHART_COLORS.series1}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+                label={{
+                  position: 'top' as const,
+                  fill: CHART_COLORS.axis,
+                  fontSize: 11,
+                  formatter: (value: number) => formatNumberZa(value),
+                }}
+              />
+            </BarChart>
+          </ThemedChartFrame>
+        </div>
+      ) : (
+        <div className="p-4 overflow-x-auto">
+          <Table>
+            <TableCaption className="sr-only">
+              Building-plan approvals per calendar year since 2014
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Year</TableHead>
+                <TableHead className="text-right">Building-plan approvals</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.year}>
+                  <TableCell className="text-sm font-mono text-fg-primary">{row.year}</TableCell>
+                  <TableCell className="text-sm font-mono tabular-nums text-right">
+                    {row.available ? formatNumberZa(row.count) : '—'}
+                  </TableCell>
+                  <TableCell className="text-sm text-fg-secondary">
+                    {row.available ? 'Published' : 'Unavailable'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       {(unavailableYears.length > 0 || total === 0) && (
         <CardFooter className="border-t border-border-default bg-canvas p-4">
           <div className="flex items-start gap-3 text-sm text-fg-secondary">
@@ -519,8 +705,9 @@ function SourceStrip(): React.ReactElement {
               <div className="min-w-0">
                 <p className="font-medium text-fg-primary text-sm">GV2025 valuation roll — suburb level</p>
                 <p className="text-xs text-fg-secondary">
-                  City of Cape Town Open Data Portal — Suburb Valuation Roll (2022 &amp; 2025).
-                  Data rights: <strong>{rightsLabel(layerDataRights('valuations_suburbs'))}</strong>.
+                  City of Cape Town Open Data Portal — General Valuation 2022 and 2025 suburb-level
+                  roll. Data rights:{' '}
+                  <strong>{rightsLabel(layerDataRights('valuations_suburbs'))}</strong>.
                 </p>
               </div>
             </div>
@@ -537,8 +724,8 @@ function SourceStrip(): React.ReactElement {
               <div className="min-w-0">
                 <p className="font-medium text-fg-primary text-sm">Building-plan approvals register</p>
                 <p className="text-xs text-fg-secondary">
-                  City of Cape Town Open Data Portal — Building-Plan Approvals Register (2014–2025),
-                  counted per calendar year since 2014. Data rights:{' '}
+                  City of Cape Town Open Data Portal — Building-Plan Approvals Register (annual
+                  totals since 2014). Data rights:{' '}
                   <strong>{rightsLabel(layerDataRights('building_plan_approvals'))}</strong>.
                 </p>
               </div>
@@ -551,8 +738,8 @@ function SourceStrip(): React.ReactElement {
             </Badge>
           </div>
           <p className="text-xs text-fg-secondary">
-            Unavailable years or suburbs are excluded rather than estimated. All chart figures
-            are also available in an accessible summary table for assistive technologies.
+            Unavailable years or suburbs are excluded rather than estimated. Use the Chart and Table
+            controls or Export CSV on each panel to inspect or download the underlying figures.
           </p>
         </div>
       </CardContent>

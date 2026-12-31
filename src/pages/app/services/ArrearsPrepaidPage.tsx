@@ -76,6 +76,7 @@ import {
  type CctDatasetResult,
 } from '@/source_connectors/cctOpenDataClient';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import { downloadCsv } from '@/utils/csvExport';
 import {
   Card,
   CardContent,
@@ -90,6 +91,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableHead,
   TableHeader,
   TableRow,
   TableCaption,
@@ -111,9 +113,12 @@ import {
 import {
   FileText,
   AlertTriangle,
+  BarChart3,
+  Download,
   Shield,
   RefreshCw,
   ChevronRight,
+  Table as TableIcon,
 } from 'lucide-react';
 import {
   BarChart,
@@ -275,19 +280,17 @@ function RightsWithheldPanel({
           <p className="leading-relaxed text-sm text-fg-secondary">
             {unreleased ? (
               <>
-                This dataset&apos;s data-use status is{' '}
-                <strong>{rights}</strong>, so it is treated as
-                restricted: no arrears or prepaid values are
-                fetched or displayed until usage approval is confirmed
-                and a live data feed is configured.
+                This dataset is awaiting City of Cape Town Open Data Portal data-rights
+                verification and live publication. Figures are withheld until verification is
+                complete.
                 <br />
                 <br />
                 {dataset.sourceNote}
               </>
             ) : (
               <>
-                Approved for display. Arrears and prepaid values below
-                are sourced from the City of Cape Town Open Data Portal.
+                Approved for display. Figures below are sourced from the City of Cape Town Open
+                Data Portal.
                 <br />
                 <br />
                 {dataset.sourceNote}
@@ -306,16 +309,17 @@ function skeletonBlock(className = ''): React.ReactElement {
   );
 }
 
-function ArrearsPanel({
- result,
- panelState,
- onRetry,
+export function ArrearsPanel({
+  result,
+  panelState,
+  onRetry,
 }: {
- result: CctDatasetResult<CctMunicipalArrearsRecord[]>;
- panelState: PanelState;
- onRetry: () => void;
+  result: CctDatasetResult<CctMunicipalArrearsRecord[]>;
+  panelState: PanelState;
+  onRetry: () => void;
 }): React.ReactElement {
- const records = useMemo(() => result.data ?? [], [result.data]);
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const records = useMemo(() => result.data ?? [], [result.data]);
  const bySuburb = useMemo(() => aggregateArrearsBySuburbBucket(records), [records]);
  const totalZar = useMemo(() => sumAmounts(records), [records]);
  const totalAccounts = useMemo(
@@ -398,7 +402,66 @@ function ArrearsPanel({
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(records.length)} published arrears record(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Arrears view mode"
+            className="inline-flex rounded-lg border border-border-default bg-muted p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            onClick={() =>
+              downloadCsv(
+                'capewise-municipal-arrears.csv',
+                ['Suburb', 'Service type', 'Ageing bucket', 'Arrears (ZAR)', 'Accounts', 'Period'],
+                records.map((r) => [
+                  r.suburb,
+                  r.serviceType,
+                  r.ageingBucket,
+                  r.amountZar,
+                  r.accountCount,
+                  r.period,
+                ]),
+              )
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
+      </div>
+
+      {viewMode === 'chart' ? (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Arrears ageing by suburb</CardTitle>
@@ -466,7 +529,7 @@ function ArrearsPanel({
             </ThemedChartFrame>
           </CardContent>
         </Card>
-
+      ) : (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Arrears register</CardTitle>
@@ -479,12 +542,12 @@ function ArrearsPanel({
               <TableCaption className="sr-only">Municipal arrears by suburb, service type and ageing bucket</TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Service type</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Ageing bucket</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Arrears (ZAR)</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Accounts</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Period</TableCell>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Service type</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Ageing bucket</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Arrears (ZAR)</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Accounts</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Period</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -507,7 +570,7 @@ function ArrearsPanel({
             )}
           </CardContent>
         </Card>
-      </div>
+      )}
     </div>
   );
 }
@@ -519,16 +582,17 @@ function showArrearsChartSummary(series: ArrearsBucketSeries[], buckets: string[
  return `Arrears ageing by suburb (top 10). Highest exposure: ${top.suburb} — ${formatZar(top.total)} total, largest bucket ${topBucket?.[0] ?? '—'} (${formatZar(topBucket?.[1] ?? null)}). Buckets: ${buckets.join(', ')}.`;
 }
 
-function PrepaidPanel({
- result,
- panelState,
- onRetry,
+export function PrepaidPanel({
+  result,
+  panelState,
+  onRetry,
 }: {
- result: CctDatasetResult<CctPrepaidElectricityRecord[]>;
- panelState: PanelState;
- onRetry: () => void;
+  result: CctDatasetResult<CctPrepaidElectricityRecord[]>;
+  panelState: PanelState;
+  onRetry: () => void;
 }): React.ReactElement {
- const records = useMemo(() => result.data ?? [], [result.data]);
+  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const records = useMemo(() => result.data ?? [], [result.data]);
  const monthly = useMemo(() => aggregatePrepaidMonthly(records), [records]);
  const totalSales = useMemo(
     () => records.reduce((a, r) => a + (r.salesZar ?? 0), 0),
@@ -612,7 +676,66 @@ function PrepaidPanel({
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-fg-secondary">
+          {formatNumberZa(records.length)} published prepaid record(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Prepaid sales view mode"
+            className="inline-flex rounded-lg border border-border-default bg-muted p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'chart' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'chart'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('chart')}
+            >
+              <BarChart3 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Chart
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'table' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'table'}
+              className="min-h-[44px] px-3 text-xs"
+              onClick={() => setViewMode('table')}
+            >
+              <TableIcon className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Table
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] px-3 text-xs"
+            onClick={() =>
+              downloadCsv(
+                'capewise-prepaid-electricity-sales.csv',
+                ['Suburb', 'Tariff', 'Sales (ZAR)', 'Units (kWh)', 'Transactions', 'Month'],
+                records.map((r) => [
+                  r.suburb,
+                  r.tariff,
+                  r.salesZar,
+                  r.unitsKwh,
+                  r.transactionCount,
+                  r.month,
+                ]),
+              )
+            }
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
+      </div>
+
+      {viewMode === 'chart' ? (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Prepaid sales by month</CardTitle>
@@ -665,7 +788,7 @@ function PrepaidPanel({
             </ThemedChartFrame>
           </CardContent>
         </Card>
-
+      ) : (
         <Card className="border border-border-default flex flex-col h-full">
           <CardHeader className="p-4">
             <CardTitle className="text-sm font-medium text-fg-primary">Prepaid sales register</CardTitle>
@@ -678,12 +801,12 @@ function PrepaidPanel({
               <TableCaption className="sr-only">Prepaid electricity sales by suburb, tariff and month</TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Tariff</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Sales (ZAR)</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Units (kWh)</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Transactions</TableCell>
-                  <TableCell className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Month</TableCell>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Suburb</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Tariff</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Sales (ZAR)</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Units (kWh)</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider text-right">Transactions</TableHead>
+                  <TableHead className="text-[11px] font-medium text-fg-secondary uppercase tracking-wider">Month</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -706,7 +829,7 @@ function PrepaidPanel({
             )}
           </CardContent>
         </Card>
-      </div>
+      )}
     </div>
   );
 }
@@ -867,8 +990,8 @@ function ArrearsPrepaidPage(): React.ReactElement {
                       </div>
                       <p className="mt-3 text-xs text-fg-secondary leading-relaxed">
                         {d.rights === 'approved'
-                          ? 'Approved for production ingestion; values below are live from the source.'
- : `Unverified — treated as restricted. ${d.title.toLowerCase()} is withheld until rights are upgraded to approved and a query endpoint is configured.`}
+                          ? 'Approved for display; figures below are loaded live from the City of Cape Town Open Data Portal.'
+                          : `${d.title} is awaiting City of Cape Town Open Data Portal rights verification and live publication before figures are displayed.`}
                       </p>
                     </CardContent>
                   </Card>
@@ -918,9 +1041,9 @@ function ArrearsPrepaidPage(): React.ReactElement {
                     <div>
                       <p className="font-medium text-fg-primary">{d.title}</p>
                       <p className="text-xs text-fg-secondary">
-                        {d.currency} — {d.grain}. {d.sourceNote} Data-use rights are
-                        verified for each dataset before display; datasets without verified
-                        approval are treated as restricted and withheld.
+                        {d.currency} — {d.grain}. {d.sourceNote} Published figures are displayed only
+                        after City of Cape Town Open Data Portal data-rights verification is
+                        complete.
                       </p>
                     </div>
                   </div>
