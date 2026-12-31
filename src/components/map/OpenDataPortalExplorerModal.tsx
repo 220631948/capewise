@@ -781,7 +781,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-fg-secondary" />}
                       </div>
 
-                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas">
+                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas scroll-pad-sticky-header">
                         {isLoadingPreview ? (
                           <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...
@@ -843,7 +843,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         <button
                           type="button"
                           onClick={cancelActiveQuery}
-                          className="min-h-[28px] px-2 py-0.5 rounded bg-canvas hover:bg-elevated border border-border-default text-fg-primary font-semibold cursor-pointer shrink-0"
+                          className="min-h-[28px] px-2 py-0.5 rounded bg-canvas hover:bg-elevated border border-border-control text-fg-primary font-semibold cursor-pointer shrink-0"
                         >
                           Cancel
                         </button>
@@ -875,7 +875,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           !inspectingCapabilities?.canOpenSpreadsheet ||
                           activeActionId === inspectingDataset.id
                         }
-                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-default disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-control disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <TableIcon className="w-4 h-4 text-state-success" />
                         Spreadsheet
@@ -895,7 +895,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                             ? 'Tabular dataset — GeoJSON export is unavailable; download CSV instead'
                             : 'Download dataset as GeoJSON'
                         }
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-control cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                         Download GeoJSON
@@ -907,7 +907,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           !inspectingCapabilities?.canExportCsv ||
                           activeActionId === inspectingDataset.id
                         }
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-control cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
                         Download CSV

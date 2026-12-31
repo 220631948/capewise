@@ -152,7 +152,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
               type="button"
               onClick={() => handleOpenSpreadsheet(item)}
               disabled={!capabilities.canOpenSpreadsheet || activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-default disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-control disabled:opacity-50 disabled:cursor-not-allowed"
               title="Open in Cadastre Spreadsheet Workbench"
             >
               <TableIcon className="w-3.5 h-3.5 text-state-success" />
