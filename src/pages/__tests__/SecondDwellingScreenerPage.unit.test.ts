@@ -21,6 +21,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -28,6 +30,7 @@ import { JSDOM } from 'jsdom';
 import { SecondDwellingScreenerPage } from '@/pages/SecondDwellingScreenerPage';
 import { MPBL_ITEM_139_ENGINEERING_SECTORS } from '@/components/planning/SecondDwellingScreenerPanel';
 import {
+  buildScreenerMapHref,
   buildSecondDwellingPath,
   buildSecondDwellingSearchParams,
   isSingleResidentialZone,
@@ -36,8 +39,12 @@ import {
   parseScreenerParkingZone,
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
+import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+import { buildSecondDwellingPdf } from '@/services/proformaExportService';
 import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { DOSSIER_TIERS, getPopiaWarrantyNotice } from '@/components/commercial/DossierTierComparisonTable';
+
+const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..', '..', '..');
 
 describe('secondDwellingScreenerUrl pure helpers', () => {
   it('parses valid query parameters and rejects invalid ones without fabricating SR1', () => {
@@ -87,6 +94,26 @@ describe('secondDwellingScreenerUrl pure helpers', () => {
     const emptyParams = buildSecondDwellingSearchParams({});
     assert.strictEqual(emptyParams.toString(), '');
     assert.strictEqual(buildSecondDwellingPath({}), '/second-dwelling');
+  });
+
+  it('builds stateful /app/map handoff links with tab=planning and omits empty query keys', () => {
+    assert.strictEqual(buildScreenerMapHref(), '/app/map?tab=planning');
+    assert.strictEqual(
+      buildScreenerMapHref({ erf: '', suburb: '   ', sg26: null }),
+      '/app/map?tab=planning'
+    );
+    assert.strictEqual(
+      buildScreenerMapHref({ erf: '1029', suburb: 'Retreat' }),
+      '/app/map?erf=1029&suburb=Retreat&tab=planning'
+    );
+    assert.strictEqual(
+      buildScreenerMapHref({
+        erf: '1029',
+        suburb: 'Retreat',
+        sg26: 'c01600070000102900000',
+      }),
+      '/app/map?erf=1029&suburb=Retreat&sg26=C01600070000102900000&tab=planning'
+    );
   });
 });
 
@@ -228,7 +255,10 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       assert.ok(
         container.textContent?.includes('MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only')
       );
-      assert.ok(container.querySelector('a[href="/app/map"]'), 'Must link to /app/map');
+      assert.ok(
+        container.querySelector('a[href="/app/map?tab=planning"]'),
+        'Must link to /app/map?tab=planning when no parcel is active'
+      );
       assert.ok(container.querySelector('a[href="/sign-in"]'), 'Must link to /sign-in');
     } finally {
       await act(async () => {
@@ -362,5 +392,260 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
+  });
+
+  it('jsdom: Erf + Suburb lookup handles 409 suburb disambiguation, chains SG26 feasibility, preserves /app/map params, and fails closed on blank zoning / 404 / 503', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/second-dwelling',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+    const prevFetch = globalThis.fetch;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    let mode: '409_then_200' | 'blank_zoning' | '404' | '503' = '409_then_200';
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+
+      if (url.includes('/api/permitwise/parcels/C01600070000102900000/zoning-feasibility')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            sg26: 'C01600070000102900000',
+            erfNumber: 1029,
+            allotmentArea: 'RETREAT',
+            erfAreaSqm: 720,
+            baseZone: {
+              code: 'SR1',
+              name: 'Single Residential 1: Conventional Housing',
+              category: 'RESIDENTIAL',
+            },
+            primaryUses: [{ useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 21(a)' }],
+            additionalUses: [
+              {
+                useName: 'Second dwelling',
+                sectionReference: 'CoCT MPBL Item 21(b) / MPBL §35',
+                description: 'Secondary self-contained residential unit.',
+              },
+            ],
+            consentUses: [],
+            requiresAuthForFullMatrix: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (mode === '404') {
+        return new Response(JSON.stringify({ error: 'Not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (mode === '503') {
+        return new Response(JSON.stringify({ error: 'Service unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (mode === 'blank_zoning') {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '5555',
+            suburb: 'CAPE TOWN',
+            zoning: '',
+            extentM2: 450,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (!url.includes('suburb=')) {
+        return new Response(JSON.stringify({ suburbs: ['RETREAT', 'SEA POINT'] }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          sg26Code: 'C01600070000102900000',
+          erfNumber: '1029',
+          suburb: 'RETREAT',
+          extentM2: 720,
+          zoning: 'SR1',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/second-dwelling'] },
+            React.createElement(SecondDwellingScreenerPage)
+          )
+        );
+      });
+
+      const parcelInput = container.querySelector('#screener-sg26-input') as HTMLInputElement;
+      const lookupBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Look up parcel')
+      ) as HTMLButtonElement;
+
+      // 1. Erf lookup -> 409 suburb disambiguation
+      await act(async () => {
+        setNativeValue(parcelInput, '1029');
+      });
+      await act(async () => {
+        lookupBtn.click();
+      });
+
+      const retreatBtn = Array.from<Element>(container.querySelectorAll('button')).find(
+        (b) => (b.textContent || '').trim() === 'RETREAT'
+      ) as HTMLButtonElement | undefined;
+      assert.ok(retreatBtn, '409 response must render selectable suburb disambiguation buttons');
+
+      // 2. Select RETREAT -> 200 + chained feasibility -> stateful /app/map links
+      await act(async () => {
+        retreatBtn.click();
+      });
+
+      assert.ok(requestedUrls.some((u) => u.includes('/api/commercial/lookup/erf')));
+      assert.ok(
+        requestedUrls.some((u) =>
+          u.includes('/api/permitwise/parcels/C01600070000102900000/zoning-feasibility')
+        )
+      );
+
+      const expectedMapHref =
+        '/app/map?erf=1029&suburb=RETREAT&sg26=C01600070000102900000&tab=planning';
+      const mapLinks = Array.from<Element>(container.querySelectorAll('a')).filter((a) =>
+        (a.getAttribute('href') || '').startsWith('/app/map')
+      );
+      assert.ok(
+        mapLinks.length >= 2,
+        'Both header and eligible SR1/SR2 results card must render /app/map handoff links'
+      );
+      for (const link of mapLinks) {
+        assert.strictEqual(link.getAttribute('href'), expectedMapHref);
+      }
+
+      // 3. Blank zoning code must fail closed (never default to SR1)
+      mode = 'blank_zoning';
+      await act(async () => {
+        setNativeValue(parcelInput, '5555');
+      });
+      await act(async () => {
+        lookupBtn.click();
+      });
+      const zoneSelect = container.querySelector('#screener-zone-select') as HTMLSelectElement;
+      assert.strictEqual(zoneSelect.value, '');
+      assert.ok(container.textContent?.includes('Parcel zoning code not available'));
+
+      // 4. 404 must fail closed (never default to SR1)
+      mode = '404';
+      await act(async () => {
+        lookupBtn.click();
+      });
+      assert.strictEqual(zoneSelect.value, '');
+      assert.ok(container.textContent?.includes('No City of Cape Town parcel found'));
+
+      // 5. 503 must fail closed (never default to SR1)
+      mode = '503';
+      await act(async () => {
+        lookupBtn.click();
+      });
+      assert.strictEqual(zoneSelect.value, '');
+      assert.ok(container.textContent?.includes('temporarily unavailable'));
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('generates summary PDF via lazy pdf-lib without window.print() and renders Export PDF button', async () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/second-dwelling?zone=SR1&area=620&erf=1029&suburb=Retreat'] },
+        React.createElement(SecondDwellingScreenerPage)
+      )
+    );
+    assert.ok(html.includes('Export PDF'), 'Must render Export PDF button beside Copy shareable link');
+    assert.ok(
+      html.includes('/app/map?erf=1029&amp;suburb=Retreat&amp;tab=planning'),
+      'Must preserve erf and suburb on /app/map handoff links during SSR'
+    );
+
+    const evaluation = DevelopmentRightsService.evaluateDevelopmentRights({
+      zoningCode: 'SR1',
+      erfAreaSqm: 620,
+      existingGfaSqm: 180,
+      parkingZone: 'PT2',
+    });
+
+    const pdfBytes = await buildSecondDwellingPdf({
+      zoningCode: 'SR1',
+      erfAreaSqm: 620,
+      existingGfaSqm: 180,
+      parkingZone: 'PT2',
+      erfNumber: '1029',
+      suburb: 'Retreat',
+      sg26: 'C01600070000102900000',
+      evaluation,
+      isEligibleSingleResidential: true,
+      engineeringSectors: MPBL_ITEM_139_ENGINEERING_SECTORS,
+      generatedAt: '2026-12-30T10:00:00.000Z',
+    });
+    assert.ok(pdfBytes instanceof Uint8Array);
+    assert.ok(pdfBytes.byteLength > 1000, 'Generated PDF must be non-empty');
+    assert.strictEqual(
+      Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'),
+      '%PDF-',
+      'Output must start with valid %PDF- header'
+    );
+
+    const panelSrc = readFileSync(
+      join(REPO_ROOT, 'src/components/planning/SecondDwellingScreenerPanel.tsx'),
+      'utf8'
+    )
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+    assert.doesNotMatch(panelSrc, /window\.print\s*\(/, 'Must not call window.print()');
+    assert.doesNotMatch(
+      panelSrc,
+      /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"]pdf-lib['"]/m,
+      'Must not statically runtime-import pdf-lib'
+    );
   });
 });
