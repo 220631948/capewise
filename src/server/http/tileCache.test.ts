@@ -421,9 +421,17 @@ describe('server.ts tile cache wiring contract', () => {
       propertyTileServiceSource.includes('return buildTileCacheScope(isSuper, callerTenant);'),
       'propertyTileService.ts must derive cache scopes via buildTileCacheScope(isSuper, callerTenant)',
     );
+    const importedLayerTileServiceSource = fs.readFileSync(
+      path.join(repoRoot, 'src/server/tiles/importedLayerTileService.ts'),
+      'utf8',
+    );
     assert.ok(
-      serverSource.includes('const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'),
-      'server.ts must build layer tile cache keys with buildLayerTileCacheKey(layerId, isSuper, callerTenant)',
+      serverSource.includes('const result = await importedLayerTileService.getTilePbf({'),
+      'server.ts must delegate layer vector tiles to importedLayerTileService.getTilePbf',
+    );
+    assert.ok(
+      importedLayerTileServiceSource.includes('const tenantScope = buildTileCacheScope(isSuper, callerTenant);'),
+      'importedLayerTileService.ts must derive cache scopes via buildTileCacheScope(isSuper, callerTenant)',
     );
     assert.ok(
       !serverSource.includes("`property_data_tiles_${callerTenant || 'public'}`"),
@@ -433,14 +441,13 @@ describe('server.ts tile cache wiring contract', () => {
       !serverSource.includes("`layer_${layerId}_${callerTenant || 'public'}`"),
       'server.ts must not use the legacy unprivileged layer tile cache key',
     );
-    assert.equal(
-      serverSource.match(/setTileCacheEntry\(tileCache, cacheKey, tileIndex\);/g)?.length,
-      1,
-      'layer tile endpoint must store entries via setTileCacheEntry for consistent TTL eviction',
+    assert.ok(
+      serverSource.includes('importedLayerTileService.invalidateLayers(['),
+      'provincial cadastre background hydration must invalidate all scoped layer cache keys',
     );
     assert.ok(
-      serverSource.includes('invalidateLayerTileCache(tileCache, ['),
-      'provincial cadastre background hydration must invalidate all scoped layer cache keys',
+      serverSource.includes('invalidateLayerTileCache: (layerIds) => {'),
+      'createImportRouter must wire invalidateLayerTileCache into importedLayerTileService',
     );
   });
 });
