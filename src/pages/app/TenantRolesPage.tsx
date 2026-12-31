@@ -33,20 +33,24 @@
  *     Role list UI; delete writes; navigation to role editor
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added try/catch/finally error handling with InlineAlert and Retry
+ *     button on role/user loading, and updated getUserCount to match custom roles
+ *     via customRoleId and canonical roles via normalizeRole.
  *   - Delete feedback via ConfirmDialog + useToast (no native confirm()/alert()).
  *
  * AI AGENT NOTES:
  *   - canManage gate covers super_admin, tenant_admin, owner, and admin
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { ShieldCheck, Info, Plus, Trash2, Edit2, Shield, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PageLoadingState } from '@/components/ui/PageLoadingState';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { useProfile } from '@/contexts/useProfile';
-import { canManageTeamMembers } from '@/lib/roles';
+import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantRoles, deleteTenantRole, TenantRole, getTenantUsers } from '@/lib/tenancy';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
@@ -54,14 +58,25 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
-export const TenantRolesPage: React.FC = () => {
+export interface TenantRolesPageProps {
+  loadRoles?: (tenantId: string) => Promise<TenantRole[]>;
+  loadUsers?: (tenantId?: string | null) => Promise<any[]>;
+  deleteRole?: (tenantId: string, roleId: string) => Promise<void>;
+}
+
+export const TenantRolesPage: React.FC<TenantRolesPageProps> = ({
+  loadRoles = getTenantRoles,
+  loadUsers = getTenantUsers,
+  deleteRole = deleteTenantRole,
+}) => {
   useRouteMeta({ title: 'Roles & Custom Permissions — CapeWise GIS' });
   const navigate = useNavigate();
-  const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
+  const { profile, isSuperAdmin } = useProfile();
   const canManage = canManageTeamMembers(profile?.role);
   const [roles, setRoles] = useState<TenantRole[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { toast } = useToast();
   const [roleToDelete, setRoleToDelete] = useState<TenantRole | null>(null);
   const [isDeletingRole, setIsDeletingRole] = useState(false);
@@ -80,18 +95,30 @@ export const TenantRolesPage: React.FC = () => {
     fallbackRef: rolesHeadingRef,
   });
 
-  useEffect(() => {
-    async function loadRoles() {
-      if (profile?.tenantId) {
-        const r = await getTenantRoles(profile.tenantId);
-        const u = await getTenantUsers(profile.tenantId);
-        setRoles(r);
-        setUsers(u);
-      }
+  const loadData = useCallback(async () => {
+    if (!profile?.tenantId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [r, u] = await Promise.all([
+        loadRoles(profile.tenantId),
+        loadUsers(profile.tenantId),
+      ]);
+      setRoles(r);
+      setUsers(u);
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load workspace roles.');
+    } finally {
       setLoading(false);
     }
-    loadRoles();
-  }, [profile]);
+  }, [profile?.tenantId, loadRoles, loadUsers]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   const handleDeleteRole = (role: TenantRole) => {
     setRoleToDelete(role);
@@ -102,8 +129,8 @@ export const TenantRolesPage: React.FC = () => {
     const target = roleToDelete;
     setIsDeletingRole(true);
     try {
-      await deleteTenantRole(profile.tenantId, target.id);
-      const r = await getTenantRoles(profile.tenantId);
+      await deleteRole(profile.tenantId, target.id);
+      const r = await loadRoles(profile.tenantId);
       prepareRoleDeleteFocus(target.id);
       setRoles(r);
       toast({
@@ -123,8 +150,11 @@ export const TenantRolesPage: React.FC = () => {
     }
   };
 
-  const getUserCount = (roleId: string) => {
-    return users.filter(u => u.role === roleId).length;
+  const getUserCount = (role: TenantRole) => {
+    if (!role.isSystem) {
+      return users.filter((u) => u.customRoleId === role.id).length;
+    }
+    return users.filter((u) => !u.customRoleId && normalizeRole(u.role) === role.id).length;
   };
 
   // Miller's Law: Helper to cluster/chunk permission strings visually
@@ -197,6 +227,17 @@ export const TenantRolesPage: React.FC = () => {
         )}
       </div>
 
+      {loadError && (
+        <InlineAlert variant="error" title="Failed to load roles" className="p-4 text-sm">
+          <p>{loadError}</p>
+          <div className="mt-2">
+            <Button type="button" size="sm" variant="outline" onClick={loadData}>
+              Retry
+            </Button>
+          </div>
+        </InlineAlert>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         
         {/* Roles Details Column (Gestalt Principles: Common Region) */}
@@ -223,7 +264,7 @@ export const TenantRolesPage: React.FC = () => {
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 id={itemIds.headingId} className="text-lg font-bold text-surface-900 capitalize tracking-tight">{role.name}</h2>
                       <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-surface-100 text-surface-600 font-mono">
-                         {getUserCount(role.id)} assigned
+                         {getUserCount(role)} assigned
                       </span>
                       {role.isSystem && (
                         <span className="text-[10px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full bg-primary-tint text-fg-primary-tint border border-primary-tint font-mono">

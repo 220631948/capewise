@@ -88,6 +88,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useProjects, type SavedProject, type LinkedProjectParcel } from '@/hooks/useProjects';
 import { useBookmarks, type Bookmark } from '@/hooks/useBookmarks';
 import { useDrawings } from '@/hooks/useDrawings';
@@ -268,30 +270,49 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
     }
   };
 
-  const handleUnlinkMap = async (mapId: string) => {
+  const openInMapButtonRef = useRef<HTMLButtonElement>(null);
+  const { confirmAction } = useDestructiveAction();
+  const linkedMapIds = useMemo(() => project?.linkedSavedMapIds ?? [], [project?.linkedSavedMapIds]);
+  const {
+    registerItemRef: registerLinkedMapRef,
+    prepareDeleteFocus: prepareLinkedMapDeleteFocus,
+    onDialogCloseAutoFocus: onLinkedMapDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: linkedMapIds,
+    fallbackRef: openInMapButtonRef,
+  });
+
+  const handleUnlinkMap = (mapId: string) => {
     if (!project || unlinkingMapId) return;
-    setUnlinkingMapId(mapId);
-    try {
-      await unlinkSavedMap(project.id, mapId);
-      setProject((prev) =>
-        prev
-          ? { ...prev, linkedSavedMapIds: prev.linkedSavedMapIds.filter((id) => id !== mapId) }
-          : prev
-      );
-      toast({
-        title: 'Map unlinked',
-        description: `Saved map ${mapId} was unlinked from this project.`,
-      });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not unlink the saved map. Please try again.';
-      toast({
-        title: 'Failed to unlink map',
-        description: msg,
-        variant: 'destructive',
-      });
-    } finally {
-      setUnlinkingMapId(null);
-    }
+    const targetProjectId = project.id;
+    confirmAction({
+      title: 'Unlink Saved Map',
+      description: `Are you sure you want to unlink saved map "${mapId}" from this project? You can re-link it later from the map workspace.`,
+      confirmText: 'Unlink Map',
+      cancelText: 'Cancel',
+      variant: 'destructive',
+      errorTitle: 'Failed to unlink map',
+      onCloseAutoFocus: onLinkedMapDialogCloseAutoFocus,
+      fallbackFocusRef: openInMapButtonRef,
+      onConfirm: async () => {
+        prepareLinkedMapDeleteFocus(mapId);
+        setUnlinkingMapId(mapId);
+        try {
+          await unlinkSavedMap(targetProjectId, mapId);
+          setProject((prev) =>
+            prev
+              ? { ...prev, linkedSavedMapIds: prev.linkedSavedMapIds.filter((id) => id !== mapId) }
+              : prev
+          );
+          toast({
+            title: 'Map unlinked',
+            description: `Saved map ${mapId} was unlinked from this project.`,
+          });
+        } finally {
+          setUnlinkingMapId(null);
+        }
+      },
+    });
   };
 
   const handleViewBookmark = (bookmark: Bookmark) => {
@@ -870,7 +891,13 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                   <Map className="h-5 w-5 text-surface-400" aria-hidden="true" />
                   Linked Maps
                 </h2>
-                <Button variant="outline" size="sm" className="min-h-[44px] text-xs" onClick={() => navigate('/app/map')}>
+                <Button
+                  ref={openInMapButtonRef}
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px] text-xs"
+                  onClick={() => navigate('/app/map')}
+                >
                   <LinkIcon className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                   Open in Map
                 </Button>
@@ -903,11 +930,12 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                           Open
                         </Button>
                         <Button
+                          ref={registerLinkedMapRef(mapId)}
                           variant="ghost"
                           size="sm"
                           className="min-h-[44px] text-xs text-surface-500 hover:text-state-error"
                           disabled={unlinkingMapId === mapId}
-                          onClick={() => { void handleUnlinkMap(mapId); }}
+                          onClick={() => { handleUnlinkMap(mapId); }}
                           itemContext={mapId}
                         >
                           {unlinkingMapId === mapId ? 'Unlinking…' : 'Unlink'}
