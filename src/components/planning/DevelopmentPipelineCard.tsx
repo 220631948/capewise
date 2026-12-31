@@ -187,7 +187,7 @@ export const DevelopmentPipelineCard: React.FC<DevelopmentPipelineCardProps> = (
                   'min-h-[44px] min-w-[56px] rounded-lg border px-3 text-xs font-semibold transition-colors focus-ring cursor-pointer',
  active
                     ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300'
- : 'border-border-default bg-muted text-fg-primary hover:bg-muted',
+ : 'border-border-control bg-muted text-fg-primary hover:bg-muted',
                 )}
               >
                 {opt}m

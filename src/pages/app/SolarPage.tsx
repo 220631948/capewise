@@ -56,7 +56,7 @@ export function SolarPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
+            <Badge variant="outline" className="text-xs bg-primary-tint text-fg-primary-tint border-primary-tint">
               Authenticated Workspace
             </Badge>
             <Badge variant="outline" className="text-xs bg-surface-100 text-surface-700 border-surface-200">

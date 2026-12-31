@@ -64,8 +64,12 @@
  *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
  *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
+ *   - 2026-12-30: Updated StatutoryBlockerSection sign-in trigger to navigate to canonical
+ *     /sign-in with state.from and a validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
+ *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
+ *     so fallback empty keys cannot leak simulator state across unrelated parcels.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -73,8 +77,9 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
@@ -87,6 +92,7 @@ import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySec
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
+import { getParcelSimulatorIdentityKey } from './permitwise/parcelSimulatorKey';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
@@ -152,6 +158,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   blockerDebounceMs,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -281,7 +288,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         clientDeps={blockerClientDeps}
         debounceMs={blockerDebounceMs}
-        onSignIn={() => navigate('/signin')}
+        onSignIn={() =>
+          navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+            state: { from: location },
+          })
+        }
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
@@ -344,7 +355,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <DepartureDeltaSimulator parcel={feature} />
+            <DepartureDeltaSimulator
+              key={getParcelSimulatorIdentityKey(feature)}
+              parcel={feature}
+            />
           </Suspense>
         </TabsContent>
 
@@ -387,7 +401,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               <div className="text-right">
                 <div className="text-3xl font-extrabold text-primary-600 dark:text-primary-400 font-mono" role="status" aria-live="polite">
                   {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.developmentPotentialScore}` : '—'}
-                  <span className="text-xs font-normal text-surface-400">/100</span>
+                  <span className="text-xs font-normal text-fg-secondary">/100</span>
                 </div>
                 <span className="text-[10px] font-semibold text-state-success">
                   {isLoadingPotential ? 'Evaluating…' : feasibilityTier}
@@ -504,7 +518,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               </Button>
             </div>
             {potentialProfile && (
-              <p className="mt-2 text-[10px] text-surface-400 font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
+              <p className="mt-2 text-[10px] text-fg-secondary font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
             )}
           </div>
 
@@ -522,12 +536,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
             {potentialProfile ? (
               <p className="text-[11px] text-fg-secondary leading-relaxed">
-                <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.fifteenMinuteAccessSummary}
+                <span className="font-mono text-fg-secondary">[estimate]</span> {potentialProfile.fifteenMinuteAccessSummary}
               </p>
             ) : (
               <p role="status" className="text-[11px] text-surface-500 italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
             )}
-            <p className="text-[10px] text-surface-400 font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
+            <p className="text-[10px] text-fg-secondary font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
           </div>
 
           {/* 4. Climate Resilience Snapshot */}
@@ -544,12 +558,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
             {potentialProfile ? (
               <p className="text-[11px] text-surface-500 leading-relaxed">
-                <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.climateExposureSummary} Statutory constraints: {potentialProfile.statutoryConstraints.join(' ')}
+                <span className="font-mono text-fg-secondary">[estimate]</span> {potentialProfile.climateExposureSummary} Statutory constraints: {potentialProfile.statutoryConstraints.join(' ')}
               </p>
             ) : (
               <p role="status" className="text-[11px] text-surface-500 italic">[missing] Climate snapshot unavailable until potential evaluation completes.</p>
             )}
-            <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
+            <p className="text-[10px] text-fg-secondary font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
 
           {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}
