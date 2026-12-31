@@ -326,6 +326,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
       }}
       portal={false}
       showOverlay={false}
+      fixedBottomBar
       className="fixed z-[var(--z-drawer,50)] bottom-6 inset-x-3 sm:left-auto sm:right-6 sm:w-full max-w-xl max-h-[85vh] flex flex-col"
     >
       <AnimatePresence>
