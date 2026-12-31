@@ -650,7 +650,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                           })}
                         </div>
                       ) : (
-                        <span className="italic text-surface-400 dark:text-surface-500">—</span>
+                        <span className="italic text-fg-secondary dark:text-surface-500">—</span>
                       )}
                     </td>
                     <td className="p-3 align-middle text-right border-b border-border-default/60">

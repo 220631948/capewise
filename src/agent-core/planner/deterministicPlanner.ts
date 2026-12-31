@@ -57,6 +57,10 @@
  *   - 2026-12-29: Added municipal_rates_estimate intent with extractRatesInputs()
  *     and routed rates queries to coct_municipal_rates while keeping parcel
  *     metadata lookups on valuation_lookup (cct_valuations).
+ *   - 2026-12-30: Added deterministic underwriting intents (valuation_estimate,
+ *     site_assembly, parcel_comparison), precedence checks, query extractors
+ *     (target zoning, ZAR values, parcel area, MCDA weights), and multi-step
+ *     $step chaining plans into underwriting tools.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -218,6 +222,68 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'field observations',
     'inspection notes',
   ],
+  valuation_estimate: [
+    'estimate market value',
+    'estimate property value',
+    'estimate valuation',
+    'estimate value',
+    'estimated market value',
+    'estimated value',
+    'indicative valuation',
+    'indicative value',
+    'indicative market value',
+    'valuation estimate',
+    'valuation model',
+    'market value estimate',
+    'market valuation estimate',
+    'value this parcel',
+    'value the parcel',
+    'appraise',
+    'appraisal',
+    'underwrite valuation',
+  ],
+  site_assembly: [
+    'site assembly',
+    'assemble parcel',
+    'assemble parcels',
+    'assemble nearby',
+    'parcel assembly',
+    'consolidate parcel',
+    'consolidate parcels',
+    'land consolidation',
+    'merge parcel',
+    'merge parcels',
+    'rezoning lift',
+    'rezoning bulk',
+    'bulk lift',
+    'rezone to',
+    'rezoning to',
+    'upzone',
+    'upzoning',
+    'gdv lift',
+    'gla lift',
+    'bulk envelope',
+  ],
+  parcel_comparison: [
+    'mcda',
+    'compare parcel',
+    'compare parcels',
+    'compare candidate',
+    'compare nearby',
+    'compare plots',
+    'compare properties',
+    'compare and rank',
+    'rank parcel',
+    'rank parcels',
+    'rank candidate',
+    'rank nearby',
+    'ranking parcel',
+    'comparison dossier',
+    'score parcel',
+    'score parcels',
+    'multi-parcel comparison',
+    'multi parcel comparison',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -237,6 +303,9 @@ export function classifyIntent(query: string): AgentIntent {
     spectral_vegetation: 0,
     parcel_due_diligence: 0,
     bylaw_rag_inquiry: 0,
+    valuation_estimate: 0,
+    site_assembly: 0,
+    parcel_comparison: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -261,13 +330,24 @@ export function classifyIntent(query: string): AgentIntent {
   if (scores.spectral_vegetation > 0) {
     return 'spectral_vegetation';
   }
-  // Explicit comparable-property queries outrank generic "within <radius>" buffer matching.
-  if (scores.comparable_sales > 0) {
-    return 'comparable_sales';
+  // Explicit underwriting workflows outrank generic zoning_at_point, valuation_lookup,
+  // comparable_sales ("nearby parcels"), and parcels_in_buffer ("within ").
+  if (scores.site_assembly > 0) {
+    return 'site_assembly';
+  }
+  if (scores.parcel_comparison > 0) {
+    return 'parcel_comparison';
   }
   // Explicit municipal rates queries outrank valuation_lookup even when "market value" is mentioned.
   if (scores.municipal_rates_estimate > 0) {
     return 'municipal_rates_estimate';
+  }
+  if (scores.valuation_estimate > 0) {
+    return 'valuation_estimate';
+  }
+  // Explicit comparable-property queries outrank generic "within <radius>" buffer matching.
+  if (scores.comparable_sales > 0) {
+    return 'comparable_sales';
   }
   const best = (Object.entries(scores) as [AgentIntent, number][]).sort(
     (a, b) => b[1] - a[1]
@@ -507,6 +587,181 @@ export function extractRatesInputs(query: string): {
     includeFixedUtilities: true,
     meterSizeMm: extractRatesMeterSizeMm(query),
   };
+}
+
+const MAX_PARCEL_AREA_SQM = 10_000_000;
+
+const PARCEL_AREA_PATTERN =
+  /(?<![\dA-Za-z])(\d[\d,]{0,12}(?:\.\d{1,4})?)\s{0,3}(?:m2|m²|sqm|sq\.?\s{0,2}m|square\s{1,2}met(?:er|re)s?)(?![A-Za-z0-9])/i;
+
+const TARGET_ZONING_PATTERN =
+  /\b(?:rezone|rezoning|upzone|upzoning|to|proposed(?:\s{1,2}zoning)?(?:\s{1,2}code)?|target(?:\s{1,2}zoning)?)\s{1,3}(?:to\s{1,3})?(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/i;
+
+const AS_IS_ZONING_PATTERN =
+  /\bfrom\s{1,3}(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/i;
+
+function parseBoundedZarToken(
+  rawNumber: string,
+  rawSuffix: string | undefined,
+  hasCurrencyPrefix: boolean
+): number | undefined {
+  const cleaned = rawNumber.replace(/,/g, '');
+  if (cleaned === '' || cleaned === '.' || cleaned === '-' || cleaned === '-.') {
+    return undefined;
+  }
+  const amount = Number(cleaned);
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  const suffix = (rawSuffix ?? '').toLowerCase();
+  const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
+  if (multiplier === undefined || !Number.isFinite(multiplier)) return undefined;
+  if (!hasCurrencyPrefix && suffix === '' && amount < 50_000) return undefined;
+  const value = suffix === '' ? amount : Math.round(amount * multiplier);
+  return Number.isFinite(value) && value > 0 && value <= MAX_TAX_CAPEX_ZAR
+    ? value
+    : undefined;
+}
+
+function extractLabeledZarAmount(query: string, labelPattern: RegExp): number | undefined {
+  const match = query.match(labelPattern);
+  if (!match) return undefined;
+  return parseBoundedZarToken(match[2], match[3], Boolean(match[1]));
+}
+
+export function extractTargetZoningCode(query: string): string | undefined {
+  const explicit = query.match(TARGET_ZONING_PATTERN);
+  if (explicit) {
+    return explicit[1].toUpperCase();
+  }
+  const { zoningCodes } = extractBylawHints(query);
+  if (zoningCodes && zoningCodes.length > 0) {
+    return zoningCodes[zoningCodes.length - 1];
+  }
+  return undefined;
+}
+
+export function extractAsIsZoningCode(query: string): string | undefined {
+  const explicit = query.match(AS_IS_ZONING_PATTERN);
+  return explicit ? explicit[1].toUpperCase() : undefined;
+}
+
+export function extractParcelAreaSqm(query: string): number | undefined {
+  const match = query.match(PARCEL_AREA_PATTERN);
+  if (!match) return undefined;
+  const cleaned = match[1].replace(/,/g, '');
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= MAX_PARCEL_AREA_SQM
+    ? parsed
+    : undefined;
+}
+
+export function extractUnderwritingValuationInputs(query: string): {
+  parcelAreaSqm?: number;
+  zoning?: string;
+  municipalValuationZar?: number;
+  landValueZar?: number;
+  improvementValueZar?: number;
+} {
+  const parcelAreaSqm = extractParcelAreaSqm(query);
+  const zoning = extractBylawHints(query).zoningCodes?.[0];
+
+  const sanitized = query
+    .replace(
+      /(?<![\dA-Za-z])\d[\d,]{0,12}(?:\.\d{1,4})?\s{0,3}(?:m2|m²|sqm|sq\.?\s{0,2}m|square\s{1,2}met(?:er|re)s?)(?![A-Za-z0-9])/gi,
+      ' '
+    )
+    .replace(/\bwithin\s{1,3}\d{1,5}\s{0,2}(?:m|meters|metres)?\b/gi, ' ')
+    .replace(/\b(?:fy\s{0,2})?20\d{2}(?:\/(?:20)?\d{2})?\b/gi, ' ')
+    .replace(/\berf\s{1,3}\d{1,8}(?:-re)?\b/gi, ' ')
+    .replace(/-?\d{1,3}\.\d{3,8}\s{0,2},\s{0,2}-?\d{1,3}\.\d{3,8}/g, ' ');
+
+  const landValueZar = extractLabeledZarAmount(
+    sanitized,
+    /\bland\s{1,2}(?:value|valuation)\s{0,2}(?:of\s{1,2}|is\s{1,2}|at\s{1,2}|[:=]\s{0,2})?(R\s?)?(\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/i
+  );
+  const improvementValueZar = extractLabeledZarAmount(
+    sanitized,
+    /\bimprovements?\s{1,2}(?:value|valuation)\s{0,2}(?:of\s{1,2}|is\s{1,2}|at\s{1,2}|[:=]\s{0,2})?(R\s?)?(\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/i
+  );
+  let municipalValuationZar = extractLabeledZarAmount(
+    sanitized,
+    /\b(?:municipal|roll|gv20\d{2})\s{1,2}(?:value|valuation)\s{0,2}(?:of\s{1,2}|is\s{1,2}|at\s{1,2}|[:=]\s{0,2})?(R\s?)?(\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/i
+  );
+
+  if (
+    municipalValuationZar === undefined &&
+    landValueZar === undefined &&
+    improvementValueZar === undefined
+  ) {
+    municipalValuationZar = extractRatesMarketValueZar(sanitized);
+  }
+
+  return {
+    ...(parcelAreaSqm !== undefined ? { parcelAreaSqm } : {}),
+    ...(zoning ? { zoning } : {}),
+    ...(municipalValuationZar !== undefined ? { municipalValuationZar } : {}),
+    ...(landValueZar !== undefined ? { landValueZar } : {}),
+    ...(improvementValueZar !== undefined ? { improvementValueZar } : {}),
+  };
+}
+
+function extractSingleMcdaWeight(query: string, criterion: string): number | undefined {
+  const after = new RegExp(
+    `\\b${criterion}\\s{0,2}(?:weight\\s{0,2})?(?:[:=]|of|at)?\\s{0,2}(\\d{1,3}(?:\\.\\d{1,2})?)\\s{0,1}%?\\b`,
+    'i'
+  );
+  const afterMatch = query.match(after);
+  if (afterMatch) {
+    const val = Number(afterMatch[1]);
+    if (Number.isFinite(val) && val >= 0) return val;
+  }
+  const before = new RegExp(
+    `\\b(\\d{1,3}(?:\\.\\d{1,2})?)\\s{0,1}%?\\s{1,2}${criterion}\\b`,
+    'i'
+  );
+  const beforeMatch = query.match(before);
+  if (beforeMatch) {
+    const val = Number(beforeMatch[1]);
+    if (Number.isFinite(val) && val >= 0) return val;
+  }
+  return undefined;
+}
+
+export function extractMcdaWeights(query: string): {
+  extent: number;
+  affordability: number;
+  evidence: number;
+} | undefined {
+  const extentNum = extractSingleMcdaWeight(query, 'extent');
+  const affordNum = extractSingleMcdaWeight(query, 'affordability');
+  const evidenceNum = extractSingleMcdaWeight(query, 'evidence');
+
+  if (extentNum !== undefined || affordNum !== undefined || evidenceNum !== undefined) {
+    const weights = {
+      extent: extentNum ?? 4,
+      affordability: affordNum ?? 3,
+      evidence: evidenceNum ?? 3,
+    };
+    if (weights.extent + weights.affordability + weights.evidence > 0) {
+      return weights;
+    }
+  }
+
+  const norm = query.toLowerCase();
+  const mentionsExtent = /\b(?:extent|size|area)\b/.test(norm);
+  const mentionsAffordability = /\b(?:affordability|affordable|price|cost|budget)\b/.test(norm);
+  const mentionsEvidence = /\b(?:evidence|data quality|completeness)\b/.test(norm);
+  const mentionCount =
+    (mentionsExtent ? 1 : 0) +
+    (mentionsAffordability ? 1 : 0) +
+    (mentionsEvidence ? 1 : 0);
+
+  if (mentionCount === 1) {
+    if (mentionsExtent) return { extent: 6, affordability: 2, evidence: 2 };
+    if (mentionsAffordability) return { extent: 2, affordability: 6, evidence: 2 };
+    if (mentionsEvidence) return { extent: 2, affordability: 2, evidence: 6 };
+  }
+
+  return undefined;
 }
 
 export function plan(request: RunRequest): AgentPlan {
@@ -794,6 +1049,139 @@ export function plan(request: RunRequest): AgentPlan {
       rationale:
         'Retrieve verified DMS 2015 / MPBL / SPLUMA statutory clauses and tenant-scoped parcel notes via lexical and spatial RAG.',
     });
+  } else if (intent === 'site_assembly') {
+    if (!center) {
+      return fallback(query, 'site_assembly', 'center coordinates are required');
+    }
+    const proposedZoningCode = extractTargetZoningCode(query) ?? 'GR4';
+    const explicitAsIs = extractAsIsZoningCode(query);
+    const assemblyRadius =
+      request.radiusMeters ?? extractRadiusMeters(query) ?? 150;
+    steps.push({
+      stepId: '1',
+      toolName: 'spatial_buffer',
+      input: { center, radiusMeters: assemblyRadius },
+      rationale: 'Build radial search buffer around the target site for parcel assembly.',
+    });
+    steps.push({
+      stepId: '2',
+      toolName: 'cct_parcels',
+      input: { polygonJson: { $step: '1', field: 'geometry' }, maxFeatures: 10 },
+      rationale: 'Fetch candidate cadastral parcel polygons and geodesic areas from CoCT Property layer.',
+    });
+    steps.push({
+      stepId: '3',
+      toolName: 'cct_zoning',
+      input: { lngLat: center },
+      rationale: 'Resolve baseline DMS zoning designation at the assembly site.',
+    });
+    steps.push({
+      stepId: '4',
+      toolName: 'site_assembly_evaluate',
+      input: {
+        parcels: { $step: '2', field: 'parcels' },
+        proposedZoningCode,
+        asIsZoningCode: explicitAsIs ?? { $step: '3', field: 'zoneCode', optional: true },
+      },
+      rationale: `Merge assembled parcel geometries and evaluate rezoning bulk lift to ${proposedZoningCode}.`,
+    });
+  } else if (intent === 'parcel_comparison') {
+    if (!center) {
+      return fallback(query, 'parcel_comparison', 'center coordinates are required');
+    }
+    const weights = extractMcdaWeights(query);
+    steps.push({
+      stepId: '1',
+      toolName: 'spatial_buffer',
+      input: { center, radiusMeters },
+      rationale: 'Build radial search buffer to identify candidate parcels for comparison.',
+    });
+    steps.push({
+      stepId: '2',
+      toolName: 'cct_parcels',
+      input: { polygonJson: { $step: '1', field: 'geometry' }, maxFeatures: 10 },
+      rationale: 'Fetch candidate parcels and normalized extent/zoning metadata from CoCT Property layer.',
+    });
+    steps.push({
+      stepId: '3',
+      toolName: 'parcel_mcda_compare',
+      input: {
+        items: { $step: '2', field: 'parcels' },
+        ...(weights ? { weights } : {}),
+      },
+      rationale: 'Assemble comparison dossier and rank candidate parcels by MCDA criteria.',
+    });
+  } else if (intent === 'valuation_estimate') {
+    const valInputs = extractUnderwritingValuationInputs(query);
+    const hasDirectValueOrArea =
+      valInputs.parcelAreaSqm !== undefined ||
+      valInputs.municipalValuationZar !== undefined ||
+      valInputs.landValueZar !== undefined;
+
+    if (center) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve subject parcel polygon and geodesic area from CoCT Property layer.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve official CoCT DMS zoning code at the subject parcel.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'valuation_estimate',
+        input: {
+          parcelAreaSqm:
+            valInputs.parcelAreaSqm ?? { $step: '1', field: 'primaryAreaSqm', optional: true },
+          parcelSource: { $step: '1', optional: true },
+          zoning: valInputs.zoning ?? { $step: '2', field: 'zoneCode', optional: true },
+          coordinates: center,
+          ...(valInputs.municipalValuationZar !== undefined
+            ? { municipalValuationZar: valInputs.municipalValuationZar }
+            : {}),
+          ...(valInputs.landValueZar !== undefined
+            ? { landValueZar: valInputs.landValueZar }
+            : {}),
+          ...(valInputs.improvementValueZar !== undefined
+            ? { improvementValueZar: valInputs.improvementValueZar }
+            : {}),
+        },
+        rationale:
+          'Estimate indicative property market value from resolved parcel area, zoning, and any supplied ZAR valuation inputs.',
+      });
+    } else if (hasDirectValueOrArea) {
+      steps.push({
+        stepId: '1',
+        toolName: 'valuation_estimate',
+        input: {
+          ...(valInputs.parcelAreaSqm !== undefined
+            ? { parcelAreaSqm: valInputs.parcelAreaSqm }
+            : {}),
+          ...(valInputs.zoning ? { zoning: valInputs.zoning } : {}),
+          ...(valInputs.municipalValuationZar !== undefined
+            ? { municipalValuationZar: valInputs.municipalValuationZar }
+            : {}),
+          ...(valInputs.landValueZar !== undefined
+            ? { landValueZar: valInputs.landValueZar }
+            : {}),
+          ...(valInputs.improvementValueZar !== undefined
+            ? { improvementValueZar: valInputs.improvementValueZar }
+            : {}),
+        },
+        rationale:
+          'Estimate indicative property market value from user-supplied parcel extent and ZAR valuation inputs.',
+      });
+    } else {
+      return fallback(
+        query,
+        'valuation_estimate',
+        'center coordinates or parcel area / municipal value are required'
+      );
+    }
   } else {
     return fallback(query, intent, undefined);
   }

@@ -151,7 +151,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close buffer panel"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-400 hover:bg-muted hover:text-fg-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -181,7 +181,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed',
                 selectedCenter
                   ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 hover:bg-primary-500/15 dark:text-primary-300'
-                  : 'border-border-default bg-muted text-surface-400',
+                  : 'border-border-default bg-muted text-fg-secondary',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
@@ -300,7 +300,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               'inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               canGenerate
                 ? 'bg-primary-600 text-surface-50 hover:bg-primary-500 shadow-md cursor-pointer'
-                : 'bg-muted text-surface-400 dark:text-surface-500 cursor-not-allowed'
+                : 'bg-muted text-fg-secondary dark:text-surface-500 cursor-not-allowed'
             )}
           >
             <CircleDashed className="h-4 w-4" aria-hidden />
@@ -314,7 +314,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               'inline-flex items-center justify-center rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors',
               canClear
                 ? 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100 cursor-pointer'
-                : 'border-transparent bg-muted text-surface-400 cursor-not-allowed',
+                : 'border-transparent bg-muted text-fg-secondary cursor-not-allowed',
               'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
             )}
           >

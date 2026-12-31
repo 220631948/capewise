@@ -12,8 +12,8 @@
  *   Bridge between suburb component set and consumers.
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Removed SuburbChoroplethLayer re-exports so non-map routes
- *     importing from this barrel do not pull maplibre-gl / vendor-gis.
+ *   - 2026-12-30: Removed SuburbChoroplethLayer re-export so non-map routes
+ *     consuming this barrel do not pull vendor-gis into their bundle.
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
  *
  * AI AGENT NOTES:
