@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Replaced direct process.exit(0)/process.exit(1) calls with
+ *     process.exitCode so >16KB piped stdout drains completely before exit under
+ *     parallel CI test contention (preventing intermittent stdout truncation in
+ *     verify-ui-ux-static-tokens.test.mjs).
  *   - 2026-12-31: Added fail-closed AST check rejecting active border-border-default
  *     on <button>, <Button>, <IconButton>, and role="button" elements (and shared
  *     Button/IconButton primitive variant maps) while preserving verified WCAG 2.2
@@ -1601,7 +1605,8 @@ console.log(
 
 if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
-  process.exit(0);
+  process.exitCode = 0;
+} else {
+  console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
+  process.exitCode = 1;
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
-process.exit(1);
