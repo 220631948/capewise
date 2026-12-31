@@ -51,6 +51,7 @@ import {
   buildSpatialReviewInviteText,
   GOOGLE_MEET_SPACES_ENDPOINT,
 } from '@/services/googleMeetService';
+import { GOOGLE_WORKSPACE_SCOPES } from '@/lib/googleWorkspaceScopes';
 
 interface DomEnv {
   dom: JSDOM;
@@ -151,6 +152,8 @@ function setupDom(options: { clipboardFails?: boolean } = {}): DomEnv {
 function makeAuthValue(overrides: {
   googleAccessToken?: string | null;
   signInWithGoogle?: () => Promise<User>;
+  hasGoogleScopes?: (scopes: readonly string[]) => boolean;
+  requestGoogleScopes?: (scopes: readonly string[]) => Promise<string | null>;
 } = {}) {
   return {
     user: { uid: 'u-1', email: 'planner@capewise.test' } as User,
@@ -158,6 +161,8 @@ function makeAuthValue(overrides: {
     loading: false,
     isAuthReady: true,
     googleAccessToken: overrides.googleAccessToken ?? null,
+    ...(overrides.hasGoogleScopes ? { hasGoogleScopes: overrides.hasGoogleScopes } : {}),
+    ...(overrides.requestGoogleScopes ? { requestGoogleScopes: overrides.requestGoogleScopes } : {}),
     signInWithGoogle: overrides.signInWithGoogle ?? (async () => ({ uid: 'u-1' } as User)),
     signUpWithEmail: async () => {},
     signInWithEmail: async () => {},
@@ -197,6 +202,8 @@ describe('CollaborationPanel', () => {
   async function mountPanel(options: {
     googleAccessToken?: string | null;
     signInWithGoogle?: () => Promise<User>;
+    hasGoogleScopes?: (scopes: readonly string[]) => boolean;
+    requestGoogleScopes?: (scopes: readonly string[]) => Promise<string | null>;
     getShareUrl?: () => string;
     onShareMapLink?: () => Promise<boolean | void> | boolean | void;
     onClose?: () => void;
@@ -223,6 +230,8 @@ describe('CollaborationPanel', () => {
             value={makeAuthValue({
               googleAccessToken: token,
               signInWithGoogle: options.signInWithGoogle,
+              hasGoogleScopes: options.hasGoogleScopes,
+              requestGoogleScopes: options.requestGoogleScopes,
             })}
           >
             <CollaborationPanel
@@ -552,5 +561,45 @@ describe('CollaborationPanel', () => {
         localRoot.unmount();
       });
     }
+  });
+
+  it('requests only meetings.space.created incrementally when Meet scope is missing, then provisions the room', async () => {
+    const requestedScopeCalls: string[][] = [];
+    let authHeader = '';
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      authHeader = (init?.headers as Record<string, string>)?.Authorization ?? '';
+      return new Response(
+        JSON.stringify({
+          name: 'spaces/incremental-1',
+          meetingUri: 'https://meet.google.com/inc-meet-456',
+          meetingCode: 'inc-meet-456',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const { container } = await mountPanel({
+      googleAccessToken: 'baseline-profile-email-token',
+      hasGoogleScopes: () => false,
+      requestGoogleScopes: async (scopes) => {
+        requestedScopeCalls.push([...scopes]);
+        return 'incremental-meet-access-token';
+      },
+    });
+
+    const createBtn = findButtonByText(container, 'Create Video Meeting');
+    assert.ok(createBtn, 'Create Video Meeting button should render');
+
+    await act(async () => {
+      createBtn.click();
+    });
+
+    assert.deepEqual(requestedScopeCalls, [[...GOOGLE_WORKSPACE_SCOPES.MEET]]);
+    assert.equal(authHeader, 'Bearer incremental-meet-access-token');
+    assert.ok(
+      container.textContent?.includes('https://meet.google.com/inc-meet-456'),
+      'Provisioned Meet link should render after incremental scope grant'
+    );
   });
 });
