@@ -72,6 +72,8 @@ export interface DmsSr1EnvelopeBand {
   commonSetbackM: number;
 }
 
+export type DmsEnvelopeResolutionStatus = 'EXACT' | 'UNMAPPED_FALLBACK' | 'MISSING_INPUT';
+
 export interface DmsResolvedEnvelope {
   permissibleGfaSqm: number;
   floorFactor: number;
@@ -81,6 +83,7 @@ export interface DmsResolvedEnvelope {
   maxHeightMeters: number;
   streetSetbackM: number;
   commonSetbackM: number;
+  resolutionStatus: DmsEnvelopeResolutionStatus;
 }
 
 export const STATUTORY_DISCLAIMER =
@@ -287,17 +290,28 @@ export function resolveSr1Envelope(areaSqm: number): DmsResolvedEnvelope {
     maxHeightMeters: resolved.maxHeightMeters,
     streetSetbackM: resolved.streetSetbackM,
     commonSetbackM: resolved.commonSetbackM,
+    resolutionStatus: 'EXACT',
   };
 }
 
 /**
  * Resolves the full statutory development envelope for any DMS 2015 zoning code
  * and parcel area via `DmsScheduleRepository`.
+ * Tags every envelope with `resolutionStatus` (`EXACT`, `UNMAPPED_FALLBACK`, or `MISSING_INPUT`)
+ * so callers can detect fallback envelopes without breaking synchronous consumers.
  */
 export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsResolvedEnvelope {
-  const normZone = normalizeDmsZoningCode(zoningCode, { defaultToSr1: true });
   const safeArea = Number.isFinite(areaSqm) && areaSqm > 0 ? areaSqm : 0;
+  const rawTrimmed = typeof zoningCode === 'string' ? zoningCode.trim().toUpperCase() : '';
 
+  if (!rawTrimmed || rawTrimmed === 'UNKNOWN' || rawTrimmed === 'N/A') {
+    return {
+      ...resolveSr1Envelope(safeArea),
+      resolutionStatus: 'MISSING_INPUT',
+    };
+  }
+
+  const normZone = normalizeDmsZoningCode(rawTrimmed, { defaultToSr1: false });
   if (normZone === 'SR1') {
     return resolveSr1Envelope(safeArea);
   }
@@ -313,6 +327,7 @@ export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsRes
       maxHeightMeters: resolved.maxHeightMeters,
       streetSetbackM: resolved.streetSetbackM,
       commonSetbackM: resolved.commonSetbackM,
+      resolutionStatus: 'EXACT',
     };
   }
 
@@ -328,6 +343,7 @@ export function resolveZoneEnvelope(zoningCode: string, areaSqm: number): DmsRes
     maxHeightMeters: 10.0,
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
+    resolutionStatus: 'UNMAPPED_FALLBACK',
   };
 }
 

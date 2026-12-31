@@ -180,7 +180,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
               <p className="text-xs text-surface-300">
                 {activeDragDeal.parcelId} · {formatZar(activeDragDeal.value)}
               </p>
-              <p className="text-[11px] text-surface-400 mt-1 flex items-center gap-1">
+              <p className="text-[11px] text-fg-secondary mt-1 flex items-center gap-1">
                 <ArrowRight className="h-3 w-3" aria-hidden /> Drop on a stage column
               </p>
             </div>

@@ -205,7 +205,7 @@ export function MapResilienceShell({
             type="button"
             data-testid="map-resilience-retry-button"
             onClick={handleCompactRetry}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-border-default bg-elevated px-3 py-1 text-[11px] font-semibold text-fg-secondary transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-border-control bg-elevated px-3 py-1 text-[11px] font-semibold text-fg-secondary transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
             <span>{compactRetryLabel}</span>
