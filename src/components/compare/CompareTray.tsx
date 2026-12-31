@@ -44,6 +44,9 @@
  *     addToCompare/removeFromCompare/clearCompare context mutations; navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Marked CompareTray with data-fixed-bottom-bar="true" and wired
+ *     trayRef to useScrollPaddingOffset targeting useAppScrollContainer() so
+ *     AppLayout reserves bottom scroll-padding clearance (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-28: Replaced static numbered open-slot placeholder with an
  *     interactive 44x44px quick-add button and compact CompareTargetSearch
  *     popover anchored above the tray.
@@ -90,6 +93,11 @@ import {
   type CompareTargetSearchTestOverrides,
 } from '@/components/compare/CompareTargetSearch';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
+import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
+import {
+  DEFAULT_SCROLL_PADDING_BUFFER_PX,
+  useScrollPaddingOffset,
+} from '@/hooks/useScrollPaddingOffset';
 
 const PropertyComparisonModal = lazy(() =>
   import('./PropertyComparisonModal').then((m) => ({ default: m.PropertyComparisonModal }))
@@ -113,6 +121,20 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverId = useId();
   const isCompareRoute = location.pathname.startsWith('/app/compare');
+  const isTrayVisible = compareItems.length > 0 && !isCompareRoute;
+  const appScrollContainerRef = useAppScrollContainer();
+
+  // Reserve bottom scroll-padding clearance on AppLayout's scroll container
+  // equal to the tray's rendered height + 24px (bottom-6 floating inset) + 16px focus-ring buffer.
+  useScrollPaddingOffset({
+    targetRef: appScrollContainerRef,
+    bottom: {
+      refs: trayRef,
+      bufferPx: DEFAULT_SCROLL_PADDING_BUFFER_PX + 24,
+    },
+    enabled: isTrayVisible,
+    deps: [isTrayVisible, compareItems.length],
+  });
 
   const compareItemIds = useMemo(() => compareItems.map((item) => item.id), [compareItems]);
   const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
@@ -212,7 +234,10 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
 
   return (
     <>
-      <div className="fixed bottom-6 left-4 md:left-[280px] right-6 z-50 pointer-events-none flex justify-center px-4 sm:px-0">
+      <div
+        data-fixed-bottom-bar="true"
+        className="fixed bottom-6 left-4 md:left-[280px] right-6 z-50 pointer-events-none flex justify-center px-4 sm:px-0"
+      >
         <div
           ref={trayRef}
           className="relative bg-inverse text-fg-inverse border border-border-default shadow-2xl rounded-2xl p-2 md:p-3 flex flex-col md:flex-row items-center gap-4 md:gap-6 pointer-events-auto max-w-full w-full md:w-auto motion-enter-up"
