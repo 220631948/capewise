@@ -61,6 +61,9 @@
  * CHANGE NOTES:
  * - Initial creation: suburb-level valuation services page
  * - 2026-12-30: Guard zero-approvals notice on available years and add Retry button for partial trend outages
+ * - 2026-12-30: Migrated charts to ThemedChartFrame and THEMED_TOOLTIP_PROPS,
+ *   replaced orphaned CardHeader elements with semantic section headers,
+ *   compacted non-interactive badges, and cleaned user-facing provenance copy.
  *
  * AI AGENT NOTES:
  * - Authenticated route: registered behind RequireAuth ('auth' guard)
@@ -104,12 +107,19 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
-import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  THEMED_TOOLTIP_PROPS,
+  ThemedChartFrame,
+} from '@/components/charts/ThemedChartPrimitives';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+} from '@/lib/chartTheme';
 import {
   BarChart,
   Bar,
   CartesianGrid,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
@@ -341,8 +351,8 @@ function ValuationBandsPanel({
         </div>
       </div>
       {viewMode === 'chart' ? (
-        <div className="overflow-x-auto">
-          <AccessibleChartContainer
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <ThemedChartFrame
             label="GV2025 valuation roll: number of Cape Town suburbs per median-valuation band"
             summary={
               total > 0
@@ -355,43 +365,36 @@ function ValuationBandsPanel({
               rows: bandRows.map((row) => [row.label, row.count]),
             }}
             className={CHART_WRAPPER}
+            initialDimension={{ width: 440, height: 300 }}
           >
-            <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 440, height: 300 }}>
-              <BarChart data={bandRows} margin={{ top: 8, right: 22, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 11, fill: 'var(--color-surface-500)' }}
-                />
-                <YAxis domain={[0, 'dataMax']} hide tick={{ fill: 'var(--color-surface-500)' }} />
-                <Tooltip
-                  labelFormatter={(label: number | string) => String(label)}
-                  formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
-                  contentStyle={{
-                    backgroundColor: 'var(--color-surface-900)',
-                    border: '1px solid var(--border-default)',
-                    borderRadius: '6px',
-                    color: 'var(--color-fg-primary)',
-                    fontSize: '12px',
-                  }}
-                  itemStyle={{ color: 'var(--color-primary-500)' }}
-                  labelStyle={{ color: 'var(--color-surface-500)', marginBottom: '4px' }}
-                />
-                <Bar
-                  dataKey="count"
-                  fill="var(--color-primary-500)"
-                  radius={[4, 4, 0, 0]}
-                  label={{
-                    position: 'top' as const,
-                    fill: 'var(--color-surface-500)',
-                    formatter: (value: number) => formatNumberZa(value),
-                  }}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </AccessibleChartContainer>
+            <BarChart data={bandRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
+              <XAxis
+                dataKey="label"
+                axisLine={false}
+                tickLine={false}
+                tick={CHART_AXIS_TICK}
+              />
+              <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
+              <Tooltip
+                {...THEMED_TOOLTIP_PROPS}
+                labelFormatter={(label: number | string) => String(label)}
+                formatter={(value: number) => `${formatNumberZa(value)} suburbs`}
+              />
+              <Bar
+                dataKey="count"
+                fill={CHART_COLORS.series1}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+                label={{
+                  position: 'top' as const,
+                  fill: CHART_COLORS.axis,
+                  fontSize: 11,
+                  formatter: (value: number) => formatNumberZa(value),
+                }}
+              />
+            </BarChart>
+          </ThemedChartFrame>
         </div>
       ) : (
         <div className="p-4 overflow-x-auto">
@@ -595,8 +598,8 @@ function BuildingPlanApprovalsTrendPanel({
         </div>
       </div>
       {viewMode === 'chart' ? (
-        <div className="overflow-x-auto">
-          <AccessibleChartContainer
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <ThemedChartFrame
             label="Building-plan approvals per calendar year since 2014"
             summary={
               total > 0
@@ -613,43 +616,36 @@ function BuildingPlanApprovalsTrendPanel({
               rows: rows.map((row) => [row.year, row.available ? formatNumberZa(row.count) : '—']),
             }}
             className={CHART_WRAPPER}
+            initialDimension={{ width: 440, height: 300 }}
           >
-            <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 440, height: 300 }}>
-              <BarChart data={barRows} margin={{ top: 8, right: 22, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="year"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 11, fill: 'var(--color-surface-500)' }}
-                />
-                <YAxis domain={[0, 'dataMax']} hide tick={{ fill: 'var(--color-surface-500)' }} />
-                <Tooltip
-                  labelFormatter={(label: number | string) => String(label)}
-                  formatter={(value: number) => `${formatNumberZa(value)} approvals`}
-                  contentStyle={{
-                    backgroundColor: 'var(--color-surface-900)',
-                    border: '1px solid var(--border-default)',
-                    borderRadius: '6px',
-                    color: 'var(--color-fg-primary)',
-                    fontSize: '12px',
-                  }}
-                  itemStyle={{ color: 'var(--color-primary-500)' }}
-                  labelStyle={{ color: 'var(--color-surface-500)', marginBottom: '4px' }}
-                />
-                <Bar
-                  dataKey="count"
-                  fill="var(--color-primary-500)"
-                  radius={[4, 4, 0, 0]}
-                  label={{
-                    position: 'top' as const,
-                    fill: 'var(--color-surface-500)',
-                    formatter: (value: number) => formatNumberZa(value),
-                  }}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </AccessibleChartContainer>
+            <BarChart data={barRows} margin={{ top: 20, right: 22, left: 0, bottom: 8 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
+              <XAxis
+                dataKey="year"
+                axisLine={false}
+                tickLine={false}
+                tick={CHART_AXIS_TICK}
+              />
+              <YAxis domain={[0, 'dataMax']} hide tick={CHART_AXIS_TICK} />
+              <Tooltip
+                {...THEMED_TOOLTIP_PROPS}
+                labelFormatter={(label: number | string) => String(label)}
+                formatter={(value: number) => `${formatNumberZa(value)} approvals`}
+              />
+              <Bar
+                dataKey="count"
+                fill={CHART_COLORS.series1}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+                label={{
+                  position: 'top' as const,
+                  fill: CHART_COLORS.axis,
+                  fontSize: 11,
+                  formatter: (value: number) => formatNumberZa(value),
+                }}
+              />
+            </BarChart>
+          </ThemedChartFrame>
         </div>
       ) : (
         <div className="p-4 overflow-x-auto">
@@ -720,10 +716,10 @@ function SourceStrip(): React.ReactElement {
       </CardHeader>
       <CardContent className="p-4 pt-2">
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
               <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium text-fg-primary text-sm">GV2025 valuation roll — suburb level</p>
                 <p className="text-xs text-fg-secondary">
                   City of Cape Town Open Data Portal — General Valuation 2022 and 2025 suburb-level
@@ -734,18 +730,18 @@ function SourceStrip(): React.ReactElement {
             </div>
             <Badge
               variant={layerDataRights('valuations_suburbs') === 'approved' ? 'default' : 'secondary'}
-              className="text-[10px] uppercase tracking-tighter min-h-[44px] px-3"
+              className="text-[10px] uppercase tracking-tighter px-2.5 py-0.5 self-start shrink-0 whitespace-normal"
             >
               {rightsLabel(layerDataRights('valuations_suburbs'))}
             </Badge>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
               <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium text-fg-primary text-sm">Building-plan approvals register</p>
                 <p className="text-xs text-fg-secondary">
-                  City of Cape Town Open Data Portal — Building Plan Approvals register (annual
+                  City of Cape Town Open Data Portal — Building-Plan Approvals Register (annual
                   totals since 2014). Data rights:{' '}
                   <strong>{rightsLabel(layerDataRights('building_plan_approvals'))}</strong>.
                 </p>
@@ -753,7 +749,7 @@ function SourceStrip(): React.ReactElement {
             </div>
             <Badge
               variant={layerDataRights('building_plan_approvals') === 'approved' ? 'default' : 'secondary'}
-              className="text-[10px] uppercase tracking-tighter min-h-[44px] px-3"
+              className="text-[10px] uppercase tracking-tighter px-2.5 py-0.5 self-start shrink-0 whitespace-normal"
             >
               {rightsLabel(layerDataRights('building_plan_approvals'))}
             </Badge>
@@ -836,7 +832,7 @@ export function ServicesValuationsPage(): React.ReactElement {
             <div className="flex items-center gap-2">
               <button
  onClick={() => navigate('/app/map')}
- className="inline-flex items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
+ className="inline-flex items-center gap-2 rounded-lg border border-border-control bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
               >
                 <ChevronRight className="w-4 h-4 mr-1.5" aria-hidden="true" />
                 Open map workspace
@@ -849,48 +845,48 @@ export function ServicesValuationsPage(): React.ReactElement {
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
           <section aria-label="GV2025 valuation roll bands">
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <CardHeader className="p-0 m-0 border-none bg-transparent flex items-center gap-2">
-                <CardTitle className="text-sm font-medium text-fg-primary">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h2 className="text-sm font-semibold text-fg-primary">
                   Valuation roll bands — GV2025
-                </CardTitle>
-                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2">
+                </h2>
+                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2 py-0.5 whitespace-normal">
                   Suburb-level median distribution
                 </Badge>
-              </CardHeader>
-              <CardDescription className="text-xs text-fg-secondary">
+              </div>
+              <p className="text-xs text-fg-secondary">
                 Number of suburbs in each GV2025 median-valuation band, straight from the roll.
-              </CardDescription>
+              </p>
             </div>
             <ValuationBandsPanel
- records={valuationRecords}
- error={valuationError}
- isLoading={isLoadingValuations}
- onRetry={() => void fetchValuations()}
+              records={valuationRecords}
+              error={valuationError}
+              isLoading={isLoadingValuations}
+              onRetry={() => void fetchValuations()}
             />
           </section>
 
           <Separator className="my-6" />
 
           <section aria-label="Building-plan approvals trend">
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <CardHeader className="p-0 m-0 border-none bg-transparent flex items-center gap-2">
-                <CardTitle className="text-sm font-medium text-fg-primary">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h2 className="text-sm font-semibold text-fg-primary">
                   Building-plan approvals trend
-                </CardTitle>
-                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2">
+                </h2>
+                <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2 py-0.5 whitespace-normal">
                   Since 2014
                 </Badge>
-              </CardHeader>
-              <CardDescription className="text-xs text-fg-secondary">
+              </div>
+              <p className="text-xs text-fg-secondary">
                 Approvals per calendar year from the CoCT building-plan register.
-              </CardDescription>
+              </p>
             </div>
             <BuildingPlanApprovalsTrendPanel
- trend={trend}
- error={trendError}
- isLoading={isLoadingTrend}
- onRetry={() => void fetchTrend()}
+              trend={trend}
+              error={trendError}
+              isLoading={isLoadingTrend}
+              onRetry={() => void fetchTrend()}
             />
           </section>
 

@@ -50,6 +50,14 @@
       ]
     },
     {
+      "collectionGroup": "features",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "featuresVersion", "order": "ASCENDING" },
+        { "fieldPath": "spatialBuckets", "arrayConfig": "CONTAINS" }
+      ]
+    },
+    {
       "collectionGroup": "watchlist_monitor_state",
       "queryScope": "COLLECTION",
       "fields": [

@@ -55,6 +55,9 @@
  *     while the outer fixed wrapper keeps pointer-events-none.
  *   - 2026-12-25: Removed dead imperative ParcelHoverController wiring and moved
  *     HoverPoint and computeClampedTooltipPosition directly into this module.
+ *   - 2026-12-30: Delegated positioning and 4-edge clamping to shared
+ *     mapOverlayPosition.ts (256px width, measured/bounded height, #unified-map-wrapper
+ *     offset translation) and raised z-index to z-[var(--z-tooltip,60)].
  *
  * AI AGENT NOTES:
  *   - Keep pointer-events-none so hovering does not interrupt map drags
@@ -71,25 +74,63 @@ import type { ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { useHoveredParcelSelector, type HoveredParcelData } from '@/store/mapHoverStore';
+import {
+  DEFAULT_OVERLAY_PADDING,
+  MAP_CONTAINER_ELEMENT_ID,
+  PARCEL_TOOLTIP_OFFSET,
+  PARCEL_TOOLTIP_SIZE,
+  computeClampedOverlayPosition,
+  getFallbackViewportSize,
+  getMapContainerBounds,
+  type OverlayBounds,
+  type OverlayPoint,
+} from './mapOverlayPosition';
 
-export interface HoverPoint {
-  x: number;
-  y: number;
+export type HoverPoint = OverlayPoint;
+
+export interface TooltipClampOptions {
+  viewportHeight?: number;
+  width?: number;
+  height?: number;
+  padding?: number;
 }
 
 /**
- * Clamps tooltip viewport coordinates using the canonical edge margins
- * (right margin 250px, top floor 20px, cursor offset +15x / -110y).
+ * Translates canvas-relative tooltip coordinates against the map container
+ * bounds and clamps against all four edges using the full 256px (w-64) width,
+ * measured or bounded card height, and canonical 12px edge margins.
  */
 export function computeClampedTooltipPosition(
   x: number,
   y: number,
-  viewportWidth: number = typeof window !== 'undefined' ? window.innerWidth : 1280
+  viewportWidthOrBounds?: number | OverlayBounds,
+  options?: TooltipClampOptions
 ): HoverPoint {
-  return {
-    x: Math.min(viewportWidth - 250, x + 15),
-    y: Math.max(20, y - 110),
-  };
+  const containerBounds: OverlayBounds =
+    typeof viewportWidthOrBounds === 'object' && viewportWidthOrBounds !== null
+      ? viewportWidthOrBounds
+      : typeof viewportWidthOrBounds === 'number'
+      ? {
+          left: 0,
+          top: 0,
+          width: viewportWidthOrBounds,
+          height: options?.viewportHeight ?? getFallbackViewportSize().height,
+        }
+      : getMapContainerBounds(MAP_CONTAINER_ELEMENT_ID, {
+          height: options?.viewportHeight,
+        });
+
+  return computeClampedOverlayPosition({
+    point: { x, y },
+    containerBounds,
+    overlaySize: {
+      width: options?.width ?? PARCEL_TOOLTIP_SIZE.width,
+      height: options?.height ?? PARCEL_TOOLTIP_SIZE.height,
+    },
+    offset: PARCEL_TOOLTIP_OFFSET,
+    padding: options?.padding ?? DEFAULT_OVERLAY_PADDING,
+    coordinateSpace: 'viewport',
+  });
 }
 
 export interface ParcelHoverTooltipProps {
@@ -99,7 +140,17 @@ export interface ParcelHoverTooltipProps {
 
 const applyWrapperTransform = (el: HTMLDivElement | null, point: HoverPoint | null) => {
   if (!el || !point) return;
-  const clamped = computeClampedTooltipPosition(point.x, point.y);
+  const cardEl = el.firstElementChild as HTMLElement | null;
+  const cardWidth =
+    cardEl && cardEl.offsetWidth > 0
+      ? Math.max(cardEl.offsetWidth, PARCEL_TOOLTIP_SIZE.width)
+      : PARCEL_TOOLTIP_SIZE.width;
+  const cardHeight =
+    cardEl && cardEl.offsetHeight > 0 ? cardEl.offsetHeight : PARCEL_TOOLTIP_SIZE.height;
+  const clamped = computeClampedTooltipPosition(point.x, point.y, undefined, {
+    width: cardWidth,
+    height: cardHeight,
+  });
   el.style.transform = `translate3d(${clamped.x}px, ${clamped.y}px, 0)`;
 };
 
@@ -178,7 +229,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       ref={wrapperRef}
       data-testid="parcel-hover-tooltip-positioner"
       style={{ transform: initialTransform }}
-      className="fixed left-0 top-0 z-[var(--z-dock,40)] pointer-events-none will-change-transform"
+      className="fixed left-0 top-0 z-[var(--z-tooltip,60)] pointer-events-none will-change-transform"
     >
       <AnimatePresence>
         {isVisible && metrics && (
