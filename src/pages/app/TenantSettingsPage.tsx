@@ -53,6 +53,8 @@
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
+ *   - 2026-12-30: Read erf and source query parameters for BillingPlansTab upgrade context banner
+ *     and infer default highlighted plan from known feature sources when ?plan= is absent.
  *   - 2026-12-26: Added brandingHydratedRef guard against Firestore/branding mount race, added Remove logo control persisting logoUrl: "", gated Custom Report Disclaimer on Enterprise + whiteLabeling, and differentiated Teal Lagoon swatch token (bg-layer-environment).
  *
  * AI AGENT NOTES:
@@ -76,7 +78,14 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
-import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import {
+  isBillingCycle,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '@/services/billing/planCatalog';
+import type { BillingCycle, CreditPackId } from '@/services/billing/types';
+import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
   Shield, 
@@ -179,13 +188,25 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     hasPermission('manage_billing');
 
   const requestedTab = searchParams.get('tab');
+  const upgradeContextErf = searchParams.get('erf')?.trim() || null;
+  const upgradeContextSource = searchParams.get('source')?.trim() || null;
   const rawRequestedPlan = searchParams.get('plan')?.trim().toLowerCase() ?? '';
   const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
     ? rawRequestedPlan
+    : resolveDefaultPlanForUpgradeSource(upgradeContextSource);
+  const rawRequestedPack = searchParams.get('pack')?.trim().toLowerCase() ?? '';
+  const highlightedPackId: CreditPackId | null = isCreditPackId(rawRequestedPack)
+    ? rawRequestedPack
     : null;
+  const rawRequestedCycle = searchParams.get('cycle')?.trim().toLowerCase() ?? '';
+  const initialBillingCycle: BillingCycle = isBillingCycle(rawRequestedCycle)
+    ? rawRequestedCycle
+    : 'monthly';
   const billingReturnParam = searchParams.get('billing');
-  const billingReturnStatus: 'success' | 'cancelled' | null =
-    billingReturnParam === 'success' || billingReturnParam === 'cancelled'
+  const billingReturnStatus: 'success' | 'cancelled' | 'card_updated' | null =
+    billingReturnParam === 'success' ||
+    billingReturnParam === 'cancelled' ||
+    billingReturnParam === 'card_updated'
       ? billingReturnParam
       : null;
   // Tab states & active setting values
@@ -863,7 +884,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+        <h1 className="sr-only">Loading organization settings</h1>
         <div className="flex flex-col items-center space-y-4">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
           <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
@@ -889,7 +911,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-semibold border border-border-default">
             {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
           </div>
-          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-semibold border border-primary-100">
+          <div className="px-3.5 py-1.5 bg-primary-tint text-fg-primary-tint rounded-xl text-xs font-semibold border border-primary-tint">
             Workspace: {formatWorkspaceLabel({ tenantName: tenant?.name || profile?.tenantName, tenantId: tenant?.id || profile?.tenantId, fallback: 'Unassigned workspace' })}
           </div>
         </div>
@@ -898,6 +920,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Visual Feedback Alerts */}
       {loadError && (
         <ErrorState
+          headingAs="h2"
           title="Failed to load organization settings"
           error={loadError}
           onRetry={() => { void loadTenantData(); }}
@@ -973,35 +996,35 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             >
               <TabsTrigger
                 value="general"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Building2 aria-hidden="true" className="w-4 h-4" />
                 General Identity
               </TabsTrigger>
               <TabsTrigger
                 value="security"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Shield aria-hidden="true" className="w-4 h-4" />
                 Security Policies
               </TabsTrigger>
               <TabsTrigger
                 value="privacy"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 Privacy & Analytics
               </TabsTrigger>
               <TabsTrigger
                 value="api"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Key aria-hidden="true" className="w-4 h-4" />
                 API & Developer
               </TabsTrigger>
               <TabsTrigger
                 value="customization"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
@@ -1009,7 +1032,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
               <TabsTrigger
                 value="billing"
                 data-testid="settings-tab-billing"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-tint data-[state=active]:text-fg-primary-tint data-[state=active]:shadow-xs"
               >
                 <CreditCard aria-hidden="true" className="w-4 h-4" />
                 Billing &amp; Plans
@@ -1092,7 +1115,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <Button
                     asChild
                     variant="outline"
-                    className="min-h-[44px] shrink-0 text-xs font-semibold border-border-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <Link to="/app/team/invite" className="inline-flex items-center gap-2">
                       <Users aria-hidden="true" className="w-4 h-4" />
@@ -1103,7 +1126,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                 {isPersonalWorkspace && (
                   <HeadingSection>
-                    <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="rounded-2xl border border-primary-tint bg-primary-tint p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <SectionHeading className="text-sm font-bold text-fg-primary">
                           Upgrade Personal Workspace to Organization
@@ -1658,7 +1681,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-muted/50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-border-default'}
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-control'}
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
@@ -1686,7 +1709,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       </div>
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
+                          <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-fg-primary-tint bg-primary-tint rounded-lg cursor-pointer hover:bg-primary-tint-strong transition shadow-xs border border-primary-tint">
                             <Upload className="w-3 h-3 mr-1.5" />
                             Upload PNG
                             <input 
@@ -1807,6 +1830,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
                 highlightedPlanId={highlightedPlanId}
+                highlightedPackId={highlightedPackId}
+                initialBillingCycle={initialBillingCycle}
+                upgradeContextErf={upgradeContextErf}
+                upgradeContextSource={upgradeContextSource}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);

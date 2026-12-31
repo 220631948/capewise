@@ -89,7 +89,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import turfArea from '@turf/area';
 import turfLength from '@turf/length';
@@ -1059,7 +1059,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               </TabsContent>
               {hasSectionalScheme && (
                 <TabsContent value="scheme-units" className="mt-0">
-                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading scheme units...</div>}>
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading scheme units...</div>}>
                     <SectionalUnitsTab {...tabContext} />
                   </Suspense>
                 </TabsContent>
@@ -1240,7 +1240,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
             </Button>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
-            <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading portfolio summary...</div>}>
+            <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading portfolio summary...</div>}>
               <MultiParcelPortfolioSummary
                 selectedParcels={props.selectedParcels}
                 onSelectParcel={props.onSelectSingleParcel}

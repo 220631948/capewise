@@ -35,7 +35,7 @@
  *   - @/types/domain (ParcelRecord), ./types (DrawerTabComponentProps)
  *   - @/types/sectionalTitle (STSMA_EUA_DISCLAIMER, statutory types)
  *   - @/contexts/AuthContext (useOptionalAuth), @/hooks/useEntitlement (useEntitlement)
- *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/services/municipalRatesService (coctFY2025)
  *   - @/utils/apiConfig (resolveApiUrl), @/utils/formatters (formatZar)
  *
  * DATA FLOW:
@@ -82,7 +82,7 @@ import {
 } from '@/types/sectionalTitle';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
 import {
@@ -650,7 +650,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                           })}
                         </div>
                       ) : (
-                        <span className="italic text-surface-400 dark:text-surface-500">—</span>
+                        <span className="italic text-fg-secondary dark:text-surface-500">—</span>
                       )}
                     </td>
                     <td className="p-3 align-middle text-right border-b border-border-default/60">
