@@ -86,6 +86,7 @@ import {
   CompareItemType,
   MAX_COMPARE_ITEMS,
 } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { Button } from '@/components/ui/Button';
 import {
   CompareTargetSearch,
@@ -116,7 +117,8 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
   sidebarOffset = 'expanded',
   _searchTestOverrides,
 } = {}) => {
-  const { compareItems, removeFromCompare, clearCompare } = useCompareState();
+  const { compareItems, removeFromCompare, clearCompare, restoreCompareItems } = useCompareState();
+  const { deferDelete } = useDestructiveAction();
   const [isQuickPeekOpen, setIsQuickPeekOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const navigate = useNavigate();
@@ -171,9 +173,27 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
   if (isCompareRoute) return null;
 
   const handleClear = () => {
-    setIsQuickPeekOpen(false);
-    setIsQuickAddOpen(false);
-    clearCompare();
+    if (compareItems.length === 0) return;
+    const snapshot = compareItems.map((item) => ({ ...item }));
+    deferDelete({
+      key: 'compare:clear-all',
+      title: 'Compare list cleared',
+      description: `Removed ${snapshot.length} comparison ${snapshot.length === 1 ? 'item' : 'items'}.`,
+      undoAltText: 'Undo clearing comparison items',
+      onOptimisticHide: () => {
+        setIsQuickPeekOpen(false);
+        setIsQuickAddOpen(false);
+        clearCompare();
+      },
+      onFocusAfterHide: () => {
+        const fallback = document.getElementById('main-content');
+        fallback?.focus({ preventScroll: true });
+      },
+      onUndo: () => {
+        restoreCompareItems(snapshot);
+      },
+      onCommit: () => {},
+    });
   };
 
   const handleCompareNow = () => {

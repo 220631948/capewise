@@ -89,6 +89,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { Button } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
@@ -281,9 +282,11 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
     addToCompare,
     removeFromCompare,
     clearCompare,
+    restoreCompareItems,
     hydrateItem,
     hydrateAllItems,
   } = useCompareState();
+  const { deferDelete } = useDestructiveAction();
   const { projects } = useProjects({ enabled: isAuthenticated });
   const { toast } = useToast();
   const [weights, setWeights] = useState<ScenarioWeights>(() =>
@@ -583,6 +586,27 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
     [focusAfterCompareRemove, removeFromCompare],
   );
 
+  const handleClearAll = useCallback(() => {
+    if (compareItems.length === 0) return;
+    const snapshot = compareItems.map((item) => ({ ...item }));
+    deferDelete({
+      key: 'compare:clear-all',
+      title: 'Compare list cleared',
+      description: `Removed ${snapshot.length} comparison ${snapshot.length === 1 ? 'item' : 'items'}.`,
+      undoAltText: 'Undo clearing comparison items',
+      onOptimisticHide: () => {
+        clearCompare();
+      },
+      onFocusAfterHide: () => {
+        compareHeadingRef.current?.focus({ preventScroll: true });
+      },
+      onUndo: () => {
+        restoreCompareItems(snapshot);
+      },
+      onCommit: () => {},
+    });
+  }, [clearCompare, compareItems, deferDelete, restoreCompareItems]);
+
   const getProjectName = (projectId?: string | null) => {
     if (!projectId) return 'Not associated';
     return projects.find((p) => p.id === projectId)?.title || 'Unknown Project';
@@ -625,7 +649,7 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={clearCompare}
+                  onClick={handleClearAll}
                   className="text-state-error hover:text-state-error hover:bg-state-error/15"
                 >
                   <Trash2 className="w-4 h-4 mr-2" /> Clear All

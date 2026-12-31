@@ -48,7 +48,8 @@
  * ============================================================
  */
 import React, { useEffect } from 'react';
-import { ensureAuthInitialized } from '@/contexts/AuthContext';
+import { useLocation } from 'react-router';
+import { ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
 import { ProfileProvider } from '@/contexts/useProfile';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
@@ -59,7 +60,16 @@ import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export const AppRouteShell: React.FC = () => {
+  const location = useLocation();
+
   useEffect(() => {
+    // Only force eager Firebase Auth hydration and /app diagnostic monitors
+    // on auth-required /app/* paths; top-level public tools (/rates,
+    // /second-dwelling, /str-screener, /verify) remain guest-first and lazy.
+    if (!isAuthRequiredPath(location.pathname)) {
+      return;
+    }
+
     void ensureAuthInitialized();
 
     // Initialize Maps and Firestore diagnostic monitors strictly on /app/*
@@ -78,7 +88,7 @@ export const AppRouteShell: React.FC = () => {
     void import('@/utils/firestoreDiagnostics').catch(() => {
       /* dev-only tool */
     });
-  }, []);
+  }, [location.pathname]);
 
   return (
     <ProfileProvider>
