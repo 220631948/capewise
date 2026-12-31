@@ -2232,7 +2232,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }`}
                     >
                       <span className="font-bold">{tmpl.title}</span>
-                      <span className="text-[10px] font-mono text-surface-400 line-clamp-1">{tmpl.id} · limit {tmpl.defaultLimit}</span>
+                      <span className="text-[10px] font-mono text-fg-secondary line-clamp-1">{tmpl.id} · limit {tmpl.defaultLimit}</span>
                     </button>
                   ))}
                 </div>
@@ -2356,7 +2356,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-3 font-sans">
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-bold text-surface-900 font-sans">Query Results ({bqRows.length} rows returned)</h2>
-                    <p className="text-[11px] text-surface-400 font-sans">Direct tabular visualization of query schema assets.</p>
+                    <p className="text-[11px] text-fg-secondary font-sans">Direct tabular visualization of query schema assets.</p>
                   </div>
                   <div className="flex items-center gap-2">
                     {bqRows.length > 0 && (
@@ -2378,7 +2378,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {bqRows.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-center text-surface-400 gap-2 font-sans">
+                  <div className="flex flex-col items-center justify-center py-16 text-center text-fg-secondary gap-2 font-sans">
                     <Database className="w-9 h-9 text-surface-200 mb-2" />
                     <p className="text-xs">
                       {canRunBigQuery
@@ -2411,7 +2411,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                   {row.amenity || row.building || row.highway || row.feature_type || 'Point Option'}
                                 </span>
                               </td>
-                              <td className="p-3 font-mono text-[10px] text-surface-400 max-w-[200px] truncate">
+                              <td className="p-3 font-mono text-[10px] text-fg-secondary max-w-[200px] truncate">
                                 {row.geom || (hasValidCoords ? `POINT(${row.lng} ${row.lat})` : '—')}
                               </td>
                               <td className="p-3 text-right">
@@ -2424,7 +2424,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                     Locate on Map
                                   </button>
                                 ) : (
-                                  <span className="text-[10px] italic text-surface-400 font-sans">No geo values</span>
+                                  <span className="text-[10px] italic text-fg-secondary font-sans">No geo values</span>
                                 )}
                               </td>
                             </tr>
@@ -2522,7 +2522,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       <label htmlFor="analytics-price-limit-input" className="text-xs font-bold text-surface-600 font-sans">Target Valuation Limit (ZAR)</label>
                       <div className="relative rounded-lg shadow-sm">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                          <span className="text-surface-400 text-xs">R</span>
+                          <span className="text-fg-secondary text-xs">R</span>
                         </div>
                         <input
                           id="analytics-price-limit-input"

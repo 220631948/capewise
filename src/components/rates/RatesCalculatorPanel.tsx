@@ -1640,7 +1640,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                         type="button"
                         onClick={() => handleRemoveSnapshot(snap.id)}
                         aria-label={`Remove saved snapshot ${formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)} ${snap.category}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-muted hover:text-state-error transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-state-error transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
