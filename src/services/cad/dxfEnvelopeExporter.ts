@@ -1212,9 +1212,9 @@ function toOpenSvgPath(
 }
 
 /**
- * Exports a linear trench corridor alignment to AutoCAD R12 (AC1009) ASCII DXF with:
- * - 01_TRENCH_CENTERLINE: open POLYLINE (70=0)
- * - 02_CORRIDOR_RESERVE: closed dashed POLYLINE buffer boundary (70=1)
+ * Exports a linear trench corridor alignment to AutoCAD R2000 (AC1015) ASCII DXF with:
+ * - 01_TRENCH_CENTERLINE: open LWPOLYLINE (70=0)
+ * - 02_CORRIDOR_RESERVE: closed dashed LWPOLYLINE buffer boundary (70=1)
  * - 03_WAYLEAVE_CONFLICTS: conflict marker circles + TEXT callouts
  * - 04_CONSTRAINTS_DISCLAIMER: advisory wayleave disclaimer (never PLS or WMS permit)
  */
@@ -1233,6 +1233,8 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   }
 
   const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
+  const lo19AxisOrientation: Lo19AxisOrientation =
+    input.lo19AxisOrientation ?? 'south_oriented';
   const retrievedAt = input.retrievedAt ?? new Date().toISOString();
   const corridorName = (input.corridorName ?? '').trim() || 'Proposed Trench Corridor';
 
@@ -1302,7 +1304,6 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     lineCoords.reduce((acc, pt) => acc + pt[1], 0) / lineCoords.length,
   ];
 
-  const lo19AxisOrientation: Lo19AxisOrientation = input.lo19AxisOrientation ?? 'south_oriented';
   const projectedLine = projectRing(lineCoords, mode, originWgs84, lo19AxisOrientation);
   const projectedReserves = reserveRingsWgs84.map((r) =>
     projectRing(r, mode, originWgs84, lo19AxisOrientation),
@@ -1332,7 +1333,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     { name: DXF_LAYER_DISCLAIMER, color: 7 }, // White/black advisory text
   ];
 
-  const handles = createHandleAllocator(1);
+  const handles = createHandleAllocator();
   const tables = buildDxfTables(layerDefs, handles);
   const blocks = buildDxfBlocks(
     tables.modelSpaceBlockRecordHandle,
@@ -1377,7 +1378,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
         ? lo19AxisOrientation === 'cad_right_handed'
-          ? 'Lo19 CAD North-Up (EPSG:2048 negated -Y/-X, m)'
+          ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
           : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
         : 'Local Metric (m, alignment origin)';
   const densityLabel =
