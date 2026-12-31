@@ -235,8 +235,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   }, [feature]);
 
   const parcelId = String(feature.id || feature.erfNumber || '').trim();
+  const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
+  const isAuthenticatedUser = Boolean(
+    activeUser && typeof activeUser.getIdToken === 'function',
+  );
 
   // Load server-computed parcel potential profile (routed accessibility + climate + zoning)
+  // Only query the requireAuth() endpoint when a signed-in user is present so guest
+  // sessions opening the Planning tab trigger zero HTTP 401 responses.
   const {
     data: potentialProfile,
     isLoading: isLoadingPotential,
@@ -244,20 +250,20 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     refetch: handleRetryPotential,
   } = useParcelAsyncFetch<ParcelPotentialProfile>({
     parcelKey: parcelId || null,
-    enabled: Boolean(parcelId),
+    enabled: Boolean(parcelId) && isAuthenticatedUser,
+    deps: [activeUser?.uid ?? null],
     fetcher: async (signal) => {
-      if (!parcelId) return null;
-      const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
-      let token: string | null = null;
-      if (activeUser && typeof activeUser.getIdToken === 'function') {
-        token = await activeUser.getIdToken().catch(() => null);
+      if (!parcelId || !activeUser || typeof activeUser.getIdToken !== 'function') {
+        return null;
+      }
+      const token = await activeUser.getIdToken().catch(() => null);
+      if (!token) {
+        return null;
       }
       const headers: Record<string, string> = {
         Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
       };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
       const fetchFn = potentialFetchImpl ?? fetch;
       const response = await fetchFn(
         `/api/planning/parcel/${encodeURIComponent(parcelId)}/potential`,

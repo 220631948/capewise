@@ -519,6 +519,60 @@ describe('Routed accessibility surfaces wiring', () => {
     });
   });
 
+  test('guest sessions skip requireAuth() accessibility scorecard and parcel potential fetches (zero 401s)', async () => {
+    const requestedUrls: string[] = [];
+
+    await withDom(async ({ render }) => {
+      const { AuthContext } = await import('@/contexts/AuthContext');
+      const { PropertyTab } = await import('@/components/map/drawer/PropertyTab');
+      const { ParcelPlanningTab } = await import('@/components/planning/ParcelPlanningTab');
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ error: 'Unauthorized' }),
+        } as unknown as Response;
+      }) as typeof fetch;
+
+      const guestAuth: AuthContextValue = {
+        ...makeAuthValue(),
+        user: null,
+        role: null,
+      };
+
+      await render(
+        React.createElement(
+          AuthContext.Provider,
+          { value: guestAuth },
+          React.createElement(
+            React.Fragment,
+            null,
+            React.createElement(PropertyTab, makePropertyTabProps(SAMPLE_PARCEL)),
+            React.createElement(ParcelPlanningTab, {
+              feature: SAMPLE_PARCEL,
+              potentialFetchImpl: globalThis.fetch,
+              blockerClientDeps: { getToken: async () => null },
+            }),
+          ),
+        ),
+      );
+
+      assert.equal(
+        requestedUrls.some((url) => url.includes('/api/accessibility/scorecard')),
+        false,
+        'Guest PropertyTab must not fire unauthenticated POST /api/accessibility/scorecard',
+      );
+      assert.equal(
+        requestedUrls.some((url) => url.includes('/api/planning/parcel/') && url.includes('/potential')),
+        false,
+        'Guest ParcelPlanningTab must not fire unauthenticated GET /api/planning/parcel/:id/potential',
+      );
+    });
+  });
+
   test('server.ts wires shared accessibilityScorecardService before property enrichment and into planningWorkspaceDeps', () => {
     const serverSource = fs.readFileSync(path.resolve(__dirname, '../../../../server.ts'), 'utf8');
     const initIdx = serverSource.indexOf(

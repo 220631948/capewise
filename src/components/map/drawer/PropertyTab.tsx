@@ -179,28 +179,32 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   const { category: zoningCategoryLabel, code: zoningCodeLabel, rawCode: rawZoningCodeLabel } =
     resolveParcelZoningLabels(feature);
 
+  const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
+  const isAuthenticatedUser = Boolean(
+    activeUser && typeof activeUser.getIdToken === 'function',
+  );
+
   const {
     data: accessibilityScorecard,
     isLoading: isAccessibilityLoading,
     error: accessibilityError,
   } = useParcelAsyncFetch<AccessibilityScorecard>({
     parcelKey: parcelSg26 || null,
-    enabled: Boolean(parcelSg26 && parcelCoords),
-    deps: [parcelCoords?.[0] ?? null, parcelCoords?.[1] ?? null],
+    enabled: Boolean(parcelSg26 && parcelCoords && isAuthenticatedUser),
+    deps: [parcelCoords?.[0] ?? null, parcelCoords?.[1] ?? null, activeUser?.uid ?? null],
     fetcher: async (signal) => {
-      if (!parcelCoords || !parcelSg26) return null;
-      const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
-      let token: string | null = null;
-      if (activeUser && typeof activeUser.getIdToken === 'function') {
-        token = await activeUser.getIdToken().catch(() => null);
+      if (!parcelCoords || !parcelSg26 || !activeUser || typeof activeUser.getIdToken !== 'function') {
+        return null;
+      }
+      const token = await activeUser.getIdToken().catch(() => null);
+      if (!token) {
+        return null;
       }
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
       };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
       const response = await fetch('/api/accessibility/scorecard', {
         method: 'POST',
         headers,
