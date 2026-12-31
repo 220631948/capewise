@@ -729,6 +729,83 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
+  test('fails on text-surface-400 and dark:text-surface-400 in authenticated workspace text/controls while allowing .public-editorial and decorative icons', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const uiDir = path.join(srcDir, 'components', 'ui');
+      const landingDir = path.join(srcDir, 'components', 'landing');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(uiDir, { recursive: true });
+      fs.mkdirSync(landingDir, { recursive: true });
+
+      // Authenticated violations: direct text node, dark:text-surface-400, conditional class, IconButton, and non-JSX config map
+      fs.writeFileSync(
+        path.join(appDir, 'WorkspacePanel.tsx'),
+        [
+          'export const WorkspacePanel = ({ active }: { active: boolean }) => (',
+          '  <div className="bg-elevated border border-surface-400">',
+          '    <span className="text-xs text-surface-400">Disclaimer</span>',
+          '    <p className={active ? "text-fg-primary" : "text-surface-600 dark:text-surface-400"}>Status</p>',
+          '    <IconButton icon={Search} label="Search" className="text-surface-400" />',
+          '    <Search className="w-4 h-4 text-surface-400" />',
+          '    <span aria-hidden="true" className="text-surface-400"><Search className="w-4 h-4" /></span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(uiDir, 'StatusMap.tsx'),
+        `export const BADGE_STYLES = { UNAVAILABLE: 'bg-surface-500/15 text-surface-600 dark:text-surface-400' };\n`
+      );
+      // Public editorial routes must remain allowed
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'LandingPage.tsx'),
+        'export const LandingPage = () => <p className="text-surface-400">Editorial subtitle</p>;\n'
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'FooterNote.tsx'),
+        'export const FooterNote = () => <span className="text-surface-400 dark:text-surface-400">Footer note</span>;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for workspace text-surface-400 usages');
+      assert.match(failRes.stdout, /✖ FAIL Low-contrast text-surface-400 on authenticated workspace text or control .*:\s*4/);
+      assert.match(failRes.stdout, /WorkspacePanel\.tsx:3/);
+      assert.match(failRes.stdout, /WorkspacePanel\.tsx:4/);
+      assert.match(failRes.stdout, /WorkspacePanel\.tsx:5/);
+      assert.match(failRes.stdout, /StatusMap\.tsx:1/);
+      assert.doesNotMatch(failRes.stdout, /WorkspacePanel\.tsx:6/);
+      assert.doesNotMatch(failRes.stdout, /WorkspacePanel\.tsx:7/);
+      assert.doesNotMatch(failRes.stdout, /LandingPage\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /FooterNote\.tsx/);
+
+      // Migrate workspace violations to text-fg-secondary while keeping decorative icons, border-surface-400, and .public-editorial
+      fs.writeFileSync(
+        path.join(appDir, 'WorkspacePanel.tsx'),
+        [
+          'export const WorkspacePanel = ({ active }: { active: boolean }) => (',
+          '  <div className="bg-elevated border border-surface-400">',
+          '    <span className="text-xs text-fg-secondary">Disclaimer</span>',
+          '    <p className={active ? "text-fg-primary" : "text-fg-secondary"}>Status</p>',
+          '    <IconButton icon={Search} label="Search" className="text-fg-secondary" />',
+          '    <Search className="w-4 h-4 text-surface-400" />',
+          '    <span aria-hidden="true" className="text-surface-400"><Search className="w-4 h-4" /></span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(uiDir, 'StatusMap.tsx'),
+        `export const BADGE_STYLES = { UNAVAILABLE: 'bg-surface-500/15 text-fg-secondary' };\n`
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected migrated workspace + .public-editorial + decorative icons to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Low-contrast text-surface-400 on authenticated workspace text or control .*:\s*0/);
+    });
+  });
+
   test('traverses JSX inside self-closing and opening element attributes while resetting inherited bg across detached render props', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
@@ -749,7 +826,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           '    />',
           '    <Panel',
           '      leadingSlot={',
-          '        <button type="button" aria-label="Drag" className="text-surface-400 hover:bg-surface-800 hover:text-white">',
+          '        <button type="button" aria-label="Drag" className="text-fg-secondary hover:bg-surface-800 hover:text-white">',
           '          Drag',
           '        </button>',
           '      }',

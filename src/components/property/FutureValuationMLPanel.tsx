@@ -375,7 +375,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
           <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Present Value (2026)</div>
           <div className="text-xl font-bold text-surface-900 mt-1">{formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}</div>
-          <div className="text-[10px] text-surface-400 mt-1">CoCT Cadastre Benchmark</div>
+          <div className="text-[10px] text-fg-secondary mt-1">CoCT Cadastre Benchmark</div>
         </div>
 
         {/* Projected Value */}
@@ -403,7 +403,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           <div className="text-xs font-mono font-bold text-surface-800 mt-1.5">
             {formatZarCompact(targetPoint?.lowerBound || projectedValue * 0.9, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(targetPoint?.upperBound || projectedValue * 1.1, ML_VALUATION_COMPACT_OPTIONS)}
           </div>
-          <div className="text-[10px] text-surface-400 mt-1">85% Confidence Interval</div>
+          <div className="text-[10px] text-fg-secondary mt-1">85% Confidence Interval</div>
         </div>
       </div>
 
@@ -414,7 +414,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             <TrendingUp className="w-4 h-4 text-primary-600" />
             Valuation Curve (2018 Historical Roll to {currentYear + horizonYears} Projection)
           </h4>
-          <span className="text-[10px] text-surface-400 italic">Values expressed in ZAR (Rand)</span>
+          <span className="text-[10px] text-fg-secondary italic">Values expressed in ZAR (Rand)</span>
         </div>
 
         <div className="h-64 w-full min-h-[256px] bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
