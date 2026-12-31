@@ -368,6 +368,7 @@ export const BookmarksPage = ({
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
             <ErrorState
+               headingAs="h1"
                title="Failed to load bookmarks"
                description={error}
                onRetry={() => void fetchBookmarks()}
