@@ -356,7 +356,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   Nearby Amenities ({profileResult.totalAmenitiesCount})
                 </h5>
               </div>
-              <span className="text-[11px] text-surface-400 capitalize">
+              <span className="text-[11px] text-fg-secondary capitalize">
                 Source: {profileResult.provider}
               </span>
             </div>
