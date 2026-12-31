@@ -19,6 +19,7 @@
  *   Quality regression gate protecting the PermitWise dossier export pipeline.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added unit tests covering unzoned TIER_2_FEASIBILITY Page 2 rendering (callout card, departures, hard blockers, opportunity scoring, environmental hazards, Appendix A placement), zoned TIER_2_FEASIBILITY 6-card grid and hazard disclosure, and TIER_1_FACTUAL single-page invariance.
  *   - 2026-12-29: Dynamically import FeasibilityDossierExportModal inside withModalDom() after JSDOM globals are installed so @radix-ui/utils canUseDOM evaluates true and DialogPortal mounts.
  * ============================================================
  */
@@ -840,5 +841,202 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
   } finally {
     globalThis.fetch = origFetch;
     (auth as any).currentUser = savedUser;
+  }
+});
+
+test('15. Unzoned TIER_2_FEASIBILITY PDF renders Page 2 with unavailable-zoning callout, disclosures, and Appendix A after Page 2', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  const unzonedFeature: ErfRecord = {
+    ...mockFeature,
+    id: 'erf-9099-unzoned',
+    erfNumber: '9099',
+    zoning: 'UNKNOWN_ZONE',
+    lastValuation: 3_200_000,
+    properties: {
+      ERF_NO: '9099',
+      SUBURB: 'Claremont',
+      ZONING: 'UNKNOWN_ZONE',
+    },
+  };
+
+  const dossier = await FeasibilityDossierService.generateDossier(unzonedFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 68,
+    zoningCapacityScore: 45,
+    accessibilityScore: 78,
+    climateResilienceScore: 81,
+    departuresCount: 2,
+    hardBlockers: ['Coastal Overlay Buffer'],
+    strHospitality: {
+      enabled: true,
+      guestBedrooms: 3,
+      payingGuests: 6,
+      ownerResidentOnPremises: true,
+      parkingArea: 'Standard',
+    },
+  });
+
+  // Fail-closed contract preserved in FeasibilityDossierService
+  assert.strictEqual(dossier.zoning.code, 'UNAVAILABLE');
+  assert.strictEqual(dossier.statutoryEnvelope, undefined);
+  assert.ok(dossier.departures !== undefined);
+  assert.ok(dossier.opportunityScoring !== undefined);
+  assert.ok(dossier.environmentalHazards !== undefined);
+  assert.ok(dossier.strHospitalityAppendix !== undefined);
+
+  const records: Array<{ pageIndex: number; zone: string; text: string }> = [];
+  const pdfBytes = await buildDossierPdfFromPayload(dossier, {
+    onLayoutAudit: (drawRecords) => {
+      for (const r of drawRecords) {
+        records.push({ pageIndex: r.pageIndex, zone: r.zone, text: r.text });
+      }
+    },
+  });
+
+  const pdfDoc = await PDFDocument.load(pdfBytes);
+  assert.ok(pdfDoc.getPageCount() >= 2, `Unzoned Tier 2 PDF must have >= 2 pages, got ${pdfDoc.getPageCount()}`);
+
+  const page1Text = records.filter((r) => r.pageIndex === 0).map((r) => r.text).join(' ');
+  const page2Text = records.filter((r) => r.pageIndex === 1).map((r) => r.text).join(' ');
+  const page2PlusText = records.filter((r) => r.pageIndex >= 1).map((r) => r.text).join(' ');
+
+  // Page 1 must NOT contain Appendix A or Page 2 feasibility header
+  assert.strictEqual(
+    page1Text.includes('APPENDIX A: SHORT-TERM RENTAL'),
+    false,
+    'Appendix A must not collapse onto Page 1 for unzoned Tier 2 dossiers'
+  );
+  assert.strictEqual(
+    page1Text.includes('PERMITWISE DEVELOPMENT FEASIBILITY'),
+    false,
+    'Page 2 header must not render on Page 1'
+  );
+
+  // Page 2 must contain Page 2 header, unavailable-zoning callout, hard blockers, scoring, and hazard disclosure
+  assert.ok(
+    page2Text.includes('PERMITWISE DEVELOPMENT FEASIBILITY & 3D MASSING'),
+    'Page 2 must contain the Page 2 header bar'
+  );
+  assert.ok(
+    page2Text.includes('ZONING UNAVAILABLE: STATUTORY VERIFICATION REQUIRED'),
+    'Page 2 must display the unavailable-zoning amber callout card'
+  );
+  assert.strictEqual(
+    page2Text.includes('PERMISSIBLE HEIGHT'),
+    false,
+    'Unzoned Tier 2 PDF must not fabricate statutory bulk envelope cards'
+  );
+  assert.ok(
+    page2Text.includes('HARD BLOCKER IDENTIFIED: Coastal Overlay Buffer'),
+    'Page 2 must render Section 42 hard blockers banner'
+  );
+  assert.ok(
+    page2Text.includes('OVERALL OPPORTUNITY SCORE: 68 / 100'),
+    'Page 2 must render opportunity scoring'
+  );
+  assert.ok(
+    page2Text.includes('Official 1:100yr Municipal Flood Line Data Not Released in City Open Data Portal'),
+    'Page 2 must render the data-driven environmentalHazards floodline disclosure'
+  );
+
+  // Appendix A must render on Page 2+ after the Page 2 feasibility sections
+  assert.ok(
+    page2PlusText.includes('APPENDIX A: SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE'),
+    'Appendix A must render on Page 2 or later'
+  );
+  const floodIndex = records.findIndex((r) =>
+    r.text.includes('ENVIRONMENTAL HAZARD SCREENING')
+  );
+  const appendixIndex = records.findIndex((r) =>
+    r.text.includes('APPENDIX A: SHORT-TERM RENTAL')
+  );
+  assert.ok(floodIndex >= 0 && appendixIndex > floodIndex, 'Appendix A must render after Page 2 feasibility sections');
+});
+
+test('16. Zoned TIER_2_FEASIBILITY PDF preserves 6-card statutory envelope grid and supports data-driven floodline status; TIER_1_FACTUAL stays 1 page', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+
+  // Zoned Tier 2 with RELEASED floodline disclosure
+  const zonedDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 84,
+    departuresCount: 1,
+    hardBlockers: [],
+  });
+  zonedDossier.environmentalHazards = {
+    floodLineExposure: {
+      status: 'RELEASED',
+      disclaimer: 'Parcel lies outside the verified 1:100yr Liesbeek catchment floodline.',
+    },
+  };
+
+  const zonedRecords: Array<{ pageIndex: number; text: string }> = [];
+  const zonedPdfBytes = await buildDossierPdfFromPayload(zonedDossier, {
+    onLayoutAudit: (drawRecords) => {
+      for (const r of drawRecords) {
+        zonedRecords.push({ pageIndex: r.pageIndex, text: r.text });
+      }
+    },
+  });
+  const zonedDoc = await PDFDocument.load(zonedPdfBytes);
+  assert.ok(zonedDoc.getPageCount() >= 2, 'Zoned Tier 2 PDF must have >= 2 pages');
+
+  const zonedPage2Text = zonedRecords.filter((r) => r.pageIndex === 1).map((r) => r.text).join(' ');
+  assert.ok(zonedPage2Text.includes('PERMISSIBLE HEIGHT'), 'Zoned Tier 2 must render 6-card statutory envelope grid');
+  assert.ok(zonedPage2Text.includes('FLOOR FACTOR (FAR)'), 'Zoned Tier 2 must render FAR card');
+  assert.ok(zonedPage2Text.includes('MAX COVERAGE'), 'Zoned Tier 2 must render Max Coverage card');
+  assert.strictEqual(
+    zonedPage2Text.includes('ZONING UNAVAILABLE: STATUTORY VERIFICATION REQUIRED'),
+    false,
+    'Zoned Tier 2 must not render unavailable-zoning callout'
+  );
+  assert.ok(
+    zonedPage2Text.includes('Parcel lies outside the verified 1:100yr Liesbeek catchment floodline.'),
+    'Zoned Tier 2 must render custom environmentalHazards floodline disclaimer'
+  );
+
+  // Missing environmentalHazards falls back to fail-closed DATA_NOT_RELEASED notice
+  const fallbackDossier = { ...zonedDossier };
+  delete fallbackDossier.environmentalHazards;
+  const fallbackRecords: Array<{ pageIndex: number; text: string }> = [];
+  await buildDossierPdfFromPayload(fallbackDossier, {
+    onLayoutAudit: (drawRecords) => {
+      for (const r of drawRecords) {
+        fallbackRecords.push({ pageIndex: r.pageIndex, text: r.text });
+      }
+    },
+  });
+  const fallbackPage2Text = fallbackRecords.filter((r) => r.pageIndex === 1).map((r) => r.text).join(' ');
+  assert.ok(
+    fallbackPage2Text.includes('RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY'),
+    'Missing environmentalHazards must fall back to fail-closed DATA_NOT_RELEASED notice'
+  );
+
+  // TIER_1_FACTUAL remains 1 page for both zoned and unzoned parcels
+  for (const zoning of ['SR1', 'UNKNOWN_ZONE']) {
+    const tier1Dossier = await FeasibilityDossierService.generateDossier(
+      { ...mockFeature, zoning },
+      { profile: 'TIER_1_FACTUAL' }
+    );
+    const tier1Records: Array<{ pageIndex: number; text: string }> = [];
+    const tier1Bytes = await buildDossierPdfFromPayload(tier1Dossier, {
+      onLayoutAudit: (drawRecords) => {
+        for (const r of drawRecords) {
+          tier1Records.push({ pageIndex: r.pageIndex, text: r.text });
+        }
+      },
+    });
+    const tier1Doc = await PDFDocument.load(tier1Bytes);
+    assert.strictEqual(
+      tier1Doc.getPageCount(),
+      1,
+      `TIER_1_FACTUAL (${zoning}) must remain 1 page, got ${tier1Doc.getPageCount()}`
+    );
+    const tier1Text = tier1Records.map((r) => r.text).join(' ');
+    assert.strictEqual(
+      tier1Text.includes('PERMITWISE DEVELOPMENT FEASIBILITY'),
+      false,
+      `TIER_1_FACTUAL (${zoning}) must not render Page 2 feasibility sections`
+    );
   }
 });
