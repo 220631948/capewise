@@ -131,7 +131,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
         {/* Header */}
         <div className="p-3 sm:p-5 border-b border-surface-200 flex flex-wrap items-center justify-between gap-3 bg-surface-50 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 bg-primary-100 text-primary-700 rounded-xl shrink-0">
+            <div className="p-2.5 bg-primary-tint-strong text-fg-primary-tint rounded-xl shrink-0">
               <Scale className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -230,7 +230,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                   {/* Item Header */}
                   <div className="p-4 sm:p-6 border-b border-surface-200 bg-surface-50">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
+                      <span className="px-2.5 py-1 bg-primary-tint text-fg-primary-tint font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-tint">
                         Option {index + 1}
                       </span>
                       <span className="text-[10px] text-surface-500 font-medium uppercase">
