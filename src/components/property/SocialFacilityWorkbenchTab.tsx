@@ -415,7 +415,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
             aria-pressed={facilityType === 'ECD'}
             className={`inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-md text-xs font-semibold focus-ring transition-colors ${
               facilityType === 'ECD'
-                ? 'bg-elevated text-fg-primary shadow-sm border border-border-default'
+                ? 'bg-elevated text-fg-primary shadow-sm border border-border-control'
                 : 'text-fg-secondary hover:text-fg-primary'
             }`}
           >
@@ -428,7 +428,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
             aria-pressed={facilityType === 'CLINIC'}
             className={`inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-md text-xs font-semibold focus-ring transition-colors ${
               facilityType === 'CLINIC'
-                ? 'bg-elevated text-fg-primary shadow-sm border border-border-default'
+                ? 'bg-elevated text-fg-primary shadow-sm border border-border-control'
                 : 'text-fg-secondary hover:text-fg-primary'
             }`}
           >
@@ -453,7 +453,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
                   className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium border focus-ring transition-colors ${
                     childrenCount === preset.count
                       ? 'bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40'
-                      : 'bg-muted text-fg-secondary border-border-default hover:text-fg-primary'
+                      : 'bg-muted text-fg-secondary border-border-control hover:text-fg-primary'
                   }`}
                 >
                   {preset.label}
@@ -860,7 +860,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
             type="button"
             onClick={() => void loadNearestFireStation()}
             disabled={isLoadingFire}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-border-default bg-muted text-xs font-medium text-fg-primary hover:bg-elevated focus-ring"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-border-control bg-muted text-xs font-medium text-fg-primary hover:bg-elevated focus-ring"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isLoadingFire ? 'animate-spin' : ''}`}

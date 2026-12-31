@@ -307,7 +307,7 @@ export const SocialFacilitySitingStudio: React.FC<SocialFacilitySitingStudioProp
               type="button"
               onClick={() => void loadSnapshot()}
               disabled={isLoading}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg border border-border-default bg-muted text-xs font-semibold text-fg-primary hover:bg-elevated focus-ring"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg border border-border-control bg-muted text-xs font-semibold text-fg-primary hover:bg-elevated focus-ring"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
@@ -606,7 +606,7 @@ export const SocialFacilitySitingStudio: React.FC<SocialFacilitySitingStudioProp
                             <button
                               type="button"
                               onClick={() => handleSelectWard(row)}
-                              className="min-h-[32px] px-2.5 py-1 rounded-md border border-border-default bg-muted text-xs font-medium text-fg-primary hover:bg-primary-500/10 focus-ring"
+                              className="min-h-[32px] px-2.5 py-1 rounded-md border border-border-control bg-muted text-xs font-medium text-fg-primary hover:bg-primary-500/10 focus-ring"
                             >
                               {isSelected ? 'Selected' : 'Screen Parcel'}
                             </button>
