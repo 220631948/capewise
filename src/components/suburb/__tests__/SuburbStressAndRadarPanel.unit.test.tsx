@@ -6,8 +6,10 @@
  *   and Acquisition Radar fetch/loading/error/retry lifecycles, searchQuery
  *   forwarding and Radar filtering, plain-language unavailableReason mapping
  *   with 44px Retry buttons, jargon-free copy / empty states, neutral UNSCORED
- *   stress badges, fail-closed Acquisition Radar unavailable banner, and SARS
- *   Section 13quat UDZ spelling.
+ *   stress badges, fail-closed Acquisition Radar unavailable banner, ?tab=radar
+ *   URL sync, dual-mode /api/planning/acquisition-radar fetch, blurred locked
+ *   teaser rows + tab-preserving Sign-Up CTA, router-safe row navigation links,
+ *   and SARS Section 13quat UDZ spelling.
  *
  * RESPONSIBILITIES:
  *   - Verify formatStressUnavailableReason maps every backend code to plain copy
@@ -18,16 +20,18 @@
  *   - Verify Radar empty state avoids blaming a filter when no search is active
  *   - Verify subtitle, headers, and footer contain no raw dataset IDs or jargon
  *   - Verify neutral UNSCORED stress badges and fail-closed Acquisition Radar banner
+ *   - Verify ?tab=radar, unified /api/planning/acquisition-radar fetch, blurred
+ *     locked teaser rows, Sign-Up CTA returnTo, and Stress/Radar row links
  *   - Verify zero occurrences of misspelled `13quad` remain in SuburbStressAndRadarPanel.tsx
  *
  * ARCHITECTURE ROLE:
  *   Automated unit test protecting SuburbStressAndRadarPanel resilience and UX.
  *
  * KEY ELEMENTS:
- *   - jsdom + React 19 createRoot + act test harness with controllable fetch mock
+ *   - jsdom + MemoryRouter + React 19 createRoot + act test harness with controllable fetch mock
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, jsdom, react, react-dom/client
+ *   - node:test, node:assert/strict, node:fs, node:path, jsdom, react, react-dom/client, react-router
  *   - @/components/suburb/SuburbStressAndRadarPanel
  *   - @/services/planning/acquisitionRadarService
  *
@@ -35,6 +39,8 @@
  *   - 2026-12-31: Initial test suite for decoupled state, recovery, search, and copy.
  *   - 2026-12-31: Merged fail-closed Acquisition Radar, UNSCORED stress tier, and
  *     SARS Section 13quat UDZ spelling tests from master (#2023).
+ *   - 2026-12-31: Merged dual-mode Acquisition Radar, ?tab=radar sync, blurred locked
+ *     teaser rows, and row navigation link tests from master (#2080).
  * ============================================================
  */
 
@@ -106,27 +112,169 @@ const MOCK_RADAR_ITEMS = [
   },
 ];
 
+const MOCK_STRESS_DATA = {
+  data: {
+    rows: [
+      {
+        suburb: 'CLAREMONT',
+        propertyCount: 2500,
+        gv2022MedianZar: 2_000_000,
+        gv2025MedianZar: 2_500_000,
+        gvDeltaPct: 25.0,
+        c3OpenCount: null,
+        c3Per100Properties: null,
+        waterUsageIndex: null,
+        arrearsSharePct: null,
+        stressScore: null,
+        stressTier: 'UNSCORED',
+        suppressed: false,
+        suppressionReason: null,
+        industrialQuarantined: false,
+        provenance: 'live-arcgis-valuation-roll',
+      },
+      {
+        suburb: 'WOODSTOCK',
+        propertyCount: 3412,
+        gv2022MedianZar: 1_950_000,
+        gv2025MedianZar: 2_310_000,
+        gvDeltaPct: 18.5,
+        c3OpenCount: 140,
+        c3Per100Properties: 4.1,
+        waterUsageIndex: 82,
+        arrearsSharePct: 6.2,
+        stressScore: 68,
+        stressTier: 'ELEVATED',
+        suppressed: false,
+        suppressionReason: null,
+        industrialQuarantined: false,
+        provenance: 'live-arcgis-valuation-roll',
+      },
+    ],
+    totalAvailable: 2,
+    returnedCount: 2,
+    quarantinedCount: 2,
+    suppressedCount: 0,
+    minSampleFloor: 200,
+    suppressionThreshold: 5,
+    provenance: 'live-arcgis-valuation-roll',
+    unavailableReason: null,
+    retrievedAt: '2026-12-31T00:00:00.000Z',
+    attribution: 'City of Cape Town Open Data Portal',
+  },
+};
+
+const MOCK_RADAR_UNAVAILABLE = {
+  data: {
+    items: [],
+    totalMatched: 0,
+    truncatedForPublic: false,
+    lockedCount: 0,
+    lockedTeasers: [],
+    maxPerSuburb: 3,
+    dataStatus: 'upstream-unavailable',
+    disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+    retrievedAt: '2026-12-31T00:00:00.000Z',
+  },
+};
+
+const MOCK_RADAR_PUBLIC = {
+  data: {
+    items: [
+      {
+        id: 'rad-woodstock-1',
+        suburb: 'WOODSTOCK',
+        label: 'Salt River / Woodstock Mixed-Use Corridor',
+        zoningBand: 'MU2',
+        gvDeltaPct: 18.1,
+        pipelineCases12m: 42,
+        substationSpareMva: 14.5,
+        paperBulkHeadroomRatio: 2.4,
+        energizableStatus: 'ENERGIZABLE',
+        udzEligible: true,
+        disposalActive: true,
+        radarScore: 95,
+        provenance: 'test-fixture',
+      },
+    ],
+    totalMatched: 2,
+    truncatedForPublic: true,
+    lockedCount: 1,
+    lockedTeasers: [{ suburb: 'WOODSTOCK', zoningBand: 'GR4' }],
+    maxPerSuburb: 3,
+    dataStatus: 'live',
+    disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+    retrievedAt: '2026-12-31T10:00:00.000Z',
+  },
+};
+
+const MOCK_RADAR_AUTH = {
+  data: {
+    items: [
+      ...MOCK_RADAR_PUBLIC.data.items,
+      {
+        id: 'rad-woodstock-4',
+        suburb: 'WOODSTOCK',
+        label: 'Albert Road Heritage Buffer Pocket',
+        zoningBand: 'GR4',
+        gvDeltaPct: 14.8,
+        pipelineCases12m: 19,
+        substationSpareMva: 2.1,
+        paperBulkHeadroomRatio: 1.7,
+        energizableStatus: 'CONSTRAINED',
+        udzEligible: true,
+        disposalActive: false,
+        radarScore: 68,
+        provenance: 'test-fixture',
+      },
+    ],
+    totalMatched: 2,
+    truncatedForPublic: false,
+    lockedCount: 0,
+    lockedTeasers: [],
+    maxPerSuburb: null,
+    dataStatus: 'live',
+    disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+    retrievedAt: '2026-12-31T10:00:00.000Z',
+  },
+};
+
+interface FetchCall {
+  url: string;
+  headers: Record<string, string>;
+}
+
 type MockFetchHandler = (url: string, init?: RequestInit) => Promise<Response>;
 
 interface PanelHarness {
   doc: Document;
+  fetchCalls: FetchCall[];
   renderPanel: (props?: { searchQuery?: string; onClearSearch?: () => void }) => Promise<void>;
   click: (el: Element | null) => Promise<void>;
   flush: () => Promise<void>;
 }
 
+type WithPanelDomOptions =
+  | MockFetchHandler
+  | { initialEntry: string; radarPayload: unknown };
+
 async function withPanelDom(
-  fetchHandler: MockFetchHandler,
+  handlerOrOptions: WithPanelDomOptions,
   fn: (h: PanelHarness) => Promise<void>,
 ): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/suburbs?view=intelligence',
+  const isCustomHandler = typeof handlerOrOptions === 'function';
+  const initialEntry = isCustomHandler
+    ? '/app/suburbs?view=intelligence'
+    : handlerOrOptions.initialEntry;
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: `http://localhost${initialEntry}`,
   });
 
   const g = globalThis as Record<string, unknown>;
   const prev = {
     window: g.window,
     document: g.document,
+    navigator: globalThis.navigator,
     HTMLElement: g.HTMLElement,
     HTMLInputElement: g.HTMLInputElement,
     NodeFilter: g.NodeFilter,
@@ -145,8 +293,13 @@ async function withPanelDom(
     cancelAnimationFrame: g.cancelAnimationFrame,
   };
 
-  g.window = dom.window;
-  g.document = dom.window.document;
+  (globalThis as unknown as { window: Window }).window = dom.window as unknown as Window;
+  (globalThis as unknown as { document: Document }).document = dom.window.document;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: dom.window.navigator,
+    configurable: true,
+    writable: true,
+  });
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLInputElement = dom.window.HTMLInputElement;
   g.NodeFilter = dom.window.NodeFilter;
@@ -166,50 +319,107 @@ async function withPanelDom(
   dom.window.cancelAnimationFrame = caf;
   g.requestAnimationFrame = raf;
   g.cancelAnimationFrame = caf;
-  g.fetch = (input: string | URL, init?: RequestInit) => fetchHandler(String(input), init);
+
+  const fetchCalls: FetchCall[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const rawHeaders = init?.headers ?? {};
+    const headers: Record<string, string> = {};
+    if (rawHeaders instanceof Headers) {
+      rawHeaders.forEach((v, k) => {
+        headers[k.toLowerCase()] = v;
+      });
+    } else if (Array.isArray(rawHeaders)) {
+      for (const [k, v] of rawHeaders) {
+        headers[k.toLowerCase()] = v;
+      }
+    } else {
+      for (const [k, v] of Object.entries(rawHeaders)) {
+        if (typeof v === 'string') headers[k.toLowerCase()] = v;
+      }
+    }
+    fetchCalls.push({ url, headers });
+
+    if (isCustomHandler) {
+      return handlerOrOptions(url, init);
+    }
+
+    if (url.includes('/api/suburbs/stress')) {
+      return new Response(JSON.stringify(MOCK_STRESS_DATA), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/planning/acquisition-radar')) {
+      return new Response(JSON.stringify(handlerOrOptions.radarPayload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  }) as typeof fetch;
 
   const ReactMod = await import('react');
   const { act } = ReactMod;
   const { createRoot } = await import('react-dom/client');
+  const { MemoryRouter } = await import('react-router');
   const { SuburbStressAndRadarPanel } = await import(
     '@/components/suburb/SuburbStressAndRadarPanel'
   );
 
-  const container = dom.window.document.getElementById('app')!;
+  const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
   const flush = async () => {
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
   };
 
-  const h: PanelHarness = {
-    doc: dom.window.document,
-    renderPanel: async (props = {}) => {
-      await act(async () => {
-        root.render(ReactMod.createElement(SuburbStressAndRadarPanel, props));
-      });
-      await flush();
-    },
-    click: async (el) => {
-      assert.ok(el, 'Expected element to exist before clicking');
-      await act(async () => {
-        (el as HTMLElement).click();
-      });
-      await flush();
-    },
-    flush,
+  const renderPanel = async (props: { searchQuery?: string; onClearSearch?: () => void } = {}) => {
+    await act(async () => {
+      root.render(
+        ReactMod.createElement(
+          MemoryRouter,
+          { initialEntries: [initialEntry] },
+          ReactMod.createElement(SuburbStressAndRadarPanel, props),
+        ),
+      );
+    });
+    await flush();
+  };
+
+  const click = async (el: Element | null) => {
+    assert.ok(el, 'Expected element to exist before clicking');
+    await act(async () => {
+      (el as HTMLElement).click();
+    });
+    await flush();
   };
 
   try {
-    await fn(h);
+    if (!isCustomHandler) {
+      await renderPanel();
+    }
+    await fn({
+      doc: dom.window.document,
+      fetchCalls,
+      renderPanel,
+      click,
+      flush,
+    });
   } finally {
     await act(async () => {
       root.unmount();
     });
     g.window = prev.window;
     g.document = prev.document;
+    Object.defineProperty(globalThis, 'navigator', {
+      value: prev.navigator,
+      configurable: true,
+      writable: true,
+    });
     g.HTMLElement = prev.HTMLElement;
     g.HTMLInputElement = prev.HTMLInputElement;
     g.NodeFilter = prev.NodeFilter;
@@ -582,70 +792,8 @@ describe('SuburbStressAndRadarPanel', () => {
 
   it('renders neutral UNSCORED badges on Stress 360 and fail-closed unavailable banner on Acquisition Radar', async () => {
     await withPanelDom(
-      async (url) => {
-        if (url.includes('/api/suburbs/stress')) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              data: {
-                rows: [
-                  {
-                    suburb: 'CLAREMONT',
-                    propertyCount: 2500,
-                    gv2022MedianZar: 2_000_000,
-                    gv2025MedianZar: 2_500_000,
-                    gvDeltaPct: 25.0,
-                    c3OpenCount: null,
-                    c3Per100Properties: null,
-                    waterUsageIndex: null,
-                    arrearsSharePct: null,
-                    stressScore: null,
-                    stressTier: 'UNSCORED',
-                    suppressed: false,
-                    suppressionReason: null,
-                    industrialQuarantined: false,
-                    provenance: 'live-arcgis-valuation-roll',
-                  },
-                ],
-                totalAvailable: 1,
-                returnedCount: 1,
-                quarantinedCount: 0,
-                suppressedCount: 0,
-                minSampleFloor: 200,
-                suppressionThreshold: 5,
-                provenance: 'live-arcgis-valuation-roll',
-                unavailableReason: null,
-                retrievedAt: '2026-12-31T00:00:00.000Z',
-                attribution: 'City of Cape Town Open Data Portal',
-              },
-            }),
-          } as Response;
-        }
-
-        if (url.includes('/api/planning/acquisition-radar/preview')) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              data: {
-                items: [],
-                totalMatched: 0,
-                truncatedForPublic: false,
-                maxPerSuburb: 3,
-                dataStatus: 'upstream-unavailable',
-                disclaimer: ACQUISITION_RADAR_DISCLAIMER,
-                retrievedAt: '2026-12-31T00:00:00.000Z',
-              },
-            }),
-          } as Response;
-        }
-
-        return { ok: false, status: 404, json: async () => ({}) } as Response;
-      },
-      async ({ doc, renderPanel, click }) => {
-        await renderPanel();
-
+      { initialEntry: '/app/suburbs', radarPayload: MOCK_RADAR_UNAVAILABLE },
+      async ({ doc, click }) => {
         // Stress 360 tab (default)
         const text = doc.body.textContent ?? '';
         assert.ok(text.includes('CLAREMONT'));
@@ -673,12 +821,87 @@ describe('SuburbStressAndRadarPanel', () => {
         assert.ok(statusBanner, 'Expected fail-closed unavailable status banner');
         assert.ok(statusBanner.textContent?.includes('Acquisition Radar is currently unavailable'));
         assert.ok(statusBanner.textContent?.includes('SARS Section 13quat UDZ'));
-
         const radarText = doc.body.textContent ?? '';
         assert.equal(radarText.includes('Spare MVA'), false);
         assert.equal(radarText.includes('City Disposal'), false);
         assert.equal(radarText.includes('Salt River / Woodstock Mixed-Use Corridor'), false);
         assert.equal(doc.querySelector('table[aria-label="Acquisition and disposal radar opportunities"]'), null);
+      },
+    );
+  });
+
+  it('activates Acquisition Radar tab from ?tab=radar, fetches unified endpoint, renders blurred locked teasers, and links CTA with tab-preserving returnTo', async () => {
+    await withPanelDom(
+      { initialEntry: '/app/suburbs?tab=radar', radarPayload: MOCK_RADAR_PUBLIC },
+      async ({ doc, fetchCalls }) => {
+        const radarTab = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Acquisition Radar'),
+        );
+        assert.equal(radarTab?.getAttribute('aria-selected'), 'true');
+
+        const radarCall = fetchCalls.find((c) => c.url.includes('/api/planning/acquisition-radar'));
+        assert.ok(radarCall, 'Expected fetch to /api/planning/acquisition-radar');
+        assert.ok(!radarCall.url.includes('/preview'), 'Should call unified endpoint, not /preview');
+        assert.equal(radarCall.headers.authorization, undefined);
+
+        // Visible radar row links to /app/areas/woodstock and /app/map?allotmentArea=WOODSTOCK
+        const areaLink = doc.querySelector('a[href="/app/areas/woodstock"]');
+        assert.ok(areaLink, 'Expected radar row link to /app/areas/woodstock');
+        const mapLink = doc.querySelector('a[href="/app/map?allotmentArea=WOODSTOCK"]');
+        assert.ok(mapLink, 'Expected radar row link to /app/map?allotmentArea=WOODSTOCK');
+
+        // Blurred locked teaser row renders suburb, zoningBand, Lock badge, and aria-hidden redacted cells
+        const teaserRow = doc.querySelector('tr[data-locked-teaser="true"]');
+        assert.ok(teaserRow, 'Expected blurred locked teaser row');
+        assert.ok(teaserRow.textContent?.includes('WOODSTOCK'));
+        assert.ok(teaserRow.textContent?.includes('GR4'));
+        assert.ok(teaserRow.textContent?.includes('Locked'));
+        const hiddenCells = teaserRow.querySelectorAll('td[aria-hidden="true"]');
+        assert.ok(hiddenCells.length >= 4, 'Expected redacted teaser cells to be aria-hidden');
+
+        // Sign-Up CTA preserves ?tab=radar in returnTo
+        const ctaRow = doc.querySelector('tr[data-radar-unlock-cta="true"]');
+        assert.ok(ctaRow, 'Expected accessible unlock CTA row');
+        const signUpLinks = Array.from(doc.querySelectorAll('a[href^="/sign-up"]'));
+        assert.ok(signUpLinks.length >= 1, 'Expected Sign-Up CTA link');
+        for (const link of signUpLinks) {
+          const href = link.getAttribute('href') ?? '';
+          assert.ok(
+            href.includes('returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar'),
+            `Expected returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar in ${href}`,
+          );
+          assert.ok(href.includes('source=acquisition_radar'), `Expected source=acquisition_radar in ${href}`);
+        }
+      },
+    );
+  });
+
+  it('renders /app/areas/:slug and /app/map?allotmentArea=... links on Stress 360 rows', async () => {
+    await withPanelDom(
+      { initialEntry: '/app/suburbs', radarPayload: MOCK_RADAR_UNAVAILABLE },
+      async ({ doc }) => {
+        const stressTab = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Stress 360'),
+        );
+        assert.equal(stressTab?.getAttribute('aria-selected'), 'true');
+
+        const areaLink = doc.querySelector('a[href="/app/areas/woodstock"]');
+        assert.ok(areaLink, 'Expected Stress 360 row link to /app/areas/woodstock');
+        const mapLink = doc.querySelector('a[href="/app/map?allotmentArea=WOODSTOCK"]');
+        assert.ok(mapLink, 'Expected Stress 360 row link to /app/map?allotmentArea=WOODSTOCK');
+      },
+    );
+  });
+
+  it('hides all lock UI and blurred teaser rows when truncatedForPublic is false', async () => {
+    await withPanelDom(
+      { initialEntry: '/app/suburbs?tab=radar', radarPayload: MOCK_RADAR_AUTH },
+      async ({ doc }) => {
+        assert.equal(doc.querySelector('tr[data-locked-teaser="true"]'), null);
+        assert.equal(doc.querySelector('tr[data-radar-unlock-cta="true"]'), null);
+        assert.equal(doc.querySelector('a[href^="/sign-up"]'), null);
+        assert.ok(doc.body.textContent?.includes('Albert Road Heritage Buffer Pocket'));
+        assert.ok(!doc.body.textContent?.includes('Public preview:'));
       },
     );
   });

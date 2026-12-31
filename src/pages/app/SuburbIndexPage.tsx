@@ -83,8 +83,11 @@ import { SuburbStressAndRadarPanel } from '@/components/suburb/SuburbStressAndRa
 
 export type SuburbIndexView = 'directory' | 'intelligence';
 
-function parseSuburbIndexView(raw: string | null): SuburbIndexView {
-  return raw === 'intelligence' ? 'intelligence' : 'directory';
+function parseSuburbIndexView(raw: string | null, tabParam?: string | null): SuburbIndexView {
+  if (raw === 'intelligence') return 'intelligence';
+  if (raw === 'directory') return 'directory';
+  if (tabParam?.trim().toLowerCase() === 'radar') return 'intelligence';
+  return 'directory';
 }
 
 export const SuburbIndexPage: React.FC = () => {
@@ -92,7 +95,10 @@ export const SuburbIndexPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSearchParam = searchParams.get('search')?.trim() ?? '';
-  const activeView: SuburbIndexView = parseSuburbIndexView(searchParams.get('view'));
+  const activeView: SuburbIndexView = parseSuburbIndexView(
+    searchParams.get('view'),
+    searchParams.get('tab'),
+  );
 
   const [hasVisitedDirectory, setHasVisitedDirectory] = useState<boolean>(
     () => activeView === 'directory',

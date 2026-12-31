@@ -433,7 +433,7 @@ describe('SuburbIndexPage top-level Directory and Stress & Radar tabs', () => {
       );
       assert.equal(
         requestedUrls.some(
-          (u) => u.includes('/api/suburbs/stress') || u.includes('/api/planning/acquisition-radar/preview'),
+          (u) => u.includes('/api/suburbs/stress') || u.includes('/api/planning/acquisition-radar'),
         ),
         false,
         'No intelligence API requests may fire while Suburb Directory is active',
@@ -487,7 +487,7 @@ describe('SuburbIndexPage top-level Directory and Stress & Radar tabs', () => {
             }),
           } as Response;
         }
-        if (url.includes('/api/planning/acquisition-radar/preview')) {
+        if (url.includes('/api/planning/acquisition-radar')) {
           return {
             ok: true,
             status: 200,
@@ -518,8 +518,8 @@ describe('SuburbIndexPage top-level Directory and Stress & Radar tabs', () => {
         'Stress endpoint should receive ?search=CLAREMONT',
       );
       assert.ok(
-        requestedUrls.some((u) => u.includes('/api/planning/acquisition-radar/preview')),
-        'Radar preview endpoint should be fetched when Stress & Radar tab is active',
+        requestedUrls.some((u) => u.includes('/api/planning/acquisition-radar')),
+        'Radar endpoint should be fetched when Stress & Radar tab is active',
       );
       assert.ok(panel.textContent?.includes('CLAREMONT'));
     });
