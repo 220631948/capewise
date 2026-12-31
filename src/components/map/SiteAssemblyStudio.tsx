@@ -112,6 +112,7 @@ import {
 } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSiteAssemblies } from '@/hooks/useSiteAssemblies';
@@ -125,6 +126,8 @@ interface SiteAssemblyStudioProps {
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
   workspaceProjectId?: string | null;
+  /** Optional hook override for deterministic unit tests. */
+  useSiteAssembliesHook?: typeof useSiteAssemblies;
 }
 
 const AVAILABLE_ZONING_CODES = ['SR1', 'SR2', 'GR1', 'GR2', 'GR4', 'GB1', 'GB3', 'GB7', 'MU1', 'MU2'];
@@ -143,6 +146,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
   workspaceProjectId = null,
+  useSiteAssembliesHook = useSiteAssemblies,
 }) => {
   const [activeTab, setActiveTab] = useState<'bulk' | 'ai' | 'parcels'>('bulk');
   const [proposedZoning, setProposedZoning] = useState<string>('MU2');
@@ -165,7 +169,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const { toast } = useToast();
+  const { confirmAction } = useDestructiveAction();
   const emptyAssemblyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const savedScenariosHeadingRef = useRef<HTMLElement>(null);
   const parcelIds = useMemo(() => parcels.map((parcel) => parcel.id), [parcels]);
   const {
     registerItemRef: registerParcelRef,
@@ -188,7 +194,21 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     createAssembly,
     updateAssembly,
     deleteAssembly,
-  } = useSiteAssemblies(workspaceProjectId ?? undefined);
+  } = useSiteAssembliesHook(workspaceProjectId ?? undefined);
+
+  const savedScenarioIds = useMemo(
+    () => savedScenarios.map((scenario) => scenario.id),
+    [savedScenarios],
+  );
+  const {
+    registerItemRef: registerScenarioRef,
+    prepareDeleteFocus: prepareScenarioDeleteFocus,
+    onDialogCloseAutoFocus: onScenarioDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: savedScenarioIds,
+    fallbackRef: savedScenariosHeadingRef,
+    resolveFallback: () => emptyAssemblyHeadingRef.current ?? document.getElementById('main-content'),
+  });
 
   // Sync default land acquisition cost when parcels change (unless user customized it)
   const parcelValuationSum = useMemo(
@@ -414,28 +434,35 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     });
   };
 
-  const handleDeleteScenario = async (scenario: SiteAssemblySummary) => {
+  const handleDeleteScenario = (scenario: SiteAssemblySummary) => {
     if (!user) return;
-    setDeletingScenarioId(scenario.id);
-    try {
-      await deleteAssembly(scenario.id);
-      if (activeScenarioId === scenario.id) {
-        setActiveScenarioId(null);
-      }
-      toast({
-        title: 'Scenario Deleted',
-        description: `Removed "${scenario.title}" from your workspace.`,
-        variant: 'default',
-      });
-    } catch (err) {
-      toast({
-        title: 'Unable to Delete Scenario',
-        description: err instanceof Error ? err.message : 'Could not delete the saved scenario.',
-        variant: 'destructive',
-      });
-    } finally {
-      setDeletingScenarioId(null);
-    }
+    confirmAction({
+      title: 'Delete Saved Scenario',
+      description: `Are you sure you want to delete "${scenario.title}"? This will permanently remove the saved scenario from your workspace.`,
+      confirmText: 'Delete Scenario',
+      cancelText: 'Cancel',
+      variant: 'destructive',
+      errorTitle: 'Unable to Delete Scenario',
+      onCloseAutoFocus: onScenarioDialogCloseAutoFocus,
+      fallbackFocusRef: savedScenariosHeadingRef,
+      onConfirm: async () => {
+        prepareScenarioDeleteFocus(scenario.id);
+        setDeletingScenarioId(scenario.id);
+        try {
+          await deleteAssembly(scenario.id);
+          if (activeScenarioId === scenario.id) {
+            setActiveScenarioId(null);
+          }
+          toast({
+            title: 'Scenario Deleted',
+            description: `Removed "${scenario.title}" from your workspace.`,
+            variant: 'default',
+          });
+        } finally {
+          setDeletingScenarioId(null);
+        }
+      },
+    });
   };
 
   // Export GeoJSON package
@@ -591,6 +618,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   <span>Open</span>
                 </button>
                 <IconButton
+                  ref={registerScenarioRef(scenario.id)}
                   type="button"
                   size="sm"
                   variant="ghost"
@@ -599,7 +627,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   title="Delete Scenario"
                   disabled={deletingScenarioId === scenario.id}
                   onClick={() => handleDeleteScenario(scenario)}
-                  className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                  className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                 />
               </div>
             </div>
@@ -633,14 +661,20 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           >
             No Parcels in Assembly
           </h4>
-          <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs">
+          <p className="text-xs text-fg-secondary max-w-xs">
             Select parcels on the map canvas and click <span className="font-semibold text-primary-500">"Add to Assembly"</span> or Shift-Click to merge adjacent cadastral erven.
           </p>
         </div>
 
         {user && (
           <div className="pt-3 border-t border-surface-200 space-y-2">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-surface-600">
+            <h5
+              ref={(el) => {
+                savedScenariosHeadingRef.current = el;
+              }}
+              tabIndex={-1}
+              className="text-[11px] font-bold uppercase tracking-wider text-surface-600 focus:outline-none"
+            >
               Saved Workspace Scenarios
             </h5>
             {renderSavedScenariosList()}
@@ -666,7 +700,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
               <div>
                 <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
-                <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                <p className="text-[11px] text-fg-secondary">
                   {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
                 </p>
               </div>
@@ -679,7 +713,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               label="Clear site assembly"
               title="Clear Assembly"
               onClick={onClearAssembly}
-              className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+              className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
             />
           </div>
 
@@ -1224,7 +1258,13 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                 {user ? (
                   <div className="pt-2 border-t border-surface-200 space-y-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-500">
+                    <p
+                      ref={(el) => {
+                        savedScenariosHeadingRef.current = el;
+                      }}
+                      tabIndex={-1}
+                      className="text-[10px] font-semibold uppercase tracking-wider text-surface-500 focus:outline-none"
+                    >
                       Workspace Scenarios ({savedScenarios.length})
                     </p>
                     {renderSavedScenariosList()}
@@ -1435,7 +1475,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       focusAfterParcelDelete(parcel.id);
                       onRemoveParcel(parcel.id);
                     }}
-                    className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                    className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                   />
                 </div>
               ))}

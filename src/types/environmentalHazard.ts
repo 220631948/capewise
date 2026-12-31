@@ -153,6 +153,15 @@ export const ENVIRONMENTAL_DISCLAIMERS = {
     'Coordinates outside valid EPSG:4326 bounds or uninitialized [0, 0]. Environmental hazard status could not be evaluated.',
 } as const;
 
+export interface EnvironmentalHazardEvaluationOptions {
+  /**
+   * When false, excludes COASTAL_SETBACK and HIGH_WATER_MARK features before
+   * computing intersections, buffer proximity, verdict, and primary hazard.
+   * Defaults to true.
+   */
+  includeCoastalSetback?: boolean;
+}
+
 /**
  * Service Contract for Environmental Hazard Evaluation
  */
@@ -162,7 +171,8 @@ export interface IEnvironmentalHazardService {
    * Enforces EPSG:4326, guards against Null Island [0, 0], and never throws on bad inputs.
    */
   evaluateCoordinate(
-    lngLat: [number, number] | { lat: number; lng: number } | null | undefined
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    options?: EnvironmentalHazardEvaluationOptions
   ): EnvironmentalHazardResult;
 
   /**
