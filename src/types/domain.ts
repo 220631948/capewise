@@ -453,6 +453,7 @@ export interface DealEvidenceDossier {
   zoningEnvelope?: ZoningEnvelopeSnapshot;
   spatialFindings: SpatialFindingSnapshot[];
   dueDiligenceChecklist: UnderwritingChecklistItem[];
+  executiveSummary?: string;
 }
 
 /**
@@ -482,6 +483,7 @@ export interface DealRecord {
   updatedAt: string | Date | unknown;
   expectedCloseDate?: string;
   closedAt?: string;
+  executiveSummary?: string;
   evidenceDossier?: DealEvidenceDossier;
   stageHistory?: Array<{
     stage: DealStage;

@@ -64,8 +64,12 @@
  *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
  *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
+ *   - 2026-12-30: Updated StatutoryBlockerSection sign-in trigger to navigate to canonical
+ *     /sign-in with state.from and a validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
+ *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
+ *     so fallback empty keys cannot leak simulator state across unrelated parcels.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -73,8 +77,9 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
@@ -86,7 +91,9 @@ import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
+import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
+import { getParcelSimulatorIdentityKey } from './permitwise/parcelSimulatorKey';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
@@ -142,6 +149,7 @@ export interface ParcelPlanningTabProps {
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
   blockerDebounceMs?: number;
+  onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
 }
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
@@ -150,8 +158,27 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onConstructionYearChange,
   blockerClientDeps,
   blockerDebounceMs,
+  onOpenCommercialCheckout,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleSignIn = React.useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [navigate, location]);
+
+  const handleSignUp = React.useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [navigate, location]);
+
+  const handleExportDossier = React.useMemo(
+    () => (onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined),
+    [onOpenCommercialCheckout],
+  );
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -267,13 +294,28 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Statutory Development Precedent — official building-plan approval history */}
-      <DevelopmentPrecedentSection feature={feature} />
+      <DevelopmentPrecedentSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Live Submitted BDM & Land Use Pipeline (100m / 250m / 500m context) */}
-      <DevelopmentPipelineSection feature={feature} />
+      <DevelopmentPipelineSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Live Electrical Grid Transmission & Distribution Capacity */}
-      <GridCapacitySection feature={feature} />
+      <GridCapacitySection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
@@ -281,7 +323,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         clientDeps={blockerClientDeps}
         debounceMs={blockerDebounceMs}
-        onSignIn={() => navigate('/signin')}
+        onSignIn={handleSignIn}
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
@@ -344,7 +386,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <DepartureDeltaSimulator parcel={feature} />
+            <DepartureDeltaSimulator
+              key={getParcelSimulatorIdentityKey(feature)}
+              parcel={feature}
+            />
           </Suspense>
         </TabsContent>
 
@@ -362,6 +407,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               feature={feature}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
+              onSignIn={handleSignIn}
+              onSignUp={handleSignUp}
+              onExportDossier={handleExportDossier}
             />
           </Suspense>
         </TabsContent>

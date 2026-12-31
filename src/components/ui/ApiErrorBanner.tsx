@@ -35,6 +35,8 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Preserved current pathname, search, and hash via validated returnTo
+ *     query parameter on session-expired /sign-in redirects.
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -47,6 +49,17 @@ import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
+import { buildAuthRouteUrl, type ReturnLocationLike } from '@/utils/returnPath';
+
+export function buildSessionExpiredSignInUrl(loc: ReturnLocationLike): string {
+  return buildAuthRouteUrl('/sign-in', {
+    returnTo: {
+      pathname: loc.pathname,
+      search: loc.search,
+      hash: loc.hash,
+    },
+  });
+}
 
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
@@ -90,7 +103,7 @@ export const ApiErrorBanner: React.FC = () => {
             variant="outline"
             onClick={() => {
               dismiss();
-              window.location.href = '/sign-in';
+              window.location.href = buildSessionExpiredSignInUrl(window.location);
             }}
             className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
           >
