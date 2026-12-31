@@ -13,10 +13,11 @@
  *   strictly gated behind `import.meta.env.DEV`.
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Wired auth-aware radar fetching via useOptionalAuth(),
- *     401/token fallback to preview, interactive Sign-Up/Sign-In CTAs with
- *     returnTo=/app/suburbs, unlocked status label, and per-row /app/areas/:slug
- *     + /app/map?allotmentArea= drill-down links in both tables.
+ *   - 2026-12-31: Connected Acquisition Radar to dual-mode GET /api/planning/acquisition-radar
+ *     with Bearer token auth via useOptionalAuth(), auth-readiness guard, 401/token fallback
+ *     to public preview, ?tab=radar URL sync, blurred locked teaser rows + tab-preserving
+ *     Sign-Up/Sign-In CTAs, unlocked status label, and router-safe /app/areas/:slug +
+ *     /app/map?allotmentArea=... drill-down links in both tables.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillars 1 & 4.
  *   - 2026-12-31: Render fail-closed unavailable banner when Acquisition Radar
  *     is upstream-unavailable, fix SARS Section 13quat UDZ spelling, render
@@ -25,7 +26,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useInRouterContext } from 'react-router';
+import { Link, useInRouterContext, useSearchParams, type SetURLSearchParams } from 'react-router';
 import { ShieldAlert, TrendingUp, Activity, Lock, Unlock, MapPin, ArrowUpRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -34,7 +35,11 @@ import { buildAreaDetailPath, buildAreaMapPath } from '@/utils/areaSlug';
 import { formatZar as formatZarCached } from '@/utils/formatters';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
 import type { SuburbStressRow, SuburbStressSnapshot } from '@/services/suburbStressService';
-import type { AcquisitionRadarItem, AcquisitionRadarResult } from '@/services/planning/acquisitionRadarService';
+import type {
+  AcquisitionRadarItem,
+  AcquisitionRadarLockedTeaser,
+  AcquisitionRadarResult,
+} from '@/services/planning/acquisitionRadarService';
 import type { BreakUiMode } from '@/utils/breakUiFixtures';
 
 const BREAK_MODES: ReadonlyArray<BreakUiMode> = ['live', 'worst', 'empty', 'one', '1000'];
@@ -68,12 +73,25 @@ function pluralize(count: number, singular: string, plural: string): string {
   return `${count.toLocaleString('en-ZA')} ${count === 1 ? singular : plural}`;
 }
 
-export const SuburbStressAndRadarPanel: React.FC = () => {
+function readTabFromSearchParams(params: URLSearchParams | null): 'stress' | 'radar' {
+  const raw = params?.get('tab')?.trim().toLowerCase();
+  return raw === 'radar' ? 'radar' : 'stress';
+}
+
+interface PanelInnerProps {
+  searchParams: URLSearchParams | null;
+  setSearchParams?: SetURLSearchParams;
+}
+
+const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
+  searchParams,
+  setSearchParams,
+}) => {
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   const isAuthReady = auth ? auth.isAuthReady : true;
-
-  const [activeTab, setActiveTab] = useState<'stress' | 'radar'>('stress');
+  const urlTab = readTabFromSearchParams(searchParams);
+  const [activeTab, setActiveTab] = useState<'stress' | 'radar'>(urlTab);
   const [breakMode, setBreakMode] = useState<BreakUiMode>('live');
   const [breakFixtures, setBreakFixtures] = useState<{
     stress: SuburbStressRow[];
@@ -89,6 +107,24 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
   const [isRadarLoading, setIsRadarLoading] = useState(true);
   const [page, setPage] = useState(0);
   const PAGE_SIZE = 25;
+
+  useEffect(() => {
+    setActiveTab(urlTab);
+  }, [urlTab]);
+
+  const handleSelectTab = (nextTab: 'stress' | 'radar') => {
+    setActiveTab(nextTab);
+    setPage(0);
+    if (setSearchParams) {
+      const next = new URLSearchParams(searchParams ?? undefined);
+      if (nextTab === 'radar') {
+        next.set('tab', 'radar');
+      } else {
+        next.delete('tab');
+      }
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   useEffect(() => {
     if (!import.meta.env?.DEV) return;
@@ -151,7 +187,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
     return () => controller.abort();
   }, [includeIndustrial]);
 
-  // Acquisition Radar switches between authenticated full endpoint and public preview
+  // Acquisition Radar uses dual-mode GET /api/planning/acquisition-radar (Bearer token for full, unauthenticated for public preview)
   useEffect(() => {
     if (!isAuthReady && !user) {
       setIsRadarLoading(true);
@@ -164,8 +200,8 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
     setRadarError(null);
     setRadarAuthFallback(false);
 
-    const fetchPreview = async (): Promise<AcquisitionRadarResult | null> => {
-      const res = await fetch(`${base}/api/planning/acquisition-radar/preview`, {
+    const fetchPublicPreview = async (): Promise<AcquisitionRadarResult | null> => {
+      const res = await fetch(`${base}/api/planning/acquisition-radar`, {
         signal: controller.signal,
       });
       if (!res.ok) {
@@ -177,7 +213,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
 
     const loadRadar = async () => {
       try {
-        if (user) {
+        if (user && typeof user.getIdToken === 'function') {
           let idToken: string | null = null;
           try {
             idToken = await user.getIdToken();
@@ -187,8 +223,8 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
 
           if (controller.signal.aborted) return;
 
-          if (idToken) {
-            const res = await fetch(`${base}/api/planning/acquisition-radar`, {
+          if (typeof idToken === 'string' && idToken.trim().length > 0) {
+            const response = await fetch(`${base}/api/planning/acquisition-radar`, {
               signal: controller.signal,
               headers: {
                 Authorization: `Bearer ${idToken}`,
@@ -197,8 +233,8 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
 
             if (controller.signal.aborted) return;
 
-            if (res.status === 401) {
-              const previewData = await fetchPreview();
+            if (response.status === 401) {
+              const previewData = await fetchPublicPreview();
               if (controller.signal.aborted) return;
               setRadarAuthFallback(true);
               setRadarResult(previewData);
@@ -206,11 +242,11 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
               return;
             }
 
-            if (!res.ok) {
-              throw new Error(`HTTP ${res.status}`);
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
             }
 
-            const payload = (await res.json()) as { data?: AcquisitionRadarResult };
+            const payload = (await response.json()) as { data?: AcquisitionRadarResult };
             if (controller.signal.aborted) return;
             setRadarAuthFallback(false);
             setRadarResult(payload.data ?? null);
@@ -219,7 +255,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
           }
 
           // Token retrieval failed or returned empty: fall back cleanly to public preview
-          const previewData = await fetchPreview();
+          const previewData = await fetchPublicPreview();
           if (controller.signal.aborted) return;
           setRadarAuthFallback(true);
           setRadarResult(previewData);
@@ -227,14 +263,14 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
           return;
         }
 
-        const previewData = await fetchPreview();
+        const previewData = await fetchPublicPreview();
         if (controller.signal.aborted) return;
         setRadarAuthFallback(false);
         setRadarResult(previewData);
         setIsRadarLoading(false);
       } catch {
         if (controller.signal.aborted) return;
-        setRadarError('Acquisition radar preview could not be loaded.');
+        setRadarError('Acquisition radar could not be loaded.');
         setIsRadarLoading(false);
       }
     };
@@ -247,34 +283,10 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
   const isActiveLoading = activeTab === 'stress' ? isStressLoading : isRadarLoading;
   const activeError = activeTab === 'stress' ? stressError : radarError;
 
-  const signUpHref = useMemo(
-    () =>
-      buildAuthRouteUrl('/sign-up', {
-        returnTo: '/app/suburbs',
-        source: 'acquisition_radar',
-      }),
-    [],
-  );
-
-  const signInHref = useMemo(
-    () =>
-      buildAuthRouteUrl('/sign-in', {
-        returnTo: '/app/suburbs',
-        source: 'acquisition_radar',
-      }),
-    [],
-  );
-
-  const hiddenSignalCount = useMemo(() => {
-    if (!radarResult) return 0;
-    return Math.max(0, radarResult.totalMatched - radarResult.items.length);
-  }, [radarResult]);
-
   const isRadarUnavailable =
     radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live';
 
   const isRadarUnlocked =
-    Boolean(user) &&
     !radarAuthFallback &&
     radarResult !== null &&
     !radarResult.truncatedForPublic &&
@@ -290,11 +302,52 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
     return radarResult?.items ?? [];
   }, [breakFixtures, radarResult]);
 
+  const isTruncatedForPublic =
+    breakFixtures === null && Boolean(radarResult?.truncatedForPublic);
+
+  const lockedTeasers = useMemo<AcquisitionRadarLockedTeaser[]>(() => {
+    if (!isTruncatedForPublic) return [];
+    return radarResult?.lockedTeasers ?? [];
+  }, [isTruncatedForPublic, radarResult]);
+
+  const lockedCount = useMemo<number>(() => {
+    if (!isTruncatedForPublic) return 0;
+    return Math.max(
+      radarResult?.lockedCount ?? lockedTeasers.length,
+      radarResult ? Math.max(0, radarResult.totalMatched - radarResult.items.length) : 0,
+    );
+  }, [isTruncatedForPublic, radarResult, lockedTeasers.length]);
+
+  const radarReturnTo = useMemo(() => {
+    const next = new URLSearchParams(searchParams ?? undefined);
+    next.set('tab', 'radar');
+    return `/app/suburbs?${next.toString()}`;
+  }, [searchParams]);
+
+  const signUpHref = useMemo(
+    () =>
+      buildAuthRouteUrl('/sign-up', {
+        returnTo: radarReturnTo,
+        source: 'acquisition_radar',
+      }),
+    [radarReturnTo],
+  );
+
+  const signInHref = useMemo(
+    () =>
+      buildAuthRouteUrl('/sign-in', {
+        returnTo: radarReturnTo,
+        source: 'acquisition_radar',
+      }),
+    [radarReturnTo],
+  );
+
   const activeTotal = activeTab === 'stress' ? displayedStressRows.length : displayedRadarItems.length;
   const maxPage = Math.max(0, Math.ceil(activeTotal / PAGE_SIZE) - 1);
   const safePage = Math.min(page, maxPage);
   const pagedStressRows = displayedStressRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
   const pagedRadarItems = displayedRadarItems.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const showLockedRows = isTruncatedForPublic && safePage === maxPage && (lockedTeasers.length > 0 || lockedCount > 0);
 
   return (
     <section
@@ -321,10 +374,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'stress'}
-            onClick={() => {
-              setActiveTab('stress');
-              setPage(0);
-            }}
+            onClick={() => handleSelectTab('stress')}
             className={cn(
               'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
               activeTab === 'stress'
@@ -339,10 +389,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'radar'}
-            onClick={() => {
-              setActiveTab('radar');
-              setPage(0);
-            }}
+            onClick={() => handleSelectTab('radar')}
             className={cn(
               'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
               activeTab === 'radar'
@@ -383,7 +430,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
             </span>
           ) : isRadarUnavailable ? (
             <span className="inline-flex items-center gap-1.5 min-w-0 whitespace-normal break-words">
-              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Live cross-layer municipal joins not yet active</span>
             </span>
           ) : isRadarUnlocked ? (
@@ -397,11 +444,11 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                 <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   {radarAuthFallback
-                    ? hiddenSignalCount > 0
-                      ? `Session expired — showing public preview (${pluralize(hiddenSignalCount, 'more signal', 'more signals')} locked). Sign in to unlock all rankings.`
+                    ? lockedCount > 0
+                      ? `Session expired — showing public preview (${pluralize(lockedCount, 'more signal', 'more signals')} locked). Sign in to unlock all rankings.`
                       : 'Session expired — showing public preview. Sign in to unlock full rankings.'
-                    : hiddenSignalCount > 0
-                      ? `Public preview: top 3 opportunity pockets per suburb · ${pluralize(hiddenSignalCount, 'more signal', 'more signals')} locked`
+                    : lockedCount > 0
+                      ? `Public preview: top 3 opportunity pockets per suburb · ${pluralize(lockedCount, 'more signal', 'more signals')} locked`
                       : 'Public preview: top 3 opportunity pockets per suburb · Sign in for full rankings'}
                 </span>
               </span>
@@ -466,8 +513,8 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                   <th scope="col" className="py-2.5 px-3 font-semibold text-right">GV2025 Median</th>
                   <th scope="col" className="py-2.5 px-3 font-semibold text-right">GV Delta</th>
                   <th scope="col" className="py-2.5 px-3 font-semibold text-right">C3 / 100</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold text-right">Stress</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold text-right">Map</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">Stress</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-default">
@@ -505,7 +552,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
                       {row.c3Per100Properties === null ? '—' : row.c3Per100Properties.toFixed(1)}
                     </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <span
                         className={cn(
                           'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold border tabular-nums',
@@ -528,7 +575,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                         className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                       >
                         <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>View on map</span>
+                        <span>Map</span>
                       </SafeRouterLink>
                     </td>
                   </tr>
@@ -560,8 +607,8 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                 <th scope="col" className="py-2.5 px-3 font-semibold text-right">Pipeline 12m</th>
                 <th scope="col" className="py-2.5 px-3 font-semibold text-right">Spare MVA</th>
                 <th scope="col" className="py-2.5 px-3 font-semibold">Grid Status</th>
-                <th scope="col" className="py-2.5 px-4 font-semibold text-right">Score</th>
-                <th scope="col" className="py-2.5 px-4 font-semibold text-right">Map</th>
+                <th scope="col" className="py-2.5 px-3 font-semibold text-right">Score</th>
+                <th scope="col" className="py-2.5 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-default">
@@ -571,7 +618,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                     <div className="font-medium text-fg-primary truncate" title={item.label}>
                       {item.label}
                     </div>
-                    <div className="text-[10px] text-fg-secondary flex flex-wrap items-center gap-1.5">
+                    <div className="text-[10px] text-fg-secondary flex flex-wrap items-center gap-1.5 mt-0.5">
                       <SafeRouterLink
                         to={buildAreaDetailPath(item.suburb)}
                         className="inline-flex items-center gap-1 min-h-[44px] py-2 font-medium text-primary-700 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-300 hover:underline rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
@@ -614,7 +661,7 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                       {item.energizableStatus}
                     </span>
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-fg-primary">
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-fg-primary">
                     {item.radarScore}
                   </td>
                   <td className="py-1.5 px-4 text-right whitespace-nowrap">
@@ -624,11 +671,104 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
                       className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                     >
                       <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>View on map</span>
+                      <span>Map</span>
                     </SafeRouterLink>
                   </td>
                 </tr>
               ))}
+              {showLockedRows &&
+                lockedTeasers.map((teaser, index) => (
+                  <tr
+                    key={`locked-${teaser.suburb}-${teaser.zoningBand}-${index}`}
+                    data-locked-teaser="true"
+                    className="bg-muted/30 select-none"
+                  >
+                    <td className="py-2.5 px-4 max-w-[280px]">
+                      <div
+                        aria-hidden="true"
+                        className="font-medium text-fg-secondary blur-[4px] select-none pointer-events-none truncate"
+                      >
+                        Locked opportunity precinct
+                      </div>
+                      <div className="text-[10px] text-fg-secondary flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="font-medium text-fg-primary">{teaser.suburb}</span>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-fg-secondary border border-border-control whitespace-nowrap">
+                          <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>Locked</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-fg-secondary whitespace-nowrap">
+                      {teaser.zoningBand}
+                    </td>
+                    <td
+                      aria-hidden="true"
+                      className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-secondary"
+                    >
+                      <span className="inline-block blur-[4px] select-none pointer-events-none">
+                        •••
+                      </span>
+                    </td>
+                    <td
+                      aria-hidden="true"
+                      className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-secondary"
+                    >
+                      <span className="inline-block blur-[4px] select-none pointer-events-none">
+                        ••.• MVA
+                      </span>
+                    </td>
+                    <td aria-hidden="true" className="py-2.5 px-3 whitespace-nowrap">
+                      <span className="inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold border bg-muted text-fg-secondary border-border-control blur-[4px] select-none pointer-events-none">
+                        LOCKED
+                      </span>
+                    </td>
+                    <td
+                      aria-hidden="true"
+                      className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-fg-secondary"
+                    >
+                      <span className="inline-block blur-[4px] select-none pointer-events-none">
+                        ••
+                      </span>
+                    </td>
+                    <td
+                      aria-hidden="true"
+                      className="py-2.5 px-4 text-right text-fg-secondary whitespace-nowrap"
+                    >
+                      <span className="inline-block blur-[4px] select-none pointer-events-none">
+                        —
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              {showLockedRows && (
+                <tr data-radar-unlock-cta="true" className="bg-muted/50">
+                  <td colSpan={7} className="py-3 px-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0 text-xs text-fg-primary">
+                        <Lock className="h-4 w-4 shrink-0 text-primary-700 dark:text-primary-400" aria-hidden="true" />
+                        <span className="min-w-0 whitespace-normal break-words">
+                          {pluralize(lockedCount, 'additional precinct is', 'additional precincts are')}{' '}
+                          locked in public preview. Create a free account to unlock full scores, pipeline counts, and substation headroom.
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <SafeRouterLink
+                          to={signUpHref}
+                          className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-lg bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                        >
+                          Create free account
+                        </SafeRouterLink>
+                        <SafeRouterLink
+                          to={signInHref}
+                          className="inline-flex items-center justify-center min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                        >
+                          Sign in
+                        </SafeRouterLink>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         )}
@@ -697,4 +837,24 @@ export const SuburbStressAndRadarPanel: React.FC = () => {
       )}
     </section>
   );
+};
+
+const RouterSyncedSuburbStressAndRadarPanel: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  return (
+    <SuburbStressAndRadarPanelInner
+      searchParams={searchParams}
+      setSearchParams={setSearchParams}
+    />
+  );
+};
+
+export const SuburbStressAndRadarPanel: React.FC = () => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <RouterSyncedSuburbStressAndRadarPanel />;
+  }
+  const fallbackSearchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  return <SuburbStressAndRadarPanelInner searchParams={fallbackSearchParams} />;
 };

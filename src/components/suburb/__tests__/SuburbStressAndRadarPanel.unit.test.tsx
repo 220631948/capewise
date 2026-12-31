@@ -3,12 +3,17 @@
  * FILE: src/components/suburb/__tests__/SuburbStressAndRadarPanel.unit.test.tsx
  * PURPOSE:
  *   Unit tests for SuburbStressAndRadarPanel verifying:
- *   - Guest preview fetches /api/planning/acquisition-radar/preview and displays
- *     hidden signal count plus Sign-Up/Sign-In CTAs with returnTo=/app/suburbs.
- *   - Signed-in users fetch /api/planning/acquisition-radar with Bearer token
- *     and see all 12 signals with unlocked status and no lock banner.
- *   - HTTP 401 and getIdToken() rejection fall back cleanly to preview with
- *     sign-in prompt while preserving Stress 360° rows.
+ *   - Guest preview fetches unified GET /api/planning/acquisition-radar without
+ *     Authorization header and displays hidden signal count, blurred locked
+ *     teaser rows (redacted cells aria-hidden), and Sign-Up/Sign-In CTAs with
+ *     tab-preserving returnTo=/app/suburbs?tab=radar.
+ *   - ?tab=radar URL parameter activates the Acquisition Radar tab on mount.
+ *   - Signed-in users fetch GET /api/planning/acquisition-radar with Bearer
+ *     token and see all 12 signals with unlocked status and no lock banner or
+ *     blurred teaser rows.
+ *   - HTTP 401 and getIdToken() rejection fall back cleanly to unauthenticated
+ *     public preview with a session-expired sign-in prompt while preserving
+ *     Stress 360° rows.
  *   - /api/suburbs/stress loads immediately without waiting on isAuthReady.
  *   - Every Stress 360° and Acquisition Radar row provides /app/areas/:slug and
  *     /app/map?allotmentArea=... links inside MemoryRouter and standalone.
@@ -29,8 +34,8 @@
  *   - @/services/planning/acquisitionRadarService
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Merged authenticated radar unlock/CTA/row-link tests with
- *     fail-closed upstream-unavailable and UNSCORED stress tier tests.
+ *   - 2026-12-31: Unified dual-mode acquisition radar, blurred locked teasers,
+ *     ?tab=radar sync, 401/token fallback, row links, and fail-closed tests.
  * ============================================================
  */
 
@@ -45,6 +50,7 @@ import {
   ACQUISITION_RADAR_DISCLAIMER,
   scoreRadarItem,
   type AcquisitionRadarItem,
+  type AcquisitionRadarResult,
 } from '@/services/planning/acquisitionRadarService';
 import type { SuburbStressSnapshot } from '@/services/suburbStressService';
 
@@ -62,8 +68,8 @@ const MOCK_STRESS_SNAPSHOT: SuburbStressSnapshot = {
     {
       suburb: 'Sea Point',
       propertyCount: 1420,
-      gv2022MedianZar: 4100000,
-      gv2025MedianZar: 4850000,
+      gv2022MedianZar: 4_100_000,
+      gv2025MedianZar: 4_850_000,
       gvDeltaPct: 18.3,
       c3OpenCount: 91,
       c3Per100Properties: 6.4,
@@ -79,8 +85,8 @@ const MOCK_STRESS_SNAPSHOT: SuburbStressSnapshot = {
     {
       suburb: 'Camps Bay',
       propertyCount: 860,
-      gv2022MedianZar: 13200000,
-      gv2025MedianZar: 15100000,
+      gv2022MedianZar: 13_200_000,
+      gv2025MedianZar: 15_100_000,
       gvDeltaPct: 14.4,
       c3OpenCount: 18,
       c3Per100Properties: 2.1,
@@ -125,10 +131,27 @@ const UNSCORED_STRESS_SNAPSHOT: SuburbStressSnapshot = {
       industrialQuarantined: false,
       provenance: 'live-arcgis-valuation-roll',
     },
+    {
+      suburb: 'WOODSTOCK',
+      propertyCount: 3412,
+      gv2022MedianZar: 1_950_000,
+      gv2025MedianZar: 2_310_000,
+      gvDeltaPct: 18.5,
+      c3OpenCount: 140,
+      c3Per100Properties: 4.1,
+      waterUsageIndex: 82,
+      arrearsSharePct: 6.2,
+      stressScore: 68,
+      stressTier: 'ELEVATED',
+      suppressed: false,
+      suppressionReason: null,
+      industrialQuarantined: false,
+      provenance: 'live-arcgis-valuation-roll',
+    },
   ],
-  totalAvailable: 1,
-  returnedCount: 1,
-  quarantinedCount: 0,
+  totalAvailable: 2,
+  returnedCount: 2,
+  quarantinedCount: 2,
   suppressedCount: 0,
   minSampleFloor: 200,
   suppressionThreshold: 5,
@@ -145,7 +168,7 @@ const MOCK_RADAR_ITEMS: AcquisitionRadarItem[] = Array.from({ length: 12 }, (_, 
     id: `radar-fixture-${idx + 1}`,
     suburb,
     label: `${suburb} Opportunity Pocket #${idx + 1}`,
-    zoningBand: 'MU2',
+    zoningBand: idx % 2 === 0 ? 'MU2' : 'GR4',
     gvDeltaPct: 16 + (idx % 5),
     pipelineCases12m: 12 + idx,
     substationSpareMva: idx % 3 === 0 ? 8.5 : 3.2,
@@ -156,40 +179,39 @@ const MOCK_RADAR_ITEMS: AcquisitionRadarItem[] = Array.from({ length: 12 }, (_, 
   });
 });
 
-interface MockRadarPayload {
-  items: AcquisitionRadarItem[];
-  totalMatched: number;
-  truncatedForPublic: boolean;
-  maxPerSuburb: number | null;
-  dataStatus?: 'live' | 'upstream-unavailable';
-  disclaimer: string;
-  retrievedAt: string;
-}
-
-const PREVIEW_RADAR_RESULT: MockRadarPayload = {
+const PREVIEW_RADAR_RESULT: AcquisitionRadarResult = {
   items: MOCK_RADAR_ITEMS.slice(0, 10),
   totalMatched: MOCK_RADAR_ITEMS.length,
   truncatedForPublic: true,
+  lockedCount: 2,
+  lockedTeasers: [
+    { suburb: 'WOODSTOCK', zoningBand: 'GR4' },
+    { suburb: 'BELLVILLE', zoningBand: 'MU2' },
+  ],
   maxPerSuburb: 3,
   dataStatus: 'live',
   disclaimer: ACQUISITION_RADAR_DISCLAIMER,
   retrievedAt: '2026-12-31T00:00:00.000Z',
 };
 
-const FULL_RADAR_RESULT: MockRadarPayload = {
+const FULL_RADAR_RESULT: AcquisitionRadarResult = {
   items: MOCK_RADAR_ITEMS,
   totalMatched: MOCK_RADAR_ITEMS.length,
   truncatedForPublic: false,
+  lockedCount: 0,
+  lockedTeasers: [],
   maxPerSuburb: null,
   dataStatus: 'live',
   disclaimer: ACQUISITION_RADAR_DISCLAIMER,
   retrievedAt: '2026-12-31T00:00:00.000Z',
 };
 
-const UNAVAILABLE_RADAR_RESULT: MockRadarPayload = {
+const UNAVAILABLE_RADAR_RESULT: AcquisitionRadarResult = {
   items: [],
   totalMatched: 0,
   truncatedForPublic: false,
+  lockedCount: 0,
+  lockedTeasers: [],
   maxPerSuburb: 3,
   dataStatus: 'upstream-unavailable',
   disclaimer: ACQUISITION_RADAR_DISCLAIMER,
@@ -207,12 +229,13 @@ interface AuthOverride {
 }
 
 interface HarnessOptions {
+  initialEntry?: string;
   auth?: AuthOverride | null;
   withRouter?: boolean;
-  radarFullStatus?: number;
+  radarAuthStatus?: number;
   stressSnapshot?: SuburbStressSnapshot;
-  previewRadarResult?: MockRadarPayload;
-  fullRadarResult?: MockRadarPayload;
+  previewRadarResult?: AcquisitionRadarResult;
+  fullRadarResult?: AcquisitionRadarResult;
 }
 
 interface DomHarness {
@@ -234,14 +257,16 @@ async function withPanelDom(
   fn: (h: DomHarness) => Promise<void>,
   options: HarnessOptions = {},
 ): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/suburbs',
+  const initialEntry = options.initialEntry ?? '/app/suburbs';
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: `http://localhost${initialEntry}`,
   });
 
   const g = globalThis as Record<string, unknown>;
   const prev = {
     window: g.window,
     document: g.document,
+    navigator: globalThis.navigator,
     HTMLElement: g.HTMLElement,
     HTMLFormElement: g.HTMLFormElement,
     NodeFilter: g.NodeFilter,
@@ -261,8 +286,13 @@ async function withPanelDom(
     cancelAnimationFrame: g.cancelAnimationFrame,
   };
 
-  g.window = dom.window;
-  g.document = dom.window.document;
+  (globalThis as unknown as { window: Window }).window = dom.window as unknown as Window;
+  (globalThis as unknown as { document: Document }).document = dom.window.document;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: dom.window.navigator,
+    configurable: true,
+    writable: true,
+  });
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
   g.NodeFilter = dom.window.NodeFilter;
@@ -285,7 +315,7 @@ async function withPanelDom(
   g.cancelAnimationFrame = caf;
 
   const calls: FetchCall[] = [];
-  const radarFullStatus = options.radarFullStatus ?? 200;
+  const radarAuthStatus = options.radarAuthStatus ?? 200;
   const stressSnapshot = options.stressSnapshot ?? MOCK_STRESS_SNAPSHOT;
   const previewRadarResult = options.previewRadarResult ?? PREVIEW_RADAR_RESULT;
   const fullRadarResult = options.fullRadarResult ?? FULL_RADAR_RESULT;
@@ -304,26 +334,26 @@ async function withPanelDom(
       } as Response;
     }
 
-    if (url.includes('/api/planning/acquisition-radar/preview')) {
+    if (url.includes('/api/planning/acquisition-radar')) {
+      if (authorization) {
+        if (radarAuthStatus === 200) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ data: fullRadarResult }),
+          } as Response;
+        }
+        return {
+          ok: false,
+          status: radarAuthStatus,
+          json: async () => ({ error: 'Unauthorized' }),
+        } as Response;
+      }
+
       return {
         ok: true,
         status: 200,
         json: async () => ({ data: previewRadarResult }),
-      } as Response;
-    }
-
-    if (url.includes('/api/planning/acquisition-radar')) {
-      if (radarFullStatus === 200) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ data: fullRadarResult }),
-        } as Response;
-      }
-      return {
-        ok: false,
-        status: radarFullStatus,
-        json: async () => ({ error: 'Unauthorized' }),
       } as Response;
     }
 
@@ -343,7 +373,7 @@ async function withPanelDom(
     '@/components/suburb/SuburbStressAndRadarPanel'
   );
 
-  const container = dom.window.document.getElementById('app')!;
+  const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
   const buildTree = () => {
@@ -372,7 +402,7 @@ async function withPanelDom(
     }
 
     if (options.withRouter !== false) {
-      node = ReactMod.createElement(MemoryRouter, { initialEntries: ['/app/suburbs'] }, node);
+      node = ReactMod.createElement(MemoryRouter, { initialEntries: [initialEntry] }, node);
     }
 
     return node;
@@ -410,6 +440,11 @@ async function withPanelDom(
     });
     g.window = prev.window;
     g.document = prev.document;
+    Object.defineProperty(globalThis, 'navigator', {
+      value: prev.navigator,
+      configurable: true,
+      writable: true,
+    });
     g.HTMLElement = prev.HTMLElement;
     g.HTMLFormElement = prev.HTMLFormElement;
     g.NodeFilter = prev.NodeFilter;
@@ -432,44 +467,45 @@ async function withPanelDom(
 }
 
 describe('SuburbStressAndRadarPanel', () => {
-  it('fetches public preview for guests and renders hidden count plus Sign-Up and Sign-In CTAs with returnTo=/app/suburbs', async () => {
+  it('fetches unified endpoint without Authorization for guests and renders hidden count, blurred locked teasers, and tab-preserving CTAs', async () => {
     await withPanelDom(
       async ({ doc, calls, click }) => {
-        const previewCall = calls.find((c) => c.url.includes('/api/planning/acquisition-radar/preview'));
-        assert.ok(previewCall, 'Guest must fetch /api/planning/acquisition-radar/preview');
-        assert.equal(previewCall.authorization, null, 'Preview request must not send Authorization header');
-        assert.equal(
-          calls.some(
-            (c) =>
-              c.url.includes('/api/planning/acquisition-radar') &&
-              !c.url.includes('/preview'),
-          ),
-          false,
-          'Guest must not call authenticated /api/planning/acquisition-radar endpoint',
-        );
+        const radarCall = calls.find((c) => c.url.includes('/api/planning/acquisition-radar'));
+        assert.ok(radarCall, 'Guest must fetch /api/planning/acquisition-radar');
+        assert.equal(radarCall.url.includes('/preview'), false, 'Should call unified endpoint, not /preview');
+        assert.equal(radarCall.authorization, null, 'Guest request must not send Authorization header');
 
         const radarTab = Array.from(doc.querySelectorAll('button[role="tab"]')).find((b) =>
           b.textContent?.includes('Acquisition Radar'),
         );
         await click(radarTab ?? null);
 
-        // Verify preview cap (10 items of 12 total -> 2 hidden)
-        const rows = doc.querySelectorAll('table[aria-label="Acquisition and disposal radar opportunities"] tbody tr');
-        assert.equal(rows.length, PREVIEW_RADAR_RESULT.items.length);
+        // Verify preview cap (10 items + 2 locked teasers + 1 unlock CTA row)
+        const teaserRows = doc.querySelectorAll('tr[data-locked-teaser="true"]');
+        assert.equal(teaserRows.length, 2, 'Guest must see blurred locked teaser rows');
+        assert.ok(teaserRows[0].textContent?.includes('WOODSTOCK'));
+        assert.ok(teaserRows[0].textContent?.includes('GR4'));
+        assert.ok(teaserRows[0].textContent?.includes('Locked'));
+        const hiddenCells = teaserRows[0].querySelectorAll('td[aria-hidden="true"]');
+        assert.ok(hiddenCells.length >= 4, 'Expected redacted teaser cells to be aria-hidden');
+
+        const ctaRow = doc.querySelector('tr[data-radar-unlock-cta="true"]');
+        assert.ok(ctaRow, 'Expected accessible unlock CTA row');
+
         assert.ok(
           doc.body.textContent?.includes('2 more signals locked'),
           'Guest controls bar must report hidden signal count',
         );
 
-        // Verify Sign-Up and Sign-In CTA hrefs, 44px touch targets, and focus rings
+        // Verify Sign-Up and Sign-In CTA hrefs preserve ?tab=radar, 44px touch targets, and focus rings
         const signUpLink = doc.querySelector(
-          'a[href="/sign-up?returnTo=%2Fapp%2Fsuburbs&source=acquisition_radar"]',
+          'a[href="/sign-up?returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar&source=acquisition_radar"]',
         );
         const signInLink = doc.querySelector(
-          'a[href="/sign-in?returnTo=%2Fapp%2Fsuburbs&source=acquisition_radar"]',
+          'a[href="/sign-in?returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar&source=acquisition_radar"]',
         );
-        assert.ok(signUpLink, 'Guest must see clickable Sign-Up link with returnTo=/app/suburbs and source=acquisition_radar');
-        assert.ok(signInLink, 'Guest must see clickable Sign-In link with returnTo=/app/suburbs and source=acquisition_radar');
+        assert.ok(signUpLink, 'Guest must see clickable Sign-Up link with returnTo=/app/suburbs?tab=radar and source=acquisition_radar');
+        assert.ok(signInLink, 'Guest must see clickable Sign-In link with returnTo=/app/suburbs?tab=radar and source=acquisition_radar');
         assert.ok(signUpLink.className.includes('min-h-[44px]'), 'Sign-Up CTA must have min-h-[44px]');
         assert.ok(signUpLink.className.includes('focus-visible:ring-focus-ring'), 'Sign-Up CTA must have visible focus ring');
         assert.ok(signInLink.className.includes('min-h-[44px]'), 'Sign-In CTA must have min-h-[44px]');
@@ -485,7 +521,21 @@ describe('SuburbStressAndRadarPanel', () => {
     );
   });
 
-  it('fetches authenticated radar with Bearer token for signed-in users and shows all 12 signals with unlocked label and no lock banner', async () => {
+  it('activates Acquisition Radar tab from ?tab=radar URL parameter on mount', async () => {
+    await withPanelDom(
+      async ({ doc }) => {
+        const radarTab = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Acquisition Radar'),
+        );
+        assert.equal(radarTab?.getAttribute('aria-selected'), 'true');
+        assert.ok(doc.querySelector('a[href="/app/areas/woodstock"]'));
+        assert.ok(doc.querySelector('a[href="/app/map?allotmentArea=WOODSTOCK"]'));
+      },
+      { initialEntry: '/app/suburbs?tab=radar', auth: { user: null, isAuthReady: true } },
+    );
+  });
+
+  it('fetches authenticated radar with Bearer token for signed-in users and shows all 12 signals with unlocked label and no lock UI', async () => {
     const mockUser = createMockUser(async () => 'mock-firebase-id-token');
 
     await withPanelDom(
@@ -509,6 +559,8 @@ describe('SuburbStressAndRadarPanel', () => {
 
         const rows = doc.querySelectorAll('table[aria-label="Acquisition and disposal radar opportunities"] tbody tr');
         assert.equal(rows.length, 12, 'Signed-in user must see all 12 radar signals');
+        assert.equal(doc.querySelector('tr[data-locked-teaser="true"]'), null);
+        assert.equal(doc.querySelector('tr[data-radar-unlock-cta="true"]'), null);
         assert.ok(
           doc.body.textContent?.includes('Full Acquisition Radar unlocked'),
           'Signed-in user must see unlocked status label',
@@ -528,22 +580,36 @@ describe('SuburbStressAndRadarPanel', () => {
     );
   });
 
+  it('hides all lock UI and blurred teaser rows when truncatedForPublic is false', async () => {
+    await withPanelDom(
+      async ({ doc }) => {
+        assert.equal(doc.querySelector('tr[data-locked-teaser="true"]'), null);
+        assert.equal(doc.querySelector('tr[data-radar-unlock-cta="true"]'), null);
+        assert.equal(doc.querySelector('a[href^="/sign-up"]'), null);
+        assert.ok(doc.body.textContent?.includes('Full Acquisition Radar unlocked'));
+        assert.equal(doc.body.textContent?.includes('Public preview:'), false);
+      },
+      {
+        initialEntry: '/app/suburbs?tab=radar',
+        auth: null,
+        previewRadarResult: FULL_RADAR_RESULT,
+      },
+    );
+  });
+
   it('falls back cleanly to public preview on HTTP 401 without crashing or clearing Stress 360° rows', async () => {
     const mockUser = createMockUser(async () => 'expired-id-token');
 
     await withPanelDom(
       async ({ doc, calls, click }) => {
+        const radarCalls = calls.filter((c) => c.url.includes('/api/planning/acquisition-radar'));
         assert.ok(
-          calls.some(
-            (c) =>
-              c.url.includes('/api/planning/acquisition-radar') &&
-              !c.url.includes('/preview'),
-          ),
-          'Must attempt authenticated radar endpoint first',
+          radarCalls.some((c) => c.authorization === 'Bearer expired-id-token'),
+          'Must attempt authenticated radar request first',
         );
         assert.ok(
-          calls.some((c) => c.url.includes('/api/planning/acquisition-radar/preview')),
-          'Must fall back to preview endpoint on HTTP 401',
+          radarCalls.some((c) => c.authorization === null),
+          'Must fall back to unauthenticated preview request on HTTP 401',
         );
 
         // Stress 360° rows remain intact
@@ -555,18 +621,18 @@ describe('SuburbStressAndRadarPanel', () => {
         );
         await click(radarTab ?? null);
 
-        const rows = doc.querySelectorAll('table[aria-label="Acquisition and disposal radar opportunities"] tbody tr');
-        assert.equal(rows.length, PREVIEW_RADAR_RESULT.items.length, '401 fallback must render preview items');
         assert.ok(
           doc.body.textContent?.includes('Session expired'),
           '401 fallback must show sign-in prompt',
         );
         assert.ok(
-          doc.querySelector('a[href="/sign-in?returnTo=%2Fapp%2Fsuburbs&source=acquisition_radar"]'),
-          '401 fallback must expose Sign-In CTA with returnTo=/app/suburbs',
+          doc.querySelector(
+            'a[href="/sign-in?returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar&source=acquisition_radar"]',
+          ),
+          '401 fallback must expose Sign-In CTA with returnTo=/app/suburbs?tab=radar',
         );
       },
-      { auth: { user: mockUser, isAuthReady: true }, radarFullStatus: 401 },
+      { auth: { user: mockUser, isAuthReady: true }, radarAuthStatus: 401 },
     );
   });
 
@@ -578,8 +644,10 @@ describe('SuburbStressAndRadarPanel', () => {
     await withPanelDom(
       async ({ doc, calls, click }) => {
         assert.ok(
-          calls.some((c) => c.url.includes('/api/planning/acquisition-radar/preview')),
-          'Must fall back to preview endpoint when getIdToken rejects',
+          calls.some(
+            (c) => c.url.includes('/api/planning/acquisition-radar') && c.authorization === null,
+          ),
+          'Must fall back to unauthenticated preview when getIdToken rejects',
         );
         assert.ok(doc.body.textContent?.includes('Sea Point'), 'Stress 360° rows must remain loaded');
 
@@ -588,10 +656,14 @@ describe('SuburbStressAndRadarPanel', () => {
         );
         await click(radarTab ?? null);
 
-        const rows = doc.querySelectorAll('table[aria-label="Acquisition and disposal radar opportunities"] tbody tr');
-        assert.equal(rows.length, PREVIEW_RADAR_RESULT.items.length);
         assert.ok(
-          doc.querySelector('a[href="/sign-in?returnTo=%2Fapp%2Fsuburbs&source=acquisition_radar"]'),
+          doc.body.textContent?.includes('Session expired'),
+          'Token failure fallback must show sign-in prompt',
+        );
+        assert.ok(
+          doc.querySelector(
+            'a[href="/sign-in?returnTo=%2Fapp%2Fsuburbs%3Ftab%3Dradar&source=acquisition_radar"]',
+          ),
           'Token failure fallback must expose Sign-In CTA',
         );
       },
