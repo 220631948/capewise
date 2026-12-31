@@ -402,7 +402,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
             <div className="p-4 rounded-xl bg-muted border border-border-default flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 text-xs font-semibold">
+                  <Badge variant="outline" className="bg-primary-tint text-fg-primary-tint border-primary-tint text-xs font-semibold">
                     {isGoogleOnly ? 'Signed in with Google' : 'Managed Sign-In Provider'}
                   </Badge>
                 </div>

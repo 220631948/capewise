@@ -154,7 +154,7 @@ export const DossierPrivacyModeSelector: React.FC<DossierPrivacyModeSelectorProp
                 'w-full min-h-[44px] rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
                 isSelected
                   ? 'border-primary-500 bg-primary-500/10'
-                  : 'border-border-default bg-elevated hover:border-primary-500/60'
+                  : 'border-border-control bg-elevated hover:border-primary-500/60'
               )}
             >
               <div className="flex items-center justify-between gap-2">
