@@ -399,7 +399,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                      <h2 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h2>
-                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
+                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-fg-secondary hover:text-surface-900" onClick={() => setIsEditing(true)}>
                         <Edit2 className="h-3 w-3" />
                      </Button>
                   </div>
@@ -440,7 +440,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                    {user?.emailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
                 {profile?.role && (
-                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 text-xs font-semibold">
+                  <Badge variant="outline" className="bg-primary-tint text-fg-primary-tint border-primary-tint text-xs font-semibold">
                     {formatRoleLabel(profile.role)}
                   </Badge>
                 )}
@@ -695,7 +695,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         <CardContent className="pt-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-surface-50 border border-surface-200">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-full bg-primary-50 text-primary-700 shrink-0">
+              <div className="p-2 rounded-full bg-primary-tint text-fg-primary-tint shrink-0">
                 <Bell className="h-4 w-4" aria-hidden="true" />
               </div>
               <div className="space-y-1">
@@ -731,7 +731,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 onClick={() => setTheme('light')}
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'light' 
-                    ? 'border-primary-500 bg-primary-50/70 text-primary-900 ring-2 ring-primary-500/20 font-bold' 
+                    ? 'border-primary-500 bg-primary-tint text-fg-primary-tint ring-2 ring-primary-500/20 font-bold' 
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
