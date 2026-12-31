@@ -7,7 +7,7 @@
       "id": "capewise-llms-guide",
       "url": "https://capewise-fd-dev.web.app/llms.txt",
       "mediaType": "text/plain",
-      "digest": "sha256:af0e9fcc7f79ab59bb0d6f675ca66d999dca5b7106e255e1870354ca093209f4",
+      "digest": "sha256:c74cf68c8856e5906a41419e483af360b13a1e4cd7a9d73304004270ad27fb29",
       "description": "CapeWise public/authenticated geospatial endpoints, spatial invariants, and data rights."
     },
     {
