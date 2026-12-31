@@ -143,6 +143,25 @@ test('ErrorState and CollectionStateView enforce required onRetry at the TypeScr
   assert.ok(html.includes('Retry'), 'ErrorState must always render a Retry button');
 });
 
+test('ErrorState supports headingAs prop with h3 default and h1/h2 overrides', () => {
+  const defaultHtml = renderToString(
+    <ErrorState title="Default heading" onRetry={() => {}} />,
+  );
+  assert.match(defaultHtml, /<h3[^>]*>Default heading<\/h3>/);
+
+  const h1Html = renderToString(
+    <ErrorState headingAs="h1" title="Page error heading" onRetry={() => {}} />,
+  );
+  assert.match(h1Html, /<h1[^>]*>Page error heading<\/h1>/);
+  assert.ok(!h1Html.includes('<h3'), 'must not render h3 when headingAs="h1"');
+
+  const h2Html = renderToString(
+    <ErrorState headingAs="h2" title="Section error heading" onRetry={() => {}} />,
+  );
+  assert.match(h2Html, /<h2[^>]*>Section error heading<\/h2>/);
+  assert.ok(!h2Html.includes('<h3'), 'must not render h3 when headingAs="h2"');
+});
+
 test('CollectionStateView Retry button invokes onRetry callback', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
   const prevWindow = globalThis.window;
