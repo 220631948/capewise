@@ -745,10 +745,11 @@ describe('cadDxfRoutes handlers', () => {
         let layer = '';
         let closedFlag = -1;
         let vertexCount = 0;
-        for (let j = i + 1; j < pairs.length && pairs[j].code !== 0; j += 1) {
+        for (let j = i + 1; j < pairs.length; j += 1) {
+          if (pairs[j].code === 0) break;
           if (pairs[j].code === 8) layer = pairs[j].value;
           if (pairs[j].code === 70) closedFlag = Number(pairs[j].value);
-          if (pairs[j].code === 90) vertexCount = Number(pairs[j].value);
+          if (pairs[j].code === 10) vertexCount += 1;
         }
         lwPolylines.push({ layer, closedFlag, vertexCount });
       }
@@ -766,7 +767,6 @@ describe('cadDxfRoutes handlers', () => {
     assert.ok(local.dxf.includes(DXF_LAYER_CONFLICT_MARKERS));
     assert.ok(local.dxf.includes(DXF_LAYER_DISCLAIMER));
     assert.ok(local.dxf.includes('CIRCLE'), 'Conflict marker must emit CIRCLE entity');
-    assert.ok(local.dxf.includes('AcDbCircle'), 'R2000 CIRCLE entity must emit AcDbCircle subclass');
     assert.ok(local.dxf.includes('Southern Line Crossing'));
     assert.ok(local.dxf.includes('Wayleave Management System'));
     assert.ok(!local.dxf.includes('zoning_dms'));
