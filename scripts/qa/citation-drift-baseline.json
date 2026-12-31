@@ -250,7 +250,6 @@
     "scripts/qa/verify-sprite-integrity.mjs": 1,
     "scripts/qa/verify-vite-secret-names.mjs": 1,
     "scripts/quality/discover-instructions.sh": 2,
-    "scripts/quality/licence-gate.mjs": 1,
     "scripts/quality/security-gate.sh": 1,
     "scripts/test-zoom-timing.ts": 1,
     "scripts/verify_zero_console_errors.cjs": 1,
