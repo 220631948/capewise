@@ -275,7 +275,7 @@ test('getLiveErfRecord bypasses Tier-2 coordinate box in production mode and que
   }
 });
 
-test('searchCCTParcels and getLiveErfRecord return provenance-tagged Tier-2 fixtures when demo mode is enabled', async () => {
+test('searchCCTParcels and getLiveErfRecord return provenance-tagged Tier-2 fixtures as fallback when demo mode is enabled', async () => {
   process.env.CAPEWISE_DEMO_MODE = 'true';
   assert.equal(isSyntheticSeedHydrationAllowed(), true);
 
@@ -285,7 +285,10 @@ test('searchCCTParcels and getLiveErfRecord return provenance-tagged Tier-2 fixt
 
   globalThis.fetch = (async () => {
     fetchCalls += 1;
-    throw new Error('Demo mode Tier-2 hit should not call live fetch');
+    return new Response(
+      JSON.stringify({ type: 'FeatureCollection', features: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
   }) as typeof fetch;
 
   try {
@@ -293,10 +296,12 @@ test('searchCCTParcels and getLiveErfRecord return provenance-tagged Tier-2 fixt
       searchCCTParcels,
       getLiveErfRecord,
       CADASTRE_PARCELS_STORE_PROVENANCE,
+      clearCctConnectorCaches,
     } = await import('@/source_connectors/cctOpenDataClient');
+    clearCctConnectorCaches();
 
     const searchResult = await searchCCTParcels('Claremont');
-    assert.equal(fetchCalls, 0);
+    assert.ok(fetchCalls >= 1, 'Demo mode searchCCTParcels must still query live endpoint first before falling back');
     assert.equal(searchResult.features.length, 1);
     assert.equal(searchResult.features[0].properties.OBJECTID, 5890);
     assert.equal(
@@ -308,8 +313,9 @@ test('searchCCTParcels and getLiveErfRecord return provenance-tagged Tier-2 fixt
       CADASTRE_PARCELS_STORE_PROVENANCE,
     );
 
+    const callsBeforeCoords = fetchCalls;
     const coordResult = await getLiveErfRecord(18.4201, -33.9251);
-    assert.equal(fetchCalls, 0);
+    assert.ok(fetchCalls > callsBeforeCoords, 'Demo mode getLiveErfRecord must still query live endpoints first before falling back');
     assert.ok(coordResult);
     assert.equal(coordResult.status, 'demo');
     assert.equal(coordResult.id, 'wcgp-6721');
