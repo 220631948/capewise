@@ -63,6 +63,11 @@
  * - layerDataRights('suburb_boundaries') !== 'approved' fails closed:
  * charts stay unavailable and a gate note explains why.
  * - No values fabricated: absent upstream fields render as null.
+ * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
+ *   corrected water consumption units to kilolitres (kL), replaced duplicate
+ *   SVG gradient IDs with per-instance useId() Area fills and dark-mode-safe
+ *   CHART_COLORS series tokens, fixed suburb search picker and option rows,
+ *   and rewrote leaked technical provenance strings into plain copy.
  *
  * AI AGENT NOTES:
  * - Authenticated route: registered behind RequireAuth ('auth' guard) in
@@ -74,13 +79,12 @@
  * - Never place governance markers in user-facing copy.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   AlertCircle,
   Banknote,
   BarChart3,
-  ChevronDown,
   Download,
   Info,
   Map,
@@ -90,9 +94,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   Tooltip,
@@ -121,7 +124,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
-import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  ThemedChartFrame,
+  ThemedChartTooltip,
+} from '@/components/charts/ThemedChartPrimitives';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+} from '@/lib/chartTheme';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 interface SuburbsResponse {
@@ -132,72 +143,83 @@ interface SuburbsResponse {
  totalPages: number;
 }
 
-interface BillingChartDataPoint {
- period: string;
- value: number | null;
-}
+export type BillingUnit = 'kWh' | 'kL' | 'ZAR';
 
-type BillingDisplayUnit = 'kWh' | 'kL' | 'ZAR';
+interface BillingChartDataPoint {
+  period: string;
+  value: number | null;
+}
 
 interface BillingLineChartProps {
   title: string;
   measure: string;
-  unit: BillingDisplayUnit;
+  unit: BillingUnit;
   data: readonly BillingChartDataPoint[];
   available: boolean;
   note: string | null;
   accent: string;
 }
 
-const ELECTRICITY_ACCENT = 'var(--color-primary-500)';
-const WATER_ACCENT = 'var(--color-primary-700)';
+const ELECTRICITY_ACCENT = CHART_COLORS.series1;
+const WATER_ACCENT = CHART_COLORS.series6;
 
-const GRID_STROKE = 'var(--color-surface-200)';
-const AXIS_FILL = 'var(--color-surface-500)';
-
-const formatValue = (value: number | null, unit: BillingDisplayUnit): string => {
-  if (value == null) return '—';
-  return unit === 'ZAR' ? formatZar(value) : `${formatNumberZa(value)} ${unit}`;
-};
-
-const formatNumericCell = (value: number | null, unit: BillingDisplayUnit): string => {
+export function formatBillingValue(value: number | null, unit: BillingUnit): string {
   if (value == null) return '—';
   return unit === 'ZAR' ? formatZar(value) : formatNumberZa(value);
-};
+}
 
-const BillingTooltip: React.FC<{
-  active: boolean;
-  payload: readonly { value: number | null }[];
-  label: string;
-  unit: BillingDisplayUnit;
-}> = ({ active, payload, label, unit }) => {
-  if (!active || !payload.length) return null;
-  const value = payload[0].value;
-  return (
-    <div
-      className="rounded-lg border border-border-default bg-canvas p-2 shadow-elevation-1"
-      style={{ minWidth: '140px' }}
-    >
-      <p className="text-xs text-fg-secondary">{label}</p>
-      <p className="text-sm font-mono text-fg-primary">
-        {formatValue(value, unit)}
-      </p>
-    </div>
-  );
-};
+export function formatBillingTooltipValue(value: number | null, unit: BillingUnit): string {
+  if (value == null) return '—';
+  if (unit === 'ZAR') return formatZar(value);
+  return `${formatNumberZa(value)} ${unit}`;
+}
+
+export function getBillingSeriesSpec(
+  service: 'electricity' | 'water',
+  measure: 'consumption' | 'consumptionKwh' | 'billedAmountZar',
+): {
+  title: string;
+  measureLabel: string;
+  plainMeasure: string;
+  unit: BillingUnit;
+  accent: string;
+} {
+  const title = service === 'electricity' ? 'Electricity billing' : 'Water billing';
+  const accent = service === 'electricity' ? ELECTRICITY_ACCENT : WATER_ACCENT;
+  if (measure === 'billedAmountZar') {
+    return {
+      title,
+      measureLabel: 'Billed amount (ZAR)',
+      plainMeasure: 'billed amount',
+      unit: 'ZAR',
+      accent,
+    };
+  }
+  const unit: BillingUnit = service === 'water' ? 'kL' : 'kWh';
+  return {
+    title,
+    measureLabel: `Consumption (${unit})`,
+    plainMeasure: 'consumption',
+    unit,
+    accent,
+  };
+}
 
 const BillingLineChart: React.FC<BillingLineChartProps> = ({
- title,
- measure,
- unit,
- data,
- available,
- note,
- accent,
+  title,
+  measure,
+  unit,
+  data,
+  available,
+  note,
+  accent,
 }) => {
- const ticks = useMemo(
+  const rawGradientId = useId();
+  const gradientId = `billing-area-${rawGradientId.replace(/:/g, '')}`;
+
+  const ticks = useMemo(
     () =>
- data
+      data
         .map((d) => d.period)
         .filter((_, index) => index % 6 === 0),
     [data],
@@ -205,16 +227,16 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
 
   const tableRows = useMemo(
     () =>
-      data.map((d) => [d.period, formatNumericCell(d.value, unit)]),
+      data.map((d) => [d.period, formatBillingTooltipValue(d.value, unit)]),
     [data, unit],
   );
 
- return (
+  return (
     <section
- className="rounded-xl border border-border-default bg-canvas overflow-hidden flex flex-col"
+      className="rounded-xl border border-border-default bg-canvas overflow-hidden flex flex-col"
     >
-      <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted shrink-0">
-        <div>
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted shrink-0">
+        <div className="min-w-0">
           <h3 className="text-sm font-bold text-fg-primary">
             {title}
           </h3>
@@ -224,8 +246,8 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
         </div>
         {!available && (
           <span
- className="inline-flex items-center gap-1 rounded border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-medium text-state-warning"
- data-availability="unavailable"
+            className="inline-flex items-center gap-1 rounded border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-medium text-state-warning shrink-0"
+            data-availability="unavailable"
           >
             <AlertCircle className="h-3 w-3" aria-hidden="true" />
             Unavailable
@@ -233,80 +255,76 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
         )}
       </header>
       <div className="flex-1 p-4">
-        <AccessibleChartContainer
- label={`${title} — ${measure} time series for ${data.length ? data.map((d) => d.period).join(', ') : 'no periods'}`}
- summary={
- available
+        <ThemedChartFrame
+          label={`${title} — ${measure} time series for ${data.length ? data.map((d) => d.period).join(', ') : 'no periods'}`}
+          summary={
+            available
               ? `${tableRows.length} monthly periods plotted. Null values render as "—".`
- : `No ${measure.toLowerCase()} series returned; all values render as null. ${note ?? ''}`
+              : `No ${measure.toLowerCase()} series returned; all values render as null. ${note ?? ''}`
           }
-  tableData={{
-  caption: `${title} — ${measure} history`,
-  headers: ['Period', `${measure} (${unit})`],
-  rows: tableRows,
-           }}
- className="h-[260px] min-h-[260px] w-full"
+          tableData={{
+            caption: `${title} — ${measure} history`,
+            headers: ['Period', measure],
+            rows: tableRows,
+          }}
+          className="h-[260px] min-h-[260px] w-full"
         >
-          <div className="h-full w-full">
-            <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
-              <LineChart
- data={data}
- margin={{ top: 8, right: 16, left: 32, bottom: 8 }}
-              >
-                <defs>
-                  <linearGradient id="billing-gradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
-                    <stop offset="100%" stopColor={accent} stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
- stroke={GRID_STROKE}
- strokeOpacity={0.4}
- vertical={false}
-                />
-                <XAxis
- dataKey="period"
- ticks={ticks}
- tick={{ fontSize: 10, fill: AXIS_FILL }}
- axisLine={false}
- tickLine={false}
- dy={8}
-                />
-                <YAxis
- axisLine={false}
- tickLine={false}
- width={40}
- tick={{ fontSize: 10, fill: AXIS_FILL }}
-                />
-                <Tooltip
- content={(props: TooltipContentProps) => {
- const { active, payload, label } = props;
- const tooltipPayload = payload.map(
-                      (p) => ({ value: typeof p.value === 'number' ? p.value : null }),
-                    );
- return (
-                      <BillingTooltip
- active={active}
- payload={tooltipPayload}
- label={String(label)}
- unit={unit}
-                      />
-                    );
-                  }}
-                />
-                <Line
- type="monotone"
- dataKey="value"
- stroke={accent}
- strokeWidth={2}
- fill="url(#billing-gradient)"
- dot={{ fill: accent, stroke: 'var(--color-surface-50)', strokeWidth: 1.5 }}
- isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </AccessibleChartContainer>
+          <AreaChart
+            data={data as BillingChartDataPoint[]}
+            margin={{ top: 8, right: 16, left: 32, bottom: 8 }}
+          >
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={accent} stopOpacity={0.28} />
+                <stop offset="100%" stopColor={accent} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid {...CHART_GRID_PROPS} />
+            <XAxis
+              dataKey="period"
+              ticks={ticks}
+              tick={CHART_AXIS_TICK}
+              axisLine={false}
+              tickLine={false}
+              dy={8}
+            />
+            <YAxis
+              axisLine={false}
+              tickLine={false}
+              width={40}
+              tick={CHART_AXIS_TICK}
+            />
+            <Tooltip
+              content={(props: TooltipContentProps) => {
+                const { active, payload, label } = props;
+                if (!active || !payload || payload.length === 0) return null;
+                const rawValue = payload[0]?.value;
+                const value = typeof rawValue === 'number' ? rawValue : null;
+                return (
+                  <ThemedChartTooltip
+                    title={String(label ?? '')}
+                    rows={[
+                      {
+                        label: measure,
+                        value: formatBillingTooltipValue(value, unit),
+                        color: accent,
+                      },
+                    ]}
+                  />
+                );
+              }}
+            />
+            <Area
+              type="monotone"
+              dataKey="value"
+              stroke={accent}
+              strokeWidth={2}
+              fill={`url(#${gradientId})`}
+              dot={{ fill: accent, stroke: CHART_COLORS.surfaceElevated, strokeWidth: 1.5 }}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ThemedChartFrame>
         {note && available === false && (
           <p className="mt-3 text-xs text-fg-secondary" data-availability="unavailable">
             {note}
@@ -470,14 +488,7 @@ export const BillingExplorerPage: React.FC = () => {
   const panel = (service: 'electricity' | 'water', measure: 'consumption' | 'billedAmountZar') => {
     const series = seriesFor(service);
     const points = series?.points ?? [];
-    const unit: BillingDisplayUnit =
-      measure === 'billedAmountZar' ? 'ZAR' : service === 'water' ? 'kL' : 'kWh';
-    const measureLabel =
-      measure === 'billedAmountZar'
-        ? 'Billed amount (ZAR)'
-        : service === 'water'
-          ? 'Consumption (kL)'
-          : 'Consumption (kWh)';
+    const spec = getBillingSeriesSpec(service, measure);
     const data: BillingChartDataPoint[] = points.map((p) => ({
       period: p.period ?? '—',
       value:
@@ -491,18 +502,18 @@ export const BillingExplorerPage: React.FC = () => {
     return (
       <BillingLineChart
         key={`${service}-${measure}`}
-        title={service === 'electricity' ? 'Electricity billing' : 'Water billing'}
-        measure={measureLabel}
-        unit={unit}
+        title={spec.title}
+        measure={spec.measureLabel}
+        unit={spec.unit}
         data={data}
         available={available}
         note={
           available && points.length > 0
             ? null
             : series?.note ??
-              `No ${service} ${measureLabel.toLowerCase()} series returned for ${suburb ?? '—'}.`
+              `No ${service} ${spec.plainMeasure} series returned for ${suburb ?? '—'}.`
         }
-        accent={service === 'electricity' ? ELECTRICITY_ACCENT : WATER_ACCENT}
+        accent={spec.accent}
       />
     );
   };
@@ -514,15 +525,14 @@ export const BillingExplorerPage: React.FC = () => {
   ): string => {
     const point = series?.points[series.points.length - 1];
     if (!point) return '—';
-    const unit: BillingDisplayUnit =
-      measure === 'billedAmountZar' ? 'ZAR' : service === 'water' ? 'kL' : 'kWh';
+    const spec = getBillingSeriesSpec(service, measure);
     const value =
       measure === 'billedAmountZar'
         ? point.billedAmountZar
         : service === 'water'
           ? (point.consumptionKl ?? point.consumption)
           : (point.consumptionKwh ?? point.consumption);
-    return formatValue(value, unit);
+    return formatBillingTooltipValue(value, spec.unit);
   };
 
   const combinedRows = useMemo(() => {
@@ -598,11 +608,11 @@ export const BillingExplorerPage: React.FC = () => {
         : 'Pending verification';
 
   return (
-    <div className="flex flex-col h-full w-full min-h-screen bg-canvas">
+    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden min-h-screen bg-canvas">
       <header className="bg-canvas border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center text-sm text-fg-secondary mb-1">
                 <span>App</span>
                 <span className="w-4 h-4 mx-1">/</span>
@@ -611,7 +621,7 @@ export const BillingExplorerPage: React.FC = () => {
                 <span>Billing Explorer</span>
               </div>
               <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2">
-                <Banknote className="h-5 w-5 text-primary-500" aria-hidden="true" />
+                <Banknote className="h-5 w-5 text-primary-500 shrink-0" aria-hidden="true" />
                 Municipal Billing Explorer
               </h1>
               <p className="text-sm text-fg-secondary mt-1">
@@ -657,22 +667,28 @@ export const BillingExplorerPage: React.FC = () => {
             <div className="p-4 space-y-3">
               <div className="relative flex-1 max-w-md">
                 <Search
- className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary"
- aria-hidden="true"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary pointer-events-none"
+                  aria-hidden="true"
                 />
                 <Input
- type="search"
- placeholder="Search suburbs…"
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- className="pl-10 min-h-[44px] text-sm"
- aria-label="Search suburbs"
+                  type="text"
+                  placeholder="Search suburbs…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10 pr-11 min-h-[44px] text-sm"
+                  aria-label="Search suburbs"
                 />
-                {suburbs.length > 0 && (
-                  <ChevronDown
- className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary"
- aria-hidden="true"
-                  />
+                {searchQuery.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Clear suburb search"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 text-fg-secondary hover:text-fg-primary"
+                    onClick={clearSuburb}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 )}
               </div>
               {suburbsLoading && (
@@ -685,11 +701,11 @@ export const BillingExplorerPage: React.FC = () => {
                 <p className="text-xs text-state-error">
                   {suburbsError}
                   <Button
- type="button"
- size="sm"
- variant="outline"
- className="ml-2 min-h-[44px] text-xs"
- onClick={() => void fetchSuburbs(searchQuery)}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="ml-2 min-h-[44px] text-xs"
+                    onClick={() => void fetchSuburbs(searchQuery)}
                   >
                     Retry
                   </Button>
@@ -697,16 +713,22 @@ export const BillingExplorerPage: React.FC = () => {
               )}
               {!suburbsLoading && !suburbsError && searchQuery && suburbs.length === 0 && (
                 <p className="text-xs text-fg-secondary">
-                  No suburbs match "{searchQuery}".
+                  No suburbs match &ldquo;{searchQuery}&rdquo;.
                 </p>
               )}
-              <div className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas">
+              <div
+                role="listbox"
+                aria-label="Matching suburbs"
+                className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas divide-y divide-border-subtle"
+              >
                 {suburbs.map((s) => (
                   <Button
                     key={s.suburb}
                     type="button"
+                    role="option"
+                    aria-selected={suburb === s.suburb}
                     variant="ghost"
-                    className="w-full justify-start text-left text-xs px-3 py-2 min-h-[44px] text-fg-primary hover:bg-muted transition-colors"
+                    className="w-full justify-start rounded-none text-left text-sm font-normal text-fg-primary px-3 py-2 min-h-[44px] hover:bg-muted transition-colors"
                     onClick={() => selectSuburb(s.suburb)}
                   >
                     {s.suburb}
@@ -769,12 +791,12 @@ export const BillingExplorerPage: React.FC = () => {
                 <div className="flex flex-col gap-1">
                   <span className="text-fg-secondary">Coverage</span>
                   <span className="font-medium text-fg-primary truncate">
-                    Cape Town suburbs &amp; wards
+                    {layer?.name ?? 'Cape Town suburbs & wards'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-fg-secondary">Wards on record</span>
-                  <span className="font-mono text-fg-primary">
+                  <span className="font-mono text-fg-primary tabular-nums">
                     {wardsLoaded === null ? '—' : wardsLoaded.toLocaleString()}
                   </span>
                 </div>
@@ -999,16 +1021,16 @@ export const BillingExplorerPage: React.FC = () => {
                                     {row.period}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.electricityKwh, 'kWh')}
+                                    {formatBillingValue(row.electricityKwh, 'kWh')}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.electricityZar, 'ZAR')}
+                                    {formatBillingValue(row.electricityZar, 'ZAR')}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.waterKl, 'kL')}
+                                    {formatBillingValue(row.waterKl, 'kL')}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.waterZar, 'ZAR')}
+                                    {formatBillingValue(row.waterZar, 'ZAR')}
                                   </TableCell>
                                 </TableRow>
                               ))}
