@@ -191,7 +191,7 @@
     "shell-quote": "^1.9.0",
     "uuid": "$uuid",
     "websocket-driver": "^0.8.3",
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
