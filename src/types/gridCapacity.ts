@@ -91,3 +91,21 @@ export interface GridCapacityResult {
   provenance: GridCapacityProvenance;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
 }
+
+export type GridCapacityBand = 'available' | 'constrained' | 'unmapped' | 'unknown';
+
+/**
+ * Coarse, anonymized, non-PII public teaser summary returned to unauthenticated
+ * guests. Never includes substation names, exact MVA ratings, breaker counts,
+ * fault levels, or gated commercial ODP fields.
+ */
+export interface GridCapacityTeaserSummary {
+  evidenceTier: GridCapacityEvidenceTier;
+  mappedZone: boolean;
+  capacityBand: GridCapacityBand;
+  hasTransmissionCoverage: boolean;
+  hasDistributionCoverage: boolean;
+  supplyAreaNote: string;
+  commercialClearanceApproved: boolean;
+  statutoryNotice: string;
+}
