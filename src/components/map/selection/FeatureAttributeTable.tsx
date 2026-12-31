@@ -299,7 +299,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
             type="button"
             onClick={handleExport}
             disabled={sorted.length === 0}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border-default px-2 text-xs font-semibold text-fg-secondary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border-control px-2 text-xs font-semibold text-fg-secondary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Download className="h-3.5 w-3.5" /> CSV
           </button>

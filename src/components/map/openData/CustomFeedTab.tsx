@@ -189,7 +189,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
                 onClose();
               }
             }}
-            className="min-h-[38px] px-3.5 py-1.5 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-border-default"
+            className="min-h-[38px] px-3.5 py-1.5 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-border-control"
           >
             <TableIcon className="w-3.5 h-3.5 text-state-success" />
             Open in Spreadsheet
