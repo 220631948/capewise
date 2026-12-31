@@ -40,6 +40,8 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted lazy-loaded SignageEligibilityCard in the Zoning tab
+ *     for parcel-level CoCT Outdoor Advertising & Signage By-law screening.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -131,6 +133,11 @@ const ProvincialFarmComplianceCard = lazy(() =>
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
+);
+const SignageEligibilityCard = lazy(() =>
+  import('@/components/planning/SignageEligibilityCard').then((m) => ({
+    default: m.SignageEligibilityCard,
+  }))
 );
 const PriceForecastChart = lazy(() =>
   import('@/components/charts/PriceForecastChart').then((m) => ({ default: m.PriceForecastChart }))
@@ -1083,6 +1090,15 @@ const ParcelDetailPageContent = () => {
                 )}
               </div>
             </div>
+
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+              <SignageEligibilityCard
+                parcelId={parcelId ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                lngLat={parcelData?.center ?? null}
+              />
+            </Suspense>
 
             <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
               <AIZoningPanel

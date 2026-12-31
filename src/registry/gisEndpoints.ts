@@ -39,6 +39,9 @@
  *   Output: Readonly endpoint descriptors and URL builder helpers
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Registered CoCT Scenic Routes (ODP_SPLIT_6/FeatureServer/5)
+ *     and Scenic Drives (ODP_SPLIT_12/FeatureServer/34) in COCT_ODP_LAYERS for
+ *     parcel-level signage Area of Control screening.
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
@@ -289,12 +292,14 @@ export const COCT_ODP_LAYERS = Object.freeze({
   suburbWards: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 6),
   fireStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 7),
   addressPoints: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 1),
+  scenicRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 5),
   parkingPt1: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 6),
   roadCenterline: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 8),
   mycitiStops: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 10),
   taxiRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 11),
   railway: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 5),
   trainStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 6),
+  scenicDrives: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 34),
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
 
