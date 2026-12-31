@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import type { ErfRecord } from '@/types/spatial';
@@ -429,5 +429,120 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
     const sectionCode = stripComments(sectionSource);
     assert.strictEqual(sectionCode.includes('§'), false);
     assert.strictEqual(sectionCode.includes('AGENTS.md'), false);
+  });
+
+  test('7. Guest Sign in trigger from StatutoryBlockerSection preserves active parcel route via returnTo and state.from', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map?erf=1029',
+    });
+    const g = globalThis as Record<string, unknown>;
+    const saved = new Map<string, unknown>();
+    for (const key of [
+      'window',
+      'document',
+      'localStorage',
+      'getComputedStyle',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'IS_REACT_ACT_ENVIRONMENT',
+      'fetch',
+    ]) {
+      saved.set(key, g[key]);
+    }
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.localStorage = dom.window.localStorage;
+    g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    g.requestAnimationFrame =
+      dom.window.requestAnimationFrame?.bind(dom.window) ??
+      ((cb: FrameRequestCallback) => setTimeout(cb, 0));
+    g.cancelAnimationFrame =
+      dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    g.fetch = (async () => ({
+      status: 401,
+      json: async () => ({ error: 'unauthenticated' }),
+    })) as unknown as typeof fetch;
+
+    function SignInProbe() {
+      const loc = useLocation();
+      return React.createElement(
+        'div',
+        { 'data-testid': 'signin-probe' },
+        JSON.stringify({ pathname: loc.pathname, search: loc.search, state: loc.state })
+      );
+    }
+
+    try {
+      const { createRoot } = await import('react-dom/client');
+      const container = dom.window.document.getElementById('app')!;
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: makeAuthValue(null) },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/map?erf=1029'] },
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, {
+                  path: '/app/map',
+                  element: React.createElement(ParcelPlanningTab, {
+                    feature: VALID_PARCEL,
+                    blockerDebounceMs: 0,
+                  }),
+                }),
+                React.createElement(Route, {
+                  path: '/sign-in',
+                  element: React.createElement(SignInProbe),
+                })
+              )
+            )
+          )
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      const unauthWrap = container.querySelector('[data-testid="statutory-blocker-unauthorized"]');
+      assert.ok(unauthWrap, 'Unauthorized blocker card must render for guest');
+      const signInBtn = Array.from<Element>(unauthWrap.querySelectorAll('button')).find((b) =>
+        /sign in/i.test(b.textContent || '')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(signInBtn, 'Sign in button must render inside unauthorized blocker card');
+
+      await act(async () => {
+        signInBtn.click();
+      });
+
+      const probe = container.querySelector('[data-testid="signin-probe"]');
+      assert.ok(probe?.textContent, 'Must navigate to canonical /sign-in route');
+      const nav = JSON.parse(probe.textContent) as {
+        pathname: string;
+        search: string;
+        state: { from?: { pathname?: string; search?: string } };
+      };
+      assert.strictEqual(nav.pathname, '/sign-in');
+      assert.strictEqual(
+        new URLSearchParams(nav.search).get('returnTo'),
+        '/app/map?erf=1029'
+      );
+      assert.strictEqual(nav.state?.from?.pathname, '/app/map');
+      assert.strictEqual(nav.state?.from?.search, '?erf=1029');
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      for (const [key, val] of saved.entries()) {
+        g[key] = val;
+      }
+      dom.window.close();
+    }
   });
 });
