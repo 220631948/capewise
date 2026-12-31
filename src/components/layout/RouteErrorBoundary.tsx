@@ -37,6 +37,10 @@
  *     children on healthy render, or branded recovery card on caught error
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Migrated the Incident ID badge from legacy surface-* utilities to
+ *     semantic theme tokens (border-border-default, bg-muted, text-fg-secondary,
+ *     text-fg-primary) so light, dark, and .public-editorial themes stay compliant
+ *     with the ui:tokens legacy surface-* ceiling.
  *   - 2026-12-30: Stored returned Sentry eventId in state to surface incident
  *     reference IDs and added Contact Support (prefilled) and Recover a Report links.
  *   - 2026-12-21: Initial implementation to isolate route crashes inside layout shells,
@@ -235,22 +239,12 @@ class RouteErrorBoundaryInner extends Component<
           {this.state.eventId && (
             <div
               data-testid="error-incident-id"
-              className={
-                isPublicEditorial
-                  ? 'mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-3 py-2 text-xs text-surface-200'
-                  : 'mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-surface-200 bg-surface-100 px-3 py-2 text-xs text-surface-700'
-              }
+              className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border-default bg-muted px-3 py-2 text-xs text-fg-secondary"
             >
               <span className="font-semibold uppercase tracking-wider text-[11px]">
                 Incident ID
               </span>
-              <code
-                className={
-                  isPublicEditorial
-                    ? 'font-mono font-semibold text-surface-50 break-all'
-                    : 'font-mono font-semibold text-surface-900 break-all'
-                }
-              >
+              <code className="font-mono font-semibold text-fg-primary break-all">
                 {this.state.eventId}
               </code>
             </div>
