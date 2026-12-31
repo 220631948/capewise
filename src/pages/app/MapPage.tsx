@@ -428,7 +428,9 @@ import {
   resolvePreferredLayers,
 } from "@/utils/mapPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { mapLayerStore } from "@/store/mapLayerStore";
 import { useMapHoverStore } from "@/store/mapHoverStore";
+import { needsLiveParcelLookup } from "@/lib/mapNavigationState";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
@@ -3275,7 +3277,7 @@ export const MapPage = () => {
           }));
         }
       }
-      if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
+      if (!urlOverrides.hasLayers && !mapLayerStore.getState().hasUserMutated && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
         const allDesiredLayers = resolvePreferredLayers(
           layerPrefs?.defaultViews,
           profile?.preferredLayers,
@@ -3632,6 +3634,9 @@ export const MapPage = () => {
   const compareItemsRef = useRef(compareItems);
   compareItemsRef.current = compareItems;
   const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
+  const fetchParcelAtCoordinatesRef = useRef<
+    (lng: number, lat: number, fallbackParcel?: ParcelRecord | null) => Promise<void>
+  >(async () => {});
 
   const restoreRequestIdRef = useRef(0);
 
@@ -4152,19 +4157,29 @@ export const MapPage = () => {
       const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
       if (handledFocusErfIdRef.current !== erfKey) {
         handledFocusErfIdRef.current = erfKey;
-        setSelectedErf(focusedParcel);
-        if (intent.targetCoordinates) {
-          moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
+        const validCoords = extractValidLngLat(
+          intent.targetCoordinates ??
+            focusedParcel.center ??
+            (focusedParcel.geometry?.type === 'Point' ? focusedParcel.geometry.coordinates : null),
+        );
+        if (needsLiveParcelLookup(focusedParcel) && validCoords) {
+          moveCamera(validCoords, intent.targetZoom ?? 17);
+          void fetchParcelAtCoordinatesRef.current(validCoords[0], validCoords[1], focusedParcel);
         } else {
-          zoomToErfPolygonRef.current(focusedParcel);
-          if (!mapRef.current) {
-            const parcelCenter = extractValidLngLat(focusedParcel.center);
-            if (parcelCenter) {
-              moveCamera(parcelCenter, intent.targetZoom ?? 18);
+          setSelectedErf(focusedParcel);
+          if (intent.targetCoordinates) {
+            moveCamera(intent.targetCoordinates, intent.targetZoom ?? 17);
+          } else {
+            zoomToErfPolygonRef.current(focusedParcel);
+            if (!mapRef.current) {
+              const parcelCenter = extractValidLngLat(focusedParcel.center);
+              if (parcelCenter) {
+                moveCamera(parcelCenter, intent.targetZoom ?? 18);
+              }
             }
           }
+          setDrawerOpen(true);
         }
-        setDrawerOpen(true);
       }
     } else if (resolved.savedMapId && savedMaps.length > 0) {
       if (handledSavedMapIdRef.current !== resolved.savedMapId) {
@@ -4279,13 +4294,22 @@ export const MapPage = () => {
   useEffect(() => {
     const handleOmniSelect = (e: CustomEvent<any>) => {
       if (e.detail) {
-        const record = e.detail;
-        setSelectedErf(record);
-        zoomToErfPolygonRef.current(record);
-        setDrawerOpen(true);
+        const record = e.detail as ParcelRecord;
         setShowGisAgent(false);
         setShowMarketChat(false);
         setIsToolsOpen(false);
+        const validCoords = extractValidLngLat(
+          record.center ??
+            (record.geometry?.type === 'Point' ? record.geometry.coordinates : null),
+        );
+        if (needsLiveParcelLookup(record) && validCoords) {
+          zoomToErfPolygonRef.current(record);
+          void fetchParcelAtCoordinatesRef.current(validCoords[0], validCoords[1], record);
+        } else {
+          setSelectedErf(record);
+          zoomToErfPolygonRef.current(record);
+          setDrawerOpen(true);
+        }
       }
     };
 
@@ -4575,7 +4599,7 @@ export const MapPage = () => {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
   }, [setActiveLayers, setOamHealth]);
-  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
+  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number, fallbackParcel?: ParcelRecord | null) => {
     if (isFetchingFeatureRef.current) return;
     await executeMapParcelLookup({
       lng,
@@ -4587,12 +4611,14 @@ export const MapPage = () => {
       setParcelLookupError,
       setSelectedErf,
       setDrawerOpen,
+      fallbackParcel,
       onSuccess: () => {
         // Parcel selection supersedes the Cmd+K command palette (INV-05).
         window.dispatchEvent(new CustomEvent('omni:close'));
       },
     });
   }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
+  fetchParcelAtCoordinatesRef.current = fetchParcelAtCoordinates;
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
