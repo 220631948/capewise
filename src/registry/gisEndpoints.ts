@@ -42,6 +42,8 @@
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
+ *   - 2026-12-30: Hardened resolveCoctHubServiceUrl with redirect: 'manual' and
+ *     3xx/opaqueredirect fallback to staticFallbackUrl; added resetCoctHubUrlCache.
  *
  * AI AGENT NOTES:
  *   - Update upstream GIS migrations here first; do not duplicate raw
@@ -151,6 +153,10 @@ export async function fetchWithCoctFailover(
 
 const resolvedHubUrlCache = new Map<string, { url: string; expiresAtMs: number }>();
 
+export function resetCoctHubUrlCache(): void {
+  resolvedHubUrlCache.clear();
+}
+
 /**
  * Resolves a CoCT service URL via ArcGIS Hub Item metadata with static fallback
  * so date-stamped service URLs degrade cleanly when CoCT republishes datasets.
@@ -171,8 +177,19 @@ export async function resolveCoctHubServiceUrl(
   try {
     const res = await fetchImpl(
       `https://www.arcgis.com/sharing/rest/content/items/${itemId}?f=json`,
-      { signal: controller.signal, headers: { Accept: 'application/json' } },
+      {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+        redirect: 'manual',
+      },
     );
+    if (
+      (res.status >= 300 && res.status < 400) ||
+      res.type === 'opaqueredirect'
+    ) {
+      void res.body?.cancel().catch(() => {});
+      return staticFallbackUrl;
+    }
     if (!res.ok) return staticFallbackUrl;
     const json = (await res.json()) as { url?: unknown };
     if (typeof json.url === 'string' && /^https:\/\/services6\.arcgis\.com\//i.test(json.url)) {
