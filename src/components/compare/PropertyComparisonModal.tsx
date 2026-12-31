@@ -34,6 +34,10 @@
  *     `removeFromCompare` / `clearCompare` mutations; `onOpenChange(false)`; `/app/compare` navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Reflowed comparison cards, add-property card, metric grids, and
+ *     specification rows into a single vertical column below the `sm` (640px)
+ *     breakpoint to satisfy WCAG 2.2 SC 1.4.10 Reflow at 320px / 400% zoom while
+ *     preserving side-by-side cards at `sm` and wider viewports.
  *   - 2026-12-28: Converted to controlled `open`/`onOpenChange` dialog triggered strictly
  *     from `CompareTray`, removed auto-minimizing effect and competing floating pill,
  *     migrated metric rendering to hydrated `CompareContext.dossierEntries` with loading
@@ -125,21 +129,21 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
         className="bg-surface-50 border-surface-200 rounded-3xl shadow-elevation-3 flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
       >
         {/* Header */}
-        <div className="p-5 border-b border-surface-200 flex flex-wrap items-center justify-between gap-3 bg-surface-50 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-primary-100 text-primary-700 rounded-xl">
+        <div className="p-3 sm:p-5 border-b border-surface-200 flex flex-wrap items-center justify-between gap-3 bg-surface-50 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-primary-tint-strong text-fg-primary-tint rounded-xl shrink-0">
               <Scale className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
-              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight">
+            <div className="min-w-0">
+              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight break-words">
                 Property Parity Comparison
               </DialogTitle>
-              <DialogDescription className="text-xs text-surface-500">
+              <DialogDescription className="text-xs text-surface-500 break-words">
                 Quick side-by-side preview of hydrated spatial attributes and municipal valuations
               </DialogDescription>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               type="button"
               size="sm"
@@ -170,8 +174,14 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-x-auto p-6 bg-surface-100/50">
-          <div className="flex gap-6 h-full min-w-max">
+        <div
+          data-testid="property-comparison-body"
+          className="flex-1 overflow-y-auto sm:overflow-x-auto p-3 sm:p-6 bg-surface-100/50"
+        >
+          <div
+            data-testid="property-comparison-cards"
+            className="flex flex-col sm:flex-row gap-4 sm:gap-6 w-full sm:w-auto sm:h-full sm:min-w-max"
+          >
             {compareItems.map((item, index) => {
               const entry = dossierEntries[item.id] ?? normalizeParcelToDossierEntry(item);
               const status = hydrationStatus[item.id] ?? entry.hydrationStatus;
@@ -199,7 +209,8 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
               return (
                 <div
                   key={`${item.id}-${index}`}
-                  className="w-[420px] sm:w-[460px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative"
+                  data-testid="property-comparison-card"
+                  className="w-full max-w-full sm:w-[420px] md:w-[460px] shrink-0 bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col sm:h-full overflow-hidden relative"
                 >
                   <div className="absolute top-4 right-4 z-10">
                     <IconButton
@@ -212,34 +223,34 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                         focusAfterDelete(item.id);
                         removeFromCompare(item.id);
                       }}
-                      className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
+                      className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-fg-secondary rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
                     />
                   </div>
 
                   {/* Item Header */}
-                  <div className="p-6 border-b border-surface-200 bg-surface-50">
+                  <div className="p-4 sm:p-6 border-b border-surface-200 bg-surface-50">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
+                      <span className="px-2.5 py-1 bg-primary-tint text-fg-primary-tint font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-tint">
                         Option {index + 1}
                       </span>
                       <span className="text-[10px] text-surface-500 font-medium uppercase">
                         {item.type.replace('-', ' ')}
                       </span>
                     </div>
-                    <h3 className="text-xl font-bold text-surface-900 tracking-tight pr-10">
+                    <h3 className="text-xl font-bold text-surface-900 tracking-tight pr-10 break-words">
                       {entry.title || item.title}
                     </h3>
-                    <p className="text-sm text-surface-500 flex items-center gap-1.5 mt-1">
+                    <p className="text-sm text-surface-500 flex items-center gap-1.5 mt-1 min-w-0">
                       <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{locationSubtitle}</span>
+                      <span className="truncate min-w-0">{locationSubtitle}</span>
                     </p>
                   </div>
 
                   {/* Item Attributes Body */}
-                  <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                  <div className="flex-1 sm:overflow-y-auto p-4 sm:p-6 space-y-6">
                     {isLoading ? (
                       <div className="space-y-4" role="status" aria-label={`Loading comparison metrics for ${entry.title || item.title}`}>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <Skeleton className="h-20 w-full rounded-xl" />
                           <Skeleton className="h-20 w-full rounded-xl" />
                         </div>
@@ -254,21 +265,21 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                     ) : (
                       <>
                         {/* Key Metrics */}
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="min-w-0 p-4 bg-surface-100/60 rounded-xl border border-surface-200">
                             <div className="flex items-center gap-1.5 text-surface-500 mb-1">
-                              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                              <Tag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span className="text-[10px] font-bold uppercase tracking-widest">
                                 {entry.type === 'area' ? 'Median Valuation' : 'Rateable Value'}
                               </span>
                             </div>
-                            <p className="font-mono text-lg font-bold text-surface-900">
+                            <p className="font-mono text-lg font-bold text-surface-900 break-words">
                               {formattedValuation}
                             </p>
                           </div>
-                          <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200">
+                          <div className="min-w-0 p-4 bg-surface-100/60 rounded-xl border border-surface-200">
                             <div className="flex items-center gap-1.5 text-surface-500 mb-1">
-                              <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span className="text-[10px] font-bold uppercase tracking-widest">
                                 {entry.type === 'area' ? 'Rate per m²' : 'Zoning'}
                               </span>
@@ -290,17 +301,17 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                           <dl className="space-y-2 text-sm">
                             {entry.type === 'area' ? (
                               <>
-                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                                  <dt className="text-surface-500 font-medium text-xs">Rated Properties</dt>
-                                  <dd className="font-mono font-bold text-surface-900 text-xs">
+                                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Rated Properties</dt>
+                                  <dd className="font-mono font-bold text-surface-900 text-xs min-w-0 break-words">
                                     {entry.propertyCount != null
                                       ? entry.propertyCount.toLocaleString('en-ZA')
                                       : 'Not recorded'}
                                   </dd>
                                 </div>
-                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                                  <dt className="text-surface-500 font-medium text-xs">Valuation Roll Change</dt>
-                                  <dd className="font-mono font-semibold text-surface-900 text-xs">
+                                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Valuation Roll Change</dt>
+                                  <dd className="font-mono font-semibold text-surface-900 text-xs min-w-0 break-words">
                                     {entry.valueChangePct != null
                                       ? `${entry.valueChangePct >= 0 ? '+' : ''}${entry.valueChangePct.toFixed(1)}%`
                                       : 'Not recorded'}
@@ -309,49 +320,49 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                               </>
                             ) : (
                               <>
-                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                                  <dt className="text-surface-500 font-medium text-xs">Total Area</dt>
-                                  <dd className="font-bold text-surface-900 font-mono text-xs">
+                                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Total Area</dt>
+                                  <dd className="font-bold text-surface-900 font-mono text-xs min-w-0 break-words">
                                     {formattedArea}
                                   </dd>
                                 </div>
-                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                                  <dt className="text-surface-500 font-medium text-xs">Monthly Municipal Rates</dt>
-                                  <dd className="font-mono font-semibold text-surface-900 text-xs">
+                                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Monthly Municipal Rates</dt>
+                                  <dd className="font-mono font-semibold text-surface-900 text-xs min-w-0 break-words">
                                     {formattedMonthlyRates}
                                   </dd>
                                 </div>
-                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                                  <dt className="text-surface-500 font-medium text-xs">Zoning Category</dt>
-                                  <dd className="font-semibold text-surface-900 text-xs text-right">
+                                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Zoning Category</dt>
+                                  <dd className="font-semibold text-surface-900 text-xs text-right min-w-0 break-words">
                                     {entry.zoningCategory || 'Not recorded'}
                                   </dd>
                                 </div>
                                 {controlsSummary && (
-                                  <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                                    <dt className="text-surface-500 font-medium text-xs">Development Controls</dt>
-                                    <dd className="font-mono text-surface-900 text-xs text-right">
+                                  <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                                    <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Development Controls</dt>
+                                    <dd className="font-mono text-surface-900 text-xs text-right min-w-0 break-words">
                                       {controlsSummary}
                                     </dd>
                                   </div>
                                 )}
                               </>
                             )}
-                            <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                              <dt className="text-surface-500 font-medium text-xs">Municipality</dt>
-                              <dd className="font-semibold text-surface-900 text-xs text-right">
+                            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                              <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Municipality</dt>
+                              <dd className="font-semibold text-surface-900 text-xs text-right min-w-0 break-words">
                                 {entry.municipality || 'Not recorded'}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                              <dt className="text-surface-500 font-medium text-xs">Centroid Longitude</dt>
-                              <dd className="font-mono text-surface-900 text-xs">
+                            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                              <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Centroid Longitude</dt>
+                              <dd className="font-mono text-surface-900 text-xs min-w-0 break-words">
                                 {entry.center ? entry.center.lng.toFixed(5) : 'Not recorded'}
                               </dd>
                             </div>
-                            <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
-                              <dt className="text-surface-500 font-medium text-xs">Centroid Latitude</dt>
-                              <dd className="font-mono text-surface-900 text-xs">
+                            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 border-b border-surface-100">
+                              <dt className="text-surface-500 font-medium text-xs min-w-0 break-words">Centroid Latitude</dt>
+                              <dd className="font-mono text-surface-900 text-xs min-w-0 break-words">
                                 {entry.center ? entry.center.lat.toFixed(5) : 'Not recorded'}
                               </dd>
                             </div>
@@ -365,7 +376,10 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
             })}
 
             {compareItems.length === 1 && (
-              <div className="w-[420px] sm:w-[460px] bg-surface-50/50 rounded-2xl border-2 border-dashed border-surface-200 flex flex-col items-center justify-center p-8 text-center h-full">
+              <div
+                data-testid="property-comparison-add-card"
+                className="w-full max-w-full sm:w-[420px] md:w-[460px] shrink-0 bg-surface-50/50 rounded-2xl border-2 border-dashed border-surface-200 flex flex-col items-center justify-center p-5 sm:p-8 text-center sm:h-full"
+              >
                 <div className="w-16 h-16 bg-surface-50 border border-surface-200 rounded-2xl shadow-sm flex items-center justify-center mb-4">
                   <Scale className="w-8 h-8 text-surface-400" aria-hidden="true" />
                 </div>

@@ -15,6 +15,9 @@
  *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
  *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
+ *   - Validate explicit connector `outFields` projections against live ArcGIS
+ *     layer metadata (`?f=json` `fields[]`) so missing/renamed upstream fields
+ *     fail before deployment
  *   - Emit a structured summary report (table or --json) and exit non-zero
  *     on any contract violation
  *
@@ -40,6 +43,8 @@
  *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added explicit connector `outFields` projection validation
+ *     against live ArcGIS layer metadata (`CONNECTOR_FIELD_PROJECTIONS`).
  *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
  *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
  *
@@ -53,6 +58,18 @@
 import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
 import { WCG_SERVICES } from '../src/registry/gisEndpoints';
 import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
+import { CCT_OPEN_DATA_CONFIG } from '../src/config/cctOpenDataConfig';
+import {
+  PARCEL_OUT_FIELDS,
+  ZONING_OUT_FIELDS,
+  STREET_ADDRESS_NUMBERS_ENDPOINT,
+  STREET_ADDRESS_OUT_FIELDS,
+  SUBURB_WARDS_ENDPOINT,
+  SUBURB_WARDS_OUT_FIELDS,
+  SUBURB_WARDS_GEOJSON_OUT_FIELDS,
+  VALUATION_SUBURBS_ENDPOINT,
+  VALUATION_SUBURBS_OUT_FIELDS,
+} from '../src/source_connectors/cctOpenDataClient';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
 
 export interface DatasetProbeResult {
@@ -91,6 +108,56 @@ export interface StoryChapterCheckResult {
   errors: string[];
 }
 
+export interface ConnectorFieldProjection {
+  id: string;
+  endpoint: string;
+  outFields: string;
+}
+
+export interface ConnectorFieldProbeResult {
+  id: string;
+  endpoint: string;
+  httpStatus: number | null;
+  requestedFields: string[];
+  missingFields: string[];
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export const CONNECTOR_FIELD_PROJECTIONS: readonly ConnectorFieldProjection[] = [
+  {
+    id: 'cct-parcels',
+    endpoint: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
+    outFields: PARCEL_OUT_FIELDS,
+  },
+  {
+    id: 'cct-zoning',
+    endpoint: CCT_OPEN_DATA_CONFIG.zoningEndpoint,
+    outFields: ZONING_OUT_FIELDS,
+  },
+  {
+    id: 'cct-street-addresses',
+    endpoint: STREET_ADDRESS_NUMBERS_ENDPOINT,
+    outFields: STREET_ADDRESS_OUT_FIELDS,
+  },
+  {
+    id: 'cct-suburb-wards',
+    endpoint: SUBURB_WARDS_ENDPOINT,
+    outFields: SUBURB_WARDS_OUT_FIELDS,
+  },
+  {
+    id: 'cct-suburb-wards-geojson',
+    endpoint: SUBURB_WARDS_ENDPOINT,
+    outFields: SUBURB_WARDS_GEOJSON_OUT_FIELDS,
+  },
+  {
+    id: 'cct-valuation-suburbs',
+    endpoint: VALUATION_SUBURBS_ENDPOINT,
+    outFields: VALUATION_SUBURBS_OUT_FIELDS,
+  },
+];
+
 export interface DriftVerificationReport {
   timestamp: string;
   summary: {
@@ -99,11 +166,14 @@ export interface DriftVerificationReport {
     wcgHealthPassed: boolean;
     storyChaptersTotal: number;
     storyChaptersPassed: number;
+    connectorProjectionsTotal: number;
+    connectorProjectionsPassed: number;
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
   datasets: DatasetProbeResult[];
   storyChapters: StoryChapterCheckResult[];
+  connectorProjections: ConnectorFieldProbeResult[];
 }
 
 export function mapArcGisMetadataToGeometryType(meta: {
@@ -333,19 +403,130 @@ export function verifyStoryChapters(
   });
 }
 
+export function validateOutFieldsAgainstMetadata(
+  outFields: string,
+  metaFields: ReadonlyArray<{ name?: string }> | undefined,
+): { requestedFields: string[]; missingFields: string[] } {
+  const requestedFields = outFields
+    .split(',')
+    .map((f) => f.trim())
+    .filter((f) => f.length > 0 && f !== '*');
+
+  if (!Array.isArray(metaFields) || metaFields.length === 0) {
+    return { requestedFields, missingFields: [...requestedFields] };
+  }
+
+  const availableNames = new Set(
+    metaFields
+      .map((f) => (typeof f?.name === 'string' ? f.name.trim() : ''))
+      .filter((name) => name.length > 0),
+  );
+
+  const missingFields = requestedFields.filter((field) => !availableNames.has(field));
+  return { requestedFields, missingFields };
+}
+
+export async function probeConnectorFieldProjections(
+  projections: readonly ConnectorFieldProjection[],
+  timeoutMs: number,
+): Promise<ConnectorFieldProbeResult[]> {
+  // Deduplicate metadata fetches per unique ArcGIS layer endpoint.
+  const uniqueEndpoints = [...new Set(projections.map((p) => p.endpoint))];
+  const metadataByEndpoint = new Map<
+    string,
+    {
+      httpStatus: number | null;
+      body: unknown;
+      error: string | null;
+      latencyMs: number;
+    }
+  >();
+
+  await Promise.all(
+    uniqueEndpoints.map(async (endpoint) => {
+      const start = Date.now();
+      try {
+        const res = await fetchJsonWithTimeout(`${endpoint}?f=json`, timeoutMs);
+        metadataByEndpoint.set(endpoint, {
+          httpStatus: res.status,
+          body: res.body,
+          error: res.ok ? null : `Metadata endpoint returned HTTP ${res.status}`,
+          latencyMs: Date.now() - start,
+        });
+      } catch (err) {
+        metadataByEndpoint.set(endpoint, {
+          httpStatus: null,
+          body: null,
+          error: err instanceof Error ? err.message : String(err),
+          latencyMs: Date.now() - start,
+        });
+      }
+    }),
+  );
+
+  return projections.map((projection) => {
+    const metaEntry = metadataByEndpoint.get(projection.endpoint);
+    const errors: string[] = [];
+    let requestedFields = projection.outFields
+      .split(',')
+      .map((f) => f.trim())
+      .filter((f) => f.length > 0 && f !== '*');
+    let missingFields: string[] = [];
+
+    if (!metaEntry) {
+      errors.push('Metadata probe result missing');
+    } else if (metaEntry.error) {
+      errors.push(metaEntry.error);
+    } else if (!metaEntry.body || typeof metaEntry.body !== 'object') {
+      errors.push('Metadata endpoint returned non-JSON payload');
+    } else {
+      const meta = metaEntry.body as {
+        fields?: Array<{ name?: string }>;
+        error?: { code?: number; message?: string };
+      };
+      if (meta.error) {
+        errors.push(`Metadata ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`);
+      } else if (!Array.isArray(meta.fields) || meta.fields.length === 0) {
+        errors.push('Metadata response missing fields array');
+      } else {
+        const validation = validateOutFieldsAgainstMetadata(projection.outFields, meta.fields);
+        requestedFields = validation.requestedFields;
+        missingFields = validation.missingFields;
+        if (missingFields.length > 0) {
+          errors.push(`Missing upstream fields: ${missingFields.join(', ')}`);
+        }
+      }
+    }
+
+    return {
+      id: projection.id,
+      endpoint: projection.endpoint,
+      httpStatus: metaEntry?.httpStatus ?? null,
+      requestedFields,
+      missingFields,
+      passed: errors.length === 0,
+      errors,
+      latencyMs: metaEntry?.latencyMs ?? 0,
+    };
+  });
+}
+
 export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
-  const [wcgHealth, datasets] = await Promise.all([
+  const [wcgHealth, datasets, connectorProjections] = await Promise.all([
     probeWcgHealth(timeoutMs),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
+    probeConnectorFieldProjections(CONNECTOR_FIELD_PROJECTIONS, timeoutMs),
   ]);
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
+  const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
   const allPassed =
     wcgHealth.passed &&
     datasetsPassed === datasets.length &&
-    storyChaptersPassed === storyChapters.length;
+    storyChaptersPassed === storyChapters.length &&
+    connectorProjectionsPassed === connectorProjections.length;
 
   return {
     timestamp: new Date().toISOString(),
@@ -355,11 +536,14 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
       wcgHealthPassed: wcgHealth.passed,
       storyChaptersTotal: storyChapters.length,
       storyChaptersPassed,
+      connectorProjectionsTotal: connectorProjections.length,
+      connectorProjectionsPassed,
       allPassed,
     },
     wcgHealth,
     datasets,
     storyChapters,
+    connectorProjections,
   };
 }
 
@@ -399,6 +583,20 @@ function formatTextReport(report: DriftVerificationReport): string {
     );
     if (ch.errors.length > 0) {
       lines.push(`         Errors: ${ch.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `Connector Field Projections (${report.summary.connectorProjectionsPassed}/${report.summary.connectorProjectionsTotal} passed):`,
+  );
+  for (const proj of report.connectorProjections) {
+    const status = proj.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${proj.id.padEnd(26)} | meta=${String(proj.httpStatus ?? 'ERR').padEnd(3)} | fields=${proj.requestedFields.length} missing=${proj.missingFields.length} (${proj.latencyMs}ms)`,
+    );
+    if (proj.errors.length > 0) {
+      lines.push(`         Errors: ${proj.errors.join('; ')}`);
     }
   }
 
