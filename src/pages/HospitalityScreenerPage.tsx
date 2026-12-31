@@ -519,7 +519,7 @@ export const HospitalityScreenerPage: React.FC = () => {
     !HOSPITALITY_SUPPORTED_ZONES.some((z) => z.code === zoneCode) && zoneCode.trim().length > 0;
 
   return (
-    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
         className="mb-8 max-w-6xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"

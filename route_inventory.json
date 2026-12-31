@@ -3,7 +3,7 @@
   "layouts": {
     "PublicLayout": {
       "path": "src/layouts/PublicLayout.tsx",
-      "purpose": "Public-facing layout for unauthenticated routes (landing, auth, sources, verify, rates, legal, pilot)",
+      "purpose": "Public-facing layout for unauthenticated marketing, auth, sources, legal, and pilot routes",
       "wraps": [
         "/",
         "/sign-in",
@@ -14,11 +14,6 @@
         "/register-tenant",
         "/sources",
         "/sources/:sourceId",
-        "/verify",
-        "/verify/:sealId",
-        "/rates",
-        "/str-screener",
-        "/hospitality-screener",
         "/privacy",
         "/paia",
         "/terms",
@@ -29,8 +24,14 @@
     },
     "AppLayout": {
       "path": "src/layouts/AppLayout.tsx",
-      "purpose": "Authenticated application shell with manifest-driven sidebar, header, workspace drawer, OmniSearch, CompareTray",
+      "purpose": "Adaptive application shell with manifest-driven sidebar, header, workspace drawer, OmniSearch, CompareTray",
       "wraps": [
+        "/rates",
+        "/second-dwelling",
+        "/str-screener",
+        "/hospitality-screener",
+        "/verify",
+        "/verify/:sealId",
         "/app/*"
       ]
     }
@@ -109,35 +110,42 @@
       {
         "path": "/verify",
         "element": "VerifyReportPage",
-        "layout": "PublicLayout",
+        "layout": "AppLayout",
         "protection": "public",
         "lazy": true
       },
       {
         "path": "/verify/:sealId",
         "element": "VerifyReportPage",
-        "layout": "PublicLayout",
+        "layout": "AppLayout",
         "protection": "public",
         "lazy": true
       },
       {
         "path": "/rates",
         "element": "RatesCalculatorPage",
-        "layout": "PublicLayout",
+        "layout": "AppLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/second-dwelling",
+        "element": "SecondDwellingScreenerPage",
+        "layout": "AppLayout",
         "protection": "public",
         "lazy": true
       },
       {
         "path": "/str-screener",
         "element": "StrScreenerPage",
-        "layout": "PublicLayout",
+        "layout": "AppLayout",
         "protection": "public",
         "lazy": true
       },
       {
         "path": "/hospitality-screener",
         "element": "HospitalityScreenerPage",
-        "layout": "PublicLayout",
+        "layout": "AppLayout",
         "protection": "public",
         "lazy": true
       },
