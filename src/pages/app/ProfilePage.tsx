@@ -527,6 +527,7 @@ export const ProfilePage = ({
                     <Input 
                       id="profile-display-name-input"
                       name="profileDisplayName"
+                      purpose="name"
                       value={displayName} 
                       onChange={(e) => setDisplayName(e.target.value)} 
                       placeholder="Jane Doe" 
