@@ -29,6 +29,8 @@
  *   - 2026-12-31: Split pure 2D preview from 2D DXF download, reset stale
  *     previews on mode/parcel change, added Lo19 axis orientation selector, and
  *     removed silent SR1 zoning fallback.
+ *   - 2026-12-31: Fixed ProgressiveAuthGateCard zoning teaser metric to use
+ *     resolvedZoningCode ?? 'Zoning required' after zoningCode removal.
  * ============================================================
  */
 
@@ -457,7 +459,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           teaserMetrics={
             [
               { label: 'Layers', value: '4 CAD layers', tone: 'info' },
-              { label: 'Zoning', value: zoningCode, tone: 'neutral' },
+              { label: 'Zoning', value: resolvedZoningCode ?? 'Zoning required', tone: 'neutral' },
               ...(preview
                 ? [{ label: 'Max H', value: `${preview.summary.maxHeightM.toFixed(1)} m`, tone: 'neutral' as const }]
                 : []),
