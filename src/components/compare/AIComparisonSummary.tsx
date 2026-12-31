@@ -229,9 +229,9 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
   }
 
   return (
-    <div className="bg-primary-50 border border-primary-200 rounded-lg p-5 mb-6 shadow-sm">
+    <div className="bg-primary-tint border border-primary-tint rounded-lg p-5 mb-6 shadow-sm">
       <div className="flex items-center justify-between gap-3 mb-2">
-        <h3 className="text-sm font-semibold text-primary-900 flex items-center gap-2">
+        <h3 className="text-sm font-semibold text-fg-primary-tint flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-primary-500" aria-hidden="true" />
           AI Comparison Insights
         </h3>

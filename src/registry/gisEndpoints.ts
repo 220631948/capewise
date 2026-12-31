@@ -68,6 +68,126 @@ export const COCT_AGOL_SERVICES_CATALOG_URL = `${COCT_AGOL_ORG_BASE}?f=json`;
 export const COCT_AGSEXT_THEME_BASE =
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based';
 
+/** Failover mirror for City of Cape Town public Theme_Based ArcGIS Server (/agsext/). */
+export const COCT_AGSEXT_FAILOVER_BASE =
+  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based';
+
+/** Known CoCT ArcGIS Hub Item IDs for resilient endpoint discovery against date-stamped URL rot. */
+export const COCT_HUB_ITEM_IDS = Object.freeze({
+  serviceRequests: '40565d7524324252ab3971a9c00fb7e9',
+  suburbWaterBilling: '078c03cf1a5343f79221d697f902e639',
+  valuations2022_2025: '94b789328f524c979a74c60cc72c2a3a',
+  buildingPlans: 'd2f2b741b87d44ea9df3d2b9a5c7e1e2',
+  propertyDisposals: '1a647f9e60a44f66a658df1a3f2d74c8',
+});
+
+const COCT_FAILOVER_COOLDOWN_MS = 5 * 60 * 1000;
+let esapqaCircuitOpenUntilMs = 0;
+
+/** Returns the active Theme_Based base URL, switching to citymaps during the 5-minute failover window. */
+export function getActiveCoctThemeBase(nowMs = Date.now()): string {
+  return nowMs < esapqaCircuitOpenUntilMs
+    ? COCT_AGSEXT_FAILOVER_BASE
+    : COCT_AGSEXT_THEME_BASE;
+}
+
+/** Trips or resets the esapqa <-> citymaps 5-minute circuit breaker. */
+export function tripCoctEsapqaFailover(nowMs = Date.now()): void {
+  esapqaCircuitOpenUntilMs = nowMs + COCT_FAILOVER_COOLDOWN_MS;
+}
+
+export function resetCoctFailoverState(): void {
+  esapqaCircuitOpenUntilMs = 0;
+}
+
+/** Rewrites an esapqa Theme_Based URL to its citymaps mirror (or vice-versa). */
+export function getCoctFailoverMirrorUrl(url: string): string | null {
+  if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+    return `${COCT_AGSEXT_FAILOVER_BASE}${url.slice(COCT_AGSEXT_THEME_BASE.length)}`;
+  }
+  if (url.startsWith(COCT_AGSEXT_FAILOVER_BASE)) {
+    return `${COCT_AGSEXT_THEME_BASE}${url.slice(COCT_AGSEXT_FAILOVER_BASE.length)}`;
+  }
+  return null;
+}
+
+/**
+ * Fetches a CoCT ArcGIS URL with automatic 5-minute esapqa <-> citymaps failover
+ * on 5xx responses or network timeouts.
+ */
+export async function fetchWithCoctFailover(
+  url: string,
+  init?: RequestInit,
+  fetchImpl: typeof fetch = fetch,
+  nowMs = Date.now(),
+): Promise<Response> {
+  const mirror = getCoctFailoverMirrorUrl(url);
+  if (!mirror) {
+    return fetchImpl(url, init);
+  }
+  const primary =
+    nowMs < esapqaCircuitOpenUntilMs && url.startsWith(COCT_AGSEXT_THEME_BASE)
+      ? mirror
+      : url;
+  const secondary = primary === url ? mirror : url;
+
+  try {
+    const res = await fetchImpl(primary, init);
+    if (res.status >= 500 && res.status <= 599) {
+      if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
+        tripCoctEsapqaFailover(nowMs);
+      }
+      return fetchImpl(secondary, init);
+    }
+    return res;
+  } catch (err) {
+    if (init?.signal?.aborted) throw err;
+    if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
+      tripCoctEsapqaFailover(nowMs);
+    }
+    return fetchImpl(secondary, init);
+  }
+}
+
+const resolvedHubUrlCache = new Map<string, { url: string; expiresAtMs: number }>();
+
+/**
+ * Resolves a CoCT service URL via ArcGIS Hub Item metadata with static fallback
+ * so date-stamped service URLs degrade cleanly when CoCT republishes datasets.
+ */
+export async function resolveCoctHubServiceUrl(
+  key: keyof typeof COCT_HUB_ITEM_IDS,
+  staticFallbackUrl: string,
+  fetchImpl: typeof fetch = fetch,
+  nowMs = Date.now(),
+): Promise<string> {
+  const cached = resolvedHubUrlCache.get(key);
+  if (cached && cached.expiresAtMs > nowMs) {
+    return cached.url;
+  }
+  const itemId = COCT_HUB_ITEM_IDS[key];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_500);
+  try {
+    const res = await fetchImpl(
+      `https://www.arcgis.com/sharing/rest/content/items/${itemId}?f=json`,
+      { signal: controller.signal, headers: { Accept: 'application/json' } },
+    );
+    if (!res.ok) return staticFallbackUrl;
+    const json = (await res.json()) as { url?: unknown };
+    if (typeof json.url === 'string' && /^https:\/\/services6\.arcgis\.com\//i.test(json.url)) {
+      const normalized = json.url.replace(/\/+$/, '');
+      resolvedHubUrlCache.set(key, { url: normalized, expiresAtMs: nowMs + 6 * 3600 * 1000 });
+      return normalized;
+    }
+  } catch {
+    // Fall back silently to canonical static URL
+  } finally {
+    clearTimeout(timer);
+  }
+  return staticFallbackUrl;
+}
+
 /** Western Cape Government Spatial Data Warehouse REST services base (/server2/). */
 export const WCG_SERVER2_BASE =
   'https://gis.westerncape.gov.za/server2/rest/services';
@@ -167,6 +287,7 @@ export const COCT_ODP_LAYERS = Object.freeze({
   heritage: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split3, 3),
   splitZoning: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split4, 1),
   suburbWards: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 6),
+  fireStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 7),
   addressPoints: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 1),
   parkingPt1: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 6),
   roadCenterline: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 8),
