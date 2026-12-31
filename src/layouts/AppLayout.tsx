@@ -38,6 +38,9 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired OmniSearchPalette to shared mapLayerStore (activeLayers
+ *     and onToggleLayer) and guarded onSelectResult with extractValidLngLat
+ *     without redundant /app/map navigation when already on the map route.
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
@@ -139,7 +142,7 @@ import {
 import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/AuthContext';
+import { isAuthRequiredPath, useAuth } from '@/contexts/AuthContext';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
@@ -157,7 +160,8 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
-import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
+import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
 import type { ParcelRecord } from '@/types/domain';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
@@ -196,6 +200,7 @@ export const AppLayout = () => {
   const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const mainScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { activeLayers } = useMapLayerStore();
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
@@ -283,18 +288,20 @@ export const AppLayout = () => {
   });
 
   if (!isAuthReady) {
-    return (
-      /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-viewport auth boot splash screen, not a modal dialog */
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
-        <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
-          <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
-          <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
-          <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
-            Synchronizing secure tenant credentials & spatial gates...
-          </p>
+    if (isAuthRequiredPath(location.pathname)) {
+      return (
+        /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-viewport auth boot splash screen, not a modal dialog */
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
+          <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
+            <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
+            <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
+            <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
+              Synchronizing secure tenant credentials & spatial gates...
+            </p>
+          </div>
         </div>
-      </div>
-    );
+      );
+    }
   }
 
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
@@ -477,10 +484,18 @@ export const AppLayout = () => {
             {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative shrink-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
+                  activeLayers={activeLayers}
+                  onToggleLayer={mapLayerStore.toggleLayer}
                   onSelectResult={(hit) => {
-                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                    const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
-                    if (lng && lat) {
+                    if (isMapRoute) return;
+                    const validCoords = extractValidLngLat(
+                      hit.center ??
+                        (typeof hit.lng === 'number' && typeof hit.lat === 'number'
+                          ? [hit.lng, hit.lat]
+                          : hit.geometry?.coordinates),
+                    );
+                    if (validCoords) {
+                      const [lng, lat] = validCoords;
                       const parcel: ParcelRecord = {
                         ...hit,
                         id: hit.objectID || hit.id,
