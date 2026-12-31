@@ -513,12 +513,8 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import {
-  PermitWiseScreeningOrchestrator,
-} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
-import {
-  createLiveCoctParcelEvidenceAdapter,
-} from './src/services/permitwise/LiveCoctParcelEvidenceAdapter.ts';
+import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { createLiveCoctParcelEvidenceAdapter } from './src/services/permitwise/LiveCoctParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -6860,7 +6856,7 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves live CoCT SG26 parcel geometry with fail-closed provenance and live sub-screeners
+  // Resolves live CoCT SG26 parcel evidence with fail-closed provenance and live sub-screeners
   // ---------------------------------------------------------------------------
   const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
     adapter: createLiveCoctParcelEvidenceAdapter(),

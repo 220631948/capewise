@@ -2,23 +2,23 @@
  * ============================================================
  * FILE: src/services/permitwise/LiveCoctParcelEvidenceAdapter.ts
  * PURPOSE:
- *   Server-side ParcelEvidenceAdapter querying the live City of Cape Town
- *   (CoCT) Open Data Property FeatureServer by SG26_CODE with bounded
- *   timeout, strict SG26 validation/SQL escaping, WGS84 geometry validation,
- *   and a short-TTL in-memory cache.
+ *   Server-side ParcelEvidenceAdapter that resolves authoritative
+ *   City of Cape Town (CoCT) cadastral parcels by SG26_CODE from
+ *   CCT_OPEN_DATA_CONFIG.parcelsEndpoint with bounded timeouts,
+ *   short-TTL in-memory caching, strict WGS84 validation, and
+ *   fail-closed null degradation on misses or upstream errors.
  *
  * RESPONSIBILITIES:
- *   - Strictly validate and normalize SG26 identifiers before querying
- *   - Escape SG26 literals before building ArcGIS WHERE clauses
- *   - Query CCT_OPEN_DATA_CONFIG.parcelsEndpoint with returnGeometry=true
- *     and outSR=4326 under an explicit bounded timeout
- *   - Validate returned WGS84 coordinates and polygon geometry (rejecting
- *     Null Island [0, 0] and out-of-range values)
- *   - Emit frozen AdaptedParcelRecord with SERVER_VERIFIED_SPATIAL provenance
- *     and empty spatialFlags (never coercing missing hazard flags to false)
- *   - Return null on misses, invalid geometry, timeouts, or upstream errors
- *     (fail-closed; never falls back to synthetic demo fixtures)
- *   - Cache resolved parcel records in memory for a short TTL
+ *   - Validate and SQL-escape SG26_CODE before querying CoCT ArcGIS
+ *     Property FeatureServer (returnGeometry=true, outSR=4326)
+ *   - Emit SERVER_VERIFIED_SPATIAL provenance with validated EPSG:4326
+ *     centroid coordinates, Polygon/MultiPolygon geometry, zoning code,
+ *     and cadastral area (Shape__Area)
+ *   - Optionally enrich missing zoning codes from CCT_OPEN_DATA_CONFIG.zoningEndpoint
+ *     within a bounded timeout without failing parcel resolution
+ *   - Cache verified parcel hits in memory for a short TTL (never caching errors)
+ *   - Return null on invalid SG26, misses, invalid coordinates/geometry,
+ *     timeouts, or upstream HTTP/ArcGIS errors
  *
  * ARCHITECTURE ROLE:
  *   Production ParcelEvidenceAdapter wired into PermitWiseScreeningOrchestrator
@@ -29,26 +29,28 @@
  *   - LiveCoctParcelEvidenceAdapterOptions
  *   - LiveCoctParcelEvidenceAdapter
  *   - createLiveCoctParcelEvidenceAdapter()
+ *   - DEFAULT_LIVE_COCT_PARCEL_TIMEOUT_MS
+ *   - DEFAULT_LIVE_COCT_PARCEL_CACHE_TTL_MS
  *
  * DEPENDENCIES:
  *   - ../../config/cctOpenDataConfig (CCT_OPEN_DATA_CONFIG)
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *   - ./sg26 (isValidSg26, normalizeSg26)
- *   - ./PermitWiseScreeningOrchestrator (type-only imports)
+ *   - ./PermitWiseScreeningOrchestrator (type-only: AdaptedParcelRecord, ParcelEvidenceAdapter)
  *
  * DATA FLOW:
- *   Input:  Raw SG26 identifier string
- *   Output: Promise<AdaptedParcelRecord | null> with SERVER_VERIFIED_SPATIAL
- *           provenance on verified live hit, or null on miss/error
+ *   Input:  SG26 cadastral identifier string
+ *   Output: Frozen AdaptedParcelRecord with SERVER_VERIFIED_SPATIAL provenance,
+ *           or null on miss/error
  *
  * CHANGE NOTES:
- *   - Created to replace CADASTRE_PARCELS_STORE demo fixture adapter in
+ *   - Created to replace CADASTRE_PARCELS_STORE demo fixture binding in
  *     production PermitWise screening routes.
  *
  * AI AGENT NOTES:
- *   - Never import or fall back to CADASTRE_PARCELS_STORE.
- *   - Coordinate interchange is strictly EPSG:4326 [longitude, latitude]
- *     with Null Island [0, 0] rejection.
+ *   - Never fall back to CADASTRE_PARCELS_STORE or synthetic demo fixtures.
+ *   - Coordinates are strictly EPSG:4326 [longitude, latitude] with Null Island
+ *     [0, 0] rejected.
  * ============================================================
  */
 
@@ -62,63 +64,41 @@ import { isValidSg26, normalizeSg26 } from './sg26';
 import type {
   AdaptedParcelRecord,
   ParcelEvidenceAdapter,
-  ParcelResolveOptions,
 } from './PermitWiseScreeningOrchestrator';
 
-export const DEFAULT_LIVE_COCT_TIMEOUT_MS = 4_000;
-export const DEFAULT_LIVE_COCT_CACHE_TTL_MS = 60_000;
-export const DEFAULT_LIVE_COCT_CACHE_MAX_ENTRIES = 256;
+export const DEFAULT_LIVE_COCT_PARCEL_TIMEOUT_MS = 5_000;
+export const DEFAULT_LIVE_COCT_PARCEL_CACHE_TTL_MS = 60_000;
+export const DEFAULT_LIVE_COCT_PARCEL_CACHE_MAX_ENTRIES = 500;
 
 const LIVE_COCT_PARCEL_OUT_FIELDS =
-  'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,PRTY_NMBR,ZONING,Shape__Area';
+  'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area';
 
 export interface LiveCoctParcelEvidenceAdapterOptions {
-  /** Override FeatureServer endpoint (defaults to CCT_OPEN_DATA_CONFIG.parcelsEndpoint). */
-  parcelsEndpoint?: string;
-  /** Injectable fetch implementation for testing. Defaults to globalThis.fetch. */
+  /** Custom fetch implementation for testing or server instrumentation. */
   fetchFn?: typeof fetch;
-  /** Bounded upstream request timeout in milliseconds. Defaults to 4000ms. */
+  /** Bounded timeout in milliseconds for upstream CoCT ArcGIS requests. Defaults to 5000ms. */
   timeoutMs?: number;
-  /** Short-TTL in-memory cache duration in milliseconds. Defaults to 60000ms. */
+  /** Short-TTL in-memory cache duration in milliseconds for verified hits. Defaults to 60000ms. */
   cacheTtlMs?: number;
-  /** Maximum number of cached parcel entries. Defaults to 256. */
+  /** Maximum number of cached parcel entries. Defaults to 500. */
   maxCacheEntries?: number;
-  /** Injectable clock for deterministic TTL testing. Defaults to Date.now. */
+  /** Optional clock provider for deterministic cache TTL tests. */
   now?: () => number;
+  /** Optional override for CoCT Property FeatureServer endpoint. */
+  parcelsEndpoint?: string;
+  /** Optional override for CoCT Zoning FeatureServer endpoint. */
+  zoningEndpoint?: string;
+  /** Whether to query CoCT Zoning FeatureServer when Property ZONING is blank. Defaults to true. */
+  enableZoningFallback?: boolean;
 }
 
 interface CacheEntry {
-  readonly value: AdaptedParcelRecord;
+  readonly record: AdaptedParcelRecord;
   readonly expiresAt: number;
 }
 
 function escapeSqlLiteral(val: string): string {
   return val.replace(/'/g, "''");
-}
-
-function pickOptionalString(...candidates: unknown[]): string | undefined {
-  for (const val of candidates) {
-    if (typeof val === 'string') {
-      const trimmed = val.trim();
-      if (trimmed.length > 0) return trimmed;
-    }
-  }
-  return undefined;
-}
-
-function pickOptionalPositiveNumber(...candidates: unknown[]): number | undefined {
-  for (const val of candidates) {
-    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
-      return val;
-    }
-    if (typeof val === 'string' && val.trim().length > 0) {
-      const parsed = Number(val);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        return parsed;
-      }
-    }
-  }
-  return undefined;
 }
 
 function isValidPolygonGeometry(geom: unknown): geom is Polygon | MultiPolygon {
@@ -140,144 +120,194 @@ function isValidPolygonGeometry(geom: unknown): geom is Polygon | MultiPolygon {
   return false;
 }
 
-function extractValidatedGeometryAndCentroid(rawGeometry: unknown): {
-  geometry?: Feature<Polygon | MultiPolygon>;
-  coordinates?: [number, number];
-} {
-  if (!rawGeometry || typeof rawGeometry !== 'object') {
-    return {};
-  }
-
-  const geom = rawGeometry as { type?: unknown; coordinates?: unknown };
-
-  if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
-    const lng = Number(geom.coordinates[0]);
-    const lat = Number(geom.coordinates[1]);
-    if (isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      return { coordinates: [lng, lat] };
-    }
-    return {};
-  }
-
-  if (!isValidPolygonGeometry(rawGeometry)) {
-    return {};
-  }
-
+function extractValidatedCentroid(geom: Polygon | MultiPolygon): [number, number] | null {
   const ring: Position[] | undefined =
-    rawGeometry.type === 'Polygon'
-      ? rawGeometry.coordinates[0]
-      : rawGeometry.coordinates[0]?.[0];
+    geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0]?.[0];
 
-  if (!ring || ring.length < 4) {
-    return {};
-  }
-
-  // Exclude duplicate closing vertex when computing centroid average
-  const lastIdx = ring.length - 1;
-  const isClosed =
-    Array.isArray(ring[0]) &&
-    Array.isArray(ring[lastIdx]) &&
-    ring[0][0] === ring[lastIdx][0] &&
-    ring[0][1] === ring[lastIdx][1];
-  const limit = isClosed ? lastIdx : ring.length;
+  if (!ring || ring.length < 4) return null;
 
   let sumLng = 0;
   let sumLat = 0;
   let count = 0;
+  // Exclude closing vertex if identical to opening vertex to avoid centroid bias
+  const limit =
+    ring.length > 1 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1]
+      ? ring.length - 1
+      : ring.length;
 
   for (let i = 0; i < limit; i++) {
     const pt = ring[i];
     if (!Array.isArray(pt) || pt.length < 2) continue;
     const lng = Number(pt[0]);
     const lat = Number(pt[1]);
-    if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      continue;
+    if (isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+      sumLng += lng;
+      sumLat += lat;
+      count += 1;
     }
-    sumLng += lng;
-    sumLat += lat;
-    count += 1;
   }
 
-  if (count === 0) {
-    return {};
-  }
-
+  if (count === 0) return null;
   const avgLng = Number((sumLng / count).toFixed(6));
   const avgLat = Number((sumLat / count).toFixed(6));
-  if (!isValidLngLat(avgLng, avgLat, NULL_ISLAND_EPSILON_1E4)) {
-    return {};
+  return isValidLngLat(avgLng, avgLat, NULL_ISLAND_EPSILON_1E4) ? [avgLng, avgLat] : null;
+}
+
+function parsePositiveFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
   }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
 
-  const geometry: Feature<Polygon | MultiPolygon> = {
-    type: 'Feature',
-    properties: {},
-    geometry: rawGeometry,
-  };
-
-  return {
-    geometry,
-    coordinates: [avgLng, avgLat],
-  };
+function pickNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 /**
- * Live City of Cape Town ArcGIS Property FeatureServer adapter for PermitWise
- * spatial screening. Fail-closed: returns null on misses, invalid SG26 codes,
- * timeouts, or upstream errors.
+ * Live City of Cape Town SG26 parcel evidence adapter.
+ *
+ * Queries CoCT Property FeatureServer by SG26_CODE with returnGeometry=true,
+ * outSR=4326, bounded timeout, and short-TTL in-memory caching.
  */
 export class LiveCoctParcelEvidenceAdapter implements ParcelEvidenceAdapter {
-  private readonly parcelsEndpoint: string;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private readonly cacheTtlMs: number;
   private readonly maxCacheEntries: number;
   private readonly now: () => number;
+  private readonly parcelsEndpoint: string;
+  private readonly zoningEndpoint: string;
+  private readonly enableZoningFallback: boolean;
   private readonly cache = new Map<string, CacheEntry>();
 
   constructor(options?: LiveCoctParcelEvidenceAdapterOptions) {
-    this.parcelsEndpoint = options?.parcelsEndpoint ?? CCT_OPEN_DATA_CONFIG.parcelsEndpoint;
     this.fetchFn = options?.fetchFn ?? globalThis.fetch;
     this.timeoutMs =
       options?.timeoutMs !== undefined && options.timeoutMs > 0
         ? options.timeoutMs
-        : DEFAULT_LIVE_COCT_TIMEOUT_MS;
+        : DEFAULT_LIVE_COCT_PARCEL_TIMEOUT_MS;
     this.cacheTtlMs =
       options?.cacheTtlMs !== undefined && options.cacheTtlMs >= 0
         ? options.cacheTtlMs
-        : DEFAULT_LIVE_COCT_CACHE_TTL_MS;
+        : DEFAULT_LIVE_COCT_PARCEL_CACHE_TTL_MS;
     this.maxCacheEntries =
       options?.maxCacheEntries !== undefined && options.maxCacheEntries > 0
         ? options.maxCacheEntries
-        : DEFAULT_LIVE_COCT_CACHE_MAX_ENTRIES;
+        : DEFAULT_LIVE_COCT_PARCEL_CACHE_MAX_ENTRIES;
     this.now = options?.now ?? (() => Date.now());
+    this.parcelsEndpoint = options?.parcelsEndpoint ?? CCT_OPEN_DATA_CONFIG.parcelsEndpoint;
+    this.zoningEndpoint = options?.zoningEndpoint ?? CCT_OPEN_DATA_CONFIG.zoningEndpoint;
+    this.enableZoningFallback = options?.enableZoningFallback ?? true;
   }
 
   public clearCache(): void {
     this.cache.clear();
   }
 
-  public async resolveParcel(
-    sg26: string,
-    _options?: ParcelResolveOptions
-  ): Promise<AdaptedParcelRecord | null> {
-    const cleanSg26 = normalizeSg26(sg26);
-    if (!isValidSg26(cleanSg26)) {
+  private getCached(sg26: string): AdaptedParcelRecord | undefined {
+    if (this.cacheTtlMs <= 0) return undefined;
+    const entry = this.cache.get(sg26);
+    if (!entry) return undefined;
+    if (this.now() >= entry.expiresAt) {
+      this.cache.delete(sg26);
+      return undefined;
+    }
+    return entry.record;
+  }
+
+  private setCached(sg26: string, record: AdaptedParcelRecord): void {
+    if (this.cacheTtlMs <= 0) return;
+    if (this.cache.size >= this.maxCacheEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.cache.delete(oldestKey);
+      }
+    }
+    this.cache.set(sg26, {
+      record,
+      expiresAt: this.now() + this.cacheTtlMs,
+    });
+  }
+
+  private async fetchZoningFallback(
+    landParcelKey: string | undefined,
+    coordinates: [number, number]
+  ): Promise<string | undefined> {
+    try {
+      const params = new URLSearchParams({
+        f: 'geojson',
+        outFields: 'SL_LAND_PRCL_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE,LU_IZNG_CD_KEY',
+        returnGeometry: 'false',
+        resultRecordCount: '1',
+      });
+
+      if (landParcelKey) {
+        const escapedKey = escapeSqlLiteral(landParcelKey);
+        params.set('where', `SL_LAND_PRCL_KEY = '${escapedKey}'`);
+      } else {
+        const [lng, lat] = coordinates;
+        params.set('where', '1=1');
+        params.set(
+          'geometry',
+          JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } })
+        );
+        params.set('geometryType', 'esriGeometryPoint');
+        params.set('inSR', '4326');
+        params.set('spatialRel', 'esriSpatialRelIntersects');
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, 3_000));
+      let res: Response;
+      try {
+        res = await this.fetchFn(`${this.zoningEndpoint}/query?${params.toString()}`, {
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) return undefined;
+      const json = (await res.json()) as {
+        error?: unknown;
+        features?: Array<{ properties?: Record<string, unknown> }>;
+      };
+      if (json?.error) return undefined;
+      const props = json?.features?.[0]?.properties;
+      if (!props) return undefined;
+      return (
+        pickNonEmptyString(props.INT_ZONE_CODE) ??
+        pickNonEmptyString(props.INT_ZONE_VALUE) ??
+        pickNonEmptyString(props.INT_ZONE_DESC)
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  public async resolveParcel(rawSg26: string): Promise<AdaptedParcelRecord | null> {
+    const sg26 = normalizeSg26(rawSg26);
+    if (!isValidSg26(sg26)) {
       return null;
     }
 
-    const nowMs = this.now();
-    if (this.cacheTtlMs > 0) {
-      const cached = this.cache.get(cleanSg26);
-      if (cached) {
-        if (cached.expiresAt > nowMs) {
-          return cached.value;
-        }
-        this.cache.delete(cleanSg26);
-      }
+    const cached = this.getCached(sg26);
+    if (cached) {
+      return cached;
     }
 
-    const escapedSg26 = escapeSqlLiteral(cleanSg26);
-    const queryParams = new URLSearchParams({
+    const escapedSg26 = escapeSqlLiteral(sg26);
+    const params = new URLSearchParams({
       f: 'geojson',
       where: `SG26_CODE = '${escapedSg26}'`,
       outFields: LIVE_COCT_PARCEL_OUT_FIELDS,
@@ -286,114 +316,84 @@ export class LiveCoctParcelEvidenceAdapter implements ParcelEvidenceAdapter {
       resultRecordCount: '1',
     });
 
-    const url = `${this.parcelsEndpoint}/query?${queryParams.toString()}`;
+    const url = `${this.parcelsEndpoint}/query?${params.toString()}`;
 
-    const response = await this.fetchWithBoundedTimeout(url);
-    if (!response || !response.ok) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let response: Response;
+    try {
+      response = await this.fetchFn(url, {
+        signal: controller.signal,
+      });
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!response.ok) {
       return null;
     }
 
-    let data: unknown;
+    let data: {
+      error?: unknown;
+      features?: Array<{
+        geometry?: unknown;
+        properties?: Record<string, unknown>;
+      }>;
+    };
     try {
-      data = await response.json();
+      data = (await response.json()) as typeof data;
     } catch {
       return null;
     }
 
-    if (!data || typeof data !== 'object') {
+    if (data?.error || !Array.isArray(data?.features) || data.features.length === 0) {
       return null;
     }
 
-    const payload = data as { error?: unknown; features?: unknown };
-    if (payload.error) {
+    const feature = data.features[0];
+    if (!feature || !isValidPolygonGeometry(feature.geometry)) {
       return null;
     }
 
-    const features = Array.isArray(payload.features) ? payload.features : [];
-    if (features.length === 0) {
+    const coordinates = extractValidatedCentroid(feature.geometry);
+    if (!coordinates) {
       return null;
     }
 
-    const firstFeature = features[0] as {
-      properties?: Record<string, unknown>;
-      geometry?: unknown;
-    };
     const props =
-      firstFeature?.properties && typeof firstFeature.properties === 'object'
-        ? firstFeature.properties
-        : {};
+      feature.properties && typeof feature.properties === 'object' ? feature.properties : {};
 
-    const { geometry, coordinates } = extractValidatedGeometryAndCentroid(firstFeature?.geometry);
-    if (!coordinates && !geometry) {
-      return null;
+    let zoningCode = pickNonEmptyString(props.ZONING);
+    if (!zoningCode && this.enableZoningFallback) {
+      const landParcelKey =
+        props.SL_LAND_PRCL_KEY !== undefined && props.SL_LAND_PRCL_KEY !== null
+          ? String(props.SL_LAND_PRCL_KEY).trim() || undefined
+          : undefined;
+      zoningCode = await this.fetchZoningFallback(landParcelKey, coordinates);
     }
 
-    const zoningCode = pickOptionalString(
-      props.ZONING,
-      props.INT_ZONE_CODE,
-      props.zoningCode,
-      props.zoning
-    );
-    const areaSqm = pickOptionalPositiveNumber(
-      props.Shape__Area,
-      props['SHAPE.STArea()'],
-      props.AREA_SQM,
-      props.areaSqm
-    );
+    const areaSqm = parsePositiveFiniteNumber(props.Shape__Area);
 
-    const adapted: AdaptedParcelRecord = Object.freeze({
-      sg26: cleanSg26,
+    const geometryFeature: Feature<Polygon | MultiPolygon> = {
+      type: 'Feature',
+      properties: {},
+      geometry: feature.geometry,
+    };
+
+    const record: AdaptedParcelRecord = Object.freeze({
+      sg26,
       zoningCode,
       areaSqm,
-      coordinates: coordinates
-        ? (Object.freeze([coordinates[0], coordinates[1]]) as readonly [number, number])
-        : undefined,
-      geometry,
+      coordinates: Object.freeze([coordinates[0], coordinates[1]]) as readonly [number, number],
+      geometry: geometryFeature,
       provenance: 'SERVER_VERIFIED_SPATIAL',
       spatialFlags: Object.freeze({}),
     });
 
-    if (this.cacheTtlMs > 0) {
-      if (this.cache.size >= this.maxCacheEntries) {
-        const oldestKey = this.cache.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.cache.delete(oldestKey);
-        }
-      }
-      this.cache.set(cleanSg26, {
-        value: adapted,
-        expiresAt: this.now() + this.cacheTtlMs,
-      });
-    }
-
-    return adapted;
-  }
-
-  private async fetchWithBoundedTimeout(url: string): Promise<Response | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const fetchPromise = Promise.resolve().then(() =>
-        this.fetchFn(url, {
-          signal: AbortSignal.timeout(this.timeoutMs),
-        })
-      );
-      const timeoutPromise = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), this.timeoutMs);
-      });
-
-      const result = await Promise.race([fetchPromise, timeoutPromise]);
-      if (result === null) {
-        fetchPromise.catch(() => {});
-        return null;
-      }
-      return result;
-    } catch {
-      return null;
-    } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-    }
+    this.setCached(sg26, record);
+    return record;
   }
 }
 

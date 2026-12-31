@@ -72,7 +72,6 @@ import {
   type AssessmentVerdict,
   type BlockerEvidenceStatus,
   type ProposalContext,
-  type StatutoryBlockerAssessment,
   type SubScreenerAdapters,
 } from './StatutoryHardBlockerService';
 import {
@@ -158,6 +157,12 @@ export type DepartureRiskCategory =
   | 'HIGH'
   | 'SEVERE_BLOCKER'
   | 'UNVERIFIED';
+
+export interface HardBlockerEvaluationSummary {
+  hardBlockers: HardBlockerFinding[];
+  verdict: AssessmentVerdict;
+  evidenceStatus: BlockerEvidenceStatus;
+}
 
 export interface DepartureEvaluationResult {
   sg26: string;
@@ -392,22 +397,26 @@ export class DepartureDeltaService {
       (d) => d.departureRequired
     ).length;
 
-    // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate
+    // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate (retaining verdict & provenance)
     const densityProposal: ProposalContext = {
       additionalUnits:
         proposal.expectedUnits !== undefined ? Number(proposal.expectedUnits) : 1,
       additionalFar: farDeltaAbs,
     };
-    const { hardBlockers, assessment } = this.evaluateHardBlockerAssessment(
+    const blockerSummary = this.evaluateHardBlockerAssessment(
       spatialContext,
-      densityProposal
+      densityProposal,
+      sg26
     );
+    const {
+      hardBlockers,
+      verdict: blockerVerdict,
+      evidenceStatus,
+    } = blockerSummary;
     const fatalBlockerDetected = hardBlockers.some((b) => b.active);
-    const blockerVerdict = assessment.verdict;
-    const evidenceStatus = assessment.evidenceStatus;
     const isUnverified =
-      blockerVerdict === 'INSUFFICIENT_EVIDENCE' ||
-      evidenceStatus !== 'SERVER_VERIFIED_SPATIAL';
+      evidenceStatus !== 'SERVER_VERIFIED_SPATIAL' ||
+      blockerVerdict === 'INSUFFICIENT_EVIDENCE';
 
     // 3. Multi-Criteria Risk Scoring (MCDA)
     // Sub-risks (0–100):
@@ -445,34 +454,30 @@ export class DepartureDeltaService {
       approvalPathway =
         evidenceStatus === 'SERVER_VERIFIED_SPATIAL'
           ? 'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development'
-          : 'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
-    } else if (isUnverified) {
-      // Fail-closed: unverified or unscreened parcels must never receive LOW risk,
-      // feasibilityScore 100, or administrative clearance.
-      if (rawRiskScore > 55 || departuresRequiredCount >= 3) {
-        feasibilityScore = Math.min(feasibilityScore, 75);
-        riskCategory = 'HIGH';
-        approvalPathway =
-          'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising — Statutory Layer Verification Required';
-      } else if (rawRiskScore > 25 || departuresRequiredCount >= 1) {
-        feasibilityScore = Math.min(feasibilityScore, 75);
-        riskCategory = 'MODERATE';
-        approvalPathway =
-          'Provisional Section 42(b) Departure Estimate — Statutory Layer Verification Required';
-      } else {
-        feasibilityScore = Math.min(feasibilityScore, 50);
-        riskCategory = 'UNVERIFIED';
-        approvalPathway =
-          'Provisional Scenario Only — Statutory Layer Verification Required (Conveyancing & Overlay Screening Pending)';
-      }
+          : 'Provisional Blocker Cap (Unverified Scenario) — Statutory Verification Required';
     } else if (rawRiskScore > 55 || departuresRequiredCount >= 3) {
+      if (isUnverified) {
+        feasibilityScore = Math.min(feasibilityScore, 50);
+      }
       riskCategory = 'HIGH';
-      approvalPathway =
-        'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising';
+      approvalPathway = isUnverified
+        ? 'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising (Provisional — Statutory Layers Unverified)'
+        : 'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising';
     } else if (rawRiskScore > 25 || departuresRequiredCount >= 1) {
+      if (isUnverified) {
+        feasibilityScore = Math.min(feasibilityScore, 50);
+      }
       riskCategory = 'MODERATE';
+      approvalPathway = isUnverified
+        ? 'Standard Section 42(b) Departure with Affected Neighbor Notification (Provisional — Statutory Layers Unverified)'
+        : 'Standard Section 42(b) Departure with Affected Neighbor Notification';
+    } else if (isUnverified) {
+      // Fail-closed: unverified parcels never receive LOW risk, feasibilityScore 100,
+      // or administrative clearance.
+      feasibilityScore = Math.min(feasibilityScore, 50);
+      riskCategory = 'UNVERIFIED';
       approvalPathway =
-        'Standard Section 42(b) Departure with Affected Neighbor Notification';
+        'Provisional Envelope Conformance Only — Statutory Layers Unverified (No Administrative Clearance)';
     } else {
       riskCategory = 'LOW';
       approvalPathway =
@@ -504,16 +509,14 @@ export class DepartureDeltaService {
   }
 
   /**
-   * Deterministic evaluation of statutory fatal blocker gates retaining the full
-   * StatutoryBlockerAssessment (verdict and evidenceStatus) for fail-closed gating.
+   * Evaluates statutory fatal blocker gates while retaining the underlying
+   * StatutoryHardBlockerService verdict and evidenceStatus provenance.
    */
   public static evaluateHardBlockerAssessment(
     context?: ParcelSpatialContext | AttestedSpatialEvidence,
-    proposal?: ProposalContext
-  ): {
-    hardBlockers: HardBlockerFinding[];
-    assessment: StatutoryBlockerAssessment;
-  } {
+    proposal?: ProposalContext,
+    sg26 = ''
+  ): HardBlockerEvaluationSummary {
     const effectiveProposal: ProposalContext = proposal ?? { additionalUnits: 1 };
 
     const assessment = isAttestedSpatialEvidence(context)
@@ -523,7 +526,7 @@ export class DepartureDeltaService {
           effectiveProposal
         )
       : StatutoryHardBlockerService.evaluate(
-          '',
+          sg26,
           {
             isHeritageProtected: context?.isHeritage,
             isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
@@ -556,7 +559,11 @@ export class DepartureDeltaService {
         active: finding.active,
       }));
 
-    return { hardBlockers, assessment };
+    return {
+      hardBlockers,
+      verdict: assessment.verdict,
+      evidenceStatus: assessment.evidenceStatus,
+    };
   }
 
   /**

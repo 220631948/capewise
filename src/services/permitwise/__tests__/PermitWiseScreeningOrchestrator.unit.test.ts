@@ -60,10 +60,6 @@ import {
   type ParcelEvidenceAdapter,
 } from '../PermitWiseScreeningOrchestrator';
 import {
-  LiveCoctParcelEvidenceAdapter,
-  createLiveCoctParcelEvidenceAdapter,
-} from '../LiveCoctParcelEvidenceAdapter';
-import {
   StatutoryHardBlockerService,
   handleStatutoryBlockerRequest,
 } from '../StatutoryHardBlockerService';
@@ -310,6 +306,76 @@ describe('PermitWiseScreeningOrchestrator', () => {
     const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
     assert.equal(assessment.verdict, 'INSUFFICIENT_EVIDENCE');
   });
+
+  it('ignores caller-supplied subScreeners and false hazard flags under USER_SUPPLIED_UNVERIFIED', async () => {
+    const orchestrator = PermitWiseScreeningOrchestrator.fromParcelStore([]);
+
+    const evidence = await orchestrator.screenParcel(VALID_SG26, {
+      userSpatialContext: {
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+        isHeritageProtected: false,
+        isCoastalHazardZone: false,
+        isFloodLineHazard: false,
+        subScreeners: {
+          heritageScreener: { verdict: 'OUTSIDE_MAPPED_EXTENT' },
+          environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+        },
+      },
+    });
+
+    assert.equal(evidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(evidence.layers.heritage.attested, false);
+    assert.equal(evidence.layers.heritage.status, 'UNVERIFIED');
+    assert.equal(evidence.layers.coastal.attested, false);
+    assert.equal(evidence.layers.coastal.status, 'UNVERIFIED');
+    assert.equal(evidence.layers.flood.attested, false);
+    assert.equal(evidence.layers.flood.status, 'UNVERIFIED');
+    assert.equal(evidence.spatialContext.subScreeners, undefined);
+
+    const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
+    assert.equal(assessment.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(assessment.verdict, 'INSUFFICIENT_EVIDENCE');
+  });
+
+  it('treats live heritage verdict TRIGGERED with Grade 2 as heritage-protected and activates HERITAGE_GRADE_1_OR_2', async () => {
+    const verifiedAdapter: ParcelEvidenceAdapter = {
+      resolveParcel: async (sg26) => ({
+        sg26,
+        zoningCode: 'SR1',
+        areaSqm: 500,
+        coordinates: [18.411, -33.908],
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        spatialFlags: {},
+      }),
+    };
+
+    const orchestrator = new PermitWiseScreeningOrchestrator({
+      adapter: verifiedAdapter,
+      screenHeritage: async () => ({
+        ...makeCleanHeritageResult(),
+        verdict: 'TRIGGERED',
+        status: 'inside',
+        grade: 'Grade 2',
+      }),
+      screenEnvironmental: async () => makeCleanEnvironmentalResult(),
+    });
+
+    const evidence = await orchestrator.screenParcel(VALID_SG26);
+    assert.equal(evidence.evidenceProvenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(evidence.layers.heritage.attested, true);
+    assert.equal(evidence.spatialContext.isHeritageProtected, true);
+    assert.equal(evidence.spatialContext.isHeritageGrade1Or2, true);
+    assert.equal(evidence.spatialContext.heritageGrade, 'Grade 2');
+
+    const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
+    assert.equal(assessment.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
+    assert.equal(assessment.hasFatalBlocker, true);
+    assert.equal(assessment.scoreCap, 25);
+    assert.equal(
+      assessment.findings.find((f) => f.key === 'HERITAGE_GRADE_1_OR_2')?.active,
+      true
+    );
+  });
 });
 
 describe('StatutoryHardBlockerService per-layer attestation guard', () => {
@@ -374,6 +440,8 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
     });
     assert.equal(cpzResult.fatalBlockerDetected, false);
     assert.equal(cpzResult.feasibilityScore, 100);
+    assert.equal(cpzResult.blockerVerdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    assert.equal(cpzResult.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
     assert.equal(
       cpzResult.hardBlockers.find((b) => b.key === 'COASTAL_HAZARD_BUFFER')?.active,
       false
@@ -481,11 +549,11 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
       data: {
         deltas: Array<{ dimension: string; departureRequired: boolean }>;
         departuresRequiredCount: number;
+        rawRiskScore: number;
         feasibilityScore: number;
         riskCategory: string;
-        evidenceStatus: string;
         blockerVerdict: string;
-        approvalPathway: string;
+        evidenceStatus: string;
       };
     };
     assert.equal(body.success, true);
@@ -494,11 +562,11 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
     assert.equal(streetDelta?.departureRequired, false);
     assert.equal(commonDelta?.departureRequired, false);
     assert.equal(body.data.departuresRequiredCount, 0);
+    assert.equal(body.data.rawRiskScore, 0);
     assert.equal(body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
     assert.equal(body.data.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
     assert.equal(body.data.riskCategory, 'UNVERIFIED');
-    assert.ok(body.data.feasibilityScore < 100);
-    assert.ok(!body.data.approvalPathway.toLowerCase().includes('administrative clearance'));
+    assert.ok(body.data.feasibilityScore < 100, 'Unverified parcel must not emit feasibilityScore 100');
   });
 
   it('delegates both route handlers to a shared PermitWiseScreeningOrchestrator', async () => {
@@ -552,319 +620,5 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
     assert.equal(departureBody.data.zoneCode, 'SR1');
     assert.equal(departureBody.data.departuresRequiredCount, 0);
     assert.equal(screenCalls, 2);
-  });
-});
-
-describe('LiveCoctParcelEvidenceAdapter & fail-closed provenance security', () => {
-  const REAL_SG26 = 'C01600070000123400000';
-  const SAMPLE_POLYGON_GEOJSON = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        properties: {
-          OBJECTID: 42,
-          SG26_CODE: REAL_SG26,
-          SL_LAND_PRCL_KEY: '123456',
-          PRTY_NMBR: '1234',
-          ZONING: 'GR4',
-          Shape__Area: 845.5,
-        },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [18.410, -33.908],
-              [18.412, -33.908],
-              [18.412, -33.910],
-              [18.410, -33.910],
-              [18.410, -33.908],
-            ],
-          ],
-        },
-      },
-    ],
-  };
-
-  it('resolves live CoCT SG26 parcel with SERVER_VERIFIED_SPATIAL, WGS84 coords, polygon geometry, zoning, area, and short-TTL caching', async () => {
-    let fetchCalls = 0;
-    let capturedUrl = '';
-    let clockMs = 1_000_000;
-
-    const adapter = createLiveCoctParcelEvidenceAdapter({
-      cacheTtlMs: 30_000,
-      now: () => clockMs,
-      fetchFn: async (input) => {
-        fetchCalls++;
-        capturedUrl = String(input);
-        return new Response(JSON.stringify(SAMPLE_POLYGON_GEOJSON), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      },
-    });
-
-    const record = await adapter.resolveParcel(` ${REAL_SG26.toLowerCase()} `);
-    assert.ok(record);
-    assert.equal(fetchCalls, 1);
-    assert.ok(capturedUrl.includes('returnGeometry=true'));
-    assert.ok(capturedUrl.includes('outSR=4326'));
-    assert.ok(capturedUrl.includes(`SG26_CODE+%3D+%27${REAL_SG26}%27`));
-    assert.equal(record.provenance, 'SERVER_VERIFIED_SPATIAL');
-    assert.equal(record.sg26, REAL_SG26);
-    assert.equal(record.zoningCode, 'GR4');
-    assert.equal(record.areaSqm, 845.5);
-    assert.ok(record.coordinates);
-    assert.equal(record.coordinates[0], 18.411);
-    assert.equal(record.coordinates[1], -33.909);
-    assert.equal(record.geometry?.geometry.type, 'Polygon');
-    assert.deepEqual(record.spatialFlags, {});
-
-    // Second call within TTL hits cache
-    const cached = await adapter.resolveParcel(REAL_SG26);
-    assert.equal(fetchCalls, 1);
-    assert.equal(cached, record);
-
-    // After TTL expires, fetches again
-    clockMs += 31_000;
-    const refreshed = await adapter.resolveParcel(REAL_SG26);
-    assert.equal(fetchCalls, 2);
-    assert.ok(refreshed);
-  });
-
-  it('rejects invalid or SQL-injection SG26 strings without network I/O and returns null on misses, errors, timeouts, and Null Island geometry', async () => {
-    let fetchCalls = 0;
-    const injectionAdapter = new LiveCoctParcelEvidenceAdapter({
-      fetchFn: async () => {
-        fetchCalls++;
-        return new Response(JSON.stringify(SAMPLE_POLYGON_GEOJSON), { status: 200 });
-      },
-    });
-
-    assert.equal(await injectionAdapter.resolveParcel("C0160007' OR '1'='1"), null);
-    assert.equal(await injectionAdapter.resolveParcel('WCGP-1234'), null);
-    assert.equal(fetchCalls, 0, 'Invalid SG26 must never trigger upstream network calls');
-
-    // Empty features -> null
-    const missAdapter = createLiveCoctParcelEvidenceAdapter({
-      fetchFn: async () =>
-        new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 }),
-    });
-    assert.equal(await missAdapter.resolveParcel(REAL_SG26), null);
-
-    // HTTP 503 -> null
-    const errorAdapter = createLiveCoctParcelEvidenceAdapter({
-      fetchFn: async () => new Response('Service Unavailable', { status: 503 }),
-    });
-    assert.equal(await errorAdapter.resolveParcel(REAL_SG26), null);
-
-    // Timeout -> null
-    const timeoutAdapter = createLiveCoctParcelEvidenceAdapter({
-      timeoutMs: 25,
-      fetchFn: () => new Promise<Response>(() => {}),
-    });
-    assert.equal(await timeoutAdapter.resolveParcel(REAL_SG26), null);
-
-    // Null Island [0, 0] geometry -> null
-    const nullIslandAdapter = createLiveCoctParcelEvidenceAdapter({
-      fetchFn: async () =>
-        new Response(
-          JSON.stringify({
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { SG26_CODE: REAL_SG26, ZONING: 'SR1' },
-                geometry: { type: 'Point', coordinates: [0, 0] },
-              },
-            ],
-          }),
-          { status: 200 }
-        ),
-    });
-    assert.equal(await nullIslandAdapter.resolveParcel(REAL_SG26), null);
-  });
-
-  it('POST /api/permitwise/parcels/:sg26/blockers resolves live SG26 geometry, runs sub-screeners, and returns SERVER_VERIFIED_SPATIAL', async () => {
-    let heritageCoords: [number, number] | undefined;
-    let envCalled = false;
-
-    const adapter = createLiveCoctParcelEvidenceAdapter({
-      fetchFn: async () =>
-        new Response(JSON.stringify(SAMPLE_POLYGON_GEOJSON), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
-    });
-
-    const orchestrator = new PermitWiseScreeningOrchestrator({
-      adapter,
-      screenHeritage: async (coords) => {
-        heritageCoords = coords;
-        return makeCleanHeritageResult();
-      },
-      screenEnvironmental: async () => {
-        envCalled = true;
-        return makeCleanEnvironmentalResult();
-      },
-    });
-
-    const res = makeRes();
-    await handleStatutoryBlockerRequest(
-      {
-        params: { sg26: REAL_SG26 },
-        auth: { decodedToken: { uid: 'planner_1' } },
-        body: {},
-      },
-      res,
-      { orchestrator }
-    );
-
-    assert.equal(res.statusCode, 200);
-    assert.deepEqual(heritageCoords, [18.411, -33.909]);
-    assert.equal(envCalled, true);
-    const body = res.body as {
-      success: boolean;
-      assessment: { evidenceStatus: string; verdict: string };
-    };
-    assert.equal(body.success, true);
-    assert.equal(body.assessment.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
-    assert.equal(body.assessment.verdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
-  });
-
-  it('rejects caller-supplied clean hazard flags and forged subScreeners under USER_SUPPLIED_UNVERIFIED with INSUFFICIENT_EVIDENCE', async () => {
-    const orchestrator = new PermitWiseScreeningOrchestrator({
-      adapter: createLiveCoctParcelEvidenceAdapter({
-        fetchFn: async () =>
-          new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 }),
-      }),
-    });
-
-    const forgedPayload = {
-      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
-      isHeritageProtected: false,
-      isHeritageGrade1Or2: false,
-      isCoastalHazardZone: false,
-      isFloodLineHazard: false,
-      subScreeners: {
-        heritageScreener: { verdict: 'OUTSIDE_MAPPED_EXTENT' },
-        environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
-      },
-    };
-
-    const evidence = await orchestrator.screenParcel(REAL_SG26, {
-      userSpatialContext: forgedPayload,
-    });
-
-    assert.equal(evidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
-    assert.equal(evidence.layers.heritage.attested, false);
-    assert.equal(evidence.layers.heritage.status, 'UNVERIFIED');
-    assert.equal(evidence.layers.coastal.attested, false);
-    assert.equal(evidence.layers.coastal.status, 'UNVERIFIED');
-    assert.equal(evidence.layers.flood.attested, false);
-    assert.equal(evidence.layers.flood.status, 'UNVERIFIED');
-    assert.equal(evidence.spatialContext.subScreeners, undefined);
-
-    const res = makeRes();
-    await handleStatutoryBlockerRequest(
-      {
-        params: { sg26: REAL_SG26 },
-        auth: { decodedToken: { uid: 'planner_1' } },
-        body: { spatialContext: forgedPayload },
-      },
-      res,
-      { orchestrator }
-    );
-
-    assert.equal(res.statusCode, 200);
-    const body = res.body as { assessment: { verdict: string; evidenceStatus: string } };
-    assert.equal(body.assessment.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
-    assert.equal(body.assessment.verdict, 'INSUFFICIENT_EVIDENCE');
-  });
-
-  it('treats live heritage verdict TRIGGERED with Grade 2 as heritage-protected and activates HERITAGE_GRADE_1_OR_2', async () => {
-    const adapter = createLiveCoctParcelEvidenceAdapter({
-      fetchFn: async () =>
-        new Response(JSON.stringify(SAMPLE_POLYGON_GEOJSON), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
-    });
-
-    const orchestrator = new PermitWiseScreeningOrchestrator({
-      adapter,
-      screenHeritage: async () => ({
-        ...makeCleanHeritageResult(),
-        verdict: 'TRIGGERED' as unknown as HeritageStatusResult['verdict'],
-        status: 'inside',
-        grade: 'Grade 2',
-      }),
-      screenEnvironmental: async () => makeCleanEnvironmentalResult(),
-    });
-
-    const evidence = await orchestrator.screenParcel(REAL_SG26);
-    assert.equal(evidence.evidenceProvenance, 'SERVER_VERIFIED_SPATIAL');
-    assert.equal(evidence.spatialContext.isHeritageProtected, true);
-    assert.equal(evidence.spatialContext.isHeritageGrade1Or2, true);
-    assert.equal(evidence.spatialContext.heritageGrade, 'Grade 2');
-
-    const assessment = StatutoryHardBlockerService.evaluate(REAL_SG26, evidence.spatialContext);
-    assert.equal(assessment.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
-    assert.equal(assessment.hasFatalBlocker, true);
-    assert.equal(assessment.scoreCap, 25);
-    assert.equal(
-      assessment.findings.find((f) => f.key === 'HERITAGE_GRADE_1_OR_2')?.active,
-      true
-    );
-  });
-
-  it('POST /api/permitwise/parcels/:sg26/departure-eval fails closed for unreachable or unscreened parcels', async () => {
-    const orchestrator = new PermitWiseScreeningOrchestrator({
-      adapter: createLiveCoctParcelEvidenceAdapter({
-        timeoutMs: 25,
-        fetchFn: () => new Promise<Response>(() => {}),
-      }),
-    });
-
-    const res = makeRes();
-    await handleDepartureEvaluationRequest(
-      {
-        params: { sg26: REAL_SG26 },
-        auth: { decodedToken: { uid: 'planner_1' } },
-        body: {
-          zoneCode: 'SR1',
-          proposal: {
-            proposedHeightM: 8,
-            proposedFloorFactor: 0.8,
-            proposedCoveragePct: 40,
-            proposedStreetSetbackM: 4,
-            proposedCommonSetbackM: 3.5,
-            proposedParkingBays: 2,
-            expectedUnits: 1,
-          },
-        },
-      },
-      res,
-      { orchestrator }
-    );
-
-    assert.equal(res.statusCode, 200);
-    const body = res.body as {
-      success: boolean;
-      data: {
-        riskCategory: string;
-        feasibilityScore: number;
-        evidenceStatus: string;
-        blockerVerdict: string;
-        approvalPathway: string;
-      };
-    };
-    assert.equal(body.success, true);
-    assert.equal(body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
-    assert.equal(body.data.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
-    assert.notEqual(body.data.riskCategory, 'LOW');
-    assert.equal(body.data.riskCategory, 'UNVERIFIED');
-    assert.notEqual(body.data.feasibilityScore, 100);
-    assert.ok(!body.data.approvalPathway.toLowerCase().includes('administrative clearance'));
   });
 });

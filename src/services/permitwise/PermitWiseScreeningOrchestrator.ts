@@ -161,10 +161,18 @@ export interface ScreenParcelOptions {
   heritageOptions?: HeritageCheckOptions;
 }
 
+export type HeritageSubScreenerVerdict = NonNullable<
+  NonNullable<SubScreenerAdapters['heritageScreener']>['verdict']
+>;
+
+export type HeritageSubScreenerResult = Omit<HeritageStatusResult, 'verdict'> & {
+  verdict: HeritageSubScreenerVerdict;
+};
+
 export type HeritageSubScreenerFn = (
   coords: [number, number],
   options?: HeritageCheckOptions
-) => Promise<HeritageStatusResult> | HeritageStatusResult;
+) => Promise<HeritageSubScreenerResult> | HeritageSubScreenerResult;
 
 export type EnvironmentalSubScreenerFn = (input: {
   coordinates?: [number, number];
@@ -547,14 +555,14 @@ async function runWithBoundedTimeout<T>(
 
 function extractUserSpatialContext(
   raw?: Record<string, unknown>
-): Omit<SpatialBlockerContext, 'evidenceProvenance' | 'subScreeners'> {
+): Omit<SpatialBlockerContext, 'evidenceProvenance'> {
   if (!raw || typeof raw !== 'object') return {};
 
   const infrastructureTier = pickOptionalString(raw.infrastructureTier);
   const moratoriumExplicit = pickOptionalBoolean(raw.hasCriticalInfrastructureMoratorium);
 
   // Deliberately ignore raw.evidenceProvenance and raw.subScreeners so untrusted
-  // callers cannot spoof server provenance or self-attest clean sub-screener verdicts.
+  // callers cannot spoof provenance or self-attest sub-screener verdicts.
   return {
     isHeritageGrade1Or2: pickOptionalBoolean(raw.isHeritageGrade1Or2),
     isHeritageProtected: pickOptionalBoolean(raw.isHeritageProtected, raw.isHeritage),
@@ -709,38 +717,30 @@ export class PermitWiseScreeningOrchestrator {
     const parcelFlags = parcel?.spatialFlags ?? {};
     const isServerVerified = evidenceProvenance === 'SERVER_VERIFIED_SPATIAL';
 
-    // Start with parcel flags (preferred when defined). Under SERVER_VERIFIED_SPATIAL,
-    // never allow untrusted caller `false` flags to backfill undefined core hazard
-    // layers as clean; caller `true` flags remain allowed for scenario overrides.
-    const resolveCoreHazardFlag = (
-      parcelFlag: boolean | undefined,
-      userFlag: boolean | undefined
-    ): boolean | undefined => {
-      if (parcelFlag !== undefined) return parcelFlag;
-      if (isServerVerified) return userFlag === true ? true : undefined;
-      return userFlag;
-    };
-
-    let isHeritageGrade1Or2 = resolveCoreHazardFlag(
-      parcelFlags.isHeritageGrade1Or2,
-      userCtx.isHeritageGrade1Or2
-    );
-    let isHeritageProtected = resolveCoreHazardFlag(
-      parcelFlags.isHeritageProtected,
-      userCtx.isHeritageProtected
-    );
-    let heritageGrade = parcelFlags.heritageGrade ?? userCtx.heritageGrade;
+    // Under SERVER_VERIFIED_SPATIAL, only server-verified parcel flags (or live
+    // sub-screener results below) may attest core hazard booleans so untrusted
+    // callers cannot self-attest clean layers. Under non-verified provenance,
+    // caller-supplied flags are retained strictly for provisional scenario caps.
+    let isHeritageGrade1Or2 = isServerVerified
+      ? parcelFlags.isHeritageGrade1Or2
+      : (parcelFlags.isHeritageGrade1Or2 ?? userCtx.isHeritageGrade1Or2);
+    let isHeritageProtected = isServerVerified
+      ? parcelFlags.isHeritageProtected
+      : (parcelFlags.isHeritageProtected ?? userCtx.isHeritageProtected);
+    let heritageGrade = isServerVerified
+      ? parcelFlags.heritageGrade
+      : (parcelFlags.heritageGrade ?? userCtx.heritageGrade);
     let isStructureAge60Plus = parcelFlags.isStructureAge60Plus ?? userCtx.isStructureAge60Plus;
     let structureAgeYears = parcelFlags.structureAgeYears ?? userCtx.structureAgeYears;
-    let isCoastalHazardZone = resolveCoreHazardFlag(
-      parcelFlags.isCoastalHazardZone,
-      userCtx.isCoastalHazardZone
-    );
-    let isCoastalSetbackZone = parcelFlags.isCoastalSetbackZone ?? userCtx.isCoastalSetbackZone;
-    let isFloodLineHazard = resolveCoreHazardFlag(
-      parcelFlags.isFloodLineHazard,
-      userCtx.isFloodLineHazard
-    );
+    let isCoastalHazardZone = isServerVerified
+      ? parcelFlags.isCoastalHazardZone
+      : (parcelFlags.isCoastalHazardZone ?? userCtx.isCoastalHazardZone);
+    let isCoastalSetbackZone = isServerVerified
+      ? parcelFlags.isCoastalSetbackZone
+      : (parcelFlags.isCoastalSetbackZone ?? userCtx.isCoastalSetbackZone);
+    let isFloodLineHazard = isServerVerified
+      ? parcelFlags.isFloodLineHazard
+      : (parcelFlags.isFloodLineHazard ?? userCtx.isFloodLineHazard);
     const hasRoadReservation = parcelFlags.hasRoadReservation ?? userCtx.hasRoadReservation;
     const hasCriticalInfrastructureMoratorium =
       parcelFlags.hasCriticalInfrastructureMoratorium ??
@@ -750,36 +750,36 @@ export class PermitWiseScreeningOrchestrator {
     const isProtectedNatureReserve =
       parcelFlags.isProtectedNatureReserve ?? userCtx.isProtectedNatureReserve;
 
-    // Never seed subScreeners from untrusted caller input.
+    // Never seed subScreeners from caller-supplied payloads.
     const mergedSubScreeners: SubScreenerAdapters = {};
 
-    const heritageParcelAttested =
+    const heritageServerAttested =
       isServerVerified &&
       (parcelFlags.isHeritageProtected !== undefined ||
         parcelFlags.isHeritageGrade1Or2 !== undefined);
-    const coastalParcelAttested =
+    const coastalServerAttested =
       isServerVerified && parcelFlags.isCoastalHazardZone !== undefined;
-    const floodParcelAttested =
+    const floodServerAttested =
       isServerVerified && parcelFlags.isFloodLineHazard !== undefined;
 
     let heritageLayer: LayerAttestation = {
       layer: 'heritage',
-      attested: heritageParcelAttested,
-      status: heritageParcelAttested ? 'ATTESTED' : 'UNVERIFIED',
+      attested: heritageServerAttested,
+      status: heritageServerAttested ? 'ATTESTED' : 'UNVERIFIED',
       provenance: evidenceProvenance,
     };
 
     let coastalLayer: LayerAttestation = {
       layer: 'coastal',
-      attested: coastalParcelAttested,
-      status: coastalParcelAttested ? 'ATTESTED' : 'UNVERIFIED',
+      attested: coastalServerAttested,
+      status: coastalServerAttested ? 'ATTESTED' : 'UNVERIFIED',
       provenance: evidenceProvenance,
     };
 
     let floodLayer: LayerAttestation = {
       layer: 'flood',
-      attested: floodParcelAttested,
-      status: floodParcelAttested ? 'ATTESTED' : 'UNVERIFIED',
+      attested: floodServerAttested,
+      status: floodServerAttested ? 'ATTESTED' : 'UNVERIFIED',
       provenance: evidenceProvenance,
     };
 
@@ -806,7 +806,7 @@ export class PermitWiseScreeningOrchestrator {
               () => this.screenHeritage(coords, heritageCheckOpts),
               this.subScreenerTimeoutMs
             )
-          : Promise.resolve<TimedResult<HeritageStatusResult>>({
+          : Promise.resolve<TimedResult<HeritageSubScreenerResult>>({
               status: 'error',
               reason: 'Missing verified centroid coordinates for heritage screening',
             }),
@@ -823,7 +823,7 @@ export class PermitWiseScreeningOrchestrator {
       // Process heritage sub-screener result
       if (heritageOutcome.status === 'ok') {
         const res = heritageOutcome.value;
-        const verdict: string | undefined = res.verdict;
+        const verdict = res.verdict;
         if (verdict && HERITAGE_ATTESTED_VERDICTS.has(verdict)) {
           const isInside = verdict === 'INSIDE_MAPPED_HPOZ' || verdict === 'TRIGGERED';
           const grade = res.grade ?? heritageGrade;
@@ -841,7 +841,7 @@ export class PermitWiseScreeningOrchestrator {
           }
 
           mergedSubScreeners.heritageScreener = {
-            verdict: verdict as NonNullable<SubScreenerAdapters['heritageScreener']>['verdict'],
+            verdict,
             grade: grade ?? undefined,
             isStructureAge60Plus: res.isStructureAge60Plus,
             structureAgeYears: res.structureAgeYears,

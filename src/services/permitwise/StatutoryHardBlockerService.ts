@@ -410,12 +410,10 @@ export class StatutoryHardBlockerService {
     }
 
     // Fail-closed evidence sufficiency: each of the three primary hazard layers
-    // (heritage, coastal, flood) must be individually attested under
-    // SERVER_VERIFIED_SPATIAL provenance before any "no identified blockers"
-    // advisory or conditional clearance verdict is emitted. Unverified callers,
-    // demo fixtures, empty subScreeners objects, and UNKNOWN_COVERAGE/UNKNOWN
-    // verdicts fail closed to INSUFFICIENT_EVIDENCE (while fatal blockers on
-    // unverified scenarios still emit PROVISIONAL_SCENARIO_CAP).
+    // (heritage, coastal, flood) must be individually attested via explicit flags
+    // or a valid mapped sub-screener verdict before any "no identified blockers"
+    // advisory is emitted. Empty subScreeners objects and UNKNOWN_COVERAGE/UNKNOWN
+    // verdicts fail closed to INSUFFICIENT_EVIDENCE.
     const heritageSubScreenerAttested = Boolean(
       heritageScreener?.verdict &&
         heritageScreener.verdict !== 'UNKNOWN_COVERAGE' &&
@@ -435,10 +433,9 @@ export class StatutoryHardBlockerService {
     const hasFloodAttested =
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
-      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' &&
-      hasHeritageAttested &&
-      hasCoastalAttested &&
-      hasFloodAttested;
+      hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+    const hasVerifiedCoreLayerEvidence =
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' && hasCoreLayerEvidence;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -451,7 +448,7 @@ export class StatutoryHardBlockerService {
         approvalPathway =
           'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
       }
-    } else if (!hasCoreLayerEvidence) {
+    } else if (!hasVerifiedCoreLayerEvidence) {
       verdict = 'INSUFFICIENT_EVIDENCE';
       approvalPathway =
         'Specialized Statutory Investigation Required — Core Layers Unverified (Conveyancing Search Required)';
