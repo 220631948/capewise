@@ -70,6 +70,8 @@
  *     /sign-in with state.from and a validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
+ *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
+ *     so fallback empty keys cannot leak simulator state across unrelated parcels.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -93,6 +95,7 @@ import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySec
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
+import { getParcelSimulatorIdentityKey } from './permitwise/parcelSimulatorKey';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
@@ -358,7 +361,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <DepartureDeltaSimulator parcel={feature} />
+            <DepartureDeltaSimulator
+              key={getParcelSimulatorIdentityKey(feature)}
+              parcel={feature}
+            />
           </Suspense>
         </TabsContent>
 

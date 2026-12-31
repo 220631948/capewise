@@ -260,7 +260,7 @@ export const TenantsPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={fetchTenants}
-            className="p-2 bg-elevated border border-border-default text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
+            className="p-2 bg-elevated border border-border-control text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
             title="Refresh list"
             aria-label="Refresh tenants list"
           >
@@ -360,7 +360,7 @@ export const TenantsPage: React.FC = () => {
                         <button
                           onClick={() => handleEditClick(tenant)}
                           aria-labelledby={editAction.labelledBy}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-default text-[10px] font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-control text-[10px] font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
                         >
                           <Edit2 className="w-3 h-3" aria-hidden="true" />
                           <span id={editAction.labelId}>Edit</span>
@@ -453,7 +453,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-control rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -537,7 +537,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-control rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>

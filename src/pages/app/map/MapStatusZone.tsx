@@ -403,7 +403,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           aria-pressed={isTimeSeriesActive}
           aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-          className="hidden md:flex relative z-controls pointer-events-auto min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default/70 bg-elevated/85 text-fg-secondary shadow-xl backdrop-blur-md transition-colors hover:bg-muted hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
+          className="hidden md:flex relative z-controls pointer-events-auto min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-elevated/85 text-fg-secondary shadow-xl backdrop-blur-md transition-colors hover:bg-muted hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
         >
           <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true" title="Historical Aerial Imagery Year">Yr</span>
         </button>
