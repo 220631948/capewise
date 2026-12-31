@@ -27,6 +27,8 @@
  * DEPENDENCIES:
  *   - lucide-react icons
  *   - @/components/RequireRole (hasAllowedRouteRole)
+ *   - @/config/cctOpenDataConfig (CCT_OPEN_DATA_CONFIG)
+ *   - @/registry/mapLayerRegistry (layerDataRights)
  *
  * DATA FLOW:
  *   Input:
@@ -39,6 +41,11 @@
  *   - 2026-12-30: Split Municipal Services and Public Tools sidebar groups,
  *     added PUBLIC_TOOL_MANIFEST_ENTRIES from publicNavCatalog.ts with unique
  *     Lucide icons, and extended getSidebarGroups and searchManifestRoutes.
+ *   - 2026-12-30: Gated /app/services/arrears out of default sidebar and
+ *     OmniSearch (showInSidebar: false, searchable: false, previewFlag: 'arrears')
+ *     until at least one backing CoCT dataset is approved and configured with a
+ *     queryUrl, or the explicit arrears preview flag is enabled, while keeping
+ *     the route mounted for direct URLs and bookmarks.
  *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
  *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
@@ -61,7 +68,6 @@
  */
 import {
   Activity,
-  BadgeCheck,
   Banknote,
   BedDouble,
   Bookmark,
@@ -71,6 +77,7 @@ import {
   Calculator,
   Crown,
   Database,
+  FileCheck2,
   FilePenLine,
   FileText,
   FlaskConical,
@@ -119,7 +126,6 @@ import type {
   RouteGuard,
   RouteRole,
 } from '@/config/appRouteTable';
-import { PUBLIC_TOOL_ROUTES } from '@/config/publicNavCatalog';
 
 export type { RouteDisposition, RouteGuard, RouteRole };
 export type NavGroupKey =
@@ -162,7 +168,7 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   /** Whether the route is indexed in OmniSearchPalette ('all' and 'pages' modes). */
   searchable: boolean;
   /** Optional preview feature flag that can opt a hidden route into sidebar & search. */
-  previewFlag?: 'solar';
+  previewFlag?: 'solar' | 'arrears';
   /** Optional live-data readiness gate that hides a route from sidebar & search until cleared and configured. */
   readinessGate?: 'municipal_arrears';
   /** Search keywords for Cmd+K matching. */
@@ -174,6 +180,7 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
 }
 
 export const SOLAR_PREVIEW_STORAGE_KEY = 'capewise_solar_preview';
+export const ARREARS_PREVIEW_STORAGE_KEY = 'capewise_arrears_preview';
 
 /**
  * Returns true when the internal Solar Analysis preview flag is explicitly enabled
@@ -195,19 +202,54 @@ export function isSolarPreviewEnabled(): boolean {
 }
 
 /**
+ * Returns true when the internal Municipal Arrears & Prepaid preview flag is
+ * explicitly enabled via build-time VITE_ARREARS_PREVIEW=true or runtime
+ * localStorage toggle.
+ */
+export function isArrearsPreviewEnabled(): boolean {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  if (env?.VITE_ARREARS_PREVIEW === 'true') {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      return window.localStorage?.getItem(ARREARS_PREVIEW_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export interface ArrearsDatasetReadinessDescriptor {
+  readonly rightsLayerId: string;
+  readonly queryUrl?: string;
+}
+
+/**
+ * Returns true once at least one backing arrears/prepaid dataset is approved
+ * in the layer data-rights registry and has a configured live query endpoint.
+ */
+export function isArrearsDatasetReady(
+  datasets: readonly ArrearsDatasetReadinessDescriptor[] = [
+    CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+    CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+  ],
+  getRights: (layerId: string) => ReturnType<typeof layerDataRights> = layerDataRights,
+): boolean {
+  return datasets.some((dataset) => {
+    const hasQueryUrl =
+      typeof dataset.queryUrl === 'string' && dataset.queryUrl.trim().length > 0;
+    return hasQueryUrl && getRights(dataset.rightsLayerId) === 'approved';
+  });
+}
+
+/**
  * Returns true when at least one municipal arrears or prepaid electricity dataset
  * is both approved in mapLayerRegistry and configured with a live queryUrl.
  */
 export function isMunicipalArrearsServiceReady(): boolean {
-  const datasets = [
-    CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
-    CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
-  ];
-  return datasets.some(
-    (dataset) =>
-      layerDataRights(dataset.rightsLayerId) === 'approved' &&
-      Boolean(dataset.queryUrl?.trim()),
-  );
+  return isArrearsDatasetReady();
 }
 
 export interface BottomUtilityNavItem {
@@ -232,6 +274,10 @@ export interface RouteAccessContext {
   isTenantAdmin?: boolean;
   /** Optional override for the Solar Analysis preview flag (defaults to isSolarPreviewEnabled()). */
   solarPreviewEnabled?: boolean;
+  /** Optional override for the Arrears & Prepaid preview flag (defaults to isArrearsPreviewEnabled()). */
+  arrearsPreviewEnabled?: boolean;
+  /** Optional override for arrears/prepaid dataset readiness (defaults to isArrearsDatasetReady()). */
+  arrearsDatasetsReady?: boolean;
   /** Optional override for municipal arrears/prepaid dataset readiness (defaults to isMunicipalArrearsServiceReady()). */
   municipalArrearsReady?: boolean;
 }
@@ -413,8 +459,9 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     iconName: 'FileText',
     navGroup: 'services',
     guard: 'public',
-    showInSidebar: true,
-    searchable: true,
+    showInSidebar: false,
+    searchable: false,
+    previewFlag: 'arrears',
     readinessGate: 'municipal_arrears',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
@@ -1083,50 +1130,96 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
   },
 ] as const;
 
+export const PUBLIC_TOOL_MANIFEST: readonly AppRouteManifestEntry[] = [
+  {
+    path: 'rates',
+    fullPath: '/rates',
+    canonicalTarget: '/rates',
+    disposition: 'nav',
+    label: 'Rates Calculator',
+    description: 'Estimate City of Cape Town FY2026/27 post-SAPOA municipal property rates and utility availability charges',
+    icon: Calculator,
+    iconName: 'Calculator',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['rates', 'calculator', 'municipal', 'sapoa', 'tariff', 'property tax', 'rebate', 'valuation'],
+  },
+  {
+    path: 'second-dwelling',
+    fullPath: '/second-dwelling',
+    canonicalTarget: '/second-dwelling',
+    disposition: 'nav',
+    label: 'Second-Dwelling Screener',
+    description: 'Screen indicative City of Cape Town SR1 and SR2 second-dwelling floor caps, coverage, setbacks, and PT2 parking relief',
+    icon: Home,
+    iconName: 'Home',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['second dwelling', 'granny flat', 'sr1', 'sr2', 'mpbl', 'mpbl 35', 'dms', 'setback', 'coverage', 'pt2', 'screener'],
+  },
+  {
+    path: 'str-screener',
+    fullPath: '/str-screener',
+    canonicalTarget: '/str-screener',
+    disposition: 'nav',
+    label: 'STR Screener',
+    description: 'Screen indicative DMS 2015 short-term rental zoning pathways and FY2026/27 residential-to-commercial rates shock',
+    icon: BedDouble,
+    iconName: 'BedDouble',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['str', 'airbnb', 'short-term rental', 'holiday letting', 'guest house', 'rates shock', 'dms', 'screener'],
+  },
+  {
+    path: 'verify',
+    fullPath: '/verify',
+    canonicalTarget: '/verify',
+    disposition: 'nav',
+    label: 'Verify Report',
+    description: 'Cryptographically verify CapeWise feasibility dossiers and due diligence report seals by shortcode or SHA-256 digest',
+    icon: FileCheck2,
+    iconName: 'FileCheck2',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['verify', 'seal', 'certificate', 'dossier', 'sha-256', 'trust', 'report', 'integrity'],
+  },
+  {
+    path: 'verify/:sealId',
+    fullPath: '/verify/:sealId',
+    canonicalTarget: '/verify/:sealId',
+    disposition: 'subroute',
+    label: 'Verify Report Seal',
+    description: 'Direct cryptographic seal verification detail route',
+    icon: FileCheck2,
+    iconName: 'FileCheck2',
+    guard: 'public',
+    showInSidebar: false,
+    searchable: false,
+    keywords: ['verify', 'seal', 'certificate'],
+  },
+] as const;
+
+export const PUBLIC_TOOL_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] =
+  PUBLIC_TOOL_MANIFEST.filter((entry) => entry.showInSidebar);
+
+export const UNIFIED_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
+  ...APP_ROUTE_MANIFEST,
+  ...PUBLIC_TOOL_MANIFEST,
+] as const;
+
 export const APP_ROUTE_MANIFEST_BY_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
   Object.fromEntries(APP_ROUTE_MANIFEST.map((entry) => [entry.path, entry]));
 
-const PUBLIC_TOOL_ICONS: Readonly<
-  Record<string, { icon: LucideIcon; iconName: string }>
-> = {
-  '/rates': { icon: Calculator, iconName: 'Calculator' },
-  '/second-dwelling': { icon: Home, iconName: 'Home' },
-  '/str-screener': { icon: BedDouble, iconName: 'BedDouble' },
-  '/verify': { icon: BadgeCheck, iconName: 'BadgeCheck' },
-};
-
-/**
- * Public screener and verification tool entries mounted under PublicLayout,
- * exposed in the CollapsibleSidebar Public Tools group and OmniSearchPalette
- * without altering the strict 1:1 /app/* parity of APP_ROUTE_MANIFEST.
- */
-export const PUBLIC_TOOL_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] =
-  PUBLIC_TOOL_ROUTES.map((tool) => {
-    const visual = PUBLIC_TOOL_ICONS[tool.fullPath] ?? {
-      icon: Calculator,
-      iconName: 'Calculator',
-    };
-    return {
-      path: tool.path,
-      fullPath: tool.fullPath,
-      canonicalTarget: tool.canonicalTarget,
-      disposition: 'nav',
-      label: tool.label,
-      description: tool.description,
-      icon: visual.icon,
-      iconName: visual.iconName,
-      navGroup: 'publictools',
-      guard: 'public',
-      showInSidebar: true,
-      searchable: true,
-      keywords: tool.keywords,
-    };
-  });
-
-const ALL_NAV_MANIFEST_ENTRIES: readonly AppRouteManifestEntry[] = [
-  ...APP_ROUTE_MANIFEST,
-  ...PUBLIC_TOOL_MANIFEST_ENTRIES,
-];
+export const UNIFIED_ROUTE_MANIFEST_BY_FULL_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
+  Object.fromEntries(UNIFIED_ROUTE_MANIFEST.map((entry) => [entry.fullPath, entry]));
 
 function hasResolvedClaimRole(claims: Record<string, unknown> | null | undefined): boolean {
   if (!claims) return false;
@@ -1181,6 +1274,12 @@ function isPreviewRouteEnabled(
   if (entry.previewFlag === 'solar') {
     return access.solarPreviewEnabled ?? isSolarPreviewEnabled();
   }
+  if (entry.previewFlag === 'arrears') {
+    return (
+      (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
+      (access.arrearsDatasetsReady ?? access.municipalArrearsReady ?? isArrearsDatasetReady())
+    );
+  }
   return false;
 }
 
@@ -1189,7 +1288,10 @@ function isRouteReady(
   access: RouteAccessContext,
 ): boolean {
   if (entry.readinessGate === 'municipal_arrears') {
-    return access.municipalArrearsReady ?? isMunicipalArrearsServiceReady();
+    return (
+      (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
+      (access.arrearsDatasetsReady ?? access.municipalArrearsReady ?? isMunicipalArrearsServiceReady())
+    );
   }
   return true;
 }
@@ -1214,7 +1316,7 @@ export function getSidebarGroups(
   const groups: SidebarNavGroup[] = [];
 
   for (const def of orderedDefs) {
-    const items = ALL_NAV_MANIFEST_ENTRIES.filter(
+    const items = UNIFIED_ROUTE_MANIFEST.filter(
       (entry) =>
         (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
         isRouteReady(entry, access) &&
@@ -1235,6 +1337,43 @@ export function getSidebarGroups(
   return groups;
 }
 
+const GUEST_MAP_RAIL_QUICK_JUMP_PATHS = [
+  '/app/suburbs',
+  '/app/heritage',
+  '/app/services/billing',
+  '/app/services/valuations',
+  '/rates',
+  '/app/dashboard',
+] as const;
+
+const AUTH_MAP_RAIL_QUICK_JUMP_PATHS = [
+  '/app/dashboard',
+  '/app/planning',
+  '/app/appeals',
+  '/app/library',
+] as const;
+
+/**
+ * Returns auth-aware quick-jump shortcuts for LeftDiscoveryRail on /app/map,
+ * derived directly from UNIFIED_ROUTE_MANIFEST. Guests see public municipal
+ * explorers and tools plus a clearly lock-badged planning shortcut instead of
+ * four unbadged sign-in traps.
+ */
+export function getMapRailQuickJumps(isAuthenticated: boolean): AppRouteManifestEntry[] {
+  const paths = isAuthenticated
+    ? AUTH_MAP_RAIL_QUICK_JUMP_PATHS
+    : GUEST_MAP_RAIL_QUICK_JUMP_PATHS;
+
+  const resolved: AppRouteManifestEntry[] = [];
+  for (const fullPath of paths) {
+    const entry = UNIFIED_ROUTE_MANIFEST_BY_FULL_PATH[fullPath];
+    if (entry) {
+      resolved.push(entry);
+    }
+  }
+  return resolved;
+}
+
 /**
  * Searches manifest routes permitted for the current user.
  * Includes both /app/* workspace routes and public tool routes.
@@ -1244,7 +1383,7 @@ export function searchManifestRoutes(
   query: string,
   access: RouteAccessContext,
 ): AppRouteManifestEntry[] {
-  const permitted = ALL_NAV_MANIFEST_ENTRIES.filter(
+  const permitted = UNIFIED_ROUTE_MANIFEST.filter(
     (entry) =>
       (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
       isRouteReady(entry, access) &&
