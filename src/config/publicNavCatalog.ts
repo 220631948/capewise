@@ -137,7 +137,16 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     label: 'STR Screener',
     shortLabel: 'STR Screener',
     description: 'Check short-term rental (Airbnb) compliance, zoning, and overlay rules for a Cape Town erf',
-    keywords: ['str', 'str-screener', 'short-term rental', 'airbnb', 'screener', 'hospitality', 'zoning'],
+    keywords: ['str', 'str-screener', 'short-term rental', 'airbnb', 'screener', 'zoning'],
+  },
+  {
+    path: '/hospitality-screener',
+    fullPath: '/hospitality-screener',
+    canonicalTarget: '/hospitality-screener',
+    label: 'Hospitality Screener',
+    shortLabel: 'Hospitality',
+    description: 'Screen commercial retail, restaurant, and liquor hospitality zoning, 500m proximity, and parking',
+    keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
   },
   {
     path: '/verify',
