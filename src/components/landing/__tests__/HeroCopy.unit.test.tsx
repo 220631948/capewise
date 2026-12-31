@@ -2,14 +2,17 @@
  * ============================================================
  * FILE: src/components/landing/__tests__/HeroCopy.unit.test.tsx
  * PURPOSE:
- *   Unit tests for HeroCopy inline search classification, debounced
- *   GET /api/suburbs?search=... suggestions, and ERF/suburb/street routing.
+ *   Unit tests for HeroCopy inline search classification, parallel debounced
+ *   GET /api/suburbs?search=... and GET /api/commercial/lookup/address?q=...
+ *   suggestions, and ERF/suburb/street routing.
  *
  * RESPONSIBILITIES:
  *   - Verify classifyHeroSearchQuery routes ERF numbers to /app/map?erf=...
  *   - Verify classifyHeroSearchQuery routes suburbs to /app/areas/:areaId
- *   - Verify classifyHeroSearchQuery routes street queries to /app/map?location=...
- *   - Verify HeroCopy debounces suburb autocomplete (>=300ms) and navigates cleanly
+ *   - Verify classifyHeroSearchQuery routes street queries to /app/map?address=...
+ *   - Verify HeroCopy debounces parallel suburb + street autocomplete (>=300ms),
+ *     skips street lookup for <3 chars, passes addressMatch navigation state,
+ *     and handles HTTP 503 gracefully without blocking suburb results
  *
  * HARNESS: jsdom + React createRoot + MemoryRouter (node:test).
  * ============================================================
@@ -111,23 +114,39 @@ describe('classifyHeroSearchQuery', () => {
     assert.strictEqual(classifyHeroSearchQuery('Bo-Kaap', 'BO-KAAP'), '/app/areas/bo-kaap');
   });
 
-  it('routes street and address queries to /app/map?location=...', () => {
+  it('routes street and address queries to /app/map?address=...', () => {
     assert.strictEqual(
       classifyHeroSearchQuery('12 Kloof Street, Gardens'),
-      '/app/map?location=12%20Kloof%20Street%2C%20Gardens',
+      '/app/map?address=12%20Kloof%20Street%2C%20Gardens',
     );
     assert.strictEqual(classifyHeroSearchQuery(''), '/app/map');
   });
 });
 
 describe('HeroCopy inline search form', () => {
-  it('debounces suburb suggestions via GET /api/suburbs and navigates on suggestion click and form submit', async () => {
+  it('debounces parallel suburb + street autocomplete and navigates on suburb click', async () => {
     const originalFetch = globalThis.fetch;
     const fetchedUrls: string[] = [];
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       fetchedUrls.push(url);
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C016000700010495800000',
+                erfNumber: '104958',
+                suburb: 'CLAREMONT',
+                address: '12 CLAREMONT MAIN RD, CLAREMONT',
+                coordinates: [18.4651, -33.9806],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       return new Response(
         JSON.stringify({
           suburbs: [
@@ -171,28 +190,211 @@ describe('HeroCopy inline search form', () => {
         });
 
         // Must NOT fire immediately before 300ms debounce
-        assert.strictEqual(fetchedUrls.length, 0, 'suburb autocomplete must debounce at least 300ms');
+        assert.strictEqual(fetchedUrls.length, 0, 'autocomplete must debounce at least 300ms');
 
         await act(async () => {
           await new Promise((r) => setTimeout(r, 350));
         });
 
-        assert.strictEqual(fetchedUrls.length, 1, 'should call GET /api/suburbs once after debounce');
+        assert.strictEqual(fetchedUrls.length, 2, 'should call /api/suburbs and /api/commercial/lookup/address in parallel');
         assert.ok(
-          fetchedUrls[0].includes('/api/suburbs?search=Clar'),
-          `expected /api/suburbs?search=Clar, got ${fetchedUrls[0]}`,
+          fetchedUrls.some((u) => u.includes('/api/suburbs?search=Clar')),
+          `expected /api/suburbs?search=Clar, got ${fetchedUrls.join(', ')}`,
+        );
+        assert.ok(
+          fetchedUrls.some((u) => u.includes('/api/commercial/lookup/address?q=Clar')),
+          `expected /api/commercial/lookup/address?q=Clar, got ${fetchedUrls.join(', ')}`,
         );
 
-        const claremontBtn = Array.from(container.querySelectorAll('[role="option"] button')).find((b) =>
-          b.textContent?.includes('CLAREMONT'),
-        ) as HTMLButtonElement | undefined;
+        const options = Array.from(container.querySelectorAll('[role="option"] button')) as HTMLButtonElement[];
+        const claremontBtn = options.find((b) => b.textContent?.includes('CLAREMONT') && b.textContent?.includes('Suburb profile'));
+        const streetBtn = options.find((b) => b.textContent?.includes('12 CLAREMONT MAIN RD, CLAREMONT'));
         assert.ok(claremontBtn, 'must render CLAREMONT suburb suggestion');
+        assert.ok(streetBtn, 'must render street address suggestion');
+        assert.ok(streetBtn!.textContent?.includes('Erf 104958'), 'street suggestion must display erfNumber');
 
         await act(async () => {
           claremontBtn!.click();
         });
 
         assert.strictEqual(currentRoute, '/app/areas/claremont');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('does not call /api/commercial/lookup/address for queries shorter than 3 characters', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      fetchedUrls.push(url);
+      return new Response(
+        JSON.stringify({ suburbs: [{ suburb: 'CLAREMONT', propertyCount: 2100 }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        await act(async () => {
+          input.focus();
+          setNativeInputValue(input, 'Cl', dom);
+        });
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 350));
+        });
+
+        assert.strictEqual(fetchedUrls.length, 1);
+        assert.ok(fetchedUrls[0].includes('/api/suburbs?search=Cl'));
+        assert.ok(!fetchedUrls.some((u) => u.includes('/api/commercial/lookup/address')));
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('navigates to /app/map?address=... with addressMatch router state when a street suggestion is clicked', async () => {
+    const originalFetch = globalThis.fetch;
+    const streetMatch = {
+      sg26Code: 'C016000700010495800000',
+      erfNumber: '104958',
+      suburb: 'GARDENS',
+      address: '12 KLOOF STREET, GARDENS',
+      zoning: 'GR4',
+      extentM2: 485,
+      coordinates: [18.4123, -33.9301] as [number, number],
+      source: 'coct-property-featureserver',
+    };
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(JSON.stringify({ results: [streetMatch] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ suburbs: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        let currentRoute = '/';
+        let currentState: unknown = null;
+        const LocationSpy = () => {
+          const loc = useLocation();
+          currentRoute = `${loc.pathname}${loc.search}`;
+          currentState = loc.state;
+          return null;
+        };
+
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(LocationSpy),
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/', element: React.createElement(HeroCopy) }),
+              React.createElement(Route, { path: '*', element: React.createElement('div', null, 'Navigated') }),
+            ),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        await act(async () => {
+          input.focus();
+          setNativeInputValue(input, '12 Kloof', dom);
+        });
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 350));
+        });
+
+        const streetBtn = Array.from(container.querySelectorAll('[role="option"] button')).find((b) =>
+          b.textContent?.includes('12 KLOOF STREET, GARDENS'),
+        ) as HTMLButtonElement | undefined;
+        assert.ok(streetBtn, 'must render street address option');
+        assert.ok(streetBtn!.textContent?.includes('Erf 104958'));
+        assert.ok(streetBtn!.textContent?.includes('GARDENS'));
+
+        await act(async () => {
+          streetBtn!.click();
+        });
+
+        assert.strictEqual(
+          currentRoute,
+          '/app/map?address=12%20KLOOF%20STREET%2C%20GARDENS',
+        );
+        assert.deepStrictEqual(currentState, { addressMatch: streetMatch });
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('gracefully handles HTTP 503 on address lookup without blocking suburb suggestions', async () => {
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(
+          JSON.stringify({
+            error: 'City of Cape Town cadastre service is temporarily unavailable.',
+            code: 'COCT_CADASTRE_UNAVAILABLE',
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          suburbs: [{ suburb: 'GARDENS', propertyCount: 950 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
+        await act(async () => {
+          input.focus();
+          setNativeInputValue(input, 'Gardens', dom);
+        });
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 350));
+        });
+
+        const options = Array.from(container.querySelectorAll('[role="option"] button'));
+        assert.strictEqual(options.length, 1);
+        assert.ok(options[0].textContent?.includes('GARDENS'));
       });
     } finally {
       globalThis.fetch = originalFetch;
