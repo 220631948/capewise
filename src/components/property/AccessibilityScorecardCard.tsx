@@ -147,9 +147,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
   const getScoreColor = (score: number | null) => {
     if (score === null) return 'text-fg-secondary bg-muted/60 border-border-default/50';
-    if (score >= 70) return 'text-state-success bg-state-success/10 border-state-success/20';
-    if (score >= 40) return 'text-state-warning bg-state-warning/10 border-state-warning/20';
-    return 'text-state-error bg-state-error/10 border-state-error/20';
+    if (score >= 70) return 'text-state-success bg-state-success-bg border-state-success-border';
+    if (score >= 40) return 'text-state-warning bg-state-warning-bg border-state-warning-border';
+    return 'text-state-error bg-state-error-bg border-state-error-border';
   };
 
   const statusBadgeLabel =
@@ -197,13 +197,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Footprints className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-[10px] uppercase font-bold tracking-wider">
               15-Min Walk Score
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
               {walkScore !== null ? (
                 <>
-                  {walkScore}<span className="text-xs font-normal opacity-70">/100</span>
+                  {walkScore}<span className="text-xs font-normal">/100</span>
                 </>
               ) : (
                 '—'
@@ -217,13 +217,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Bus className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-[10px] uppercase font-bold tracking-wider">
               Transit Proximity
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
               {transitScore !== null ? (
                 <>
-                  {transitScore}<span className="text-xs font-normal opacity-70">/100</span>
+                  {transitScore}<span className="text-xs font-normal">/100</span>
                 </>
               ) : (
                 '—'
