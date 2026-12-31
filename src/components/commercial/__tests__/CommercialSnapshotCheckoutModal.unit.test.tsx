@@ -31,6 +31,8 @@
  *   Output: assertions on DOM visibility, alert content, form inputs, and checkout payload
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Deferred CommercialSnapshotCheckoutModal import until after JSDOM globals
+ *     are attached in withCheckoutModal so @radix-ui/utils/can-use-dom evaluates canUseDOM=true.
  *   - 2026-12-26: Created unit test suite covering checkout error recovery, profile-specific
  *     acknowledgement copy, and cancelUrl profile round-trip.
  * ============================================================
@@ -40,11 +42,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import {
-  CommercialSnapshotCheckoutModal,
-  getDossierAcknowledgementCopy,
+import type {
+  CommercialSnapshotCheckoutModalProps,
+  getDossierAcknowledgementCopy as GetDossierAcknowledgementCopyFn,
 } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
+
+let getDossierAcknowledgementCopy: typeof GetDossierAcknowledgementCopyFn;
 
 interface ModalTestContext {
   dom: JSDOM;
@@ -52,7 +56,7 @@ interface ModalTestContext {
 }
 
 async function withCheckoutModal(
-  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
+  props: Partial<CommercialSnapshotCheckoutModalProps>,
   fetchImpl: typeof fetch,
   fn: (ctx: ModalTestContext) => Promise<void>,
   options?: { wrapInPublicEditorialPortal?: boolean }
@@ -107,7 +111,12 @@ async function withCheckoutModal(
   g.IS_REACT_ACT_ENVIRONMENT = true;
   g.fetch = fetchImpl;
 
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, checkoutMod] = await Promise.all([
+    import('react-dom/client'),
+    import('@/components/commercial/CommercialSnapshotCheckoutModal'),
+  ]);
+  const { CommercialSnapshotCheckoutModal } = checkoutMod;
+  getDossierAcknowledgementCopy = checkoutMod.getDossierAcknowledgementCopy;
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
