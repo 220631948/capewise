@@ -259,7 +259,24 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
         container.querySelector('a[href="/app/map?tab=planning"]'),
         'Must link to /app/map?tab=planning when no parcel is active'
       );
-      assert.ok(container.querySelector('a[href="/sign-in"]'), 'Must link to /sign-in');
+      const signInLink = container.querySelector('a[href^="/sign-in"]') as HTMLAnchorElement | null;
+      assert.ok(signInLink, 'Must link to /sign-in with returnTo');
+      assert.strictEqual(
+        signInLink.getAttribute('href'),
+        '/sign-in?returnTo=%2Fsecond-dwelling%3Fzone%3DGB1%26area%3D800%26parking%3DStandard',
+      );
+
+      // Edit erf area and immediately verify the sign-in link updates before the 250ms URL debounce
+      const areaInput = container.querySelector('#screener-area-input') as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
+      await act(async () => {
+        setter?.call(areaInput, '950');
+        areaInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+      assert.strictEqual(
+        signInLink.getAttribute('href'),
+        '/sign-in?returnTo=%2Fsecond-dwelling%3Fzone%3DGB1%26area%3D950%26parking%3DStandard',
+      );
     } finally {
       await act(async () => {
         root.unmount();
@@ -367,6 +384,18 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       assert.ok(container.textContent?.includes('Retreat'));
       const areaInput = container.querySelector('#screener-area-input') as HTMLInputElement;
       assert.strictEqual(areaInput.value, '720');
+
+      const previewSignInLink = Array.from<Element>(container.querySelectorAll('a')).find(
+        (a) => a.textContent?.trim() === 'Sign in for full matrix',
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(previewSignInLink, 'Guest preview must include Sign in for full matrix link');
+      const previewHref = previewSignInLink.getAttribute('href') ?? '';
+      assert.ok(previewHref.startsWith('/sign-in?returnTo='), 'Guest preview sign-in link must include returnTo');
+      const previewReturnTo = new URLSearchParams(previewHref.split('?')[1] ?? '').get('returnTo');
+      assert.strictEqual(
+        previewReturnTo,
+        '/second-dwelling?zone=SR1&area=720&parking=Standard&sg26=C01600070000102900000&erf=1029&suburb=Retreat',
+      );
 
       // 2. Missing zoning code (400 MISSING_PARCEL_FACTS) must NOT fabricate SR1
       await act(async () => {
