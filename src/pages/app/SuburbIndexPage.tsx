@@ -74,6 +74,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
+import { SuburbStressAndRadarPanel } from '@/components/suburb/SuburbStressAndRadarPanel';
 
 export const SuburbIndexPage: React.FC = () => {
   useRouteMeta({ title: 'Suburb Valuation Table — CapeWise GIS' });
@@ -161,6 +162,7 @@ export const SuburbIndexPage: React.FC = () => {
           {!isBannerDismissed && (
             <SuburbTermsOfUseBanner onDismiss={handleDismissBanner} />
           )}
+          <SuburbStressAndRadarPanel />
           <SuburbTable
             suburbs={suburbs}
             isLoading={isLoading}
@@ -205,7 +207,7 @@ export const SuburbIndexPage: React.FC = () => {
           )}
           <footer
             aria-label="Data provenance attribution"
-            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-surface-600 dark:text-surface-400 flex flex-wrap items-center justify-between gap-2"
+            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-2"
           >
             <span>
               Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.

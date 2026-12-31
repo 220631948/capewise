@@ -37,12 +37,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAuthRouteUrl,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
   parseRequestedPaidPlan,
+  parseReturnToParam,
   resolveBillingPlanReturnPath,
+  resolveDefaultPlanForUpgradeSource,
   resolveInternalReturnDestination,
   resolvePostAuthDestination,
+  resolveUpgradeSourceMeta,
 } from '../returnPath.ts';
 
 test('isSafeInternalPath accepts single-slash internal paths and rejects open redirects', () => {
@@ -190,4 +194,92 @@ test('resolvePostAuthDestination prioritizes safe location.state.from over ?plan
   assert.equal(resolvePostAuthDestination(undefined, '?plan=bogus'), '/app/map');
   assert.equal(resolvePostAuthDestination({ pathname: '//evil.com' }, '?plan=free'), '/app/map');
   assert.equal(resolvePostAuthDestination(undefined, ''), '/app/map');
+});
+
+test('parseReturnToParam validates internal returnTo paths and rejects open redirects or auth loops', () => {
+  assert.equal(
+    parseReturnToParam('?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%23planning'),
+    '/app/map?erf=1029#planning',
+  );
+  assert.equal(parseReturnToParam('?returnTo=https%3A%2F%2Fevil.com%2Fphish'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2F%2Fevil.com%2Fphish'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2F%5Cevil.com'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Fsign-in%3Fplan%3Dpro'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Fsign-up'), null);
+  assert.equal(parseReturnToParam(''), null);
+});
+
+test('resolvePostAuthDestination uses validated returnTo query param and rejects external URLs', () => {
+  assert.equal(
+    resolvePostAuthDestination(
+      undefined,
+      '?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26erf%3D1029%26source%3Dsectional-units&plan=pro',
+    ),
+    '/app/settings?tab=billing&erf=1029&source=sectional-units',
+  );
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=%2Fapp%2Fmap%3Ferf%3D1029'),
+    '/app/map?erf=1029',
+  );
+  // External returnTo is rejected and falls back to /app/map when no valid plan exists
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=https%3A%2F%2Fevil.com%2Fsteal'),
+    '/app/map',
+  );
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=%2F%2Fevil.com%2Fsteal'),
+    '/app/map',
+  );
+  // Router state.from still takes precedence over query returnTo
+  assert.deepEqual(
+    resolvePostAuthDestination(
+      { pathname: '/app/map', search: '?erf=555', hash: '' },
+      '?returnTo=%2Fapp%2Fmap%3Ferf%3D1029',
+    ),
+    { pathname: '/app/map', search: '?erf=555', hash: '' },
+  );
+});
+
+test('buildAuthRouteUrl builds canonical /sign-in and /sign-up URLs with validated params', () => {
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      returnTo: { pathname: '/app/map', search: '?erf=1029', hash: '#planning' },
+    }),
+    '/sign-in?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%23planning',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      returnTo: '/app/settings?tab=billing&erf=1029&source=sectional-units',
+      plan: 'pro',
+      erf: '1029',
+      source: 'sectional-units',
+    }),
+    '/sign-up?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26erf%3D1029%26source%3Dsectional-units&plan=pro&erf=1029&source=sectional-units',
+  );
+  // Unsafe returnTo and invalid plan are stripped
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      returnTo: 'https://evil.com/phish',
+      plan: 'free',
+    }),
+    '/sign-in',
+  );
+  // Self-referencing auth routes are omitted to prevent loops
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      returnTo: { pathname: '/sign-in', search: '?foo=1', hash: '' },
+    }),
+    '/sign-in',
+  );
+});
+
+test('resolveUpgradeSourceMeta and resolveDefaultPlanForUpgradeSource map known paywall sources', () => {
+  assert.deepEqual(resolveUpgradeSourceMeta('sectional-units'), {
+    defaultPlan: 'pro',
+    label: 'Sectional Units Roster',
+  });
+  assert.equal(resolveDefaultPlanForUpgradeSource('solar_sealed_report'), 'pro');
+  assert.equal(resolveDefaultPlanForUpgradeSource('commercial_checkout'), 'pro');
+  assert.equal(resolveDefaultPlanForUpgradeSource('unknown_source'), null);
+  assert.equal(resolveDefaultPlanForUpgradeSource(null), null);
 });
