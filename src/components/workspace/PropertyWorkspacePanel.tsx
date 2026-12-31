@@ -38,6 +38,8 @@
  *     Google Meet space creation via POST https://meet.googleapis.com/v2/spaces
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mapped Google Meet account mismatch and credential-in-use errors
+ *     via formatGoogleMeetAuthError in handleCreateInstantMeet.
  *   - 2026-12-31: Removed all non-Meet Google Workspace integrations (Contacts/People,
  *     Gmail, Chat, Keep, Drive, Docs, Sheets, Slides, Calendar, Tasks, Forms, Picker)
  *     and background harvesting effects; wired Meet creation to incremental Meet-only
@@ -65,7 +67,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
-import { createGoogleMeetSpace } from '@/services/googleMeetService';
+import { createGoogleMeetSpace, formatGoogleMeetAuthError } from '@/services/googleMeetService';
 import { isAbortError } from '@/utils/apiConfig';
 import {
   FileSpreadsheet,
@@ -566,7 +568,10 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           }));
         } catch (err: unknown) {
           console.error('Failed to create instant Meet space:', err);
-          setActionError(prev => ({ ...prev, meet: getErrorMessage(err, 'Error creating video room') }));
+          setActionError(prev => ({
+            ...prev,
+            meet: formatGoogleMeetAuthError(err, 'Error creating video room', user?.email),
+          }));
         } finally {
           setLoadingAction(null);
         }

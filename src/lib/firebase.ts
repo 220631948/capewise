@@ -55,13 +55,29 @@
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
  *   - 2026-12-24: Removed dead exports, unused __FIREBASE_AUTH_SINGLETON__ global,
  *     dead-only SDK imports, and restricted internal-only symbols to module-private scope.
+ *   - 2026-12-31: Locked incremental Google Meet consent to the active Firebase user
+ *     via per-request provider with login_hint, reauthenticateWithPopup/linkWithPopup,
+ *     UID verification, and cached token invalidation on UID transitions.
  *
  * AI AGENT NOTES:
  *   - Super-admin status is derived from a hardcoded email allow-list
  * ============================================================
  */
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut, connectAuthEmulator, type User } from 'firebase/auth';
+import {
+  initializeAuth,
+  browserLocalPersistence,
+  inMemoryPersistence,
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  signInWithPopup,
+  reauthenticateWithPopup,
+  linkWithPopup,
+  signOut,
+  connectAuthEmulator,
+  type PopupRedirectResolver,
+  type User,
+} from 'firebase/auth';
 import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
@@ -177,22 +193,37 @@ googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
-// Dedicated Meet-only incremental consent provider invoked only when the user
-// explicitly starts a Google Meet room creation flow.
-const googleMeetProvider = new GoogleAuthProvider();
-googleMeetProvider.addScope('profile');
-googleMeetProvider.addScope('email');
-googleMeetProvider.addScope(GOOGLE_MEET_SPACE_SCOPE);
-googleMeetProvider.setCustomParameters({
-  prompt: 'select_account consent',
-  include_granted_scopes: 'false',
-});
+// Build a per-request Meet-only incremental consent provider locked to the
+// active user's email (when available) so Meet authorization never prompts
+// mid-session account switching.
+export function createGoogleMeetProvider(email?: string | null): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope('profile');
+  provider.addScope('email');
+  provider.addScope(GOOGLE_MEET_SPACE_SCOPE);
+
+  const customParameters: Record<string, string> = {
+    prompt: 'consent',
+    include_granted_scopes: 'false',
+  };
+  const normalizedEmail = typeof email === 'string' ? email.trim() : '';
+  if (normalizedEmail) {
+    customParameters.login_hint = normalizedEmail;
+  }
+  provider.setCustomParameters(customParameters);
+  return provider;
+}
 
 let cachedGoogleAccessToken: string | null = null;
 let cachedFirebaseIdToken: string | null = null;
+let cachedFirebaseUid: string | null = null;
 
 export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
+}
+
+export function clearCachedGoogleAccessToken(): void {
+  cachedGoogleAccessToken = null;
 }
 
 export function getCurrentIdToken(): string | null {
@@ -202,6 +233,11 @@ export function getCurrentIdToken(): string | null {
 if (isBrowser) {
   try {
     auth.onIdTokenChanged(async (user) => {
+      const nextUid = user?.uid ?? null;
+      if (cachedFirebaseUid && cachedFirebaseUid !== nextUid) {
+        cachedGoogleAccessToken = null;
+      }
+      cachedFirebaseUid = nextUid;
       if (user) {
         try {
           cachedFirebaseIdToken = await user.getIdToken();
@@ -307,10 +343,62 @@ export function signInWithGoogle() {
   });
 }
 
-export async function requestGoogleMeetAccess(): Promise<string | null> {
-  const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
-  const result = await signInWithPopup(auth, googleMeetProvider, resolver);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
+export interface RequestGoogleMeetAccessDeps {
+  currentUser?: User | null;
+  reauthenticate?: typeof reauthenticateWithPopup;
+  link?: typeof linkWithPopup;
+  credentialFromResult?: typeof GoogleAuthProvider.credentialFromResult;
+  resolver?: PopupRedirectResolver;
+  buildProvider?: (email?: string | null) => GoogleAuthProvider;
+}
+
+function createAuthError(code: string, message: string): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string };
+  err.code = code;
+  return err;
+}
+
+export async function requestGoogleMeetAccess(
+  deps?: RequestGoogleMeetAccessDeps
+): Promise<string | null> {
+  const activeUser = deps && 'currentUser' in deps ? deps.currentUser : auth.currentUser;
+  if (!activeUser) {
+    throw createAuthError(
+      'auth/no-current-user',
+      'You must be signed in before authorizing Google Meet access.'
+    );
+  }
+
+  const startingUid = activeUser.uid;
+  const buildProvider = deps?.buildProvider ?? createGoogleMeetProvider;
+  const meetProvider = buildProvider(activeUser.email);
+  const resolver =
+    deps && 'resolver' in deps
+      ? deps.resolver
+      : isBrowser
+        ? browserPopupRedirectResolver
+        : undefined;
+
+  const hasGoogleProvider =
+    Array.isArray(activeUser.providerData) &&
+    activeUser.providerData.some((info) => info?.providerId === GoogleAuthProvider.PROVIDER_ID);
+
+  const reauthFn = deps?.reauthenticate ?? reauthenticateWithPopup;
+  const linkFn = deps?.link ?? linkWithPopup;
+
+  const result = hasGoogleProvider
+    ? await reauthFn(activeUser, meetProvider, resolver)
+    : await linkFn(activeUser, meetProvider, resolver);
+
+  if (!result?.user || result.user.uid !== startingUid) {
+    throw createAuthError(
+      'auth/user-mismatch',
+      'Google Meet authorization returned a different account than your signed-in session. Please authorize with your signed-in Google account.'
+    );
+  }
+
+  const extractCredential = deps?.credentialFromResult ?? GoogleAuthProvider.credentialFromResult;
+  const credential = extractCredential(result);
   cachedGoogleAccessToken = credential?.accessToken ?? null;
   return cachedGoogleAccessToken;
 }

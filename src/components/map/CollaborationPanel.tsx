@@ -34,6 +34,8 @@
  *     POST https://meet.googleapis.com/v2/spaces requests; clipboard copy actions; external Meet join links.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mapped Google Meet account mismatch and credential-in-use errors
+ *     via formatGoogleMeetAuthError so users receive actionable account guidance.
  *   - 2026-12-28: Wired shared useFocusRestoration hook ('collaboration-panel')
  *     for synchronous keyboard focus restoration on close and Escape dismissal.
  *   - 2026-12-26: Replaced simulated setTimeout/Math.random Meet URL generator with real
@@ -71,6 +73,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import {
   buildSpatialReviewInviteText,
   createGoogleMeetSpace,
+  formatGoogleMeetAuthError,
   GoogleMeetSpaceError,
 } from '@/services/googleMeetService';
 import { useFocusRestoration } from '@/hooks/useFocusRestoration';
@@ -97,7 +100,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   className,
   fallbackFocusSelector,
 }) => {
-  const { googleAccessToken, requestGoogleMeetAccess } = useAuth();
+  const { user, googleAccessToken, requestGoogleMeetAccess } = useAuth();
 
   const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
   const [meetingCode, setMeetingCode] = useState<string | null>(null);
@@ -193,10 +196,11 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
       try {
         activeToken = await requestGoogleMeetAccess();
       } catch (err) {
-        const message =
-          err instanceof Error && err.message.trim()
-            ? err.message
-            : 'Could not connect Google Meet. Please try again.';
+        const message = formatGoogleMeetAuthError(
+          err,
+          'Could not connect Google Meet. Please try again.',
+          user?.email
+        );
         setAuthConnectError(message);
         setMeetError(
           new GoogleMeetSpaceError(
@@ -257,7 +261,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     } finally {
       setIsCreatingMeeting(false);
     }
-  }, [googleAccessToken, requestGoogleMeetAccess]);
+  }, [googleAccessToken, requestGoogleMeetAccess, user?.email]);
 
   const handleConnectGoogle = useCallback(async () => {
     if (!requestGoogleMeetAccess) {
@@ -269,15 +273,16 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     try {
       await requestGoogleMeetAccess();
     } catch (err) {
-      const message =
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : 'Could not connect Google Meet. Please try again.';
+      const message = formatGoogleMeetAuthError(
+        err,
+        'Could not connect Google Meet. Please try again.',
+        user?.email
+      );
       setAuthConnectError(message);
     } finally {
       setIsConnectingGoogle(false);
     }
-  }, [requestGoogleMeetAccess]);
+  }, [requestGoogleMeetAccess, user?.email]);
 
   const handleCopyMeetLink = useCallback(async () => {
     if (!meetingUrl) return;
