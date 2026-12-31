@@ -224,9 +224,7 @@ export async function handleHeritageRequest(
       (typeof req.auth?.identity?.uid === 'string' && req.auth.identity.uid.trim()) ||
       null;
 
-    let authenticated = Boolean(middlewareUid);
-
-    if (!authenticated) {
+    if (!middlewareUid) {
       if (deps?.verifyToken) {
         if (!bearerToken) {
           res.status(401).json({
@@ -246,7 +244,6 @@ export async function handleHeritageRequest(
             });
             return;
           }
-          authenticated = true;
         } catch {
           res.status(401).json({
             success: false,
