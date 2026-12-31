@@ -198,7 +198,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
                 isPicking
                   ? 'border-state-warning/40 bg-state-warning/15 text-state-warning'
-                  : 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100',
+                  : 'border-border-control bg-elevated text-fg-secondary hover:bg-surface-100',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
@@ -313,7 +313,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex items-center justify-center rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors',
               canClear
-                ? 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100 cursor-pointer'
+                ? 'border-border-control bg-elevated text-fg-secondary hover:bg-surface-100 cursor-pointer'
                 : 'border-transparent bg-muted text-fg-secondary cursor-not-allowed',
               'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
             )}
