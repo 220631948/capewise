@@ -188,8 +188,20 @@ describe('epcComplianceScreener', () => {
       provenance: 'cct-odp-suburb-billing-electricity',
       note: null,
       points: [
-        { period: '2026-01', consumptionKwh: 12_500_000, billedAmountZar: 35_000_000 },
-        { period: '2026-02', consumptionKwh: 11_800_000, billedAmountZar: 33_000_000 },
+        {
+          period: '2026-01',
+          consumption: 12_500_000,
+          consumptionKwh: 12_500_000,
+          consumptionKl: null,
+          billedAmountZar: 35_000_000,
+        },
+        {
+          period: '2026-02',
+          consumption: 11_800_000,
+          consumptionKwh: 11_800_000,
+          consumptionKl: null,
+          billedAmountZar: 33_000_000,
+        },
       ],
     };
 
