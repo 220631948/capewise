@@ -19,6 +19,14 @@
  * ============================================================
  */
 
+export type ReportType =
+  | 'due_diligence_dossier'
+  | 'valuation_objection_pack'
+  | 'site_assembly_memo'
+  | 'feasibility_dossier'
+  | 'solar_insights_report'
+  | 'liquor_siting_dossier';
+
 export interface CanonicalSealNdviSummary {
   available: boolean;
   acquisitionDate: string | null;
@@ -53,6 +61,10 @@ export interface CanonicalSealPayload {
   ndviSummary?: CanonicalSealNdviSummary;
   wildfireSummary?: CanonicalSealWildfireSummary;
   agriculturalCompliance?: CanonicalSealAgriculturalCompliance;
+  /** Optional WCLA liquor siting dossier attestation metadata (omitted when not included). */
+  liquorLicenceCategory?: string;
+  liquorSensitiveSiteCount500m?: number;
+  liquorScreeningCompleteness?: string;
 }
 
 export interface ReportSealRecord {
@@ -69,7 +81,7 @@ export interface ReportSealRecord {
   generatedByUserId?: string;
   generatedAt: string;
   expiresAt: string | null;
-  reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+  reportType: ReportType;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)
