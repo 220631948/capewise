@@ -223,6 +223,11 @@ const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m 
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
 const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
 const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
+const EnergyWheelingWorkbenchPage = lazy(() =>
+  import('@/pages/app/EnergyWheelingWorkbenchPage').then(m => ({
+    default: m.EnergyWheelingWorkbenchPage,
+  }))
+);
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
@@ -270,6 +275,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   heritage: HeritagePage,
   appeals: ValuationAppealsPage,
   solar: SolarPage,
+  wheeling: EnergyWheelingWorkbenchPage,
   'planning/wizard': RezoningWizard,
   workspaces: WorkspacesPage,
 };

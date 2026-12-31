@@ -408,6 +408,53 @@ export interface ResolveDossierVerificationDeps {
   getDb: () => ReportSealStoreDeps['db'] | undefined | null;
 }
 
+export interface WheelingDossierLedgerRegistrationInput {
+  dossierId: string;
+  sha256Digest: string;
+  shortCode: string;
+  canonicalPayload: string;
+  parcelLabel: string;
+  suburb: string;
+  supplyAuthority: string;
+  eligibilityStatus: string;
+  tariffPlanId: string | null;
+  tenantId: string;
+  createdAt: string;
+}
+
+/**
+ * Records a sealed Municipal Energy Wheeling Qualification Dossier in the
+ * verification ledger so it is O(1) verifiable via SHA-256 digest, 8-char
+ * hex prefix, or CW-XXXXXXXX shortCode.
+ */
+export function recordWheelingQualificationDossier(
+  ledger: VerificationLedgerWritable,
+  input: WheelingDossierLedgerRegistrationInput
+): VerificationLedgerRecord {
+  const normalizedDigest = normalizeKey(input.sha256Digest);
+  const record: VerificationLedgerRecord = {
+    dossierId: input.dossierId,
+    sha256Digest: normalizedDigest,
+    canonicalPayload: input.canonicalPayload,
+    metadata: {
+      dossierKind: 'wheeling_qualification',
+      dossierId: input.dossierId,
+      shortCode: input.shortCode,
+      parcelLabel: input.parcelLabel,
+      suburb: input.suburb,
+      supplyAuthority: input.supplyAuthority,
+      eligibilityStatus: input.eligibilityStatus,
+      tariffPlanId: input.tariffPlanId,
+      tenantId: input.tenantId,
+      timestamp: input.createdAt,
+    },
+    createdAt: input.createdAt,
+    tenantId: input.tenantId,
+  };
+  ledger.set(normalizedDigest, record);
+  return record;
+}
+
 /**
  * Resolves a dossier verification digest/prefix from the bounded in-memory ledger first,
  * falling back to Firestore ReportSealStore on cache miss.

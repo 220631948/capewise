@@ -60,6 +60,8 @@ export interface TouRateSchedule {
   offPeakRateZarPerKwh: number;
 }
 
+export type LargeUserVoltageTier = 'LV' | 'MV' | 'HV';
+
 export interface TariffPlan {
   id: string;
   distributor: DistributorBranch;
@@ -78,6 +80,18 @@ export interface TariffPlan {
   publishedExVatZar?: number;
   publishedInclVatZar?: number;
   vatDiscrepancyFlagged?: boolean;
+  /** Large User voltage tier (LV < 1kV, MV 1kV-22kV, HV >= 66kV). */
+  voltageTier?: LargeUserVoltageTier;
+  /** Monthly maximum demand charge (ZAR / kVA / month, excl. VAT). */
+  demandChargeZarPerKva?: number;
+  /** Monthly network access / capacity charge (ZAR / kVA / month, excl. VAT). */
+  networkAccessChargeZarPerKva?: number;
+  /** Municipal wheeling use-of-system charge (ZAR / kWh wheeled, excl. VAT). */
+  wheelingUseOfSystemZarPerKwh?: number;
+  /** Whether an Advanced Metering Infrastructure (AMI) bidirectional smart meter is required. */
+  requiresAmiMeter?: boolean;
+  /** Whether this tariff schedule qualifies for City of Cape Town municipal wheeling. */
+  wheelingEligible?: boolean;
   sourceCitation: string;
 }
 

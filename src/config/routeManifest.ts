@@ -107,6 +107,7 @@ import {
   UserPlus,
   Users,
   Wand2,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { hasAllowedRouteRole } from '@/components/RequireRole';
@@ -480,6 +481,21 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['deals', 'deal board', 'pipeline', 'acquisitions', 'kanban'],
+  },
+  {
+    path: 'wheeling',
+    fullPath: '/app/wheeling',
+    canonicalTarget: '/app/wheeling',
+    disposition: 'nav',
+    label: 'Energy Wheeling',
+    description: 'Municipal electricity wheeling eligibility, Large User TOU savings, and IPP offtaker load clusters',
+    icon: Zap,
+    iconName: 'Zap',
+    navGroup: 'pipelines',
+    guard: 'auth',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['wheeling', 'ipp', 'offtaker', 'energy', 'tou', 'large user', 'substation', 'eskom', 'electricity'],
   },
   {
     path: 'projects',

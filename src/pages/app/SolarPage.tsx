@@ -30,6 +30,11 @@ import { SitesTab } from '@/components/solar/SitesTab';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
+const EnergyWheelingSummaryPanel = lazy(() =>
+  import('@/components/infrastructure/EnergyWheelingSummaryPanel').then((mod) => ({
+    default: mod.EnergyWheelingSummaryPanel,
+  })),
+);
 
 export function SolarPage() {
   useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
@@ -145,6 +150,18 @@ export function SolarPage() {
             </Suspense>
           </TabsContent>
         </Tabs>
+
+        <Suspense
+          fallback={
+            <Card className="bg-surface-100 border-surface-200 shadow-sm">
+              <CardContent className="p-6 text-xs text-surface-500">
+                Loading Municipal Energy Wheeling summary…
+              </CardContent>
+            </Card>
+          }
+        >
+          <EnergyWheelingSummaryPanel compact />
+        </Suspense>
       </div>
     </div>
   );

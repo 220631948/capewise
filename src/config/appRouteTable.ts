@@ -86,6 +86,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   // Pipelines & Work
   { path: 'dashboard', fullPath: '/app/dashboard', canonicalTarget: '/app/dashboard', disposition: 'nav', guard: 'auth' },
   { path: 'deals', fullPath: '/app/deals', canonicalTarget: '/app/deals', disposition: 'nav', guard: 'auth' },
+  { path: 'wheeling', fullPath: '/app/wheeling', canonicalTarget: '/app/wheeling', disposition: 'nav', guard: 'auth' },
   { path: 'projects', fullPath: '/app/projects', canonicalTarget: '/app/projects', disposition: 'nav', guard: 'auth' },
   { path: 'tasks', fullPath: '/app/tasks', canonicalTarget: '/app/tasks', disposition: 'nav', guard: 'auth' },
   { path: 'compare', fullPath: '/app/compare', canonicalTarget: '/app/compare', disposition: 'nav', guard: 'auth' },

@@ -158,6 +158,11 @@ const StrHospitalityWorkbenchTab = lazy(() =>
     default: m.StrHospitalityWorkbenchTab,
   }))
 );
+const EnergyWheelingSummaryPanel = lazy(() =>
+  import('@/components/infrastructure/EnergyWheelingSummaryPanel').then((m) => ({
+    default: m.EnergyWheelingSummaryPanel,
+  }))
+);
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
@@ -504,6 +509,7 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'energy_wheeling', label: 'Energy Wheeling' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'risk', label: 'Risk Analysis' },
@@ -1100,6 +1106,24 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="energy_wheeling" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+              <EnergyWheelingSummaryPanel
+                coordinates={
+                  parcelData?.center
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                parcelSg26={
+                  typeof parcelData?.sg26Code === 'string'
+                    ? parcelData.sg26Code
+                    : parcelId ?? null
+                }
               />
             </Suspense>
           </TabsContent>

@@ -44,6 +44,7 @@ import {
   TariffPlan,
   DistributorBranch,
   CustomerTariffClass,
+  LargeUserVoltageTier,
   TouPeriod,
   ElectricitySeason,
 } from '../../types/solarDispatch';
@@ -136,12 +137,158 @@ export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX: TariffPlan = {
   sourceCitation: 'Eskom Schedule of Standard Prices 2024/2025',
 };
 
+export const COCT_LARGE_USER_LV_TOU: TariffPlan = {
+  id: 'coct-large-user-lv-tou-2024-2025',
+  distributor: 'CITY_OF_CAPE_TOWN',
+  tariffName: 'City of Cape Town Large User LV TOU',
+  tariffClass: 'COMMERCIAL_LARGE',
+  voltageTier: 'LV',
+  effectiveFiscalYear: '2024/2025',
+  effectiveFrom: '2024-07-01',
+  effectiveTo: '2025-06-30',
+  fixedDailyChargeZar: 98.4,
+  isTimeOfUse: true,
+  highDemandTouRates: {
+    peakRateZarPerKwh: 5.18,
+    standardRateZarPerKwh: 2.86,
+    offPeakRateZarPerKwh: 1.68,
+  },
+  lowDemandTouRates: {
+    peakRateZarPerKwh: 3.12,
+    standardRateZarPerKwh: 2.28,
+    offPeakRateZarPerKwh: 1.54,
+  },
+  demandChargeZarPerKva: 248.6,
+  networkAccessChargeZarPerKva: 74.2,
+  wheelingUseOfSystemZarPerKwh: 0.42,
+  requiresAmiMeter: true,
+  wheelingEligible: true,
+  exportTariffZarPerKwh: 1.25,
+  exportApproved: true,
+  publishedExVatZar: 2.86,
+  publishedInclVatZar: 3.289,
+  vatDiscrepancyFlagged: false,
+  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book — Large User LV TOU (FY 2024/2025)',
+};
+
+export const COCT_LARGE_USER_MV_TOU: TariffPlan = {
+  id: 'coct-large-user-mv-tou-2024-2025',
+  distributor: 'CITY_OF_CAPE_TOWN',
+  tariffName: 'City of Cape Town Large User MV TOU',
+  tariffClass: 'COMMERCIAL_LARGE',
+  voltageTier: 'MV',
+  effectiveFiscalYear: '2024/2025',
+  effectiveFrom: '2024-07-01',
+  effectiveTo: '2025-06-30',
+  fixedDailyChargeZar: 112.5,
+  isTimeOfUse: true,
+  highDemandTouRates: {
+    peakRateZarPerKwh: 4.86,
+    standardRateZarPerKwh: 2.64,
+    offPeakRateZarPerKwh: 1.56,
+  },
+  lowDemandTouRates: {
+    peakRateZarPerKwh: 2.94,
+    standardRateZarPerKwh: 2.12,
+    offPeakRateZarPerKwh: 1.44,
+  },
+  demandChargeZarPerKva: 224.8,
+  networkAccessChargeZarPerKva: 64.5,
+  wheelingUseOfSystemZarPerKwh: 0.34,
+  requiresAmiMeter: true,
+  wheelingEligible: true,
+  exportTariffZarPerKwh: 1.25,
+  exportApproved: true,
+  publishedExVatZar: 2.64,
+  publishedInclVatZar: 3.036,
+  vatDiscrepancyFlagged: false,
+  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book — Large User MV TOU (FY 2024/2025)',
+};
+
+export const COCT_LARGE_USER_HV_TOU: TariffPlan = {
+  id: 'coct-large-user-hv-tou-2024-2025',
+  distributor: 'CITY_OF_CAPE_TOWN',
+  tariffName: 'City of Cape Town Large User HV TOU',
+  tariffClass: 'COMMERCIAL_LARGE',
+  voltageTier: 'HV',
+  effectiveFiscalYear: '2024/2025',
+  effectiveFrom: '2024-07-01',
+  effectiveTo: '2025-06-30',
+  fixedDailyChargeZar: 138.0,
+  isTimeOfUse: true,
+  highDemandTouRates: {
+    peakRateZarPerKwh: 4.52,
+    standardRateZarPerKwh: 2.46,
+    offPeakRateZarPerKwh: 1.46,
+  },
+  lowDemandTouRates: {
+    peakRateZarPerKwh: 2.76,
+    standardRateZarPerKwh: 1.98,
+    offPeakRateZarPerKwh: 1.36,
+  },
+  demandChargeZarPerKva: 198.4,
+  networkAccessChargeZarPerKva: 52.0,
+  wheelingUseOfSystemZarPerKwh: 0.26,
+  requiresAmiMeter: true,
+  wheelingEligible: true,
+  exportTariffZarPerKwh: 1.25,
+  exportApproved: true,
+  publishedExVatZar: 2.46,
+  publishedInclVatZar: 2.829,
+  vatDiscrepancyFlagged: false,
+  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book — Large User HV TOU (FY 2024/2025)',
+};
+
+export const ESKOM_DIRECT_MEGAPOWER_LARGE_TOU: TariffPlan = {
+  id: 'eskom-direct-megaflex-tou-2024-2025',
+  distributor: 'ESKOM_DIRECT',
+  tariffName: 'Eskom Megaflex Large Power User TOU',
+  tariffClass: 'COMMERCIAL_LARGE',
+  voltageTier: 'MV',
+  effectiveFiscalYear: '2024/2025',
+  effectiveFrom: '2024-04-01',
+  effectiveTo: '2025-03-31',
+  fixedDailyChargeZar: 126.4,
+  isTimeOfUse: true,
+  highDemandTouRates: {
+    peakRateZarPerKwh: 5.56,
+    standardRateZarPerKwh: 2.98,
+    offPeakRateZarPerKwh: 1.62,
+  },
+  lowDemandTouRates: {
+    peakRateZarPerKwh: 3.34,
+    standardRateZarPerKwh: 2.32,
+    offPeakRateZarPerKwh: 1.48,
+  },
+  demandChargeZarPerKva: 238.0,
+  networkAccessChargeZarPerKva: 68.4,
+  wheelingUseOfSystemZarPerKwh: 0.0,
+  requiresAmiMeter: true,
+  wheelingEligible: false,
+  exportTariffZarPerKwh: 0.0,
+  exportApproved: false,
+  publishedExVatZar: 2.98,
+  publishedInclVatZar: 3.427,
+  vatDiscrepancyFlagged: false,
+  sourceCitation: 'Eskom Schedule of Standard Prices — Megaflex Large Power User (FY 2024/2025)',
+};
+
 export const TARIFF_PLANS_REGISTRY: Record<string, TariffPlan> = {
   [COCT_RESIDENTIAL_HOME_USER.id]: COCT_RESIDENTIAL_HOME_USER,
   [COCT_COMMERCIAL_SMALL_TOU.id]: COCT_COMMERCIAL_SMALL_TOU,
+  [COCT_LARGE_USER_LV_TOU.id]: COCT_LARGE_USER_LV_TOU,
+  [COCT_LARGE_USER_MV_TOU.id]: COCT_LARGE_USER_MV_TOU,
+  [COCT_LARGE_USER_HV_TOU.id]: COCT_LARGE_USER_HV_TOU,
   [ESKOM_DIRECT_HOMEPOWER.id]: ESKOM_DIRECT_HOMEPOWER,
   [ESKOM_DIRECT_COMMERCIAL_MINIFLEX.id]: ESKOM_DIRECT_COMMERCIAL_MINIFLEX,
+  [ESKOM_DIRECT_MEGAPOWER_LARGE_TOU.id]: ESKOM_DIRECT_MEGAPOWER_LARGE_TOU,
 };
+
+export function getCoctLargeUserPlanByVoltage(voltageTier: LargeUserVoltageTier): TariffPlan {
+  if (voltageTier === 'LV') return COCT_LARGE_USER_LV_TOU;
+  if (voltageTier === 'HV') return COCT_LARGE_USER_HV_TOU;
+  return COCT_LARGE_USER_MV_TOU;
+}
 
 /**
  * Resolves season for South African electricity tariffs.
@@ -297,11 +444,11 @@ export function getDefaultPlanForBranch(
   tariffClass: CustomerTariffClass = 'RESIDENTIAL'
 ): TariffPlan {
   if (distributor === 'CITY_OF_CAPE_TOWN') {
-    return tariffClass === 'RESIDENTIAL'
-      ? COCT_RESIDENTIAL_HOME_USER
-      : COCT_COMMERCIAL_SMALL_TOU;
+    if (tariffClass === 'RESIDENTIAL') return COCT_RESIDENTIAL_HOME_USER;
+    if (tariffClass === 'COMMERCIAL_LARGE') return COCT_LARGE_USER_MV_TOU;
+    return COCT_COMMERCIAL_SMALL_TOU;
   }
-  return tariffClass === 'RESIDENTIAL'
-    ? ESKOM_DIRECT_HOMEPOWER
-    : ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
+  if (tariffClass === 'RESIDENTIAL') return ESKOM_DIRECT_HOMEPOWER;
+  if (tariffClass === 'COMMERCIAL_LARGE') return ESKOM_DIRECT_MEGAPOWER_LARGE_TOU;
+  return ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
 }

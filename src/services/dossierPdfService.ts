@@ -93,6 +93,7 @@ import {
   type PdfDrawRecord,
 } from '@/services/pdf/pdfDocumentEngine';
 import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
+import type { WheelingQualificationDossierInput } from '@/types/energyWheeling';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
@@ -1384,4 +1385,297 @@ export async function buildProvincialFarmDossierPdf(
 
   input.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
+}
+
+export interface WheelingQualificationDossierPdfResult {
+  pdfBytes: Uint8Array;
+  sha256Digest: string;
+  shortCode: string;
+  canonicalPayload: string;
+  generatedAt: string;
+}
+
+async function computeCanonicalSha256Hex(payload: string): Promise<{
+  sha256Digest: string;
+  shortCode: string;
+}> {
+  if (typeof globalThis.crypto?.subtle?.digest === 'function') {
+    const encoded = new TextEncoder().encode(payload);
+    const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', encoded);
+    const sha256Digest = Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return {
+      sha256Digest,
+      shortCode: `CW-${sha256Digest.slice(0, 8).toUpperCase()}`,
+    };
+  }
+  const fallback = computeSimpleVerificationDigest(payload);
+  const paddedHex = fallback.digestHex.padEnd(64, '0').slice(0, 64);
+  return {
+    sha256Digest: paddedHex,
+    shortCode: fallback.shortCode,
+  };
+}
+
+/**
+ * Generates a sealed A4 PDF Municipal Energy Wheeling Qualification Dossier
+ * containing verified supply authority (ODP_SPLIT_1/FeatureServer/3),
+ * substation MVA headroom (ODP_SPLIT_12/FeatureServer/36,37), CoCT Large User
+ * TOU tariff assumptions & D-25 VAT reconciliation, AMI meter checklist,
+ * source provenance, and explicit statutory planning caveats.
+ */
+export async function buildWheelingQualificationDossierPdf(
+  input: WheelingQualificationDossierInput,
+  options: DossierPdfOptions = {},
+): Promise<WheelingQualificationDossierPdfResult> {
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(options.branding ?? null);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+  const generatedAt = input.screening.screenedAt || new Date().toISOString();
+
+  const canonicalObj = {
+    dossierKind: 'wheeling_qualification',
+    parcelLabel: input.parcelLabel,
+    suburb: input.suburb,
+    erfNumber: input.erfNumber ?? null,
+    parcelSg26: input.parcelSg26 ?? input.screening.parcelSg26 ?? null,
+    coordinates: input.screening.coordinates,
+    supplyAuthority: input.screening.supplyAuthority.supplyAuthority,
+    applicableDistributor: input.screening.supplyAuthority.applicableDistributor,
+    eligibilityStatus: input.screening.eligibilityStatus,
+    recommendedVoltageTier: input.screening.recommendedVoltageTier,
+    tariffPlanId: input.savings?.tariffPlan.id ?? input.screening.recommendedTariffPlan?.id ?? null,
+    netAnnualSavingsExVatZar: input.savings?.netAnnualSavingsExVatZar ?? null,
+    netAnnualSavingsInclVatZar: input.savings?.netAnnualSavingsInclVatZar ?? null,
+    generatedAt,
+  };
+  const canonicalPayload = JSON.stringify(canonicalObj);
+  const { sha256Digest, shortCode } = await computeCanonicalSha256Hex(canonicalPayload);
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(
+    sanitizePdfText(`Energy Wheeling Qualification Dossier - ${input.parcelLabel}`),
+  );
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine',
+    ),
+  );
+  pdfDoc.setSubject(
+    sanitizePdfText(`Municipal Energy Wheeling Qualification [${shortCode}] - ${input.suburb}`),
+  );
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'MUNICIPAL ENERGY WHEELING QUALIFICATION DOSSIER',
+    subtitle: `${input.parcelLabel.toUpperCase()}  |  ${input.suburb.toUpperCase()}`,
+    titleSize: 13,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `SCREENED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  const { screening, savings } = input;
+  const headroom = screening.substationHeadroom;
+
+  engine.drawKeyValuePanel({
+    title: `1. SUPPLY AUTHORITY & ELIGIBILITY VERDICT — ${screening.eligibilityStatus}`,
+    titleColor: palette.textDark,
+    titleSize: 10,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 12,
+    leftItems: [
+      { label: 'SUPPLY AUTHORITY', value: `${screening.supplyAuthority.supplyAuthority} (${screening.supplyAuthority.rawSupplyAuthority ?? 'Unmapped'})`, size: 7.5, valueBold: true },
+      { label: 'APPLICABLE DISTRIBUTOR (D-24)', value: screening.supplyAuthority.applicableDistributor ?? 'Null (Unconfirmed / Neutral)', size: 7.5 },
+      { label: 'ELIGIBILITY HEADLINE', value: screening.eligibilityHeadline, size: 7.5 },
+      { label: 'ERF / PARCEL SG26', value: `${input.erfNumber ?? 'N/A'} / ${input.parcelSg26 ?? screening.parcelSg26 ?? 'N/A'}`, size: 7.5 },
+    ],
+    rightItems: [
+      { label: 'COORDINATES (EPSG:4326)', value: `[${screening.coordinates[0].toFixed(5)}, ${screening.coordinates[1].toFixed(5)}]`, size: 7.5, valueBold: true },
+      { label: 'RECOMMENDED TIER', value: `Large User ${screening.recommendedVoltageTier} TOU`, size: 7.5 },
+      { label: 'NEAREST SUBSTATION', value: headroom.nearestSubstationName ?? 'No mapped capacity zone', size: 7.5 },
+      { label: 'INSTALLED / FIRM MVA', value: `${headroom.installedMva ?? 'N/A'} MVA / ${headroom.firmMva ?? 'N/A'} MVA`, size: 7.5 },
+    ],
+  });
+
+  engine.drawSectionHeading({
+    text: '2. SUBSTATION HEADROOM & NETWORK CAPACITY PROVENANCE',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 28,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'SUPPLY LAYER', value: `${screening.supplyAuthority.provenance.sourceQueried} (${screening.supplyAuthority.provenance.datasetId})` },
+      { label: 'GRID CAPACITY LAYERS', value: `${screening.gridCapacity.provenance.sourcesQueried.join(', ')} (${screening.gridCapacity.provenance.datasetId})` },
+      { label: 'VOLTAGE / SPARE BREAKERS', value: `${headroom.voltageLabel ?? 'N/A'} | Spare breakers: ${headroom.spareBreakers ?? 'N/A'} | Spare flag: ${headroom.spareCapacityFlag ?? 'N/A'}` },
+      { label: 'SCREENING REASONS', value: screening.eligibilityReasons.join(' ') },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.6,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  engine.drawSectionHeading({
+    text: '3. LARGE USER TOU TARIFF & WHEELING SAVINGS ASSUMPTIONS',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 28,
+    bottomGap: 8,
+  });
+
+  if (savings) {
+    engine.drawKeyValueRows({
+      rows: [
+        { label: 'TARIFF SCHEDULE', value: `${savings.tariffPlan.tariffName} (FY ${savings.tariffPlan.effectiveFiscalYear})` },
+        { label: 'TARIFF CITATION', value: savings.tariffPlan.sourceCitation },
+        { label: 'ANNUAL VOLUME / DEMAND', value: `${Math.round(savings.annualConsumptionKwh).toLocaleString('en-ZA')} kWh/yr | ${savings.monthlyMaxDemandKva} kVA max demand | ${Math.round(savings.wheeledEnergyKwh).toLocaleString('en-ZA')} kWh wheeled` },
+        { label: 'IPP PPA / UoS RATES (EX-VAT)', value: `PPA R ${savings.ippPpaRateZarPerKwh.toFixed(3)}/kWh | CoCT UoS R ${savings.useOfSystemRateZarPerKwh.toFixed(3)}/kWh` },
+        { label: 'BASELINE ANNUAL BILL', value: `R ${Math.round(savings.baselineAnnualTotalExVatZar).toLocaleString('en-ZA')} ex-VAT | R ${Math.round(savings.baselineAnnualTotalInclVatZar).toLocaleString('en-ZA')} incl-VAT` },
+        { label: 'WHEELED ANNUAL BILL', value: `R ${Math.round(savings.wheeledAnnualTotalExVatZar).toLocaleString('en-ZA')} ex-VAT | R ${Math.round(savings.wheeledAnnualTotalInclVatZar).toLocaleString('en-ZA')} incl-VAT` },
+        { label: 'NET ANNUAL SAVINGS', value: `R ${Math.round(savings.netAnnualSavingsExVatZar).toLocaleString('en-ZA')} ex-VAT | R ${Math.round(savings.netAnnualSavingsInclVatZar).toLocaleString('en-ZA')} incl-VAT (${savings.savingsPercent.toFixed(1)}%)` },
+        { label: 'D-25 VAT RECONCILIATION', value: `${savings.vatReconciliation.discrepancyFlagged ? 'FLAGGED' : 'VERIFIED'} — ${savings.vatReconciliation.note}` },
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 165,
+      size: 7.6,
+      lineHeight: 10.5,
+      bottomGap: 10,
+    });
+  } else {
+    engine.drawParagraphs({
+      text: 'No wheeling tariff savings simulation was attached (e.g. parcel blocked under Eskom direct supply or awaiting load profile input).',
+      color: palette.textMuted,
+      size: 7.6,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  engine.drawSectionHeading({
+    text: '4. AMI SMART-METER & ONBOARDING READINESS CHECKLIST',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 28,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: screening.amiChecklist.items.map((item) => ({
+      label: `${item.status.toUpperCase()} — ${item.label.slice(0, 38)}`,
+      value: item.detail,
+    })),
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 195,
+    size: 7.4,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  if (input.notes && input.notes.trim()) {
+    engine.drawSectionHeading({
+      text: '5. ANALYST NOTES',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 24,
+      bottomGap: 6,
+    });
+    engine.drawParagraphs({
+      text: input.notes.trim(),
+      color: palette.textDark,
+      size: 7.5,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  engine.drawAlertBanner({
+    body: `${screening.statutoryNotice} ${screening.gridCapacity.statutoryNotice}`,
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.dividerColor,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    bodySize: 6.7,
+    paddingX: 8,
+    paddingY: 7,
+    bottomGap: 8,
+  });
+
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY PLANNING CAVEAT: Indicative municipal energy wheeling screen only — not a CoCT wheeling agreement or network capacity reservation.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCES: ODP_SPLIT_1/3, ODP_SPLIT_12/36-37, DATA-035  |  DIGEST: ${sha256Digest.slice(0, 16)}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.2,
+    verificationSize: 6.2,
+  });
+
+  if (options.advisoryWatermark) {
+    const watermarkText =
+      typeof options.advisoryWatermark === 'string'
+        ? options.advisoryWatermark
+        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    for (const page of pdfDoc.getPages()) {
+      drawDiagonalWatermark(page, fontBold, watermarkText, rgb, degrees);
+    }
+  }
+
+  options.onLayoutAudit?.(engine.getDrawRecords());
+  const pdfBytes = await pdfDoc.save();
+  return {
+    pdfBytes,
+    sha256Digest,
+    shortCode,
+    canonicalPayload,
+    generatedAt,
+  };
 }

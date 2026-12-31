@@ -1699,6 +1699,42 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     metadata: { epsg: '4326', maxRecordCount: 2000, datasetId: 'DATA-032' },
     rights: 'approved',
   },
+  // Energy Wheeling & IPP Workbench (DATA-037): live CoCT Electricity Supply Authority polygons (CCT vs Eskom).
+  {
+    id: 'electricity_supply_authority',
+    aliases: ['supply_authority', 'electricity_supply_area', 'coct_eskom_supply_boundary'],
+    name: 'Electricity Supply Authority (CoCT vs Eskom)',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('electricity_supply_authority', 'Polygon', 'vector', { supportsFiltering: true }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 9,
+    maxZoom: 22,
+    style: { color: '#0e98d9', fillOpacity: 0.16, lineWidth: 1.5, outlineColor: '#0284c7' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/3',
+    licenceDatasetId: 'DATA-037',
+    attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
+    legend: {
+      type: 'color',
+      items: [
+        { label: 'City of Cape Town (CCT) supply area', color: '#0e98d9' },
+        { label: 'Eskom direct-supply pocket', color: '#f59e0b' },
+      ],
+    },
+    description: 'City of Cape Town Electricity Supply Authority polygons separating CCT municipal distribution areas from Eskom direct-supply pockets (SUPPLY_AUTHORITY attribute)',
+    sourceId: 'electricity_supply_authority',
+    metadata: {
+      epsg: '4326',
+      maxRecordCount: 2000,
+      datasetId: 'DATA-037',
+      primaryAttribute: 'SUPPLY_AUTHORITY',
+    },
+    rights: 'approved',
+  },
 ];
 
 // Alias compat: allow old exact legacy layerId lookups via LAYER_ALIASES map

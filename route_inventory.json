@@ -312,6 +312,13 @@
         "lazy": true
       },
       {
+        "path": "/app/wheeling",
+        "element": "EnergyWheelingWorkbenchPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
         "path": "/app/projects",
         "element": "ProjectsPage",
         "protection": "RequireAuth",
