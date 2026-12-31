@@ -307,7 +307,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
         {/* Left Side: Filter Rails */}
         <div className="md:col-span-1 space-y-4">
           <div className="bg-surface-50 p-5 rounded-2xl border border-surface-200 shadow-sm space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5">
               <Filter className="w-3.5 h-3.5" />
               Role Segregation
             </h2>
@@ -324,7 +324,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                   className={cn(
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
                     selectedRoleFilter === item.id 
-                      ? "bg-primary-50 text-primary-700 font-bold" 
+                      ? "bg-primary-tint text-fg-primary-tint font-bold" 
                       : "text-surface-600 hover:bg-surface-50 hover:text-surface-900"
                   )}
                 >
@@ -402,7 +402,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
               <table className="w-full text-left border-collapse tabular-nums">
                 <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
                 <thead>
-                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
+                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-fg-secondary bg-surface-50 font-mono font-bold">
                     <th scope="col" className="px-6 py-3.5">System Identifiers & Profile</th>
                     <th scope="col" className="px-6 py-3.5">Security Role</th>
                     <th scope="col" className="px-6 py-3.5">Access State</th>
@@ -413,7 +413,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                 <tbody className="divide-y divide-surface-100">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-surface-400 text-sm">
+                      <td colSpan={5} className="py-12 text-center text-fg-secondary text-sm">
                         No team members matching filter query. Create or invite users above.
                       </td>
                     </tr>
@@ -428,12 +428,12 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                       <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs uppercase shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-primary-tint-strong flex items-center justify-center text-fg-primary-tint font-bold text-xs uppercase shrink-0">
                               {u.fullName?.substring(0, 2) || u.email?.substring(0, 2) || u.uid.substring(0, 2)}
                             </div>
                             <div className="min-w-0">
                               <div id={itemIds.headingId} className="text-sm font-semibold text-surface-900 truncate">{u.fullName || 'Unnamed Analyst'}</div>
-                              <div className="text-[10px] text-surface-400 font-mono truncate">{u.email || u.uid}</div>
+                              <div className="text-[10px] text-fg-secondary font-mono truncate">{u.email || u.uid}</div>
                             </div>
                           </div>
                         </td>
@@ -443,7 +443,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             <span className={cn(
                               "text-[10px] font-bold tracking-wide px-2 py-0.5 rounded border-sm",
                               roleBadgeTone(u.role) === 'danger' ? "bg-state-error-bg text-state-error border-state-error-border" :
-                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
+                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-tint text-fg-primary-tint border-primary-tint" :
                               "bg-state-success-bg text-state-success border-state-success-border"
                             )}>
                               {formatRoleLabel(u.role)}
@@ -455,13 +455,13 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             <CheckCircle2 className="w-2.5 h-2.5 text-state-success" /> Active
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-right text-xs text-surface-400 font-mono">
+                        <td className="px-6 py-4 text-right text-xs text-fg-secondary font-mono">
                           {toFirestoreDate(u.createdAt)?.toLocaleDateString() ?? 'N/A'}
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-end gap-1.5">
                             <RBACGuard allowedRoles={['super_admin', 'tenant_admin']} fallback={
-                              <span className="text-surface-400 text-xs italic font-medium">Read Only</span>
+                              <span className="text-fg-secondary text-xs italic font-medium">Read Only</span>
                             }>
                               {u.uid !== profile?.uid && (
                                 <button 
@@ -482,7 +482,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   disabled={isImpersonating}
                                   aria-labelledby={editAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-tint hover:bg-primary-tint-strong text-fg-primary-tint border border-primary-tint text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
