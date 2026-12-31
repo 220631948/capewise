@@ -1675,6 +1675,18 @@ test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp 
       assert.strictEqual(layerDoc.enrichmentStatus, 'completed');
       assert.strictEqual(layerDoc.featuresVersion, 2);
       assert.strictEqual(layerDoc.title, 'Observatory Overlay');
+
+      const layerFeatureWrites = fakeFs.writtenFeatures.filter((entry) => entry.layerId === body.layerId);
+      assert.ok(layerFeatureWrites.length >= 2, 'persisted features must exist for initial v1 and enriched v2 writes');
+      const v2FeatureDocs = layerFeatureWrites
+        .map((entry) => entry.data as Record<string, unknown>)
+        .filter((fDoc) => fDoc.featuresVersion === 2);
+      assert.ok(v2FeatureDocs.length > 0, 'v2 feature docs must be persisted with featuresVersion: 2');
+      for (const fDoc of v2FeatureDocs) {
+        assert.ok(Array.isArray(fDoc.spatialBuckets) && fDoc.spatialBuckets.length > 0, 'spatialBuckets must be persisted on each feature doc');
+        assert.strictEqual(fDoc.featuresVersion, 2, 'featuresVersion must match parent version on each feature doc');
+        assert.ok(fDoc.feature && fDoc.geometry && fDoc.properties && fDoc.type === 'Feature', 'legacy client fields must remain intact');
+      }
     } finally {
       await new Promise<void>((resolve) => srv2.close(() => resolve()));
     }
@@ -1833,6 +1845,108 @@ test('POST /api/import/gis/normalize overwrite deletes stale trailing features (
 
     // Verify onLayerMutated was called for both initial normalize write and enrichment overwrite
     assert.deepEqual(mutatedLayers, [body.layerId, body.layerId]);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/csv persists spatialBuckets + featuresVersion and calls invalidateLayerTileCache', async () => {
+  const writtenLayers: Record<string, Record<string, unknown>> = {};
+  const writtenFeatures: Record<string, Record<string, Record<string, unknown>>> = {};
+  const invalidated: string[][] = [];
+
+  const fakeDb = {
+    collection(colName: string) {
+      return {
+        doc(docId: string) {
+          return {
+            async get() {
+              const existing = colName === 'imported_geojson' ? writtenLayers[docId] : undefined;
+              return { exists: Boolean(existing), data: () => existing };
+            },
+            async set(data: Record<string, unknown>) {
+              if (colName === 'imported_geojson') {
+                writtenLayers[docId] = data;
+              }
+            },
+            collection(subName: string) {
+              return {
+                doc(subId: string) {
+                  return { __colName: colName, __docId: docId, __subName: subName, __subId: subId };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    batch() {
+      const ops: Array<{ ref: { __colName: string; __docId: string; __subName: string; __subId: string }; data: Record<string, unknown> }> = [];
+      return {
+        set(ref: { __colName: string; __docId: string; __subName: string; __subId: string }, data: Record<string, unknown>) {
+          ops.push({ ref, data });
+        },
+        async commit() {
+          for (const op of ops) {
+            if (op.ref.__colName === 'imported_geojson' && op.ref.__subName === 'features') {
+              writtenFeatures[op.ref.__docId] ||= {};
+              writtenFeatures[op.ref.__docId][op.ref.__subId] = op.data;
+            }
+          }
+        },
+      };
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as AuthedRequest).auth = { identity: { uid: 'user-csv', tenantId: 'tenant-csv' } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeDb as unknown as Firestore,
+      getAdminApp: () => ({ name: 'test', options: {} } as unknown as AdminApp),
+      invalidateLayerTileCache: (layerIds) => {
+        invalidated.push([...layerIds]);
+      },
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        rows: [{ lat: '-33.9249', lng: '18.4241', erfNumber: 'ERF-100' }],
+        columnMapping: { latitude: 'lat', longitude: 'lng', erfNumber: 'erfNumber' },
+      }),
+    });
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as ImportJobBody;
+    assert.ok(body.resultLayerId);
+
+    const parent = writtenLayers[body.resultLayerId];
+    assert.strictEqual(parent?.featuresVersion, 1);
+
+    const f0 = writtenFeatures[body.resultLayerId]?.['f-0'];
+    assert.ok(f0, 'f-0 feature doc must be persisted');
+    assert.strictEqual(f0.featuresVersion, 1);
+    assert.ok(Array.isArray(f0.spatialBuckets) && f0.spatialBuckets.length > 0);
+    assert.strictEqual(f0.type, 'Feature');
+    assert.ok(f0.feature && f0.geometry && f0.properties);
+    assert.deepEqual(invalidated, [[body.resultLayerId]]);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

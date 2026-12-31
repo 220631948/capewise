@@ -100,6 +100,7 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import { computeDocumentSpatialBuckets } from '../tiles/spatialBuckets.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -156,6 +157,7 @@ export interface ImportRouteDependencies {
   getAdminApp: () => App | null;
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
+  invalidateLayerTileCache?: (layerIds: readonly string[]) => void;
   gisUploadRateLimitMax?: number;
   stagedUploadTtlMs?: number;
   jobTtlMs?: number;
@@ -838,18 +840,24 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     const layerId = `import-layer-${job.jobId}`;
     if (validFeatures.length > 0) {
+      const featuresVersion = 1;
       const layerDocRef = db.collection('imported_geojson').doc(layerId);
       for (let start = 0; start < validFeatures.length; start += FIRESTORE_BATCH_LIMIT) {
         const slice = validFeatures.slice(start, start + FIRESTORE_BATCH_LIMIT);
         const batch = db.batch();
         slice.forEach((f, offset) => {
           const idx = start + offset;
+          const spatialBuckets = computeDocumentSpatialBuckets({
+            geometry: f.geometry as { type?: unknown; coordinates?: unknown },
+          });
           batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
             id: `f-${idx}`,
             type: f.type,
             geometry: f.geometry,
             properties: f.properties ?? {},
             feature: f,
+            spatialBuckets,
+            featuresVersion,
             createdAt: FieldValue.serverTimestamp(),
           });
         });
@@ -868,12 +876,13 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         featureCount: validFeatures.length,
         status: 'processed',
         featuresReady: true,
-        featuresVersion: 1,
+        featuresVersion,
         featuresUpdatedAt: FieldValue.serverTimestamp(),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
 
+      deps.invalidateLayerTileCache?.([layerId]);
       deps.onLayerMutated?.(layerId);
       job.resultLayerId = layerId;
     }
@@ -1003,12 +1012,30 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       sourceFormat?: string;
       sourceCrs?: string;
       featuresVersion?: number;
+      incrementVersion?: boolean;
       enrichmentStatus?: 'running' | 'completed' | 'failed';
     },
-  ): Promise<void> {
+  ): Promise<number> {
     const layerDocRef = db.collection('imported_geojson').doc(layerId);
     const featuresColRef = layerDocRef.collection('features');
     const writtenIds = new Set<string>();
+    let nextFeaturesVersion = metadata.featuresVersion ?? 1;
+    if (metadata.incrementVersion && typeof layerDocRef.get === 'function') {
+      try {
+        const existingSnap = await layerDocRef.get();
+        if (existingSnap?.exists) {
+          const existingData = existingSnap.data();
+          const currentVersion =
+            typeof existingData?.featuresVersion === 'number' &&
+            Number.isFinite(existingData.featuresVersion)
+              ? existingData.featuresVersion
+              : 0;
+          nextFeaturesVersion = Math.max(currentVersion + 1, nextFeaturesVersion);
+        }
+      } catch {
+        // Fall back to explicit version floor when parent read is unavailable.
+      }
+    }
     for (let start = 0; start < features.length; start += FIRESTORE_BATCH_LIMIT) {
       const slice = features.slice(start, start + FIRESTORE_BATCH_LIMIT);
       const batch = db.batch();
@@ -1016,12 +1043,17 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         const idx = start + offset;
         const featureDocId = `f-${idx}`;
         writtenIds.add(featureDocId);
+        const spatialBuckets = computeDocumentSpatialBuckets({
+          geometry: f.geometry as { type?: unknown; coordinates?: unknown },
+        });
         batch.set(featuresColRef.doc(featureDocId), {
           id: featureDocId,
           type: f.type,
           geometry: f.geometry,
           properties: f.properties ?? {},
           feature: f,
+          spatialBuckets,
+          featuresVersion: nextFeaturesVersion,
           createdAt: FieldValue.serverTimestamp(),
         });
       });
@@ -1030,7 +1062,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // When overwriting an existing layer, remove stale trailing feature docs
     // (f-M..N-1) before updating the parent doc so readers never merge old and new features.
-    if ((metadata.featuresVersion ?? 1) > 1) {
+    if (nextFeaturesVersion > 1 && typeof featuresColRef.get === 'function') {
       const existingSnap = await featuresColRef.get();
       const staleDocs = existingSnap.docs.filter((doc) => !writtenIds.has(doc.id));
       for (let start = 0; start < staleDocs.length; start += FIRESTORE_BATCH_LIMIT) {
@@ -1059,13 +1091,15 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       featureCount: features.length,
       status: 'processed',
       featuresReady: true,
-      featuresVersion: metadata.featuresVersion ?? 1,
+      featuresVersion: nextFeaturesVersion,
       featuresUpdatedAt: FieldValue.serverTimestamp(),
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
 
+    deps.invalidateLayerTileCache?.([layerId]);
     deps.onLayerMutated?.(layerId);
+    return nextFeaturesVersion;
   }
 
   async function executeGisImportJob(
@@ -1157,6 +1191,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         sourceFormat: staged.format,
         sourceCrs: staged.crs.name,
         featuresVersion: options?.targetLayerId ? 2 : 1,
+        incrementVersion: Boolean(options?.targetLayerId),
         enrichmentStatus: 'completed',
       });
       job.resultLayerId = layerId;
