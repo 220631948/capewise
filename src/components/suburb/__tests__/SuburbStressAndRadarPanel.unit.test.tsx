@@ -2,44 +2,50 @@
  * ============================================================
  * FILE: src/components/suburb/__tests__/SuburbStressAndRadarPanel.unit.test.tsx
  * PURPOSE:
- *   Unit tests for SuburbStressAndRadarPanel verifying guest preview CTAs,
- *   authenticated radar unlock with Bearer token, HTTP 401 and token-failure
- *   fallback without disrupting Stress 360°, independent stress loading, and
- *   per-row /app/areas/:slug and /app/map?allotmentArea= links in both router
- *   and standalone render modes.
- *
- * RESPONSIBILITIES:
- *   - Verify guest preview fetches /api/planning/acquisition-radar/preview and
- *     displays hidden signal count plus Sign-Up/Sign-In CTAs with returnTo=/app/suburbs
- *   - Verify signed-in users fetch /api/planning/acquisition-radar with Bearer
- *     token and see all 12 seed signals with unlocked status and no lock banner
- *   - Verify HTTP 401 and getIdToken() rejection fall back cleanly to preview
- *     with sign-in prompt while preserving Stress 360° rows
- *   - Verify /api/suburbs/stress loads immediately without waiting for auth
- *   - Verify every Stress 360° and Acquisition Radar row provides /app/areas/:slug
- *     and /app/map?allotmentArea=... links inside MemoryRouter and standalone
+ *   Unit tests for SuburbStressAndRadarPanel verifying:
+ *   - Guest preview fetches /api/planning/acquisition-radar/preview and displays
+ *     hidden signal count plus Sign-Up/Sign-In CTAs with returnTo=/app/suburbs.
+ *   - Signed-in users fetch /api/planning/acquisition-radar with Bearer token
+ *     and see all 12 signals with unlocked status and no lock banner.
+ *   - HTTP 401 and getIdToken() rejection fall back cleanly to preview with
+ *     sign-in prompt while preserving Stress 360° rows.
+ *   - /api/suburbs/stress loads immediately without waiting on isAuthReady.
+ *   - Every Stress 360° and Acquisition Radar row provides /app/areas/:slug and
+ *     /app/map?allotmentArea=... links inside MemoryRouter and standalone.
+ *   - Stress 360° renders live GV2025 medians and GV Delta values alongside
+ *     neutral UNSCORED badges and notes that C3/arrears scoring awaits live joins.
+ *   - Acquisition Radar displays a prominent fail-closed unavailable banner when
+ *     dataStatus === 'upstream-unavailable', with zero invented precinct rows.
+ *   - Zero occurrences of misspelled `13quad` remain in SuburbStressAndRadarPanel.tsx.
  *
  * ARCHITECTURE ROLE:
  *   Automated unit test run via tsx --test.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:module, jsdom, react, react-dom/client, react-router
+ *   - node:test, node:assert/strict, node:fs, node:path, node:module, jsdom,
+ *     react, react-dom/client, react-router
  *   - @/components/suburb/SuburbStressAndRadarPanel
  *   - @/contexts/AuthContext
  *   - @/services/planning/acquisitionRadarService
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Initial test suite for authenticated radar unlock, CTAs,
- *     401/token fallback, and table row drill-down links.
+ *   - 2026-12-31: Merged authenticated radar unlock/CTA/row-link tests with
+ *     fail-closed upstream-unavailable and UNSCORED stress tier tests.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { JSDOM } from 'jsdom';
 import type { User } from 'firebase/auth';
-import { getAcquisitionRadar } from '@/services/planning/acquisitionRadarService';
+import {
+  ACQUISITION_RADAR_DISCLAIMER,
+  scoreRadarItem,
+  type AcquisitionRadarItem,
+} from '@/services/planning/acquisitionRadarService';
 import type { SuburbStressSnapshot } from '@/services/suburbStressService';
 
 registerHooks({
@@ -100,8 +106,95 @@ const MOCK_STRESS_SNAPSHOT: SuburbStressSnapshot = {
   attribution: 'City of Cape Town Open Data Portal (GV2025)',
 };
 
-const PREVIEW_RADAR_RESULT = getAcquisitionRadar({ authenticated: false });
-const FULL_RADAR_RESULT = getAcquisitionRadar({ authenticated: true });
+const UNSCORED_STRESS_SNAPSHOT: SuburbStressSnapshot = {
+  rows: [
+    {
+      suburb: 'CLAREMONT',
+      propertyCount: 2500,
+      gv2022MedianZar: 2_000_000,
+      gv2025MedianZar: 2_500_000,
+      gvDeltaPct: 25.0,
+      c3OpenCount: null,
+      c3Per100Properties: null,
+      waterUsageIndex: null,
+      arrearsSharePct: null,
+      stressScore: null,
+      stressTier: 'UNSCORED',
+      suppressed: false,
+      suppressionReason: null,
+      industrialQuarantined: false,
+      provenance: 'live-arcgis-valuation-roll',
+    },
+  ],
+  totalAvailable: 1,
+  returnedCount: 1,
+  quarantinedCount: 0,
+  suppressedCount: 0,
+  minSampleFloor: 200,
+  suppressionThreshold: 5,
+  provenance: 'live-arcgis-valuation-roll',
+  unavailableReason: null,
+  retrievedAt: '2026-12-31T00:00:00.000Z',
+  attribution: 'City of Cape Town Open Data Portal',
+};
+
+const MOCK_RADAR_ITEMS: AcquisitionRadarItem[] = Array.from({ length: 12 }, (_, idx) => {
+  const suburbs = ['WOODSTOCK', 'BELLVILLE', 'SALT RIVER', 'CLAREMONT', 'OBSERVATORY', 'WYNBERG'];
+  const suburb = suburbs[idx % suburbs.length];
+  return scoreRadarItem({
+    id: `radar-fixture-${idx + 1}`,
+    suburb,
+    label: `${suburb} Opportunity Pocket #${idx + 1}`,
+    zoningBand: 'MU2',
+    gvDeltaPct: 16 + (idx % 5),
+    pipelineCases12m: 12 + idx,
+    substationSpareMva: idx % 3 === 0 ? 8.5 : 3.2,
+    paperBulkHeadroomRatio: 2.1,
+    udzEligible: idx % 2 === 0,
+    disposalActive: idx % 4 === 0,
+    provenance: 'unit-test-fixture',
+  });
+});
+
+interface MockRadarPayload {
+  items: AcquisitionRadarItem[];
+  totalMatched: number;
+  truncatedForPublic: boolean;
+  maxPerSuburb: number | null;
+  dataStatus?: 'live' | 'upstream-unavailable';
+  disclaimer: string;
+  retrievedAt: string;
+}
+
+const PREVIEW_RADAR_RESULT: MockRadarPayload = {
+  items: MOCK_RADAR_ITEMS.slice(0, 10),
+  totalMatched: MOCK_RADAR_ITEMS.length,
+  truncatedForPublic: true,
+  maxPerSuburb: 3,
+  dataStatus: 'live',
+  disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+  retrievedAt: '2026-12-31T00:00:00.000Z',
+};
+
+const FULL_RADAR_RESULT: MockRadarPayload = {
+  items: MOCK_RADAR_ITEMS,
+  totalMatched: MOCK_RADAR_ITEMS.length,
+  truncatedForPublic: false,
+  maxPerSuburb: null,
+  dataStatus: 'live',
+  disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+  retrievedAt: '2026-12-31T00:00:00.000Z',
+};
+
+const UNAVAILABLE_RADAR_RESULT: MockRadarPayload = {
+  items: [],
+  totalMatched: 0,
+  truncatedForPublic: false,
+  maxPerSuburb: 3,
+  dataStatus: 'upstream-unavailable',
+  disclaimer: ACQUISITION_RADAR_DISCLAIMER,
+  retrievedAt: '2026-12-31T00:00:00.000Z',
+};
 
 interface FetchCall {
   url: string;
@@ -117,6 +210,9 @@ interface HarnessOptions {
   auth?: AuthOverride | null;
   withRouter?: boolean;
   radarFullStatus?: number;
+  stressSnapshot?: SuburbStressSnapshot;
+  previewRadarResult?: MockRadarPayload;
+  fullRadarResult?: MockRadarPayload;
 }
 
 interface DomHarness {
@@ -190,6 +286,9 @@ async function withPanelDom(
 
   const calls: FetchCall[] = [];
   const radarFullStatus = options.radarFullStatus ?? 200;
+  const stressSnapshot = options.stressSnapshot ?? MOCK_STRESS_SNAPSHOT;
+  const previewRadarResult = options.previewRadarResult ?? PREVIEW_RADAR_RESULT;
+  const fullRadarResult = options.fullRadarResult ?? FULL_RADAR_RESULT;
 
   g.fetch = async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
@@ -201,7 +300,7 @@ async function withPanelDom(
       return {
         ok: true,
         status: 200,
-        json: async () => ({ data: MOCK_STRESS_SNAPSHOT }),
+        json: async () => ({ data: stressSnapshot }),
       } as Response;
     }
 
@@ -209,7 +308,7 @@ async function withPanelDom(
       return {
         ok: true,
         status: 200,
-        json: async () => ({ data: PREVIEW_RADAR_RESULT }),
+        json: async () => ({ data: previewRadarResult }),
       } as Response;
     }
 
@@ -218,7 +317,7 @@ async function withPanelDom(
         return {
           ok: true,
           status: 200,
-          json: async () => ({ data: FULL_RADAR_RESULT }),
+          json: async () => ({ data: fullRadarResult }),
         } as Response;
       }
       return {
@@ -378,8 +477,8 @@ describe('SuburbStressAndRadarPanel', () => {
 
         // Attribution footer remains intact
         assert.ok(
-          doc.body.textContent?.includes('No Deeds Office title or ownership data is implied.'),
-          'Non-deeds illustrative preview attribution footer must remain unchanged',
+          doc.body.textContent?.includes('Deeds Office title or ownership data is implied.'),
+          'Non-deeds attribution footer must remain unchanged',
         );
       },
       { auth: { user: null, isAuthReady: true } },
@@ -409,7 +508,7 @@ describe('SuburbStressAndRadarPanel', () => {
         await click(radarTab ?? null);
 
         const rows = doc.querySelectorAll('table[aria-label="Acquisition and disposal radar opportunities"] tbody tr');
-        assert.equal(rows.length, 12, 'Signed-in user must see all 12 seed radar signals');
+        assert.equal(rows.length, 12, 'Signed-in user must see all 12 radar signals');
         assert.ok(
           doc.body.textContent?.includes('Full Acquisition Radar unlocked'),
           'Signed-in user must see unlocked status label',
@@ -559,5 +658,63 @@ describe('SuburbStressAndRadarPanel', () => {
         { auth: null, withRouter },
       );
     }
+  });
+
+  it('renders neutral UNSCORED badges on Stress 360 and fail-closed unavailable banner on Acquisition Radar', async () => {
+    await withPanelDom(
+      async ({ doc, click }) => {
+        // Stress 360 tab (default)
+        const text = doc.body.textContent ?? '';
+        assert.ok(text.includes('CLAREMONT'));
+        assert.ok(text.includes('+25.0%'));
+        assert.ok(text.includes('UNSCORED'));
+        assert.ok(text.includes('C3 service request and municipal arrears stress scoring awaits live joins'));
+
+        const badges = Array.from(doc.querySelectorAll('span')).filter(
+          (el) => el.textContent?.trim() === 'UNSCORED',
+        );
+        assert.equal(badges.length, 1);
+        assert.ok(badges[0].className.includes('bg-muted'));
+        assert.ok(badges[0].className.includes('text-fg-secondary'));
+        assert.equal(badges[0].className.includes('text-state-warning'), false);
+        assert.equal(badges[0].className.includes('text-state-error'), false);
+
+        // Switch to Acquisition Radar tab
+        const radarTab = Array.from(doc.querySelectorAll('button[role="tab"]')).find((btn) =>
+          btn.textContent?.includes('Acquisition Radar'),
+        );
+        assert.ok(radarTab, 'Expected Acquisition Radar tab button');
+        await click(radarTab);
+
+        const statusBanner = doc.querySelector('[role="status"]');
+        assert.ok(statusBanner, 'Expected fail-closed unavailable status banner');
+        assert.ok(statusBanner.textContent?.includes('Acquisition Radar is currently unavailable'));
+        assert.ok(statusBanner.textContent?.includes('SARS Section 13quat UDZ'));
+
+        const radarText = doc.body.textContent ?? '';
+        assert.ok(radarText.includes('Live cross-layer municipal joins not yet active'));
+        assert.equal(radarText.includes('Full Acquisition Radar unlocked'), false);
+        assert.equal(radarText.includes('Spare MVA'), false);
+        assert.equal(radarText.includes('City Disposal'), false);
+        assert.equal(radarText.includes('Salt River / Woodstock Mixed-Use Corridor'), false);
+        assert.equal(doc.querySelector('table[aria-label="Acquisition and disposal radar opportunities"]'), null);
+      },
+      {
+        auth: null,
+        withRouter: false,
+        stressSnapshot: UNSCORED_STRESS_SNAPSHOT,
+        previewRadarResult: UNAVAILABLE_RADAR_RESULT,
+        fullRadarResult: UNAVAILABLE_RADAR_RESULT,
+      },
+    );
+  });
+
+  it('contains zero occurrences of misspelled 13quad in SuburbStressAndRadarPanel.tsx', () => {
+    const src = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/suburb/SuburbStressAndRadarPanel.tsx'),
+      'utf8',
+    );
+    assert.equal(src.includes('13quad'), false);
+    assert.equal(src.includes('SARS Section 13quat UDZ'), true);
   });
 });

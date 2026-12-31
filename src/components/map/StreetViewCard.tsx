@@ -267,7 +267,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 type="button"
                 aria-label="Close Preview — Street View"
                 onClick={() => setExpanded(false)}
-                className="min-h-[44px] px-4 bg-muted hover:bg-muted text-fg-secondary border border-border-default/70 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="min-h-[44px] px-4 bg-muted hover:bg-muted text-fg-secondary border border-border-control rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
           </button>

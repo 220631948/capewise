@@ -3,16 +3,20 @@
  * FILE: src/components/planning/SecondDwellingScreenerPanel.tsx
  * PURPOSE:
  *   Interactive public City of Cape Town MPBL §35 second-dwelling
- *   screener panel supporting optional SG26 guest parcel prefill,
- *   manual SR1/SR2 erf evaluation, MPBL Item 139 Development Charges
+ *   screener panel supporting optional Erf/Suburb or SG26 guest parcel
+ *   prefill, manual SR1/SR2 erf evaluation, stateful /app/map handoff,
+ *   lazy pdf-lib summary PDF export, MPBL Item 139 Development Charges
  *   advisory, and R450 Tier 2 PermitWise dossier conversion.
  *
  * RESPONSIBILITIES:
  *   - Evaluate SR1 and SR2 inputs via DevelopmentRightsService.evaluateDevelopmentRights
  *   - Display 120m² floor cap (or 50% of existing GFA), 6.0m/8.0m height limits,
  *     5-tier coverage & setback bands, and PT2 zero-bay parking relief
- *   - Support optional guest parcel prefill via GET /api/permitwise/parcels/:sg26/zoning-feasibility
+ *   - Support optional guest parcel prefill via GET /api/commercial/lookup/erf
+ *     (with 409 suburb disambiguation) and GET /api/permitwise/parcels/:sg26/zoning-feasibility
  *     without fabricating missing zoning codes
+ *   - Preserve active erf, suburb, and sg26 context on every /app/map handoff link
+ *   - Export an indicative summary PDF lazily via proformaExportService without window.print()
  *   - Explain SR1/SR2-only eligibility for non-residential or unzoned parcels and invite
  *     visitors to inspect on /app/map or sign in for full matrix evaluation
  *   - Surface MPBL Item 139 Development Charges advisory across 5 engineering sectors
@@ -46,6 +50,8 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
  *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
+ *   - 2026-12-30: Preserved parcel handoff params on /app/map links, added guest Erf + Suburb
+ *     lookup with 409 suburb disambiguation, and added lazy summary PDF export.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -65,6 +71,7 @@ import {
   CheckCircle2,
   Copy,
   FileDown,
+  FileText,
   Home,
   Info,
   Loader2,
@@ -89,6 +96,7 @@ import {
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
+  buildScreenerMapHref,
   buildSecondDwellingPath,
   isSingleResidentialZone,
   type ScreenerParkingZone,
@@ -135,6 +143,16 @@ interface GuestFeasibilityPreview {
   signUpCtaMessage?: string;
   statutoryNotice?: string;
 }
+
+interface ResolvedErfSummary {
+  erfNumber: string;
+  suburb?: string;
+  sg26?: string;
+  zoningCode: string;
+  extentM2?: number;
+}
+
+const VALID_ERF_INPUT_PATTERN = /^[A-Z0-9\-/ ]{1,32}$/i;
 
 export const MPBL_ITEM_139_ENGINEERING_SECTORS = [
   {
@@ -209,19 +227,24 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     initialParkingZone ?? DEFAULT_PARKING_ZONE
   );
 
-  // Optional parcel lookup state
-  const [sg26Input, setSg26Input] = useState<string>(initialSg26 ?? '');
+  // Optional parcel lookup state (accepts Erf number + optional Suburb or SG26 code)
+  const [sg26Input, setSg26Input] = useState<string>(initialSg26 ?? initialErf ?? '');
+  const [suburbInput, setSuburbInput] = useState<string>(initialSuburb ?? '');
   const [activeSg26, setActiveSg26] = useState<string | undefined>(initialSg26);
   const [activeErf, setActiveErf] = useState<string | undefined>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string | undefined>(initialSuburb);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupMissingZoning, setLookupMissingZoning] = useState(false);
+  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [guestPreview, setGuestPreview] = useState<GuestFeasibilityPreview | null>(null);
+  const [resolvedErfSummary, setResolvedErfSummary] = useState<ResolvedErfSummary | null>(null);
   const lookupCounterRef = useRef(0);
 
-  // Shareable URL copy feedback
+  // Shareable URL copy & PDF export feedback
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfExportStatus, setPdfExportStatus] = useState<'idle' | 'exported' | 'error'>('idle');
 
   // Tier 2 R450 checkout modal
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -280,42 +303,64 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     activeSuburb,
   ]);
 
-  const handleParcelLookup = useCallback(async (rawSg26?: string) => {
-    const candidate = (rawSg26 ?? sg26Input).trim().toUpperCase();
-    setLookupError(null);
-    setLookupMissingZoning(false);
+  const mapHref = useMemo(
+    () =>
+      buildScreenerMapHref({
+        erf: activeErf,
+        suburb: activeSuburb,
+        sg26: activeSg26,
+      }),
+    [activeErf, activeSuburb, activeSg26]
+  );
 
-    if (!candidate) {
-      setLookupError('Enter a 21- or 26-character SG26 parcel code to hydrate zoning and extent.');
-      return;
-    }
-
-    if (!isValidSg26(candidate)) {
-      setLookupError(
-        'Invalid SG26 format. Cape Town SG26 codes are 21 or 26 alphanumeric characters (for example C01600070000102900000).'
-      );
-      return;
-    }
-
-    const requestId = ++lookupCounterRef.current;
-    setIsLookingUp(true);
-
-    try {
+  const hydrateFromFeasibility = useCallback(
+    async (
+      candidateSg26: string,
+      requestId: number,
+      fallback?: {
+        erf?: string;
+        suburb?: string;
+        extentM2?: number;
+        zoning?: string;
+      }
+    ): Promise<boolean> => {
       const url = resolveApiUrl(
-        `/api/permitwise/parcels/${encodeURIComponent(candidate)}/zoning-feasibility`
+        `/api/permitwise/parcels/${encodeURIComponent(candidateSg26)}/zoning-feasibility`
       );
       const response = await fetch(url, {
         method: 'GET',
         headers: { Accept: 'application/json' },
       });
 
-      if (lookupCounterRef.current !== requestId) return;
+      if (lookupCounterRef.current !== requestId) return true;
 
       const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
       if (response.status === 400 && payload.code === 'MISSING_PARCEL_FACTS') {
+        if (fallback?.zoning) {
+          setGuestPreview(null);
+          setActiveSg26(candidateSg26);
+          setActiveErf(fallback.erf);
+          setActiveSuburb(fallback.suburb);
+          setZoningCode(fallback.zoning);
+          setLookupMissingZoning(false);
+          if (fallback.extentM2 !== undefined) {
+            setErfAreaInput(String(fallback.extentM2));
+          }
+          setResolvedErfSummary({
+            erfNumber: fallback.erf ?? candidateSg26,
+            suburb: fallback.suburb,
+            sg26: candidateSg26,
+            zoningCode: fallback.zoning,
+            extentM2: fallback.extentM2,
+          });
+          return true;
+        }
         setGuestPreview(null);
-        setActiveSg26(candidate);
+        setResolvedErfSummary(null);
+        setActiveSg26(candidateSg26);
+        if (fallback?.erf) setActiveErf(fallback.erf);
+        if (fallback?.suburb) setActiveSuburb(fallback.suburb);
         setLookupMissingZoning(true);
         setZoningCode('');
         setLookupError(
@@ -323,35 +368,57 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             ? payload.error
             : 'No verified DMS zoning code is indexed for this SG26 parcel. CapeWise does not fabricate a default zoning code.'
         );
-        return;
+        return false;
       }
 
       if (!response.ok || payload.success === false) {
+        if (fallback?.zoning) {
+          setGuestPreview(null);
+          setActiveSg26(candidateSg26);
+          setActiveErf(fallback.erf);
+          setActiveSuburb(fallback.suburb);
+          setZoningCode(fallback.zoning);
+          setLookupMissingZoning(false);
+          if (fallback.extentM2 !== undefined) {
+            setErfAreaInput(String(fallback.extentM2));
+          }
+          setResolvedErfSummary({
+            erfNumber: fallback.erf ?? candidateSg26,
+            suburb: fallback.suburb,
+            sg26: candidateSg26,
+            zoningCode: fallback.zoning,
+            extentM2: fallback.extentM2,
+          });
+          return true;
+        }
         setGuestPreview(null);
+        setResolvedErfSummary(null);
         setLookupError(
           typeof payload.error === 'string'
             ? payload.error
             : 'Parcel lookup could not be completed right now. You can still screen manual erf dimensions below.'
         );
-        return;
+        return false;
       }
 
-      const baseZone = payload.baseZone as
-        | { code?: string; name?: string }
-        | undefined;
+      const baseZone = payload.baseZone as { code?: string; name?: string } | undefined;
       const resolvedZoneCode =
         typeof baseZone?.code === 'string' && baseZone.code.trim()
           ? baseZone.code.trim().toUpperCase()
-          : '';
+          : fallback?.zoning ?? '';
 
       if (!resolvedZoneCode) {
         setGuestPreview(null);
+        setResolvedErfSummary(null);
+        setActiveSg26(candidateSg26);
+        if (fallback?.erf) setActiveErf(fallback.erf);
+        if (fallback?.suburb) setActiveSuburb(fallback.suburb);
         setLookupMissingZoning(true);
         setZoningCode('');
         setLookupError(
           'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.'
         );
-        return;
+        return false;
       }
 
       const resolvedArea =
@@ -359,23 +426,28 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         Number.isFinite(payload.erfAreaSqm) &&
         payload.erfAreaSqm > 0
           ? Math.round(payload.erfAreaSqm)
-          : undefined;
+          : fallback?.extentM2;
 
       const resolvedErf =
         payload.erfNumber !== undefined && payload.erfNumber !== null
           ? String(payload.erfNumber)
-          : undefined;
+          : fallback?.erf;
       const resolvedSuburb =
         typeof payload.allotmentArea === 'string' && payload.allotmentArea.trim()
           ? payload.allotmentArea.trim()
-          : undefined;
+          : fallback?.suburb;
 
       setGuestPreview({
-        sg26: candidate,
+        sg26: candidateSg26,
         zoningCode: resolvedZoneCode,
         zoningName:
           typeof baseZone?.name === 'string' ? baseZone.name : resolvedZoneCode,
-        erfNumber: typeof payload.erfNumber === 'number' ? payload.erfNumber : undefined,
+        erfNumber:
+          typeof payload.erfNumber === 'number'
+            ? payload.erfNumber
+            : resolvedErf && /^\d+$/.test(resolvedErf)
+              ? Number(resolvedErf)
+              : undefined,
         allotmentArea: resolvedSuburb,
         erfAreaSqm: resolvedArea,
         primaryUses: Array.isArray(payload.primaryUses)
@@ -394,27 +466,238 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             ? payload.statutoryNotice
             : undefined,
       });
-
-      setActiveSg26(candidate);
+      setResolvedErfSummary(null);
+      setActiveSg26(candidateSg26);
       setActiveErf(resolvedErf);
       setActiveSuburb(resolvedSuburb);
+      if (resolvedSuburb) {
+        setSuburbInput(resolvedSuburb);
+      }
       setZoningCode(resolvedZoneCode);
       setLookupMissingZoning(false);
       if (resolvedArea !== undefined) {
         setErfAreaInput(String(resolvedArea));
       }
-    } catch {
-      if (lookupCounterRef.current !== requestId) return;
-      setGuestPreview(null);
-      setLookupError(
-        'Unable to reach the parcel zoning service. Check your connection or screen manual erf dimensions below.'
-      );
-    } finally {
-      if (lookupCounterRef.current === requestId) {
-        setIsLookingUp(false);
+      return true;
+    },
+    []
+  );
+
+  const handleParcelLookup = useCallback(
+    async (rawQuery?: string, rawSuburb?: string) => {
+      const candidateRaw = (rawQuery ?? sg26Input).trim();
+      const candidateUpper = candidateRaw.toUpperCase();
+      const suburbQuery = (rawSuburb ?? suburbInput).trim();
+
+      setLookupError(null);
+      setLookupMissingZoning(false);
+      setAmbiguousSuburbs([]);
+
+      if (!candidateRaw) {
+        setLookupError(
+          'Enter a Cape Town Erf number or a 21- or 26-character SG26 parcel code to hydrate zoning and extent.'
+        );
+        return;
       }
+
+      const isSg26Query = isValidSg26(candidateUpper);
+      if (!isSg26Query && !VALID_ERF_INPUT_PATTERN.test(candidateRaw)) {
+        setLookupError(
+          'Invalid parcel reference. Enter a Cape Town Erf number (for example 1029) or a 21- or 26-character SG26 parcel code.'
+        );
+        return;
+      }
+
+      const requestId = ++lookupCounterRef.current;
+      setIsLookingUp(true);
+
+      try {
+        if (isSg26Query) {
+          await hydrateFromFeasibility(candidateUpper, requestId);
+          return;
+        }
+
+        const params = new URLSearchParams({ erfNumber: candidateRaw });
+        if (suburbQuery) {
+          params.set('suburb', suburbQuery);
+        }
+
+        const erfUrl = resolveApiUrl(`/api/commercial/lookup/erf?${params.toString()}`);
+        const response = await fetch(erfUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+
+        if (lookupCounterRef.current !== requestId) return;
+
+        const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+
+        if (response.status === 409) {
+          const suburbs = Array.isArray(payload.suburbs)
+            ? payload.suburbs.filter(
+                (item): item is string => typeof item === 'string' && item.trim().length > 0
+              )
+            : [];
+          if (suburbs.length > 0) {
+            setAmbiguousSuburbs(suburbs);
+          } else {
+            setLookupError(
+              'Multiple suburbs match this Erf number. Enter a suburb and try again, or select your base zoning manually below.'
+            );
+          }
+          return;
+        }
+
+        if (response.status === 404) {
+          setGuestPreview(null);
+          setResolvedErfSummary(null);
+          setLookupMissingZoning(true);
+          setZoningCode('');
+          setLookupError(
+            suburbQuery
+              ? `No City of Cape Town parcel found for Erf ${candidateRaw} in ${suburbQuery}. CapeWise will not assume SR1 — select your zoning manually below if known.`
+              : `No City of Cape Town parcel found for Erf ${candidateRaw}. CapeWise will not assume SR1 — check the Erf number or select your zoning manually below.`
+          );
+          return;
+        }
+
+        if (response.status === 503 || !response.ok) {
+          setGuestPreview(null);
+          setResolvedErfSummary(null);
+          setLookupMissingZoning(true);
+          setZoningCode('');
+          setLookupError(
+            'City of Cape Town cadastre lookup is temporarily unavailable. CapeWise will not assume SR1 — select your zoning and erf area manually below.'
+          );
+          return;
+        }
+
+        const resolvedErf =
+          typeof payload.erfNumber === 'string' && payload.erfNumber.trim()
+            ? payload.erfNumber.trim()
+            : typeof payload.erfNumber === 'number'
+              ? String(payload.erfNumber)
+              : candidateRaw;
+        const resolvedSuburb =
+          typeof payload.suburb === 'string' && payload.suburb.trim()
+            ? payload.suburb.trim()
+            : suburbQuery || undefined;
+        const rawSg26 =
+          typeof payload.sg26Code === 'string' ? payload.sg26Code.trim().toUpperCase() : '';
+        const resolvedSg26 = rawSg26 && isValidSg26(rawSg26) ? rawSg26 : undefined;
+        const resolvedArea =
+          typeof payload.extentM2 === 'number' &&
+          Number.isFinite(payload.extentM2) &&
+          payload.extentM2 > 0
+            ? Math.round(payload.extentM2)
+            : undefined;
+        const resolvedZoning =
+          typeof payload.zoning === 'string' && payload.zoning.trim()
+            ? payload.zoning.trim().toUpperCase()
+            : '';
+
+        setActiveErf(resolvedErf);
+        setActiveSuburb(resolvedSuburb);
+        setActiveSg26(resolvedSg26);
+        setSg26Input(resolvedErf);
+        setSuburbInput(resolvedSuburb ?? '');
+        if (resolvedArea !== undefined) {
+          setErfAreaInput(String(resolvedArea));
+        }
+
+        if (resolvedSg26) {
+          try {
+            await hydrateFromFeasibility(resolvedSg26, requestId, {
+              erf: resolvedErf,
+              suburb: resolvedSuburb,
+              extentM2: resolvedArea,
+              zoning: resolvedZoning || undefined,
+            });
+            return;
+          } catch {
+            if (lookupCounterRef.current !== requestId) return;
+            if (!resolvedZoning) {
+              setGuestPreview(null);
+              setResolvedErfSummary(null);
+              setLookupMissingZoning(true);
+              setZoningCode('');
+              setLookupError(
+                'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.'
+              );
+              return;
+            }
+          }
+        }
+
+        if (!resolvedZoning) {
+          setGuestPreview(null);
+          setResolvedErfSummary(null);
+          setLookupMissingZoning(true);
+          setZoningCode('');
+          setLookupError(
+            'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.'
+          );
+          return;
+        }
+
+        setGuestPreview(null);
+        setLookupMissingZoning(false);
+        setZoningCode(resolvedZoning);
+        setResolvedErfSummary({
+          erfNumber: resolvedErf,
+          suburb: resolvedSuburb,
+          sg26: resolvedSg26,
+          zoningCode: resolvedZoning,
+          extentM2: resolvedArea,
+        });
+      } catch {
+        if (lookupCounterRef.current !== requestId) return;
+        setGuestPreview(null);
+        setResolvedErfSummary(null);
+        setLookupError(
+          'Unable to reach the parcel zoning service. Check your connection or screen manual erf dimensions below.'
+        );
+      } finally {
+        if (lookupCounterRef.current === requestId) {
+          setIsLookingUp(false);
+        }
+      }
+    },
+    [sg26Input, suburbInput, hydrateFromFeasibility]
+  );
+
+  const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
+    setSuburbInput(selectedSuburb);
+    void handleParcelLookup(sg26Input, selectedSuburb);
+  };
+
+  const handleExportPdf = async () => {
+    if (isExportingPdf || parsedErfArea <= 0) return;
+    setIsExportingPdf(true);
+    setPdfExportStatus('idle');
+    try {
+      const { exportSecondDwellingPdf } = await import('@/services/proformaExportService');
+      await exportSecondDwellingPdf({
+        zoningCode: lookupMissingZoning ? '' : zoningCode,
+        erfAreaSqm: parsedErfArea,
+        existingGfaSqm: parsedExistingGfa ?? null,
+        parkingZone,
+        erfNumber: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+        sg26: activeSg26 ?? null,
+        evaluation,
+        isEligibleSingleResidential,
+        engineeringSectors: MPBL_ITEM_139_ENGINEERING_SECTORS,
+      });
+      setPdfExportStatus('exported');
+      setTimeout(() => setPdfExportStatus('idle'), 3000);
+    } catch {
+      setPdfExportStatus('error');
+      setTimeout(() => setPdfExportStatus('idle'), 3000);
+    } finally {
+      setIsExportingPdf(false);
     }
-  }, [sg26Input]);
+  };
 
   const handleManualZoneChange = (nextZone: string) => {
     setLookupMissingZoning(false);
@@ -497,7 +780,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
   return (
     <div className="space-y-6">
-      {/* 1. Optional SG26 Guest Parcel Prefill */}
+      {/* 1. Optional Erf / SG26 Guest Parcel Prefill */}
       <section
         aria-labelledby="parcel-prefill-heading"
         className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
@@ -509,15 +792,16 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               className="text-base font-bold text-fg-primary flex items-center gap-2"
             >
               <Search className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
-              Optional Guest Parcel Prefill (SG26 Lookup)
+              Optional Guest Parcel Prefill (Erf or SG26 Lookup)
             </h2>
             <p className="text-xs text-fg-secondary leading-relaxed">
-              Have a Cape Town 21- or 26-character SG26 parcel code? Look it up without signing in
-              to hydrate its DMS 2015 zoning, erf extent, and bounded Second dwelling preview.
+              Enter a Cape Town Erf number (plus optional suburb) or a 21- or 26-character SG26
+              parcel code without signing in to hydrate DMS 2015 zoning, erf extent, and bounded
+              Second dwelling preview.
             </p>
           </div>
           <Link
-            to="/app/map"
+            to={mapHref}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -530,26 +814,46 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             e.preventDefault();
             void handleParcelLookup();
           }}
-          className="flex flex-col sm:flex-row gap-3"
+          className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_auto] gap-3 items-end"
         >
-          <div className="flex-1">
-            <label htmlFor="screener-sg26-input" className="sr-only">
-              SG26 Parcel Code
+          <div className="space-y-1">
+            <label
+              htmlFor="screener-sg26-input"
+              className="block text-xs font-semibold uppercase tracking-wider text-fg-secondary"
+            >
+              Erf Number or SG26 Code
             </label>
             <input
               id="screener-sg26-input"
               type="text"
               value={sg26Input}
               onChange={(e) => setSg26Input(e.target.value)}
-              placeholder="e.g. C01600070000102900000"
+              placeholder="e.g. 1029 or C01600070000102900000"
               autoComplete="off"
               className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="screener-suburb-input"
+              className="block text-xs font-semibold uppercase tracking-wider text-fg-secondary"
+            >
+              Suburb (optional)
+            </label>
+            <input
+              id="screener-suburb-input"
+              type="text"
+              value={suburbInput}
+              onChange={(e) => setSuburbInput(e.target.value)}
+              placeholder="e.g. Retreat, Sea Point"
+              autoComplete="off"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
           </div>
           <button
             type="submit"
             disabled={isLookingUp}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {isLookingUp ? (
               <>
@@ -564,6 +868,31 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             )}
           </button>
         </form>
+
+        {ambiguousSuburbs.length > 0 && (
+          <div
+            role="region"
+            aria-label="Suburb disambiguation"
+            className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-4 space-y-3"
+          >
+            <p className="text-xs font-semibold text-fg-primary flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" aria-hidden="true" />
+              Multiple suburbs match Erf {sg26Input.trim()}. Select your suburb to continue:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {ambiguousSuburbs.map((suburbOption) => (
+                <button
+                  key={suburbOption}
+                  type="button"
+                  onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {suburbOption}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {lookupError && (
           <div
@@ -590,6 +919,34 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 Retry
               </button>
+            )}
+          </div>
+        )}
+
+        {!guestPreview && resolvedErfSummary && (
+          <div
+            role="status"
+            className="rounded-lg border border-primary-500/30 bg-muted/80 p-4 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
+              <span className="inline-flex items-center rounded-full bg-primary-600/20 border border-primary-500/40 px-2.5 py-0.5 font-mono font-bold text-primary-400">
+                {resolvedErfSummary.zoningCode}
+              </span>
+              <span className="font-semibold text-fg-primary">
+                Resolved Erf {resolvedErfSummary.erfNumber}
+              </span>
+              {resolvedErfSummary.suburb && (
+                <span className="text-fg-secondary">· {resolvedErfSummary.suburb}</span>
+              )}
+              {resolvedErfSummary.extentM2 !== undefined && (
+                <span className="font-mono text-fg-secondary">
+                  · {resolvedErfSummary.extentM2.toLocaleString('en-ZA')} m²
+                </span>
+              )}
+            </div>
+            {resolvedErfSummary.sg26 && (
+              <span className="font-mono text-fg-secondary">{resolvedErfSummary.sg26}</span>
             )}
           </div>
         )}
@@ -667,18 +1024,39 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               instant indicative MPBL §35 limits.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleCopyShareLink()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            {copyStatus === 'copied'
-              ? 'Link copied'
-              : copyStatus === 'error'
-                ? 'Copy failed'
-                : 'Copy shareable link'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {copyStatus === 'copied'
+                ? 'Link copied'
+                : copyStatus === 'error'
+                  ? 'Copy failed'
+                  : 'Copy shareable link'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={isExportingPdf || parsedErfArea <= 0}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/50 bg-primary-600/15 px-3.5 py-2 text-xs font-semibold text-primary-400 hover:bg-primary-600/25 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              {isExportingPdf
+                ? 'Building PDF...'
+                : pdfExportStatus === 'exported'
+                  ? 'PDF exported'
+                  : pdfExportStatus === 'error'
+                    ? 'Export failed'
+                    : 'Export PDF'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -768,7 +1146,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
                         ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
-                        : 'border-border-default bg-muted text-fg-secondary hover:border-border-control'
+                        : 'border-border-control bg-muted text-fg-secondary hover:border-border-control'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>
@@ -807,7 +1185,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
-              to="/app/map"
+              to={mapHref}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -957,6 +1335,20 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-4">
+            <p className="text-xs text-fg-secondary">
+              Verify parcel boundaries, heritage overlays, and surrounding zoning context on the
+              interactive map.
+            </p>
+            <Link
+              to={mapHref}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              Inspect parcel on Live Map
+            </Link>
           </div>
         </section>
       ) : (
