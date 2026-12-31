@@ -34,9 +34,10 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Consume sessionStorage auth return context (with fallback to
- *     location.state.from, ?plan=, and /app/map) and forward restored routeState
- *     after workspace registration completes.
+ *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
+ *     location.state.from, ?returnTo=, ?plan=, and /app/map) via authReturnContext's
+ *     resolvePostAuthNavigation, forwarding allowlisted routeState (e.g. selectedErf)
+ *     while rejecting self /register-tenant loops.
  *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
  *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
  *     aria-invalid/aria-describedby and receives focus when submission fails.

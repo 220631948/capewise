@@ -18,10 +18,12 @@
  * KEY ELEMENTS:
  *   - ReturnLocationLike
  *   - ResolvedReturnDestination
+ *   - ResolvedPostAuthNavigation
  *   - AuthEntryRoute
  *   - AuthRouteParams
  *   - UpgradeSourceMeta
  *   - isSafeInternalPath
+ *   - isExcludedReturnPath
  *   - isAuthRoutePath
  *   - isSafePostAuthReturnPath
  *   - formatReturnPath
@@ -33,6 +35,7 @@
  *   - parseRequestedPaidPlan
  *   - resolveBillingPlanReturnPath
  *   - resolvePostAuthDestination
+ *   - resolvePostAuthNavigation
  *
  * DEPENDENCIES:
  *   - ../services/billing/planCatalog.js (isPaidPlanTier, PaidPlanTier)
@@ -42,6 +45,9 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Exported isExcludedReturnPath and added resolvePostAuthNavigation so
+ *     post-auth redirects forward safe location.state.from.state (e.g. selectedErf) only
+ *     when returning to a validated location.state.from route.
  *   - 2026-12-30: Added isAuthRoutePath and isSafePostAuthReturnPath (delegating to
  *     isExcludedReturnPath) so auth and onboarding routes (/sign-in, /signin, /login,
  *     /sign-up, /signup, /register-tenant) are rejected as post-auth return destinations.
@@ -78,6 +84,11 @@ export type ResolvedReturnDestination =
       search: string;
       hash: string;
     };
+
+export interface ResolvedPostAuthNavigation {
+  to: ResolvedReturnDestination;
+  state?: unknown;
+}
 
 export type AuthEntryRoute = '/sign-in' | '/sign-up';
 
@@ -125,7 +136,7 @@ export function isSafeInternalPath(pathname: unknown): pathname is string {
   );
 }
 
-function isExcludedReturnPath(path: string): boolean {
+export function isExcludedReturnPath(path: string): boolean {
   const qIndex = path.indexOf('?');
   const hIndex = path.indexOf('#');
   let end = path.length;
@@ -316,4 +327,53 @@ export function resolvePostAuthDestination(
   }
 
   return fallback;
+}
+
+function extractSafeReturnState(from: unknown): unknown {
+  if (!from || typeof from !== 'object') {
+    return undefined;
+  }
+
+  const candidate = from as ReturnLocationLike;
+  if (!isSafeInternalPath(candidate.pathname)) {
+    return undefined;
+  }
+
+  const rawState = candidate.state;
+  if (
+    rawState === undefined ||
+    rawState === null ||
+    typeof rawState === 'function' ||
+    typeof rawState === 'symbol'
+  ) {
+    return undefined;
+  }
+
+  return rawState;
+}
+
+export function resolvePostAuthNavigation(
+  from: unknown,
+  search?: string | null,
+  fallback = '/app/map',
+): ResolvedPostAuthNavigation {
+  const explicitReturn = resolveInternalReturnDestination(from, '');
+  if (explicitReturn) {
+    const safeState = extractSafeReturnState(from);
+    return safeState !== undefined
+      ? { to: explicitReturn, state: safeState }
+      : { to: explicitReturn };
+  }
+
+  const queryReturn = parseReturnToParam(search);
+  if (queryReturn) {
+    return { to: queryReturn };
+  }
+
+  const planReturn = resolveBillingPlanReturnPath(search);
+  if (planReturn) {
+    return { to: planReturn };
+  }
+
+  return { to: fallback };
 }

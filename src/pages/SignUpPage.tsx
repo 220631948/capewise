@@ -35,8 +35,8 @@
  *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Restore full post-auth return destination and routeState from
- *     sessionStorage (falling back to location.state.from, ?plan=, /app/map),
+ *   - 2026-12-31: Restore full post-auth return destination and routeState from
+ *     sessionStorage (falling back to location.state.from, ?returnTo=, ?plan=, /app/map),
  *     consuming the snapshot only after workspace provisioning succeeds so
  *     handleRetryWorkspaceProvisioning retains the intended destination.
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
