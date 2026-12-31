@@ -33,7 +33,10 @@
  */
 
 import type { ErfRecord } from '@/types/spatial';
-import type { DevelopmentPipelineResult } from '@/types/developmentPipeline';
+import type {
+  DevelopmentPipelineResult,
+  DevelopmentPipelineTeaserSummary,
+} from '@/types/developmentPipeline';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
@@ -47,6 +50,7 @@ export interface ParcelPipelineIdentity {
 
 export type DevelopmentPipelineFetchOutcome =
   | { kind: 'ok'; result: DevelopmentPipelineResult }
+  | { kind: 'preview'; summary: DevelopmentPipelineTeaserSummary }
   | { kind: 'unavailable'; result: DevelopmentPipelineResult }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -115,6 +119,23 @@ export function buildDevelopmentPipelineUrl(
   return `/api/planning/parcels/${encodeURIComponent(sg)}/development-pipeline?${params.toString()}`;
 }
 
+export function buildDevelopmentPipelineSummaryUrl(
+  identity: ParcelPipelineIdentity,
+  radiusMeters: number,
+): string | null {
+  if (!identity.center) return null;
+  const sg = identity.sg26 ?? 'unknown';
+  const params = new URLSearchParams({
+    lng: String(identity.center[0]),
+    lat: String(identity.center[1]),
+    radiusMeters: String(radiusMeters),
+  });
+  if (identity.parcelKey !== null) {
+    params.set('parcelKey', String(identity.parcelKey));
+  }
+  return `/api/planning/parcels/${encodeURIComponent(sg)}/development-pipeline/summary?${params.toString()}`;
+}
+
 async function defaultGetToken(): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
@@ -130,20 +151,50 @@ export async function fetchDevelopmentPipeline(
   deps: DevelopmentPipelineClientDeps = {},
 ): Promise<DevelopmentPipelineFetchOutcome> {
   const url = buildDevelopmentPipelineUrl(identity, radiusMeters);
-  if (!url) {
+  const summaryUrl = buildDevelopmentPipelineSummaryUrl(identity, radiusMeters);
+  if (!url || !summaryUrl) {
     return { kind: 'error', status: null, message: 'Parcel coordinates are unavailable.' };
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const isGuest = !token || !token.trim();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const onExternalAbort = () => controller.abort();
   deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  if (isGuest) {
+    try {
+      const response = await fetchImpl(summaryUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (response.status !== 200) {
+        return { kind: 'unauthorized' };
+      }
+      const body = (await response.json().catch(() => null)) as {
+        data?: DevelopmentPipelineTeaserSummary;
+      } | null;
+      if (!body?.data || body.data.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+        return { kind: 'unauthorized' };
+      }
+      return { kind: 'preview', summary: body.data };
+    } catch {
+      return { kind: 'unauthorized' };
+    } finally {
+      clearTimeout(timer);
+      deps.signal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
 
   let response: Response;
   try {

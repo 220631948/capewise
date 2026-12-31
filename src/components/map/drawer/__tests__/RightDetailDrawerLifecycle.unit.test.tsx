@@ -34,6 +34,7 @@
  *   Output: DOM assertions on rendered tab panels, WildfireRiskCard, and AbortSignals
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import Radix-backed Tabs/DrawerShell/DrawerTabBar/RightDetailDrawer modules after setupDom() so @radix-ui/utils canUseDOM evaluates true.
  *   - 2026-12-26: Added multi-parcel RightDetailDrawer behavioral tests (Create
  *     Portfolio Deal, Site Assembly handoff, close button) and MapPage wiring
  *     contract assertions.
@@ -48,13 +49,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TabsContent } from '@/components/ui/Tabs';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerShell } from '../DrawerShell';
-import { CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from '../types';
-import { EnvironmentTab } from '../EnvironmentTab';
-import { RightDetailDrawer } from '../../RightDetailDrawer';
 import { CompareProvider } from '@/contexts/CompareContext';
 import type { ParcelRecord } from '@/types/domain';
 
@@ -109,36 +105,47 @@ function setupDom() {
   };
 }
 
-test('resolveValidDrawerTab falls back synchronously to overview for unavailable tabs', () => {
-  const freeholdTabs = CANONICAL_DRAWER_TABS;
-  const sectionalTabs: DrawerTab[] = [
-    ...CANONICAL_DRAWER_TABS,
-    { id: 'scheme-units' as CanonicalDrawerTab, label: 'Scheme Units', short: 'Units' },
-  ];
-  const drawingTabs: DrawerTab[] = [
-    { id: 'overview', label: 'Drawing Details' },
-    { id: 'deals', label: 'Annotations' },
-  ];
+test('resolveValidDrawerTab falls back synchronously to overview for unavailable tabs', async () => {
+  const { cleanup } = setupDom();
+  try {
+    const { CANONICAL_DRAWER_TABS } = await import('../DrawerTabBar');
+    const freeholdTabs = CANONICAL_DRAWER_TABS;
+    const sectionalTabs: DrawerTab[] = [
+      ...CANONICAL_DRAWER_TABS,
+      { id: 'scheme-units' as CanonicalDrawerTab, label: 'Scheme Units', short: 'Units' },
+    ];
+    const drawingTabs: DrawerTab[] = [
+      { id: 'overview', label: 'Drawing Details' },
+      { id: 'deals', label: 'Annotations' },
+    ];
 
-  // Sectional scheme preserves scheme-units
-  assert.equal(resolveValidDrawerTab('scheme-units', sectionalTabs), 'scheme-units');
+    // Sectional scheme preserves scheme-units
+    assert.equal(resolveValidDrawerTab('scheme-units', sectionalTabs), 'scheme-units');
 
-  // Switching from scheme-units to freehold falls back to overview
-  assert.equal(resolveValidDrawerTab('scheme-units', freeholdTabs), 'overview');
+    // Switching from scheme-units to freehold falls back to overview
+    assert.equal(resolveValidDrawerTab('scheme-units', freeholdTabs), 'overview');
 
-  // Switching from valuation / environment / zoning to drawing falls back to overview
-  assert.equal(resolveValidDrawerTab('valuation', drawingTabs), 'overview');
-  assert.equal(resolveValidDrawerTab('environment', drawingTabs), 'overview');
-  assert.equal(resolveValidDrawerTab('zoning', drawingTabs), 'overview');
-  assert.equal(resolveValidDrawerTab('planning', drawingTabs), 'overview');
+    // Switching from valuation / environment / zoning to drawing falls back to overview
+    assert.equal(resolveValidDrawerTab('valuation', drawingTabs), 'overview');
+    assert.equal(resolveValidDrawerTab('environment', drawingTabs), 'overview');
+    assert.equal(resolveValidDrawerTab('zoning', drawingTabs), 'overview');
+    assert.equal(resolveValidDrawerTab('planning', drawingTabs), 'overview');
 
-  // Valid drawing tabs remain active
-  assert.equal(resolveValidDrawerTab('deals', drawingTabs), 'deals');
-  assert.equal(resolveValidDrawerTab('notes', drawingTabs), 'deals');
+    // Valid drawing tabs remain active
+    assert.equal(resolveValidDrawerTab('deals', drawingTabs), 'deals');
+    assert.equal(resolveValidDrawerTab('notes', drawingTabs), 'deals');
+  } finally {
+    cleanup();
+  }
 });
 
 test('DrawerShell renders overview content with no blank frame when activeTab is unavailable', async () => {
   const { container, cleanup } = setupDom();
+  const [{ TabsContent }, { DrawerShell }, { CANONICAL_DRAWER_TABS }] = await Promise.all([
+    import('@/components/ui/Tabs'),
+    import('../DrawerShell'),
+    import('../DrawerTabBar'),
+  ]);
   const root = createRoot(container);
 
   const drawingTabs: DrawerTab[] = [
@@ -201,6 +208,7 @@ test('DrawerShell renders overview content with no blank frame when activeTab is
 
 test('EnvironmentTab clears wildfireAssessment on parcel switch, aborts prior fetch, and clears on missing coords/failure', async () => {
   const { container, cleanup } = setupDom();
+  const { EnvironmentTab } = await import('../EnvironmentTab');
   const root = createRoot(container);
 
   const prevFetch = globalThis.fetch;
@@ -415,6 +423,7 @@ test('RightDetailDrawer multi-parcel mode wires Create Portfolio Deal, Site Asse
   const openChanges: boolean[] = [];
 
   try {
+    const { RightDetailDrawer } = await import('../../RightDetailDrawer');
     await act(async () => {
       root.render(
         React.createElement(
