@@ -42,6 +42,9 @@
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
+ *   - 2026-12-31: Replaced invalid COCT_HUB_ITEM_IDS with verified live CoCT
+ *     ArcGIS Online item IDs, added null short-circuiting, HTTP 200 json.error
+ *     checks, 15-minute negative TTL caching, and resetResolvedHubUrlCache().
  *
  * AI AGENT NOTES:
  *   - Update upstream GIS migrations here first; do not duplicate raw
@@ -72,13 +75,20 @@ export const COCT_AGSEXT_THEME_BASE =
 export const COCT_AGSEXT_FAILOVER_BASE =
   'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based';
 
+export type CoctHubItemKey =
+  | 'serviceRequests'
+  | 'suburbWaterBilling'
+  | 'valuations2022_2025'
+  | 'buildingPlans'
+  | 'propertyDisposals';
+
 /** Known CoCT ArcGIS Hub Item IDs for resilient endpoint discovery against date-stamped URL rot. */
-export const COCT_HUB_ITEM_IDS = Object.freeze({
-  serviceRequests: '40565d7524324252ab3971a9c00fb7e9',
-  suburbWaterBilling: '078c03cf1a5343f79221d697f902e639',
-  valuations2022_2025: '94b789328f524c979a74c60cc72c2a3a',
-  buildingPlans: 'd2f2b741b87d44ea9df3d2b9a5c7e1e2',
-  propertyDisposals: '1a647f9e60a44f66a658df1a3f2d74c8',
+export const COCT_HUB_ITEM_IDS: Readonly<Record<CoctHubItemKey, string | null>> = Object.freeze({
+  serviceRequests: 'da3b6d46845e4671bde500e8de7e1d3e',
+  suburbWaterBilling: 'a3e3fda17c1e4ab8b94fa8cf3d2e2328',
+  valuations2022_2025: 'a4c2a0c4bff74874b1c0e6105c50b516',
+  buildingPlans: 'a9a32e2ecc074b318ee0ad136fb7e2af',
+  propertyDisposals: '0ca31b7dbba247fda5660d26616f5dcc',
 });
 
 const COCT_FAILOVER_COOLDOWN_MS = 5 * 60 * 1000;
@@ -98,6 +108,14 @@ export function tripCoctEsapqaFailover(nowMs = Date.now()): void {
 
 export function resetCoctFailoverState(): void {
   esapqaCircuitOpenUntilMs = 0;
+}
+
+const COCT_HUB_POSITIVE_TTL_MS = 6 * 3600 * 1000;
+const COCT_HUB_NEGATIVE_TTL_MS = 15 * 60 * 1000;
+const resolvedHubUrlCache = new Map<string, { url: string; expiresAtMs: number }>();
+
+export function resetResolvedHubUrlCache(): void {
+  resolvedHubUrlCache.clear();
 }
 
 /** Rewrites an esapqa Theme_Based URL to its citymaps mirror (or vice-versa). */
@@ -149,8 +167,6 @@ export async function fetchWithCoctFailover(
   }
 }
 
-const resolvedHubUrlCache = new Map<string, { url: string; expiresAtMs: number }>();
-
 /**
  * Resolves a CoCT service URL via ArcGIS Hub Item metadata with static fallback
  * so date-stamped service URLs degrade cleanly when CoCT republishes datasets.
@@ -160,12 +176,16 @@ export async function resolveCoctHubServiceUrl(
   staticFallbackUrl: string,
   fetchImpl: typeof fetch = fetch,
   nowMs = Date.now(),
+  itemIds: Readonly<Record<CoctHubItemKey, string | null>> = COCT_HUB_ITEM_IDS,
 ): Promise<string> {
+  const itemId = itemIds[key];
+  if (!itemId) {
+    return staticFallbackUrl;
+  }
   const cached = resolvedHubUrlCache.get(key);
   if (cached && cached.expiresAtMs > nowMs) {
     return cached.url;
   }
-  const itemId = COCT_HUB_ITEM_IDS[key];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3_500);
   try {
@@ -173,18 +193,33 @@ export async function resolveCoctHubServiceUrl(
       `https://www.arcgis.com/sharing/rest/content/items/${itemId}?f=json`,
       { signal: controller.signal, headers: { Accept: 'application/json' } },
     );
-    if (!res.ok) return staticFallbackUrl;
-    const json = (await res.json()) as { url?: unknown };
-    if (typeof json.url === 'string' && /^https:\/\/services6\.arcgis\.com\//i.test(json.url)) {
-      const normalized = json.url.replace(/\/+$/, '');
-      resolvedHubUrlCache.set(key, { url: normalized, expiresAtMs: nowMs + 6 * 3600 * 1000 });
-      return normalized;
+    if (res.ok) {
+      const json = (await res.json()) as {
+        url?: unknown;
+        error?: { code?: unknown; message?: unknown };
+      };
+      if (
+        !json.error &&
+        typeof json.url === 'string' &&
+        /^https:\/\/services6\.arcgis\.com\//i.test(json.url)
+      ) {
+        const normalized = json.url.replace(/\/+$/, '');
+        resolvedHubUrlCache.set(key, {
+          url: normalized,
+          expiresAtMs: nowMs + COCT_HUB_POSITIVE_TTL_MS,
+        });
+        return normalized;
+      }
     }
   } catch {
     // Fall back silently to canonical static URL
   } finally {
     clearTimeout(timer);
   }
+  resolvedHubUrlCache.set(key, {
+    url: staticFallbackUrl,
+    expiresAtMs: nowMs + COCT_HUB_NEGATIVE_TTL_MS,
+  });
   return staticFallbackUrl;
 }
 

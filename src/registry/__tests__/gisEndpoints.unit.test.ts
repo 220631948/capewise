@@ -37,8 +37,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  COCT_AGOL_LAYERS,
   COCT_AGSEXT_THEME_BASE,
+  COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  resetResolvedHubUrlCache,
+  resolveCoctHubServiceUrl,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
 } from '@/registry/gisEndpoints';
@@ -178,5 +182,105 @@ describe('GIS endpoint centralization contract', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+});
+
+describe('resolveCoctHubServiceUrl caching and null short-circuiting', () => {
+  const FALLBACK_URL = COCT_AGOL_LAYERS.serviceRequests.serviceUrl;
+
+  it('short-circuits immediately to staticFallbackUrl when itemId is null', async () => {
+    resetResolvedHubUrlCache();
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response('{}', { status: 200 });
+    };
+
+    const resolved = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      FALLBACK_URL,
+      mockFetch,
+      1_700_000_000_000,
+      { ...COCT_HUB_ITEM_IDS, serviceRequests: null },
+    );
+
+    assert.equal(resolved, FALLBACK_URL);
+    assert.equal(fetchCalls, 0);
+    resetResolvedHubUrlCache();
+  });
+
+  it('caches positive services6.arcgis.com URL resolutions for 6 hours and re-fetches on expiry', async () => {
+    resetResolvedHubUrlCache();
+    let fetchCalls = 0;
+    const resolvedServiceUrl =
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/schema_jan2023_iso/FeatureServer';
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ url: `${resolvedServiceUrl}/` }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const t0 = 1_700_000_000_000;
+    const first = await resolveCoctHubServiceUrl('serviceRequests', FALLBACK_URL, mockFetch, t0);
+    const second = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      FALLBACK_URL,
+      mockFetch,
+      t0 + 5 * 3600 * 1000,
+    );
+    const afterExpiry = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      FALLBACK_URL,
+      mockFetch,
+      t0 + 6 * 3600 * 1000 + 1,
+    );
+
+    assert.equal(first, resolvedServiceUrl);
+    assert.equal(second, resolvedServiceUrl);
+    assert.equal(afterExpiry, resolvedServiceUrl);
+    assert.equal(fetchCalls, 2);
+    resetResolvedHubUrlCache();
+  });
+
+  it('caches fallback URL for 15 minutes on HTTP 200 CONT_0001 error and re-fetches after negative TTL expiry', async () => {
+    resetResolvedHubUrlCache();
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            messageCode: 'CONT_0001',
+            message: 'Item does not exist or is inaccessible.',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const t0 = 1_700_000_000_000;
+    const first = await resolveCoctHubServiceUrl('valuations2022_2025', FALLBACK_URL, mockFetch, t0);
+    const withinNegativeTtl = await resolveCoctHubServiceUrl(
+      'valuations2022_2025',
+      FALLBACK_URL,
+      mockFetch,
+      t0 + 14 * 60 * 1000,
+    );
+    assert.equal(first, FALLBACK_URL);
+    assert.equal(withinNegativeTtl, FALLBACK_URL);
+    assert.equal(fetchCalls, 1);
+
+    const afterNegativeExpiry = await resolveCoctHubServiceUrl(
+      'valuations2022_2025',
+      FALLBACK_URL,
+      mockFetch,
+      t0 + 15 * 60 * 1000 + 1,
+    );
+    assert.equal(afterNegativeExpiry, FALLBACK_URL);
+    assert.equal(fetchCalls, 2);
+    resetResolvedHubUrlCache();
   });
 });

@@ -13,6 +13,7 @@
  *     contract (point/line/polygon/table), non-empty responses, and EPSG:4326
  *     spatial sanity (no Null-Island [0,0])
  *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
+ *   - Probe non-null COCT_HUB_ITEM_IDS against ArcGIS Online item metadata
  *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
  *   - Emit a structured summary report (table or --json) and exit non-zero
@@ -26,12 +27,13 @@
  *   - mapArcGisMetadataToGeometryType()
  *   - probeCuratedDataset()
  *   - probeWcgHealth()
+ *   - probeCoctHubItems()
  *   - verifyStoryChapters()
  *   - runVerification()
  *
  * DEPENDENCIES:
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
- *   - ../src/registry/gisEndpoints (WCG_SERVICES)
+ *   - ../src/registry/gisEndpoints (COCT_HUB_ITEM_IDS, WCG_SERVICES)
  *   - ../src/components/landing/SpatialStorySection (STORY_CHAPTERS)
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
@@ -42,6 +44,8 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
  *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
+ *   - 2026-12-31: Added probeCoctHubItems() to verify non-null COCT_HUB_ITEM_IDS
+ *     resolve to valid services6.arcgis.com URLs without json.error.
  *
  * AI AGENT NOTES:
  *   - Run manually via `npx tsx scripts/verify-open-data-catalog.ts`
@@ -51,7 +55,7 @@
  */
 
 import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
-import { WCG_SERVICES } from '../src/registry/gisEndpoints';
+import { COCT_HUB_ITEM_IDS, WCG_SERVICES } from '../src/registry/gisEndpoints';
 import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
 
@@ -91,17 +95,32 @@ export interface StoryChapterCheckResult {
   errors: string[];
 }
 
+export interface CoctHubItemProbeResult {
+  key: string;
+  itemId: string | null;
+  url: string | null;
+  httpStatus: number | null;
+  resolvedServiceUrl: string | null;
+  skipped: boolean;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
 export interface DriftVerificationReport {
   timestamp: string;
   summary: {
     datasetsTotal: number;
     datasetsPassed: number;
     wcgHealthPassed: boolean;
+    hubItemsTotal: number;
+    hubItemsPassed: number;
     storyChaptersTotal: number;
     storyChaptersPassed: number;
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
+  hubItems: CoctHubItemProbeResult[];
   datasets: DatasetProbeResult[];
   storyChapters: StoryChapterCheckResult[];
 }
@@ -333,17 +352,89 @@ export function verifyStoryChapters(
   });
 }
 
+export async function probeCoctHubItems(timeoutMs: number): Promise<CoctHubItemProbeResult[]> {
+  return Promise.all(
+    Object.entries(COCT_HUB_ITEM_IDS).map(async ([key, itemId]): Promise<CoctHubItemProbeResult> => {
+      if (!itemId) {
+        return {
+          key,
+          itemId: null,
+          url: null,
+          httpStatus: null,
+          resolvedServiceUrl: null,
+          skipped: true,
+          passed: true,
+          errors: [],
+          latencyMs: 0,
+        };
+      }
+
+      const start = Date.now();
+      const url = `https://www.arcgis.com/sharing/rest/content/items/${itemId}?f=json`;
+      const errors: string[] = [];
+      let httpStatus: number | null = null;
+      let resolvedServiceUrl: string | null = null;
+
+      try {
+        const res = await fetchJsonWithTimeout(url, timeoutMs);
+        httpStatus = res.status;
+        if (!res.ok) {
+          errors.push(`Hub item endpoint returned HTTP ${res.status}`);
+        } else if (!res.body || typeof res.body !== 'object') {
+          errors.push('Hub item endpoint returned non-JSON payload');
+        } else {
+          const body = res.body as {
+            url?: unknown;
+            error?: { code?: number | string; messageCode?: string; message?: string };
+          };
+          if (body.error) {
+            errors.push(
+              `Hub item ArcGIS error ${body.error.messageCode ?? body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`,
+            );
+          } else if (
+            typeof body.url !== 'string' ||
+            !/^https:\/\/services6\.arcgis\.com\//i.test(body.url)
+          ) {
+            errors.push(
+              `Hub item returned invalid service URL: ${typeof body.url === 'string' ? body.url : 'missing'}`,
+            );
+          } else {
+            resolvedServiceUrl = body.url.replace(/\/+$/, '');
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+
+      return {
+        key,
+        itemId,
+        url,
+        httpStatus,
+        resolvedServiceUrl,
+        skipped: false,
+        passed: errors.length === 0,
+        errors,
+        latencyMs: Date.now() - start,
+      };
+    }),
+  );
+}
+
 export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
-  const [wcgHealth, datasets] = await Promise.all([
+  const [wcgHealth, hubItems, datasets] = await Promise.all([
     probeWcgHealth(timeoutMs),
+    probeCoctHubItems(timeoutMs),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
   ]);
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
+  const hubItemsPassed = hubItems.filter((h) => h.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const allPassed =
     wcgHealth.passed &&
+    hubItemsPassed === hubItems.length &&
     datasetsPassed === datasets.length &&
     storyChaptersPassed === storyChapters.length;
 
@@ -353,11 +444,14 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
       datasetsTotal: datasets.length,
       datasetsPassed,
       wcgHealthPassed: wcgHealth.passed,
+      hubItemsTotal: hubItems.length,
+      hubItemsPassed,
       storyChaptersTotal: storyChapters.length,
       storyChaptersPassed,
       allPassed,
     },
     wcgHealth,
+    hubItems,
     datasets,
     storyChapters,
   };
@@ -372,6 +466,21 @@ function formatTextReport(report: DriftVerificationReport): string {
   );
   if (report.wcgHealth.errors.length > 0) {
     lines.push(`  Errors: ${report.wcgHealth.errors.join('; ')}`);
+  }
+
+  lines.push('');
+  lines.push(
+    `CoCT Hub Items (${report.summary.hubItemsPassed}/${report.summary.hubItemsTotal} passed):`,
+  );
+  for (const item of report.hubItems) {
+    const status = item.skipped ? 'SKIP' : item.passed ? 'PASS' : 'FAIL';
+    const detail = item.skipped
+      ? 'itemId=null (static fallback)'
+      : `id=${item.itemId} | HTTP ${item.httpStatus ?? 'ERR'} | url="${item.resolvedServiceUrl ?? 'n/a'}" (${item.latencyMs}ms)`;
+    lines.push(`  [${status}] ${item.key.padEnd(22)} | ${detail}`);
+    if (item.errors.length > 0) {
+      lines.push(`         Errors: ${item.errors.join('; ')}`);
+    }
   }
 
   lines.push('');
