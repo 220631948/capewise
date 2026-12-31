@@ -213,7 +213,7 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
               'flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               isDrawingLine
                 ? 'border-primary-500 bg-primary-500/15 text-primary-600 dark:text-primary-400'
-                : 'border-border-default bg-canvas text-fg-primary hover:bg-muted',
+                : 'border-border-control bg-canvas text-fg-primary hover:bg-muted',
             )}
           >
             <PenTool className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -227,7 +227,7 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                 onClick={onRescreen}
                 disabled={isScreening}
                 aria-label="Re-screen corridor wayleave conflicts"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default bg-canvas text-fg-secondary hover:bg-muted hover:text-fg-primary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-canvas text-fg-secondary hover:bg-muted hover:text-fg-primary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <RefreshCw
                   className={cn('h-4 w-4', isScreening && 'animate-spin')}
@@ -238,7 +238,7 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                 type="button"
                 onClick={onClear}
                 aria-label="Clear corridor route"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default bg-canvas text-fg-secondary hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control bg-canvas text-fg-secondary hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -297,7 +297,7 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                   'min-h-7 rounded-md border px-2 py-1 font-mono text-[11px] tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   halfWidthMeters === preset
                     ? 'border-primary-500 bg-primary-500/15 font-semibold text-primary-600 dark:text-primary-400'
-                    : 'border-border-default bg-elevated text-fg-secondary hover:bg-muted',
+                    : 'border-border-control bg-elevated text-fg-secondary hover:bg-muted',
                 )}
               >
                 ±{preset}m

@@ -27,6 +27,7 @@
  *   and unit tests. Zero native CAD binaries or server-only imports.
  *
  * KEY ELEMENTS:
+ *   - CadDxfInputError: typed 4xx input/geometry/zoning validation error
  *   - exportParcelDxfEnvelope(input): DxfExportResult
  *   - DxfCoordinateMode: 'local_metric' | 'georeferenced_lo19' | 'utm_34s'
  *
@@ -45,6 +46,8 @@
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
  *   - 2026-12-31: Target AutoCAD R12 (AC1009), strict South-Oriented EPSG:2048
  *     via wgs84ToLo19, triangulated 3D caps + $EXTMAX Z, and strict zoning check.
+ *   - 2026-12-31: Enforce fail-closed DMS zoning lookup via resolveExactDmsZoningParams
+ *     and throw typed CadDxfInputError for input/geometry/zoning validation errors.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -68,6 +71,17 @@ import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards.ts';
+
+export class CadDxfInputError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = 'CAD_GEOMETRY_ERROR') {
+    super(message);
+    this.name = 'CadDxfInputError';
+    this.code = code;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
 
 export type DxfCoordinateMode =
   | 'local_metric'
@@ -150,15 +164,24 @@ function fmtCoord(value: number): string {
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
   if (!Array.isArray(rawRing) || rawRing.length < 3) {
-    throw new Error('Parcel polygon ring must contain at least 3 vertices.');
+    throw new CadDxfInputError(
+      'Parcel polygon ring must contain at least 3 vertices.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   const ring: [number, number][] = rawRing.map((pt) => {
     if (!Array.isArray(pt) || pt.length < 2) {
-      throw new Error('Each polygon vertex must be a [longitude, latitude] tuple.');
+      throw new CadDxfInputError(
+        'Each polygon vertex must be a [longitude, latitude] tuple.',
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new Error(`Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`);
+      throw new CadDxfInputError(
+        `Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     return [lng, lat];
   });
@@ -169,7 +192,10 @@ function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] 
     ring.push([first[0], first[1]]);
   }
   if (ring.length < 4) {
-    throw new Error('Closed parcel polygon ring must contain at least 4 coordinates.');
+    throw new CadDxfInputError(
+      'Closed parcel polygon ring must contain at least 4 coordinates.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   return ring;
 }
@@ -501,17 +527,24 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const polyFeature = turfPolygon([closedRing]);
   const parcelAreaM2 = Number(turfArea(polyFeature).toFixed(2));
   if (!Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-    throw new Error('Parcel polygon must have a positive geodesic area.');
+    throw new CadDxfInputError(
+      'Parcel polygon must have a positive geodesic area.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
 
   const rawZoning = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
   if (!rawZoning) {
-    throw new Error('Zoning code is required and cannot be empty.');
+    throw new CadDxfInputError(
+      'Zoning code is required and cannot be empty.',
+      'UNSUPPORTED_ZONING_CODE',
+    );
   }
   const dmsParams = resolveExactDmsZoningParams(rawZoning);
   if (!dmsParams) {
-    throw new Error(
+    throw new CadDxfInputError(
       `Unrecognized DMS 2015 zoning code "${rawZoning}". Provide a codified CoCT zoning code (e.g. SR1, GR2, GB1, MU1, GI1).`,
+      'UNSUPPORTED_ZONING_CODE',
     );
   }
   const zoningCode = dmsParams.code;
@@ -799,16 +832,23 @@ export interface DxfCorridorExportResult {
 
 function normalizeOpenLineString(rawCoords: readonly DxfLngLat[]): [number, number][] {
   if (!Array.isArray(rawCoords) || rawCoords.length < 2) {
-    throw new Error('Corridor trench polyline must contain at least 2 [longitude, latitude] vertices.');
+    throw new CadDxfInputError(
+      'Corridor trench polyline must contain at least 2 [longitude, latitude] vertices.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
   return rawCoords.map((pt, idx) => {
     if (!Array.isArray(pt) || pt.length < 2) {
-      throw new Error(`Corridor vertex #${idx + 1} must be a [longitude, latitude] tuple.`);
+      throw new CadDxfInputError(
+        `Corridor vertex #${idx + 1} must be a [longitude, latitude] tuple.`,
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new Error(
+      throw new CadDxfInputError(
         `Rejected invalid or Null-Island corridor vertex #${idx + 1} [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
       );
     }
     return [lng, lat];
@@ -883,7 +923,10 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     input.halfWidthMeters <= 0 ||
     input.halfWidthMeters > 5_000
   ) {
-    throw new Error('Corridor halfWidthMeters must be a positive finite number up to 5000m.');
+    throw new CadDxfInputError(
+      'Corridor halfWidthMeters must be a positive finite number up to 5000m.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
 
   const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
@@ -895,7 +938,10 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   const trenchLengthMeters = Number((trenchLengthKmRaw * 1000).toFixed(2));
   const trenchLengthKm = Number(trenchLengthKmRaw.toFixed(4));
   if (!Number.isFinite(trenchLengthMeters) || trenchLengthMeters <= 0) {
-    throw new Error('Corridor trench polyline must have a positive geodesic length.');
+    throw new CadDxfInputError(
+      'Corridor trench polyline must have a positive geodesic length.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
 
   const buffered = turfBuffer(lineFeature, input.halfWidthMeters, { units: 'meters' });
@@ -911,7 +957,10 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     }
   }
   if (reserveRingsWgs84.length === 0) {
-    throw new Error('Unable to compute corridor reserve polygon for DXF export.');
+    throw new CadDxfInputError(
+      'Unable to compute corridor reserve polygon for DXF export.',
+      'CAD_GEOMETRY_ERROR',
+    );
   }
 
   const validConflictMarkers: Array<{
@@ -922,12 +971,16 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   }> = [];
   for (const marker of input.conflicts ?? []) {
     if (!Array.isArray(marker.coordinates) || marker.coordinates.length < 2) {
-      throw new Error('Each conflict marker must provide a [longitude, latitude] tuple.');
+      throw new CadDxfInputError(
+        'Each conflict marker must provide a [longitude, latitude] tuple.',
+        'CAD_GEOMETRY_ERROR',
+      );
     }
     const [lng, lat] = marker.coordinates;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new Error(
+      throw new CadDxfInputError(
         `Rejected invalid or Null-Island conflict marker coordinate [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
       );
     }
     validConflictMarkers.push({
