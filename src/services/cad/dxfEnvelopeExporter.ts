@@ -4,16 +4,18 @@
  * PURPOSE:
  *   Pure-TypeScript 4-layer AutoCAD R2000 ASCII DXF exporter for single-erf
  *   boundary, DMS 2015 setback envelope, optional 3D massing extrusion, and
- *   statutory PPA §41 non-PLS advisory disclaimer.
+ *   canonical non-PLS statutory advisory disclaimer.
  *
  * RESPONSIBILITIES:
  *   - Validate EPSG:4326 [longitude, latitude] polygon rings and reject Null
  *     Island [0, 0] or non-finite/out-of-bounds vertices.
- *   - Project vertices to local metric metres ($INSUNITS=6), Hartebeesthoek94
- *     Lo19 (EPSG:2048), or WGS84 UTM 34S (EPSG:32734).
+ *   - Validate zoningCode strictly via findExactDmsZoningParams (fail closed).
+ *   - Project vertices to local metric metres ($INSUNITS=6), south-oriented
+ *     Hartebeesthoek94 Lo19 (EPSG:2048) via coordinateTransformService.wgs84ToLo19,
+ *     or WGS84 UTM 34S (EPSG:32734).
  *   - Derive inward DMS 2015 setback footprint via modular @turf/buffer using
- *     CapeWise's DMS 2015 schedule parameters (never redistributing restricted
- *     CoCT zoning_dms geometry).
+ *     area-resolved calculateStatutoryBulk setbacks (never redistributing
+ *     restricted CoCT zoning_dms geometry).
  *   - Emit 2D preview DXF (3 layers: boundary, setbacks, disclaimer) or full
  *     4-layer 3D massing DXF (adds 03_MASSING_ENVELOPE 3DFACE extrusion).
  *
@@ -28,7 +30,9 @@
  *
  * DEPENDENCIES:
  *   - @turf/area, @turf/buffer, @turf/helpers (modular, never barrel)
- *   - ../ZoningEnvelopeMassingService (getDmsZoningParams, calculateStatutoryBulk)
+ *   - ../ZoningEnvelopeMassingService (findExactDmsZoningParams, calculateStatutoryBulk)
+ *   - ../coordinateTransformService (wgs84ToLo19)
+ *   - ../dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
  *   - ../earthObservation/utmProjection (wgs84ToUtm)
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *
@@ -37,12 +41,16 @@
  *   Output: ASCII DXF string + summary metrics + 2D SVG schematic paths
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified Lo19 EPSG:2048 projection on wgs84ToLo19 (+Westing Y,
+ *     +Southing X), switched setbacks to area-resolved bulk.setbacks, enforced
+ *     fail-closed findExactDmsZoningParams validation, and imported canonical
+ *     CAD_DXF_STATUTORY_DISCLAIMER.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
  *   - Never redistribute CoCT ODP_SPLIT_5/0 zoning_dms polygons inside DXF.
- *   - Keep PPA §41 / non-Professional Land Surveyor disclaimer on layer
+ *   - Keep canonical non-Professional Land Surveyor advisory disclaimer on layer
  *     04_CONSTRAINTS_DISCLAIMER in every exported file.
  * ============================================================
  */
@@ -52,8 +60,10 @@ import turfBuffer from '@turf/buffer';
 import { polygon as turfPolygon } from '@turf/helpers';
 import {
   calculateStatutoryBulk,
-  getDmsZoningParams,
+  findExactDmsZoningParams,
 } from '../ZoningEnvelopeMassingService.ts';
+import { wgs84ToLo19 } from '../coordinateTransformService.ts';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '../dossierStatutoryConstants.ts';
 import { wgs84ToUtm } from '../earthObservation/utmProjection.ts';
 import {
   isValidLngLat,
@@ -119,14 +129,7 @@ export const DXF_LAYER_SETBACKS = '02_DMS_SETBACKS';
 export const DXF_LAYER_MASSING = '03_MASSING_ENVELOPE';
 export const DXF_LAYER_DISCLAIMER = '04_CONSTRAINTS_DISCLAIMER';
 
-export const DXF_STATUTORY_DISCLAIMER =
-  'ADVISORY ONLY (Planning Profession Act Section 41): Derived from Cape Town open cadastral boundary and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).';
-
-// WGS84 ellipsoid constants for Lo19 (EPSG:2048, central meridian 19°E, south-facing SA convention -> standard easting/northing in metres)
-const WGS84_A = 6_378_137.0;
-const WGS84_F = 1 / 298.257_223_563;
-const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
-const WGS84_EP2 = WGS84_E2 / (1 - WGS84_E2);
+export const DXF_STATUTORY_DISCLAIMER = CAD_DXF_STATUTORY_DISCLAIMER;
 
 function sanitizeDxfText(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, ' ').trim();
@@ -138,46 +141,15 @@ function fmtCoord(value: number): string {
 }
 
 /**
- * Forward Transverse Mercator projection to Lo19 metric coordinates centered on 19°E.
- * Emits standard right-handed Cartesian metres (easting positive east, northing positive north).
+ * Projects WGS84 [lng, lat] to official South African south-oriented
+ * Hartebeesthoek94 Lo19 (EPSG:2048) coordinates: [Westing Y, Southing X] in metres.
  */
 export function wgs84ToLo19Metric(lng: number, lat: number): [number, number] {
   if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
     throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
   }
-  const lon0Deg = 19.0;
-  const phi = (lat * Math.PI) / 180;
-  const lam = ((lng - lon0Deg) * Math.PI) / 180;
-  const sinPhi = Math.sin(phi);
-  const cosPhi = Math.cos(phi);
-  const tanPhi = Math.tan(phi);
-  const N = WGS84_A / Math.sqrt(1 - WGS84_E2 * sinPhi * sinPhi);
-  const T = tanPhi * tanPhi;
-  const C = WGS84_EP2 * cosPhi * cosPhi;
-  const A = cosPhi * lam;
-  const e4 = WGS84_E2 * WGS84_E2;
-  const e6 = e4 * WGS84_E2;
-  const M =
-    WGS84_A *
-    ((1 - WGS84_E2 / 4 - (3 * e4) / 64 - (5 * e6) / 256) * phi -
-      ((3 * WGS84_E2) / 8 + (3 * e4) / 32 + (45 * e6) / 1024) * Math.sin(2 * phi) +
-      ((15 * e4) / 256 + (45 * e6) / 1024) * Math.sin(4 * phi) -
-      ((35 * e6) / 3072) * Math.sin(6 * phi));
-
-  const easting =
-    N *
-    (A +
-      ((1 - T + C) * Math.pow(A, 3)) / 6 +
-      ((5 - 18 * T + T * T + 72 * C - 58 * WGS84_EP2) * Math.pow(A, 5)) / 120);
-  const northing =
-    M +
-    N *
-      tanPhi *
-      (Math.pow(A, 2) / 2 +
-        ((5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4)) / 24 +
-        ((61 - 58 * T + T * T + 600 * C - 330 * WGS84_EP2) * Math.pow(A, 6)) / 720);
-
-  return [easting, northing];
+  const { y, x } = wgs84ToLo19(lng, lat);
+  return [y, x];
 }
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
@@ -217,10 +189,11 @@ function projectRing(
   if (mode === 'georeferenced_lo19') {
     return ring.map(([lng, lat]) => wgs84ToLo19Metric(lng, lat));
   }
-  const [originX, originY] = wgs84ToLo19Metric(originWgs84[0], originWgs84[1]);
+  const [originWesting, originSouthing] = wgs84ToLo19Metric(originWgs84[0], originWgs84[1]);
   return ring.map(([lng, lat]) => {
-    const [x, y] = wgs84ToLo19Metric(lng, lat);
-    return [x - originX, y - originY];
+    const [westing, southing] = wgs84ToLo19Metric(lng, lat);
+    // Right-handed local metric metres centered on parcel centroid (+East, +North).
+    return [originWesting - westing, originSouthing - southing];
   });
 }
 
@@ -361,13 +334,21 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     throw new Error('Parcel polygon must have a positive geodesic area.');
   }
 
-  const zoningCode = input.zoningCode.trim().toUpperCase() || 'SR1';
-  const dmsParams = getDmsZoningParams(zoningCode);
+  const rawZoning = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
+  const dmsParams = rawZoning ? findExactDmsZoningParams(rawZoning) : null;
+  if (!dmsParams) {
+    throw new Error(
+      rawZoning
+        ? `Unrecognized DMS 2015 zoning code "${rawZoning}". Provide a valid City of Cape Town DMS zoning code (e.g. SR1, GR2, GB1, MU1).`
+        : 'A recognized DMS 2015 zoningCode is required for CAD DXF export.',
+    );
+  }
+  const zoningCode = dmsParams.code;
   const bulk = calculateStatutoryBulk({ parcelAreaM2, zoningCode });
 
-  const streetSetbackM = Math.max(0, dmsParams.setbacks.streetMeters);
-  const commonBoundarySetbackM = Math.max(0, dmsParams.setbacks.commonBoundaryMeters);
-  const rearSetbackM = Math.max(0, dmsParams.setbacks.rearMeters);
+  const streetSetbackM = Math.max(0, bulk.setbacks.streetMeters);
+  const commonBoundarySetbackM = Math.max(0, bulk.setbacks.commonBoundaryMeters);
+  const rearSetbackM = Math.max(0, bulk.setbacks.rearMeters);
   const positiveSetbacks = [streetSetbackM, commonBoundarySetbackM, rearSetbackM].filter((v) => v > 0);
   // Boundary-edge classification (street vs common vs rear) is unavailable from raw parcel rings alone,
   // so apply the smallest non-zero statutory setback uniformly and disclose the limitation explicitly.
@@ -510,24 +491,40 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     '0', 'EOF',
   ];
 
-  // Build normalized 240x160 SVG preview paths for client UI card
+  // Build normalized 240x160 SVG preview paths in upright right-handed metres
+  // so schematic previews remain north-up even when DXF output uses south-oriented EPSG:2048.
+  const svgBoundaryPts =
+    mode === 'local_metric'
+      ? projectedBoundary
+      : projectRing(closedRing, 'local_metric', originWgs84);
+  const svgSetbackPts =
+    mode === 'local_metric'
+      ? projectedSetbacks
+      : setbackRingsWgs84.map((r) => projectRing(r, 'local_metric', originWgs84));
+  const svgXs = svgBoundaryPts.map((p) => p[0]);
+  const svgYs = svgBoundaryPts.map((p) => p[1]);
+  const svgMinX = Math.min(...svgXs);
+  const svgMaxX = Math.max(...svgXs);
+  const svgMinY = Math.min(...svgYs);
+  const svgMaxY = Math.max(...svgYs);
+
   const width = 240;
   const height = 160;
   const pad = 16;
-  const dx = Math.max(maxX - minX, 0.01);
-  const dy = Math.max(maxY - minY, 0.01);
+  const dx = Math.max(svgMaxX - svgMinX, 0.01);
+  const dy = Math.max(svgMaxY - svgMinY, 0.01);
   const scale = Math.min((width - pad * 2) / dx, (height - pad * 2) / dy);
   const offsetX = pad + (width - pad * 2 - dx * scale) / 2;
   const offsetY = pad + (height - pad * 2 - dy * scale) / 2;
 
-  const boundarySvg = toSvgPath(projectedBoundary, minX, maxY, scale, 0)
+  const boundarySvg = toSvgPath(svgBoundaryPts, svgMinX, svgMaxY, scale, 0)
     .replace(/([ML])(-?[\d.]+),(-?[\d.]+)/g, (_m, cmd: string, sx: string, sy: string) => {
       return `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`;
     });
-  const setbackSvg = projectedSetbacks.length > 0
-    ? projectedSetbacks
+  const setbackSvg = svgSetbackPts.length > 0
+    ? svgSetbackPts
         .map((r) =>
-          toSvgPath(r, minX, maxY, scale, 0).replace(
+          toSvgPath(r, svgMinX, svgMaxY, scale, 0).replace(
             /([ML])(-?[\d.]+),(-?[\d.]+)/g,
             (_m, cmd: string, sx: string, sy: string) => {
               return `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`;

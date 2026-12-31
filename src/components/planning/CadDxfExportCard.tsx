@@ -11,7 +11,8 @@
  *   - Extract a valid EPSG:4326 polygon ring from ErfRecord.
  *   - Fetch POST /api/cad/dxf/preview and trigger Blob downloads cleanly.
  *   - Gate 3D massing DXF download behind authenticated session token.
- *   - Display explicit PPA §41 non-Professional Land Surveyor disclaimer.
+ *   - Validate DMS 2015 zoning via findExactDmsZoningParams (no silent SR1 fallback).
+ *   - Display canonical non-Professional Land Surveyor statutory disclaimer.
  *   - Strictly use semantic design tokens (zero legacy surface-* classes).
  *
  * ARCHITECTURE ROLE:
@@ -20,11 +21,15 @@
  * DEPENDENCIES:
  *   - react, lucide-react
  *   - @/types/spatial (ErfRecord)
+ *   - @/services/ZoningEnvelopeMassingService (findExactDmsZoningParams)
+ *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
  *   - @/components/ui/Button
  *   - @/utils/apiConfig (getApiBaseUrl)
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced silent SR1 zoning fallback with fail-closed validation
+ *     state and imported canonical CAD_DXF_STATUTORY_DISCLAIMER.
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
  * ============================================================
  */
@@ -32,6 +37,8 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Download, Lock, Compass, AlertTriangle } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import { findExactDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
@@ -136,7 +143,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
-  const zoningCode = feature.zoning || 'SR1';
+  const rawZoning = feature.zoning?.trim() ?? '';
+  const resolvedZoning = useMemo(
+    () => (rawZoning ? findExactDmsZoningParams(rawZoning) : null),
+    [rawZoning],
+  );
+  const zoningCode = resolvedZoning?.code ?? null;
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
 
   const requestBody = useMemo(
@@ -153,7 +165,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   );
 
   const handlePreview2D = useCallback(async () => {
-    if (!ring) return;
+    if (!ring || !zoningCode) return;
     setStatus('loading');
     setErrorMsg(null);
     try {
@@ -176,10 +188,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('error');
       setErrorMsg('Network error while generating 2D DXF preview.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [erfSlug, requestBody, ring, zoningCode]);
 
   const handleExport3D = useCallback(async () => {
-    if (!ring) return;
+    if (!ring || !zoningCode) return;
     setErrorMsg(null);
     const currentUser = auth?.currentUser;
     if (!currentUser) {
@@ -215,7 +227,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('error');
       setErrorMsg('Network error while exporting 3D massing DXF.');
     }
-  }, [erfSlug, requestBody, ring]);
+  }, [erfSlug, requestBody, ring, zoningCode]);
 
   return (
     <section
@@ -235,7 +247,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               CAD / DXF Export
             </h5>
             <p className="text-[11px] text-fg-secondary">
-              4-layer AutoCAD R2000 envelope ({zoningCode})
+              4-layer AutoCAD R2000 envelope ({zoningCode ?? 'Zoning unavailable'})
             </p>
           </div>
         </div>
@@ -327,6 +339,21 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         </div>
       ) : null}
 
+      {!zoningCode && (
+        <div
+          role="status"
+          data-testid="cad-dxf-zoning-validation"
+          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-state-warning flex items-center gap-2"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {rawZoning
+              ? `Unrecognized DMS 2015 zoning code "${rawZoning}". A verified City of Cape Town DMS zoning code is required before generating a DXF export.`
+              : 'Verified City of Cape Town DMS 2015 zoning code is unavailable for this parcel. CAD DXF export is disabled until zoning is confirmed.'}
+          </span>
+        </div>
+      )}
+
       {hasExtraRingsOrParts && ring && (
         <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2 text-[11px] text-state-warning flex items-center gap-2">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -357,7 +384,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           type="button"
           variant="outline"
           size="sm"
-          disabled={!ring || status === 'loading'}
+          disabled={!ring || !zoningCode || status === 'loading'}
           onClick={handlePreview2D}
           className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
         >
@@ -368,7 +395,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           type="button"
           variant="default"
           size="sm"
-          disabled={!ring || status === 'loading'}
+          disabled={!ring || !zoningCode || status === 'loading'}
           onClick={handleExport3D}
           className="min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
         >
@@ -379,7 +406,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
       {/* Statutory Advisory Disclaimer */}
       <p className="text-[10px] leading-relaxed text-fg-secondary border-t border-border-default pt-2">
-        Advisory only (Planning Profession Act Section 41): derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor.
+        {CAD_DXF_STATUTORY_DISCLAIMER}
       </p>
     </section>
   );

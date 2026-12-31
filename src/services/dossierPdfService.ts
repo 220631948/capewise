@@ -17,7 +17,7 @@
  *   - Attach mandatory High Court judicial notice (SAPOA v City of Cape Town)
  *   - Attach cryptographic seal QR/shortCode (CW-XXXXXXXX) to every page footer
  *   - Quarantine synthetic flood fixtures: fail-closed with DATA_NOT_RELEASED
- *   - Enforce Planning Profession Act 36 of 2002 §41 non-reserved safe-harbor notice
+ *   - Enforce canonical Planning Profession Act 36 of 2002 Section 16 non-reserved boundary and CPA 68 of 2008 Section 41 advisory notice
  *
  * ARCHITECTURE ROLE:
  *   Core reporting service consumed by Deal Dossier exports, ParcelDetailPage,

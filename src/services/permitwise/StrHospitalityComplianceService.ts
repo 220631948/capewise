@@ -14,7 +14,7 @@
  *   - Enforce SR1 Bed and breakfast establishment limits (max 3 guest rooms, max 6 paying guests, resident operator under CoCT MPBL Item 21(b))
  *   - Enforce SR1 Guest house Section 42(i) Consent Use threshold (4 to 6 guest rooms under CoCT MPBL Item 21(c))
  *   - Delegate DMS Item 137 parking bay math to DevelopmentRightsService.calculateHospitalityParking()
- *   - Attach Planning Profession Act 36 of 2002 Section 41 non-reserved safe-harbor disclaimer
+ *   - Attach canonical Planning Profession Act 36 of 2002 Section 16 / CPA 68 of 2008 Section 41 advisory notice
  *
  * ARCHITECTURE ROLE:
  *   Pure, Turf-free domain service consumed by StrHospitalityWorkbenchTab,
@@ -45,6 +45,7 @@
  */
 
 import { getDmsZoningRules } from './dms2015RulesMatrix';
+import { TOWN_PLANNING_NON_RESERVED_NOTICE } from '../dossierStatutoryConstants';
 import {
   DevelopmentRightsService,
   type HospitalityParkingSchedule,
@@ -96,8 +97,7 @@ export interface StrComplianceEvaluation {
   statutoryDisclaimer: string;
 }
 
-export const STR_STATUTORY_SAFE_HARBOR_NOTICE =
-  'Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal Section 13 zoning certificate or professional town planning advice. Verify restrictive title deed conditions, body corporate conduct rules, and overlay zones before operating.';
+export const STR_STATUTORY_SAFE_HARBOR_NOTICE = TOWN_PLANNING_NON_RESERVED_NOTICE;
 
 function mapUseCategoryToParkingKey(
   category: StrApplicableUseCategory

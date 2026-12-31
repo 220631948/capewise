@@ -26,6 +26,7 @@
 import React from 'react';
 import { Check, Minus, FileDown, Shield } from 'lucide-react';
 import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
+import { FACTUAL_RECORD_STATUTORY_BASIS } from '@/services/dossierStatutoryConstants';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
@@ -46,7 +47,7 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     title: 'Tier 1 — Official Property & Valuation Fact Pack',
     shortLabel: 'Tier 1 (R199)',
     priceZar: 199,
-    statutoryBasis: 'Section 41 Factual Record Safe Harbor (Act 36 of 2002)',
+    statutoryBasis: FACTUAL_RECORD_STATUTORY_BASIS,
     summary:
       'Verified parcel boundary extent, DMS 2015 zoning code, GV2025 summary, post-SAPOA indicative rates, and verification seal.',
   },

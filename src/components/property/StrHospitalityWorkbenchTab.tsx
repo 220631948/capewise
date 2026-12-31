@@ -14,8 +14,8 @@
  *   - Provide fail-closed seasonal hospitality yield underwriting (Cape Town
  *     Peak / Shoulder / Off-Peak) via calculateStrSeasonalYield() without
  *     fabricating ADR or occupancy benchmarks.
- *   - Display statutory Planning Profession Act 36 of 2002 Section 41
- *     safe-harbor notice and High Court SAPOA disclosures.
+ *   - Display canonical Planning Profession Act 36 of 2002 Section 16 / CPA 68 of 2008 Section 41
+ *     advisory notice and High Court SAPOA disclosures.
  *
  * ARCHITECTURE ROLE:
  *   Secondary parcel-detail tab panel loaded on demand via React.lazy() in

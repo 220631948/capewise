@@ -41,13 +41,13 @@ import {
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
-import { getDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
+import { findExactDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
 
-function normalizeZoningCodeInput(raw: string): string {
+function resolveValidatedZoningCode(raw: string): string | null {
   const trimmed = raw.trim();
-  const parenMatch = /\(([A-Z]{2,4}\d?)\)/i.exec(trimmed);
-  if (parenMatch) return parenMatch[1].toUpperCase();
-  return getDmsZoningParams(trimmed).code;
+  if (!trimmed) return null;
+  const exact = findExactDmsZoningParams(trimmed);
+  return exact ? exact.code : null;
 }
 
 const cadDxfRequestSchema = z.object({
@@ -55,7 +55,7 @@ const cadDxfRequestSchema = z.object({
     .array(z.tuple([z.number().finite(), z.number().finite()]))
     .min(3)
     .max(500),
-  zoningCode: z.string().trim().min(1).max(120).default('SR1').transform(normalizeZoningCodeInput),
+  zoningCode: z.string().trim().min(1, 'zoningCode is required.').max(120),
   erfNumber: z.string().trim().max(64).nullable().optional(),
   sg26Code: z.string().trim().max(32).nullable().optional(),
   suburb: z.string().trim().max(80).nullable().optional(),
@@ -75,26 +75,61 @@ function sanitizeFileSlug(raw?: string | null): string {
   return (cleaned || 'parcel').slice(0, 40);
 }
 
-export function handleCadDxfPreview(req: Request, res: Response): Response {
-  const parsed = cadDxfRequestSchema.safeParse(req.body);
+function parseAndValidateCadRequest(body: unknown):
+  | { ok: true; data: z.infer<typeof cadDxfRequestSchema> & { zoningCode: string } }
+  | { ok: false; code: 'INVALID_CAD_REQUEST' | 'INVALID_ZONING_CODE'; message: string; issues?: Array<{ path: string; message: string }> } {
+  const parsed = cadDxfRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return res.status(400).json({
-      code: 'INVALID_CAD_REQUEST',
-      message: 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and zoningCode.',
+    const onlyZoningIssues = parsed.error.issues.every((i) => i.path[0] === 'zoningCode');
+    return {
+      ok: false,
+      code: onlyZoningIssues ? 'INVALID_ZONING_CODE' : 'INVALID_CAD_REQUEST',
+      message: onlyZoningIssues
+        ? 'A recognized City of Cape Town DMS 2015 zoningCode is required.'
+        : 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and a recognized DMS 2015 zoningCode.',
       issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    };
+  }
+
+  const resolvedCode = resolveValidatedZoningCode(parsed.data.zoningCode);
+  if (!resolvedCode) {
+    return {
+      ok: false,
+      code: 'INVALID_ZONING_CODE',
+      message: `Unrecognized DMS 2015 zoningCode "${parsed.data.zoningCode}". Provide a valid City of Cape Town DMS zoning code (e.g. SR1, GR2, GB1, MU1).`,
+      issues: [{ path: 'zoningCode', message: `Unrecognized DMS 2015 zoningCode "${parsed.data.zoningCode}".` }],
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...parsed.data,
+      zoningCode: resolvedCode,
+    },
+  };
+}
+
+export function handleCadDxfPreview(req: Request, res: Response): Response {
+  const validated = parseAndValidateCadRequest(req.body);
+  if ('code' in validated) {
+    return res.status(400).json({
+      code: validated.code,
+      message: validated.message,
+      issues: validated.issues,
     });
   }
 
   try {
     const result = exportParcelDxfEnvelope({
-      ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
-      zoningCode: parsed.data.zoningCode,
-      erfNumber: parsed.data.erfNumber ?? null,
-      sg26Code: parsed.data.sg26Code ?? null,
-      suburb: parsed.data.suburb ?? null,
-      coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      ring: validated.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
+      zoningCode: validated.data.zoningCode,
+      erfNumber: validated.data.erfNumber ?? null,
+      sg26Code: validated.data.sg26Code ?? null,
+      suburb: validated.data.suburb ?? null,
+      coordinateMode: validated.data.coordinateMode as DxfCoordinateMode,
       includeMassing: false,
-      proposedHeightM: parsed.data.proposedHeightM ?? null,
+      proposedHeightM: validated.data.proposedHeightM ?? null,
     });
     return res.status(200).json({ data: result });
   } catch (err) {
@@ -107,27 +142,27 @@ export function handleCadDxfPreview(req: Request, res: Response): Response {
 }
 
 export function handleCadDxfMassing(req: Request, res: Response): Response {
-  const parsed = cadDxfRequestSchema.safeParse(req.body);
-  if (!parsed.success) {
+  const validated = parseAndValidateCadRequest(req.body);
+  if ('code' in validated) {
     return res.status(400).json({
-      code: 'INVALID_CAD_REQUEST',
-      message: 'Provide a valid EPSG:4326 polygon ring (3-500 [lng, lat] vertices) and zoningCode.',
-      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      code: validated.code,
+      message: validated.message,
+      issues: validated.issues,
     });
   }
 
   try {
     const result = exportParcelDxfEnvelope({
-      ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
-      zoningCode: parsed.data.zoningCode,
-      erfNumber: parsed.data.erfNumber ?? null,
-      sg26Code: parsed.data.sg26Code ?? null,
-      suburb: parsed.data.suburb ?? null,
-      coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      ring: validated.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
+      zoningCode: validated.data.zoningCode,
+      erfNumber: validated.data.erfNumber ?? null,
+      sg26Code: validated.data.sg26Code ?? null,
+      suburb: validated.data.suburb ?? null,
+      coordinateMode: validated.data.coordinateMode as DxfCoordinateMode,
       includeMassing: true,
-      proposedHeightM: parsed.data.proposedHeightM ?? null,
+      proposedHeightM: validated.data.proposedHeightM ?? null,
     });
-    const slug = sanitizeFileSlug(parsed.data.erfNumber ?? parsed.data.sg26Code);
+    const slug = sanitizeFileSlug(validated.data.erfNumber ?? validated.data.sg26Code);
     res.setHeader('Content-Type', 'application/dxf; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
