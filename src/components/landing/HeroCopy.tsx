@@ -3,16 +3,18 @@
  * FILE: src/components/landing/HeroCopy.tsx
  * PURPOSE:
  *   The single source of truth for the landing hero narrative: the locked
- *   headline, the value-proposition subtitle, a lightweight inline parcel/
- *   suburb/street search form, and the two conversion CTAs.
+ *   headline, the value-proposition subtitle, a lightweight inline ERF and
+ *   Cape Town suburb search form, and the two conversion CTAs.
  *   Every claim below is bounded by what the code actually does.
  *
  * RESPONSIBILITIES:
  *   - Render the locked H1 "Cape Town, mapped." with gradient accent span
  *   - Render a value-proposition subtitle that names only verified behaviour
  *   - Render a lightweight inline search form with debounced (>=300ms)
- *     suburb suggestions via GET /api/suburbs?search=... and route submissions
- *     to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
+ *     suburb suggestions and bounded submit-time fallback via
+ *     GET /api/suburbs?search=..., routing verified matches to
+ *     /app/map?erf=... or /app/areas/:areaId and handing unmatched queries
+ *     to OmniSearchPalette on an unfiltered /app/map via router state
  *   - Render the primary CTA to the map and the secondary CTA to /sources
  *   - Gate intro animation on prefers-reduced-motion
  *   - Keep decorative text layers pointer-transparent so the hero canvas stays draggable
@@ -24,6 +26,7 @@
  *   the eager landing bundle gzip budget.
  *
  * KEY ELEMENTS:
+ *   - HeroSearchDestination (exported navigation target + transient state type)
  *   - classifyHeroSearchQuery (exported pure routing helper)
  *   - HeroCopy (exported functional React component, no props)
  *
@@ -35,14 +38,19 @@
  *   - @/utils/areaSlug (toAreaSlug)
  *
  * DATA FLOW:
- *   Input:   user search query; debounced GET /api/suburbs?search=... results
- *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
+ *   Input:   user search query; debounced & submit-time GET /api/suburbs?search=... results
+ *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or
+ *            unfiltered /app/map with { state: { initialSearchQuery } }
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Wired aria-activedescendant and unique option IDs, flattened
  *     <li role="option"> markup (removing nested buttons), added onBlur
  *     dismissal via listboxRef, and added a persistent sr-only role="status"
  *     live region for debounced suburb suggestions.
+ *   - 2026-12-30: Scoped hero search copy and routing to verified ERFs and Cape Town
+ *     suburbs, added bounded 1500ms submit-time /api/suburbs fallback for fast-typed
+ *     suburbs, and handed unmatched queries to OmniSearchPalette on unfiltered
+ *     /app/map via transient router state instead of /app/map?location=...
  *   - 2026-12-28: Added lightweight inline hero search form with 300ms debounced
  *     suburb autocomplete and classifyHeroSearchQuery routing helper without
  *     introducing heavy map, workspace, or Radix imports.
@@ -76,31 +84,52 @@ interface SuburbSuggestion {
   propertyCount?: number;
 }
 
+export interface HeroSearchDestination {
+  to: string;
+  state?: { initialSearchQuery: string };
+}
+
 const ERF_QUERY_PATTERN = /^(?:erf\s*#?\s*)?(\d{1,7}(?:[-/]\d{1,4})?)$/i;
 const HERO_SEARCH_DEBOUNCE_MS = 300;
+const HERO_SUBMIT_LOOKUP_TIMEOUT_MS = 1500;
 
 /**
- * Classifies a hero search query into its destination route:
+ * Classifies a hero search query into its destination route and optional
+ * transient router state:
  * - Exact/selected suburb match -> /app/areas/:areaId
  * - ERF number (e.g. "104958", "ERF 104958", "104958-1") -> /app/map?erf=...
- * - Street or general address query -> /app/map?location=...
+ * - Empty query -> /app/map
+ * - Unmatched text -> unfiltered /app/map with { initialSearchQuery } for OmniSearchPalette
  */
 export function classifyHeroSearchQuery(
   rawQuery: string,
   matchedSuburb?: string | null,
-): string {
+): HeroSearchDestination {
   const trimmed = rawQuery.trim();
   if (matchedSuburb && matchedSuburb.trim().length > 0) {
-    return `/app/areas/${toAreaSlug(matchedSuburb.trim())}`;
+    return { to: `/app/areas/${toAreaSlug(matchedSuburb.trim())}` };
   }
   if (!trimmed) {
-    return "/app/map";
+    return { to: "/app/map" };
   }
   const erfMatch = ERF_QUERY_PATTERN.exec(trimmed);
   if (erfMatch) {
-    return `/app/map?erf=${encodeURIComponent(erfMatch[1])}`;
+    return { to: `/app/map?erf=${encodeURIComponent(erfMatch[1])}` };
   }
-  return `/app/map?location=${encodeURIComponent(trimmed)}`;
+  return {
+    to: "/app/map",
+    state: { initialSearchQuery: trimmed },
+  };
+}
+
+function findExactSuburbMatch(
+  items: readonly SuburbSuggestion[],
+  queryText: string,
+): string | null {
+  const target = queryText.trim().toLowerCase();
+  if (!target) return null;
+  const matched = items.find((item) => item.suburb.trim().toLowerCase() === target);
+  return matched ? matched.suburb : null;
 }
 
 export const HeroCopy: React.FC = () => {
@@ -110,6 +139,9 @@ export const HeroCopy: React.FC = () => {
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const listboxRef = useRef<HTMLUListElement | null>(null);
+  const lastFetchedQueryRef = useRef<string>("");
+  const submitAbortRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
 
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<SuburbSuggestion[]>([]);
@@ -118,8 +150,18 @@ export const HeroCopy: React.FC = () => {
   const [statusMessage, setStatusMessage] = useState("");
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      submitAbortRef.current?.abort();
+      submitAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2 || ERF_QUERY_PATTERN.test(trimmed)) {
+      lastFetchedQueryRef.current = "";
       setSuggestions([]);
       setActiveIndex(-1);
       setStatusMessage("");
@@ -134,6 +176,7 @@ export const HeroCopy: React.FC = () => {
           { signal: controller.signal },
         );
         if (!res.ok) {
+          lastFetchedQueryRef.current = "";
           setSuggestions([]);
           setActiveIndex(-1);
           setStatusMessage("Unable to load suburb suggestions right now.");
@@ -141,6 +184,7 @@ export const HeroCopy: React.FC = () => {
         }
         const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
         const items = Array.isArray(data.suburbs) ? data.suburbs.slice(0, 6) : [];
+        lastFetchedQueryRef.current = trimmed.toLowerCase();
         setSuggestions(items);
         setActiveIndex(-1);
         setStatusMessage(
@@ -150,6 +194,7 @@ export const HeroCopy: React.FC = () => {
         );
       } catch (err) {
         if ((err as { name?: string })?.name !== "AbortError") {
+          lastFetchedQueryRef.current = "";
           setSuggestions([]);
           setActiveIndex(-1);
           setStatusMessage("Unable to load suburb suggestions right now.");
@@ -182,25 +227,78 @@ export const HeroCopy: React.FC = () => {
     }
   };
 
+  const navigateToDestination = (destination: HeroSearchDestination) => {
+    if (destination.state) {
+      navigate(destination.to, { state: destination.state });
+    } else {
+      navigate(destination.to);
+    }
+  };
+
   const handleSelectSuburb = (suburbName: string) => {
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
     setIsOpen(false);
     setActiveIndex(-1);
     setQuery(suburbName);
-    navigate(classifyHeroSearchQuery(suburbName, suburbName));
+    navigateToDestination(classifyHeroSearchQuery(suburbName, suburbName));
   };
 
-  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = query.trim();
     if (activeIndex >= 0 && activeIndex < suggestions.length) {
       handleSelectSuburb(suggestions[activeIndex].suburb);
       return;
     }
-    const exactMatch = suggestions.find(
-      (item) => item.suburb.toLowerCase() === trimmed.toLowerCase(),
-    );
+
     setIsOpen(false);
-    navigate(classifyHeroSearchQuery(trimmed, exactMatch?.suburb ?? null));
+
+    if (!trimmed || ERF_QUERY_PATTERN.test(trimmed)) {
+      navigateToDestination(classifyHeroSearchQuery(trimmed));
+      return;
+    }
+
+    let matchedSuburb = findExactSuburbMatch(suggestions, trimmed);
+
+    // Bounded submit-time suburb lookup when the user submits before the
+    // 300ms autocomplete debounce resolves (or when suggestions are empty/stale).
+    if (
+      !matchedSuburb &&
+      trimmed.length >= 2 &&
+      (suggestions.length === 0 || lastFetchedQueryRef.current !== trimmed.toLowerCase())
+    ) {
+      submitAbortRef.current?.abort();
+      const controller = new AbortController();
+      submitAbortRef.current = controller;
+
+      const timeoutId = window.setTimeout(() => {
+        controller.abort();
+      }, HERO_SUBMIT_LOOKUP_TIMEOUT_MS);
+
+      try {
+        const res = await fetch(
+          `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=6`,
+          { signal: controller.signal },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
+          const items = Array.isArray(data.suburbs) ? data.suburbs.slice(0, 6) : [];
+          matchedSuburb = findExactSuburbMatch(items, trimmed);
+        }
+      } catch {
+        // Timeout, abort, or network error falls through cleanly to unfiltered /app/map handoff.
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+
+      if (!isMountedRef.current || submitAbortRef.current !== controller) {
+        return;
+      }
+      submitAbortRef.current = null;
+    }
+
+    navigateToDestination(classifyHeroSearchQuery(trimmed, matchedSuburb));
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -250,7 +348,7 @@ export const HeroCopy: React.FC = () => {
         sources and the gaps named.
       </motion.p>
 
-      {/* Inline parcel / suburb / street search */}
+      {/* Inline ERF / Cape Town suburb search */}
       <motion.div
         ref={containerRef}
         initial={reduceMotion ? false : { opacity: 0, y: 20 }}
@@ -260,12 +358,12 @@ export const HeroCopy: React.FC = () => {
       >
         <form
           role="search"
-          aria-label="Search Cape Town erf, suburb, or street"
+          aria-label="Search Cape Town ERF number or suburb"
           onSubmit={handleSubmit}
           className="flex w-full items-stretch gap-2"
         >
           <label htmlFor={inputId} className="sr-only">
-            Search by ERF number, Cape Town suburb, or street address
+            Search by ERF number or Cape Town suburb
           </label>
           <div className="relative flex-1">
             <Search
@@ -283,7 +381,7 @@ export const HeroCopy: React.FC = () => {
               onFocus={() => setIsOpen(true)}
               onBlur={handleBlur}
               onKeyDown={handleKeyDown}
-              placeholder="Search ERF, suburb (e.g. Claremont), or street..."
+              placeholder="Search ERF or suburb (e.g. 104958, Claremont)"
               autoComplete="off"
               role="combobox"
               aria-expanded={showDropdown}
