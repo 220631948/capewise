@@ -393,7 +393,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="p-1.5 rounded-lg text-fg-secondary hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close dossier drawer"
             >
               <X className="w-5 h-5" />
@@ -478,13 +478,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               {/* Valuation & Yield Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Valuation (ZAR)</span>
                   <span className="text-base font-bold text-state-success font-mono">
                     {formatZar(ratesData.valuationZar, DEAL_DOSSIER_ZAR_OPTIONS)}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Net Yield</span>
                   <span className="text-base font-bold text-state-warning font-mono">
                     {deal.netAnnualYield ?? 8.5}%
                   </span>
@@ -527,15 +527,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     <span>Monthly Property Rates:</span>
                     <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
-                  <div className="flex items-center justify-between text-surface-400">
+                  <div className="flex items-center justify-between text-fg-secondary">
                     <span>Water Base Infrastructure Tariff:</span>
                     <span>{formatZar(ratesData.waterCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
-                  <div className="flex items-center justify-between text-surface-400">
+                  <div className="flex items-center justify-between text-fg-secondary">
                     <span>Electricity Base Access Tariff:</span>
                     <span>{formatZar(ratesData.electricityCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
-                  <div className="flex items-center justify-between text-surface-400">
+                  <div className="flex items-center justify-between text-fg-secondary">
                     <span>Refuse & Waste Removal:</span>
                     <span>{formatZar(ratesData.refuseCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
@@ -627,19 +627,19 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <span className="text-base font-bold text-primary-600 dark:text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Floor Factor (FAR)</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Max Height</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
+                  <span className="text-[10px] text-fg-secondary block uppercase font-mono">Max Coverage</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
                   </span>
@@ -664,7 +664,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-surface-400 font-mono">
+                  <p className="text-xs text-fg-secondary font-mono">
                     Unavailable — verify DMS 2015 zoning certificate before relying on permitted uses.
                   </p>
                 )}
@@ -682,7 +682,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           >
             {activeTab === 'evidence' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
+              <div className="flex items-center justify-between text-xs text-fg-secondary font-mono">
                 <span>Frozen Spatial Findings ({spatialFindings.length})</span>
                 {dossier?.capturedAt && <span>Captured {dossier.capturedAt.slice(0, 10)}</span>}
               </div>
@@ -698,7 +698,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       <div className="font-semibold text-xs text-surface-100">{finding.title}</div>
                       <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
                     </div>
-                    <p className="text-xs text-surface-400 font-sans leading-relaxed">{finding.details}</p>
+                    <p className="text-xs text-fg-secondary font-sans leading-relaxed">{finding.details}</p>
                     <div className="flex items-center gap-2 pt-1 font-mono text-[10px] text-surface-500">
                       <span>Source: {finding.source}</span>
                     </div>
@@ -752,7 +752,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                         className={cn(
                           'p-3 rounded-xl border transition-all flex items-start gap-3 text-left',
                           isVerified
-                            ? 'bg-surface-900/40 border-surface-800/80 text-surface-400'
+                            ? 'bg-surface-900/40 border-surface-800/80 text-fg-secondary'
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
@@ -763,20 +763,20 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                           label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
                           iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                          className="mt-0.5 text-fg-secondary hover:text-primary-400 rounded"
                         />
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                            <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-surface-400' : 'text-surface-100')}>
+                            <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-fg-secondary' : 'text-surface-100')}>
                               {item.title}
                             </span>
-                            <span className="text-caption font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
+                            <span className="text-caption font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-fg-secondary border border-surface-700">
                               {item.category}
                             </span>
                           </div>
                           {item.notes && (
-                            <p className="text-[11px] text-surface-400 leading-normal">{item.notes}</p>
+                            <p className="text-[11px] text-fg-secondary leading-normal">{item.notes}</p>
                           )}
                           {item.verifiedAt && (
                             <div className="text-[10px] font-mono text-state-success/80 mt-1">
