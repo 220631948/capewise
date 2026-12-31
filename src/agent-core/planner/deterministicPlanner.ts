@@ -399,7 +399,7 @@ export function extractBylawHints(query: string): {
 } {
   const zoningMatches = new Set<string>();
   for (const m of query.matchAll(
-    /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi
+    /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|LB1|LB2|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi
   )) {
     zoningMatches.add(m[1].toUpperCase());
   }

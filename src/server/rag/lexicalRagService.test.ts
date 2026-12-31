@@ -42,13 +42,20 @@ import type { Server } from 'node:http';
 import {
   retrieveBylawsAndNotes,
   rankClausesInMemory,
+  queryClausesFromPostgres,
+  formatGroundingExcerpts,
+  seedBylawClausesToSql,
+  KNOWN_ZONING_RE,
   scrubWorkspaceRecordForLlm,
+  type RankedBylawClause,
 } from './lexicalRagService.ts';
+import { BYLAW_CLAUSES_CORPUS } from '../../data/bylawClausesCorpus.ts';
 import { searchWorkspaceRecords } from '../../db/operations.ts';
 import {
   createEngine,
   REGISTERED_TOOL_NAMES,
   createDefaultRegistry,
+  createBylawRagSearchTool,
   classifyIntent,
   plan,
 } from '../../agent-core/index.ts';
@@ -97,11 +104,15 @@ describe('SQL migration contract (zero new extensions, reversible)', () => {
     'utf8'
   );
 
-  it('creates rag.bylaw_clauses with generated tsvector GIN index and zoning_tags', () => {
+  it('creates rag.bylaw_clauses with generated tsvector GIN index, zoning_tags, and provenance columns without 2015-07-01 default', () => {
     assert.match(upSql, /CREATE SCHEMA IF NOT EXISTS rag/i);
     assert.match(upSql, /CREATE TABLE IF NOT EXISTS rag\.bylaw_clauses/i);
     assert.match(upSql, /zoning_tags\s+TEXT\[\]/i);
     assert.match(upSql, /section_number\s+TEXT\s+NOT NULL/i);
+    assert.match(upSql, /effective_date\s+DATE\s+NOT NULL,/i);
+    assert.doesNotMatch(upSql, /effective_date\s+DATE\s+NOT NULL\s+DEFAULT\s+DATE\s+'2015-07-01'/i);
+    assert.match(upSql, /amendment_source\s+TEXT\s+NOT NULL/i);
+    assert.match(upSql, /verification_status\s+TEXT\s+NOT NULL/i);
     assert.match(upSql, /search_tsv\s+TSVECTOR\s+GENERATED ALWAYS AS/i);
     assert.match(upSql, /idx_bylaw_clauses_search_tsv_gin[\s\S]*USING GIN \(search_tsv\)/i);
   });
@@ -562,5 +573,271 @@ describe('Gemini route grounding, PII scrubbing, and RezoningWizard contract', (
     assert.match(wizardSrc, /erfNumber:\s*state\.erfNumber/);
     assert.match(wizardSrc, /sectionRef:\s*'Section 99'/);
     assert.match(wizardSrc, /aiDraftedMotivation:\s*deterministicTemplate/);
+  });
+});
+
+describe('Curated bylaw corpus accuracy, amendment metadata, and confidence gating', () => {
+  it('corrects CO1/CO2 to Items 46-49 and maps Item 50 and LB1 to DMS Chapter 7 without returning CO1/CO2', () => {
+    const coClause = BYLAW_CLAUSES_CORPUS.find((c) => c.clauseCode === 'DMS-2015-CO1-2-ITEM46');
+    assert.ok(coClause);
+    assert.equal(coClause.sectionNumber, 'Item 46-49');
+    assert.ok(!coClause.keywords.includes('item 50'));
+    assert.doesNotMatch(coClause.excerpt, /item\s*50|46-50/i);
+
+    const item50Hits = rankClausesInMemory({ query: 'Item 50' });
+    assert.ok(item50Hits.length > 0);
+    assert.equal(item50Hits[0].clauseCode, 'DMS-2015-LB1-ITEM50');
+    assert.ok(!item50Hits.some((c) => c.clauseCode === 'DMS-2015-CO1-2-ITEM46'));
+
+    const lb1Hits = rankClausesInMemory({ query: 'LB1 local business development rules' });
+    assert.ok(lb1Hits.some((c) => c.clauseCode === 'DMS-2015-LB1-ITEM50'));
+    assert.ok(!lb1Hits.some((c) => c.clauseCode === 'DMS-2015-CO1-2-ITEM46'));
+  });
+
+  it('updates MPBL Section 99(1) to post-2019 text (effective 2020-02-03) and removes desirability as mandatory refusal', () => {
+    const hits = rankClausesInMemory({ query: 'Section 99(1)', sectionRef: 'Section 99(1)' });
+    assert.ok(hits.length > 0);
+    const s99 = hits[0];
+    assert.equal(s99.clauseCode, 'MPBL-2015-S99-1');
+    assert.equal(s99.effectiveDate, '2020-02-03');
+    assert.equal(s99.verificationStatus, 'verified');
+    assert.match(s99.amendmentSource, /2019/);
+    assert.match(s99.excerpt, /Section 99\(2\)\(d\)/);
+    assert.match(s99.excerpt, /Section 99\(3\)/);
+    assert.doesNotMatch(s99.excerpt, /general desirability of the proposed land use/i);
+  });
+
+  it('returns LB2, Item 53, Section 137, SSRU, and SR1 third-dwelling clauses with accurate effective dates', () => {
+    const lb2Hits = rankClausesInMemory({ query: 'LB2 local neighbourhood business' });
+    assert.equal(lb2Hits[0].clauseCode, 'DMS-2015-LB2-ITEM55');
+    assert.equal(lb2Hits[0].effectiveDate, '2015-07-01');
+
+    const item53Hits = rankClausesInMemory({ query: 'Item 53' });
+    assert.equal(item53Hits[0].clauseCode, 'DMS-2015-LB1-ITEM53');
+    assert.equal(item53Hits[0].effectiveDate, '2015-07-01');
+
+    const s137Hits = rankClausesInMemory({ query: 'MPBL Section 137 transfer clearance' });
+    assert.equal(s137Hits[0].clauseCode, 'MPBL-2015-S137');
+    assert.equal(s137Hits[0].effectiveDate, '2020-02-03');
+
+    const ssruHits = rankClausesInMemory({ query: 'SSRU small-scale rental units 2025 exemption' });
+    assert.equal(ssruHits[0].clauseCode, 'DMS-2025-SSRU');
+    assert.match(ssruHits[0].effectiveDate, /^2025-/);
+
+    const sr1Clause = BYLAW_CLAUSES_CORPUS.find((c) => c.clauseCode === 'DMS-2015-SR1-ITEM21');
+    assert.ok(sr1Clause);
+    assert.equal(sr1Clause.effectiveDate, '2020-02-03');
+  });
+
+  it('recognizes LB1 and LB2 in KNOWN_ZONING_RE and tags universal MPBL/SPLUMA clauses with LB1 and LB2', () => {
+    const matches = Array.from('Rezoning from SR1 to LB1 or LB2 corridor'.matchAll(KNOWN_ZONING_RE)).map((m) =>
+      m[1].toUpperCase()
+    );
+    assert.deepEqual(matches, ['SR1', 'LB1', 'LB2']);
+
+    for (const code of ['MPBL-2015-S42-AB', 'MPBL-2015-S99-1', 'MPBL-2015-S99-2', 'MPBL-2015-S99-3', 'MPBL-2015-S137', 'SPLUMA-2013-S7']) {
+      const clause = BYLAW_CLAUSES_CORPUS.find((c) => c.clauseCode === code);
+      assert.ok(clause, `expected clause ${code}`);
+      assert.ok(clause.zoningTags.includes('LB1'), `${code} must include LB1`);
+      assert.ok(clause.zoningTags.includes('LB2'), `${code} must include LB2`);
+    }
+  });
+
+  it('queryClausesFromPostgres returns effectiveDate, amendmentSource, and verificationStatus with full parity', async () => {
+    const mockExecute = async (queryObj: unknown) => {
+      const serialized = JSON.stringify(queryObj);
+      // Simulate Postgres returning rows matching the seeded corpus
+      if (serialized.includes('Item 50') || serialized.includes('LB1')) {
+        const c = BYLAW_CLAUSES_CORPUS.find((r) => r.clauseCode === 'DMS-2015-LB1-ITEM50')!;
+        return {
+          rows: [
+            {
+              clauseCode: c.clauseCode,
+              instrument: c.instrument,
+              sectionNumber: c.sectionNumber,
+              title: c.title,
+              zoningTags: c.zoningTags,
+              excerpt: c.excerpt,
+              sourceUrl: c.sourceUrl,
+              effectiveDate: c.effectiveDate,
+              amendmentSource: c.amendmentSource,
+              verificationStatus: c.verificationStatus,
+              score: 1.5,
+            },
+          ],
+        };
+      }
+      if (serialized.includes('SSRU')) {
+        const c = BYLAW_CLAUSES_CORPUS.find((r) => r.clauseCode === 'DMS-2025-SSRU')!;
+        return {
+          rows: [
+            {
+              clauseCode: c.clauseCode,
+              instrument: c.instrument,
+              sectionNumber: c.sectionNumber,
+              title: c.title,
+              zoningTags: c.zoningTags,
+              excerpt: c.excerpt,
+              sourceUrl: c.sourceUrl,
+              effectiveDate: c.effectiveDate,
+              amendmentSource: c.amendmentSource,
+              verificationStatus: c.verificationStatus,
+              score: 1.4,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    };
+
+    const pgItem50 = await queryClausesFromPostgres({ query: 'Item 50' }, mockExecute);
+    assert.ok(pgItem50 && pgItem50.length === 1);
+    assert.equal(pgItem50[0].clauseCode, 'DMS-2015-LB1-ITEM50');
+    assert.equal(pgItem50[0].effectiveDate, '2015-07-01');
+    assert.equal(pgItem50[0].verificationStatus, 'verified');
+    assert.ok(!pgItem50.some((c) => c.clauseCode === 'DMS-2015-CO1-2-ITEM46'));
+
+    const pgSsru = await queryClausesFromPostgres({ query: 'SSRU' }, mockExecute);
+    assert.ok(pgSsru && pgSsru.length === 1);
+    assert.equal(pgSsru[0].clauseCode, 'DMS-2025-SSRU');
+    assert.match(pgSsru[0].effectiveDate, /^2025-/);
+    assert.equal(pgSsru[0].verificationStatus, 'verified');
+  });
+
+  it('formatGroundingExcerpts surfaces effective dates and omits VERIFIED header for unverified or superseded clauses', () => {
+    const verifiedClause: RankedBylawClause = {
+      clauseCode: 'MPBL-2015-S99-1',
+      instrument: 'MPBL 2015',
+      sectionNumber: 'Section 99(1)',
+      title: 'Minimum Threshold Requirements',
+      zoningTags: ['SR1', 'LB1'],
+      excerpt: 'Post-2019 minimum threshold excerpt.',
+      sourceUrl: 'https://example.com',
+      effectiveDate: '2020-02-03',
+      amendmentSource: '2019 Amendment By-Law',
+      verificationStatus: 'verified',
+      score: 1.5,
+    };
+
+    const unverifiedClause: RankedBylawClause = {
+      ...verifiedClause,
+      clauseCode: 'DRAFT-CLAUSE-1',
+      effectiveDate: '2025-11-01',
+      verificationStatus: 'unverified',
+    };
+
+    const supersededClause: RankedBylawClause = {
+      ...verifiedClause,
+      clauseCode: 'OLD-CLAUSE-1',
+      effectiveDate: '2015-07-01',
+      verificationStatus: 'superseded',
+    };
+
+    const verifiedOnly = formatGroundingExcerpts([verifiedClause], []);
+    assert.ok(verifiedOnly.includes('VERIFIED STATUTORY CLAUSE EXCERPTS'));
+    assert.ok(verifiedOnly.includes('effective 2020-02-03'));
+    assert.ok(verifiedOnly.includes('2019 Amendment By-Law'));
+
+    const unverifiedOnly = formatGroundingExcerpts([unverifiedClause, supersededClause], []);
+    assert.ok(!unverifiedOnly.includes('VERIFIED'));
+    assert.ok(unverifiedOnly.includes('effective 2025-11-01'));
+    assert.ok(unverifiedOnly.includes('effective 2015-07-01'));
+    assert.ok(unverifiedOnly.includes('status: unverified'));
+    assert.ok(unverifiedOnly.includes('status: superseded'));
+  });
+
+  it('createBylawRagSearchTool emits confidence high only for verified active clauses and downgrades unverified/superseded clauses', async () => {
+    const tool = createBylawRagSearchTool({
+      fetch: (async () => new Response('{}')) as unknown as typeof fetch,
+      now: () => new Date('2026-12-30T00:00:00.000Z'),
+      newId: () => 'id-1',
+      bylawRagSearch: async () => ({
+        clauses: [
+          {
+            clauseCode: 'MPBL-2015-S99-1',
+            instrument: 'MPBL 2015',
+            sectionNumber: 'Section 99(1)',
+            title: 'Minimum Threshold',
+            zoningTags: ['SR1'],
+            excerpt: 'Active verified text.',
+            sourceUrl: 'https://example.com',
+            effectiveDate: '2020-02-03',
+            amendmentSource: '2019 Amendment By-Law',
+            verificationStatus: 'verified',
+            score: 1.5,
+          },
+          {
+            clauseCode: 'DRAFT-UNVERIFIED',
+            instrument: 'DMS 2015',
+            sectionNumber: 'Item 999',
+            title: 'Unverified Draft',
+            zoningTags: ['LB1'],
+            excerpt: 'Pending verification.',
+            sourceUrl: 'https://example.com',
+            effectiveDate: '2025-11-01',
+            amendmentSource: 'Draft Gazette',
+            verificationStatus: 'unverified',
+            score: 1.1,
+          },
+          {
+            clauseCode: 'LEGACY-SUPERSEDED',
+            instrument: 'MPBL 2015',
+            sectionNumber: 'Section 99(1) (2015)',
+            title: 'Superseded Rule',
+            zoningTags: ['SR1'],
+            excerpt: 'Repealed pre-2019 text.',
+            sourceUrl: 'https://example.com',
+            effectiveDate: '2015-07-01',
+            amendmentSource: 'MPBL 2015 Original',
+            verificationStatus: 'superseded',
+            score: 0.9,
+          },
+        ],
+        workspaceRecords: [],
+        backend: 'firestore-fallback',
+        latencyMs: 2,
+      }),
+    });
+
+    const result = await tool.handler(
+      { query: 'Section 99(1)' },
+      {
+        userId: 'user-1',
+        tenantId: 'tenant-1',
+        sessionId: 'sess-1',
+        traceId: 'trace-1',
+        budgetRemainingCent: 100,
+      }
+    );
+
+    const byId = new Map(result.evidence.map((e) => [e.id, e]));
+    assert.equal(byId.get('trace-1:bylaw:MPBL-2015-S99-1')?.confidence, 'high');
+    assert.equal(byId.get('trace-1:bylaw:DRAFT-UNVERIFIED')?.confidence, 'medium');
+    assert.equal(byId.get('trace-1:bylaw:LEGACY-SUPERSEDED')?.confidence, 'medium');
+    assert.match(byId.get('trace-1:bylaw:MPBL-2015-S99-1')?.assertions[0] ?? '', /effective 2020-02-03/);
+  });
+
+  it('seedBylawClausesToSql upserts effective_date, amendment_source, and verification_status for every corpus clause', async () => {
+    const executedQueries: unknown[] = [];
+    const res = await seedBylawClausesToSql(BYLAW_CLAUSES_CORPUS, {
+      checkSqlActive: async () => true,
+      executeSql: async (q) => {
+        executedQueries.push(q);
+        return { rows: [] };
+      },
+    });
+
+    assert.equal(res.skipped, false);
+    assert.equal(res.seeded, BYLAW_CLAUSES_CORPUS.length);
+    assert.equal(executedQueries.length, BYLAW_CLAUSES_CORPUS.length);
+
+    const serializedAll = JSON.stringify(executedQueries);
+    assert.match(serializedAll, /amendment_source/);
+    assert.match(serializedAll, /verification_status/);
+    assert.match(serializedAll, /effective_date = EXCLUDED\.effective_date/);
+    assert.match(serializedAll, /amendment_source = EXCLUDED\.amendment_source/);
+    assert.match(serializedAll, /verification_status = EXCLUDED\.verification_status/);
+    assert.match(serializedAll, /2020-02-03/);
+    assert.match(serializedAll, /2025-11-01/);
   });
 });

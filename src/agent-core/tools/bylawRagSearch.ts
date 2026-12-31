@@ -131,6 +131,13 @@ export function createBylawRagSearchTool(
       const evidence: EvidenceItem[] = [];
 
       for (const clause of ragResult.clauses) {
+        const isVerifiedActive = clause.verificationStatus === 'verified';
+        const effectiveSuffix = clause.effectiveDate ? `, effective ${clause.effectiveDate}` : '';
+        const provenanceTag = clause.amendmentSource ? ` [${clause.amendmentSource}]` : '';
+        const statusTag = isVerifiedActive
+          ? ''
+          : ` [${clause.verificationStatus ?? 'unverified'}]`;
+
         evidence.push({
           id: `${ctx.traceId}:bylaw:${clause.clauseCode}`,
           source: `${clause.instrument} ${clause.sectionNumber}`,
@@ -138,10 +145,10 @@ export function createBylawRagSearchTool(
           toolName: 'bylaw_rag_search',
           capturedAt,
           geometryType: 'none',
-          confidence: 'high',
+          confidence: isVerifiedActive ? 'high' : 'medium',
           tier: 1,
           assertions: [
-            `${clause.instrument} ${clause.sectionNumber} (${clause.title}): ${clause.excerpt}`,
+            `${clause.instrument} ${clause.sectionNumber} (${clause.title}${effectiveSuffix})${provenanceTag}${statusTag}: ${clause.excerpt}`,
           ],
         });
       }
@@ -167,7 +174,14 @@ export function createBylawRagSearchTool(
       if (ragResult.clauses.length > 0) {
         const clauseSummary = ragResult.clauses
           .slice(0, 4)
-          .map((c) => `• ${c.instrument} ${c.sectionNumber} (${c.title}): ${c.excerpt}`)
+          .map((c) => {
+            const eff = c.effectiveDate ? ` [effective ${c.effectiveDate}]` : '';
+            const status =
+              c.verificationStatus && c.verificationStatus !== 'verified'
+                ? ` [${c.verificationStatus}]`
+                : '';
+            return `• ${c.instrument} ${c.sectionNumber} (${c.title})${eff}${status}: ${c.excerpt}`;
+          })
           .join('\n');
         summaryParts.push(`Matched ${ragResult.clauses.length} statutory clause(s):\n${clauseSummary}`);
       }

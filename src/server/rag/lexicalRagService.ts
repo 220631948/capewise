@@ -59,6 +59,7 @@ import {
 import {
   BYLAW_CLAUSES_CORPUS,
   type BylawClauseRecord,
+  type ClauseVerificationStatus,
   type StatutoryInstrument,
 } from '../../data/bylawClausesCorpus.ts';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
@@ -85,6 +86,9 @@ export interface RankedBylawClause {
   zoningTags: string[];
   excerpt: string;
   sourceUrl: string;
+  effectiveDate: string;
+  amendmentSource: string;
+  verificationStatus: ClauseVerificationStatus;
   score: number;
 }
 
@@ -123,10 +127,12 @@ export interface LexicalRagDeps {
   corpus?: readonly BylawClauseRecord[];
 }
 
-const KNOWN_ZONING_RE =
-  /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi;
+export const KNOWN_ZONING_RE =
+  /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|LB1|LB2|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi;
 
-const SECTION_REF_RE = /\b(?:section|sec\.?|s\.?|item)\s*(\d+(?:\([a-z0-9]+\))?(?:-\d+)?)\b/gi;
+const SECTION_REF_RE = /\b(section|sec\.?|s\.?|item)\s*(\d+(?:\([a-z0-9]+\))?(?:-\d+)?)\b/gi;
+
+const STATUTORY_STOP_TOKENS = new Set(['item', 'items', 'section', 'sections', 'clause', 'clauses']);
 
 const EXTRA_WORKSPACE_PII_KEYS = [
   'userEmail',
@@ -182,7 +188,9 @@ function extractSectionTokens(sectionRef?: string, queryText?: string): string[]
   const out = new Set<string>();
   const combined = `${sectionRef ?? ''} ${queryText ?? ''}`;
   for (const match of combined.matchAll(SECTION_REF_RE)) {
-    out.add(match[1].toLowerCase());
+    const rawPrefix = match[1].toLowerCase();
+    const prefix = rawPrefix.startsWith('item') ? 'item' : 'section';
+    out.add(`${prefix} ${match[2].toLowerCase()}`);
   }
   return Array.from(out);
 }
@@ -192,7 +200,14 @@ function tokenize(text: string): string[] {
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
-    .filter((token) => token.length >= 2);
+    .filter((token) => token.length >= 2 && !STATUTORY_STOP_TOKENS.has(token));
+}
+
+function normalizeVerificationStatus(value: unknown): ClauseVerificationStatus {
+  if (value === 'verified' || value === 'unverified' || value === 'superseded') {
+    return value;
+  }
+  return 'unverified';
 }
 
 function buildTrigrams(text: string): Set<string> {
@@ -274,7 +289,7 @@ export function rankClausesInMemory(
       }
     }
 
-    // Exact section reference boost (e.g. "Section 99", "Section 42", "Item 21")
+    // Exact section reference boost (e.g. "Section 99", "Section 42", "Item 21", "Item 50")
     let sectionBoost = 0;
     if (normSectionRef && sectionLower.includes(normSectionRef)) {
       sectionBoost = 1.2;
@@ -285,6 +300,8 @@ export function rankClausesInMemory(
           sectionBoost = Math.max(sectionBoost, 1.1);
         } else if (baseSec && sectionLower.includes(baseSec)) {
           sectionBoost = Math.max(sectionBoost, 0.85);
+        } else if (keywordBag.some((k) => k === sec || k === baseSec)) {
+          sectionBoost = Math.max(sectionBoost, 1.0);
         }
       }
     }
@@ -299,6 +316,9 @@ export function rankClausesInMemory(
         zoningTags: [...clause.zoningTags],
         excerpt: clause.excerpt,
         sourceUrl: clause.sourceUrl,
+        effectiveDate: clause.effectiveDate,
+        amendmentSource: clause.amendmentSource,
+        verificationStatus: clause.verificationStatus,
         score: totalScore,
       });
     }
@@ -309,8 +329,10 @@ export function rankClausesInMemory(
     .slice(0, safeLimit);
 }
 
-async function queryClausesFromPostgres(
-  input: LexicalRagQuery
+export async function queryClausesFromPostgres(
+  input: LexicalRagQuery,
+  executeSql: (query: ReturnType<typeof sql>) => Promise<{ rows?: unknown[] }> = (q) =>
+    sqlDb.execute(q) as Promise<{ rows?: unknown[] }>
 ): Promise<RankedBylawClause[] | null> {
   const safeLimit = Math.min(Math.max(1, Math.floor(input.limit ?? 6)), 20);
   const queryText = (input.query || '').trim().slice(0, 500);
@@ -323,7 +345,7 @@ async function queryClausesFromPostgres(
         ? sql`ARRAY[${sql.join(zoningCodes.map((z) => sql`${z}`), sql`, `)}]::text[]`
         : sql`ARRAY[]::text[]`;
 
-    const result = await sqlDb.execute(sql`
+    const result = await executeSql(sql`
       SELECT
         bc.clause_key AS "clauseCode",
         bc.instrument AS instrument,
@@ -332,6 +354,9 @@ async function queryClausesFromPostgres(
         bc.zoning_tags AS "zoningTags",
         bc.excerpt AS excerpt,
         bc.source_url AS "sourceUrl",
+        to_char(bc.effective_date, 'YYYY-MM-DD') AS "effectiveDate",
+        bc.amendment_source AS "amendmentSource",
+        bc.verification_status AS "verificationStatus",
         (
           CASE
             WHEN ${queryText} <> '' THEN
@@ -370,6 +395,9 @@ async function queryClausesFromPostgres(
       zoningTags: Array.isArray(row.zoningTags) ? row.zoningTags.map(String) : [],
       excerpt: String(row.excerpt ?? ''),
       sourceUrl: String(row.sourceUrl ?? ''),
+      effectiveDate: String(row.effectiveDate ?? ''),
+      amendmentSource: String(row.amendmentSource ?? ''),
+      verificationStatus: normalizeVerificationStatus(row.verificationStatus),
       score: Number(row.score ?? 0),
     }));
   } catch (err) {
@@ -418,11 +446,29 @@ export function formatGroundingExcerpts(
 ): string {
   const sections: string[] = [];
 
+  const formatClauseLine = (c: RankedBylawClause): string => {
+    const metaParts: string[] = [c.clauseCode];
+    if (c.effectiveDate) metaParts.push(`effective ${c.effectiveDate}`);
+    if (c.amendmentSource) metaParts.push(c.amendmentSource);
+    if (c.verificationStatus !== 'verified') metaParts.push(`status: ${c.verificationStatus}`);
+    return `- [${c.instrument} ${c.sectionNumber} | ${metaParts.join(' | ')}] ${c.title}: ${c.excerpt}`;
+  };
+
   if (clauses.length > 0) {
-    const clauseLines = clauses.map(
-      (c) => `- [${c.instrument} ${c.sectionNumber} | ${c.clauseCode}] ${c.title}: ${c.excerpt}`
-    );
-    sections.push(`VERIFIED STATUTORY CLAUSE EXCERPTS (cite exact section numbers):\n${clauseLines.join('\n')}`);
+    const verifiedClauses = clauses.filter((c) => c.verificationStatus === 'verified');
+    const otherClauses = clauses.filter((c) => c.verificationStatus !== 'verified');
+
+    if (verifiedClauses.length > 0) {
+      sections.push(
+        `VERIFIED STATUTORY CLAUSE EXCERPTS (cite exact section numbers):\n${verifiedClauses.map(formatClauseLine).join('\n')}`
+      );
+    }
+
+    if (otherClauses.length > 0) {
+      sections.push(
+        `STATUTORY CLAUSE EXCERPTS (confirm against latest CoCT gazette before relying on status):\n${otherClauses.map(formatClauseLine).join('\n')}`
+      );
+    }
   }
 
   if (workspaceRecords.length > 0) {
@@ -505,11 +551,18 @@ export async function retrieveBylawsAndNotes(
  * when SQL is active. Safe to invoke on startup or via maintenance script.
  */
 export async function seedBylawClausesToSql(
-  corpus: readonly BylawClauseRecord[] = BYLAW_CLAUSES_CORPUS
+  corpus: readonly BylawClauseRecord[] = BYLAW_CLAUSES_CORPUS,
+  deps: {
+    checkSqlActive?: () => Promise<boolean>;
+    executeSql?: (query: ReturnType<typeof sql>) => Promise<unknown>;
+  } = {}
 ): Promise<{ seeded: number; skipped: boolean }> {
-  if (!(await isSqlActive())) {
+  const checkSql = deps.checkSqlActive ?? isSqlActive;
+  if (!(await checkSql())) {
     return { seeded: 0, skipped: true };
   }
+
+  const executeSql = deps.executeSql ?? ((q: ReturnType<typeof sql>) => sqlDb.execute(q));
 
   let seeded = 0;
   for (const clause of corpus) {
@@ -522,10 +575,11 @@ export async function seedBylawClausesToSql(
         ? sql`ARRAY[${sql.join(clause.keywords.map((k) => sql`${k}`), sql`, `)}]::text[]`
         : sql`ARRAY[]::text[]`;
 
-    await sqlDb.execute(sql`
+    await executeSql(sql`
       INSERT INTO rag.bylaw_clauses (
         clause_key, instrument, section_number, title,
-        zoning_tags, keywords, excerpt, source_url, effective_date
+        zoning_tags, keywords, excerpt, source_url,
+        effective_date, amendment_source, verification_status
       ) VALUES (
         ${clause.clauseCode},
         ${clause.instrument},
@@ -535,7 +589,9 @@ export async function seedBylawClausesToSql(
         ${keywordsArraySql},
         ${clause.excerpt},
         ${clause.sourceUrl},
-        ${clause.effectiveDate}::date
+        ${clause.effectiveDate}::date,
+        ${clause.amendmentSource},
+        ${clause.verificationStatus}
       )
       ON CONFLICT (clause_key) DO UPDATE SET
         instrument = EXCLUDED.instrument,
@@ -546,6 +602,8 @@ export async function seedBylawClausesToSql(
         excerpt = EXCLUDED.excerpt,
         source_url = EXCLUDED.source_url,
         effective_date = EXCLUDED.effective_date,
+        amendment_source = EXCLUDED.amendment_source,
+        verification_status = EXCLUDED.verification_status,
         updated_at = NOW()
     `);
     seeded += 1;
