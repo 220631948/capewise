@@ -68,6 +68,7 @@ import { InlineAlert } from '@/components/ui/InlineAlert';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+import { GOOGLE_WORKSPACE_SCOPES } from '@/lib/googleWorkspaceScopes';
 import {
   buildSpatialReviewInviteText,
   createGoogleMeetSpace,
@@ -97,7 +98,10 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   className,
   fallbackFocusSelector,
 }) => {
-  const { googleAccessToken, signInWithGoogle } = useAuth();
+  const { googleAccessToken, hasGoogleScopes, requestGoogleScopes, signInWithGoogle } = useAuth();
+  const hasMeetScope = hasGoogleScopes
+    ? hasGoogleScopes(GOOGLE_WORKSPACE_SCOPES.MEET)
+    : Boolean(googleAccessToken);
 
   const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
   const [meetingCode, setMeetingCode] = useState<string | null>(null);
@@ -135,11 +139,11 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   }, []);
 
   useEffect(() => {
-    if (googleAccessToken) {
+    if (hasMeetScope) {
       setAuthConnectError(null);
       setMeetError((prev) => (prev?.requiresGoogleAuth ? null : prev));
     }
-  }, [googleAccessToken]);
+  }, [hasMeetScope]);
 
   const markCopied = useCallback((target: Exclude<CopiedTarget, null>) => {
     setCopiedTarget(target);
@@ -172,10 +176,28 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     setClipboardError(null);
     setAuthConnectError(null);
 
-    if (!googleAccessToken) {
+    let accessToken: string | null = hasMeetScope ? googleAccessToken : null;
+
+    if (!accessToken && requestGoogleScopes) {
+      setIsConnectingGoogle(true);
+      try {
+        accessToken = await requestGoogleScopes(GOOGLE_WORKSPACE_SCOPES.MEET);
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : 'Could not grant Google Meet permission. Please try again.';
+        setAuthConnectError(message);
+        return;
+      } finally {
+        setIsConnectingGoogle(false);
+      }
+    }
+
+    if (!accessToken) {
       setMeetError(
         new GoogleMeetSpaceError(
-          'Google Workspace access is required to create a Google Meet room.',
+          'Google Meet permission is required to create a Google Meet room.',
           {
             code: 'missing_token',
             status: null,
@@ -191,7 +213,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     setMeetError(null);
 
     try {
-      const space = await createGoogleMeetSpace(googleAccessToken);
+      const space = await createGoogleMeetSpace(accessToken);
       setMeetingUrl(space.meetingUri);
       setMeetingCode(space.meetingCode);
     } catch (err) {
@@ -214,13 +236,17 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     } finally {
       setIsCreatingMeeting(false);
     }
-  }, [googleAccessToken]);
+  }, [googleAccessToken, hasMeetScope, requestGoogleScopes]);
 
   const handleConnectGoogle = useCallback(async () => {
     setIsConnectingGoogle(true);
     setAuthConnectError(null);
     try {
-      await signInWithGoogle();
+      if (requestGoogleScopes) {
+        await requestGoogleScopes(GOOGLE_WORKSPACE_SCOPES.MEET);
+      } else {
+        await signInWithGoogle();
+      }
     } catch (err) {
       const message =
         err instanceof Error && err.message.trim()
@@ -230,7 +256,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     } finally {
       setIsConnectingGoogle(false);
     }
-  }, [signInWithGoogle]);
+  }, [requestGoogleScopes, signInWithGoogle]);
 
   const handleCopyMeetLink = useCallback(async () => {
     if (!meetingUrl) return;
@@ -273,7 +299,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     setClipboardError(null);
   }, []);
 
-  const showGoogleAuthPrompt = !meetingUrl && (!googleAccessToken || Boolean(meetError?.requiresGoogleAuth));
+  const showGoogleAuthPrompt = !meetingUrl && (!hasMeetScope || Boolean(meetError?.requiresGoogleAuth));
   const canShareMapView = Boolean(onShareMapLink || getShareUrl);
 
   return (
@@ -353,7 +379,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                   <p>
                     {meetError?.requiresGoogleAuth
                       ? meetError.message
-                      : 'Connect your Google Workspace account to create a Google Meet room without leaving the map.'}
+                      : 'Grant Google Meet space creation permission on demand to start a live meeting without leaving the map.'}
                   </p>
                   <div className="flex flex-wrap gap-2 pt-2">
                     <Button
