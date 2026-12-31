@@ -674,6 +674,18 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Prepaid Dossier Credit Balances (tenant-isolated read, server writes only) ──
+    match /credit_balances/{tenantId} {
+      allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Append-Only Commercial Usage Ledger (super_admin read only, server writes) ──
+    match /usage_ledger/{eventId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Cryptographic Report Seals Ledger (super_admin read only, server write only) ──
     match /report_seals/{sealId} {
       allow read: if isSuperAdmin(); // Verification routes through server API (/api/reports/verify/:sealId)
