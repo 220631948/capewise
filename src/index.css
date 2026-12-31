@@ -76,12 +76,14 @@
  *     properties (--scroll-padding-top/bottom/sticky-header/project-header/bottom-bar/frozen-cols),
  *     applied scroll-padding-top/bottom to html, and added reusable scroll-pad-* utilities.
  *   - 2026-12-27: Added WCAG 2.2 SC 1.4.1 / Technique G183 inline prose link tokens
- *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial plus
- *     the shared @utility inline-prose-link class (>=3.0:1 link-to-prose, >=4.5:1 text-to-bg,
- *     hover/focus-visible underline, and focus-visible ring).
+ *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial.
  *   - 2026-12-27: Unlocked native OpenType fvar weight axes on self-hosted variable fonts
  *     (Inter 100 900, JetBrains Mono 400 800) to eliminate browser faux-bolding, and added
  *     --text-caption (0.625rem / 10px) as the compact GIS badge/caption floor below text-meta.
+ *   - 2026-12-30: Lightened .dark and .public-editorial --link-prose (#56b7e4) and
+ *     --link-prose-hover (#7dd3fc) for WCAG 2.2 AA (>=4.5:1) across bg-canvas/elevated/muted
+ *     (dark inline links rely on resting underlines for SC 1.4.1), added missing
+ *     --color-accent-rose-400, and removed 14 unused CSS tokens/utilities/classes.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -250,6 +252,7 @@
   --color-accent-amber-400: oklch(82.8% 0.189 84.429);
   --color-accent-amber-500: oklch(76.9% 0.188 70.08);
   --color-accent-rose-300: oklch(81% 0.117 11.638);
+  --color-accent-rose-400: oklch(71.2% 0.194 13.428);
   --color-accent-rose-500: oklch(64.5% 0.246 16.439);
   --color-accent-rose-600: oklch(58.6% 0.253 17.585);
 
@@ -357,22 +360,8 @@
   --text-caption: 0.625rem;
   --text-caption--line-height: 1.4;
 
-  /* Spacing scale — consistent rhythm (Tailwind v4 --spacing-* tokens).
-     Generates utilities: gap-workspace-xs/sm/md/lg/xl/2xl/3xl/4xl.
-     Use these for panel padding, card gaps, and section margins. */
-  --spacing-workspace-xs: 0.25rem;
-  --spacing-workspace-sm: 0.5rem;
-  --spacing-workspace-md: 0.75rem;
-  --spacing-workspace-lg: 1rem;
-  --spacing-workspace-xl: 1.5rem;
-  --spacing-workspace-2xl: 2rem;
-  --spacing-workspace-3xl: 3rem;
-  --spacing-workspace-4xl: 4rem;
-
   /* Panel dimension tokens — tri-panel workspace constraints */
-  --panel-left-width: 360px;
   --panel-left-collapsed: 56px;
-  --panel-right-width: 480px;
   --panel-right-min: 420px;
   --panel-right-max: 520px;
 
@@ -587,9 +576,6 @@
   --shadow-color-xl-secondary: rgb(0 0 0 / 0.08);
   --shadow-color-2xl: rgb(0 0 0 / 0.12);
 
-  /* Landing terrain hero inset glow token */
-  --terrain-depth-glow: inset 0 0 120px rgba(14, 152, 217, 0.06), inset 0 -60px 80px rgba(2, 6, 23, 0.5);
-
   /* Shared viewport HUD safe-area tokens (mobile <640px default) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
@@ -788,11 +774,12 @@
   --state-info-on-solid: #FFFFFF;
   --focus-ring: #38bdf8;
 
-  /* Inline prose link tokens (dark mode — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
-     #0689cc clears >=3.0:1 against surface-700 prose (#E2E8F0 -> 3.12:1) and fg-primary
-     (#F8FAFC -> 3.68:1), and >=4.5:1 against surface-50 (#0F172A -> 4.64:1). */
-  --link-prose: #0689cc;
-  --link-prose-hover: #38bdf8;
+  /* Inline prose link tokens (dark mode — WCAG 2.2 SC 1.4.3 AA + SC 1.4.1 resting underline).
+     #56b7e4 clears >=4.5:1 across all three dark surfaces: bg-canvas (#0F172A -> 7.90:1),
+     bg-elevated (#1E293B -> 6.47:1), and bg-muted (#334155 -> 4.58:1). Dark inline prose
+     links rely on a resting underline (e.g. InlineLink) for SC 1.4.1. */
+  --link-prose: #56b7e4;
+  --link-prose-hover: #7dd3fc;
 
   /* Semantic chart tokens (dark mode — WCAG 2.2 AA verified on #0F172A / #1E293B) */
   --chart-axis: #CBD5E1;
@@ -827,14 +814,6 @@
   --shadow-color-2xl: rgb(0 0 0 / 0.55);
 }
 
-@utility style-text-balance {
-  text-wrap: balance;
-}
-
-@utility style-text-glow {
-  text-shadow: 0 0 40px rgba(255,255,255,0.3);
-}
-
 @layer base {
   [data-scroll-padding-container="true"] {
     scroll-padding-top: var(--scroll-padding-top, 0px);
@@ -850,10 +829,6 @@
 
 @utility scroll-pad-project-header {
   scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-project-header));
-}
-
-@utility scroll-pad-bottom-bar {
-  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
 }
 
 @utility scroll-pad-frozen-cols {
@@ -1050,11 +1025,12 @@ body {
   --color-state-info-solid: #0369a1;
   --color-state-info-on-solid: #FFFFFF;
   --color-focus-ring: #38bdf8;
-  /* Inline prose link tokens (.public-editorial dark shell — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
-     #0689cc clears >=3.0:1 against surface-200 prose (#E2E8F0 -> 3.12:1) and fg-primary
-     (#F8FAFC -> 3.68:1), and >=4.5:1 against bg-elevated (#0F172A -> 4.64:1) and bg-canvas (#020617 -> 5.24:1). */
-  --link-prose: #0689cc;
-  --link-prose-hover: #38bdf8;
+  /* Inline prose link tokens (.public-editorial dark shell — WCAG 2.2 SC 1.4.3 AA + SC 1.4.1 resting underline).
+     #56b7e4 clears >=4.5:1 across all three editorial dark surfaces: bg-canvas (#020617 -> 8.91:1),
+     bg-elevated (#0F172A -> 7.90:1), and bg-muted (#1E293B -> 6.47:1). Editorial inline prose
+     links rely on a resting underline (e.g. InlineLink tone="editorial") for SC 1.4.1. */
+  --link-prose: #56b7e4;
+  --link-prose-hover: #7dd3fc;
   /* Semantic role tokens for .public-editorial dark shell.
      Both raw variables and @theme --color-* aliases are pinned here so descendants
      resolve consistently regardless of <html class="dark"> inheritance. */
@@ -1137,85 +1113,10 @@ body {
  * All classes are additive — no existing rules modified.
  * ============================================================ */
 
-/* Geo-grid background pattern for spatial context sections */
-.spatial-grid-bg {
-  background-image:
-    linear-gradient(rgba(14, 152, 217, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(14, 152, 217, 0.04) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
-/* Scan-line sweep animation used on spatial data cards */
-@keyframes spatial-scan {
-  0%   { transform: translateY(-100%); opacity: 0; }
-  10%  { opacity: 0.6; }
-  90%  { opacity: 0.6; }
-  100% { transform: translateY(100%); opacity: 0; }
-}
-
-.spatial-scan-line::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(14, 152, 217, 0.6), transparent);
-  animation: spatial-scan 4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-/* Terrain depth glow — applied to TerrainHeroMap wrapper */
-.terrain-depth-glow {
-  box-shadow: var(--terrain-depth-glow);
-}
-
 /* GeoConnection animated dash — used in SpatialWorkflowStrip connectors */
 @keyframes geo-dash-flow {
   0%   { stroke-dashoffset: 24; }
   100% { stroke-dashoffset: 0; }
-}
-
-/* Spatial pulse beacon — used for live data indicators */
-@keyframes spatial-pulse-ring {
-  0%   { transform: scale(1); opacity: 0.6; }
-  100% { transform: scale(2.4); opacity: 0; }
-}
-
-.spatial-pulse-beacon {
-  position: relative;
-}
-.spatial-pulse-beacon::before {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: spatial-pulse-ring 2s ease-out infinite;
-  pointer-events: none;
-}
-
-/* Layer depth shimmer — applied to SpatialCard on hover */
-@keyframes layer-shimmer {
-  0%   { background-position: -200% center; }
-  100% { background-position: 200% center; }
-}
-
-.layer-shimmer {
-  background: linear-gradient(
-    105deg,
-    transparent 40%,
-    rgba(14, 152, 217, 0.08) 50%,
-    transparent 60%
-  );
-  background-size: 200% 100%;
-  animation: layer-shimmer 3s ease-in-out infinite;
-}
-
-/* HUD glass surface — hero command panel */
-.hud-glass {
-  background: rgba(2, 6, 23, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
 }
 
 /* Zoning colour legend dot helpers (used in parcel/layer displays).
@@ -1225,10 +1126,8 @@ body {
    docs/specifications/evidence/09-design-system.md. They now consume the
    @theme zoning ramp, so they flip with the theme and stay contract-legal.
    An exhaustive repo-wide grep found no live consumers - only the audit doc -
-   so these are kept as a compatibility alias for the ramp, not deleted.
-   NOTE: zoning-business was always the commercial category. */
+   so these are kept as a compatibility alias for the ramp, not deleted. */
 .zoning-residential { background-color: var(--color-zoning-residential); }
-.zoning-business    { background-color: var(--color-zoning-commercial); }
 .zoning-industrial  { background-color: var(--color-zoning-industrial); }
 .zoning-mixed-use   { background-color: var(--color-zoning-mixed-use); }
 .zoning-open-space  { background-color: var(--color-zoning-open-space); }
@@ -1258,10 +1157,7 @@ body {
   .animate-ping,
   .animate-pulse,
   .animate-bounce,
-  .animate-\[spin_18s_linear_infinite\],
-  .spatial-scan-line::after,
-  .layer-shimmer,
-  .spatial-pulse-beacon::before {
+  .animate-\[spin_18s_linear_infinite\] {
     animation: none !important;
     animation-play-state: paused !important;
   }
@@ -1284,10 +1180,7 @@ body {
 :root[data-reduce-motion="true"] .animate-ping,
 :root[data-reduce-motion="true"] .animate-pulse,
 :root[data-reduce-motion="true"] .animate-bounce,
-:root[data-reduce-motion="true"] .animate-\[spin_18s_linear_infinite\],
-:root[data-reduce-motion="true"] .spatial-scan-line::after,
-:root[data-reduce-motion="true"] .layer-shimmer,
-:root[data-reduce-motion="true"] .spatial-pulse-beacon::before {
+:root[data-reduce-motion="true"] .animate-\[spin_18s_linear_infinite\] {
   animation: none !important;
   animation-play-state: paused !important;
 }
@@ -1659,35 +1552,6 @@ body {
     min-height: 24px;
     width: 100%;
     height: 100%;
-  }
-}
-
-/* ============================================================
-   WCAG 2.2 SC 1.4.1 / Technique G183 Inline Prose Link Utility (2026-12-27)
-   Applies contrast-verified --link-prose tokens (>=3.0:1 vs surrounding
-   prose and >=4.5:1 vs background across :root, .dark, and .public-editorial)
-   plus hover and focus-visible underlines and a visible focus ring.
-   ============================================================ */
-@utility inline-prose-link {
-  color: var(--link-prose);
-  font-weight: 600;
-  text-underline-offset: 0.2em;
-  text-decoration-thickness: 1px;
-  border-radius: 0.125rem;
-  transition-property: color, text-decoration-color;
-  transition-timing-function: var(--default-transition-timing-function);
-  transition-duration: var(--default-transition-duration);
-
-  &:hover {
-    color: var(--link-prose-hover);
-    text-decoration-line: underline;
-  }
-
-  &:focus-visible {
-    color: var(--link-prose-hover);
-    text-decoration-line: underline;
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
   }
 }
 

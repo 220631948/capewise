@@ -29,6 +29,9 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Expanded .dark and .public-editorial --link-prose AA (4.5:1) contrast
+ *     checks to cover bg-canvas, bg-elevated, and bg-muted; removed dark/editorial
+ *     color-only G183 pairs since dark inline links rely on resting underlines for SC 1.4.1.
  *   - 2026-12-28: Added CSS shadow contract assertion verifying @theme --shadow-2xs..2xl
  *     and --shadow-elevation-1/2/3 resolve through :root and .dark custom properties
  *     and flagging raw hardcoded box-shadow: declarations in src/index.css.
@@ -262,8 +265,9 @@ const pairs = [
   ['Dark Mode: Tertiary meta (surface-600 on surface-50)', dark['600'], dark['50'], 4.5],
   ['Dark Mode: Dimmed meta (surface-500 on surface-50)', dark['500'], dark['50'], 4.5],
   ['Dark Mode: Action link (primary-400 on surface-50)', primaryDark, dark['50'], 4.5],
-  ['Dark Mode: Inline prose link G183 (--link-prose vs surface-700 prose)', darkTokens['link-prose'], dark['700'], 3.0],
-  ['Dark Mode: Inline prose link AA (--link-prose on surface-50)', darkTokens['link-prose'], dark['50'], 4.5],
+  ['Dark Mode: Inline prose link AA (--link-prose on bg-canvas)', darkTokens['link-prose'], darkTokens['bg-canvas'], 4.5],
+  ['Dark Mode: Inline prose link AA (--link-prose on bg-elevated)', darkTokens['link-prose'], darkTokens['bg-elevated'], 4.5],
+  ['Dark Mode: Inline prose link AA (--link-prose on bg-muted)', darkTokens['link-prose'], darkTokens['bg-muted'], 4.5],
   ['Dark Mode: Success text on subtle bg (state-success on state-success-bg over bg-elevated)', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-elevated']],
   ['Dark Mode: Warning text on subtle bg (state-warning on state-warning-bg over bg-elevated)', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-elevated']],
   ['Dark Mode: Error text on subtle bg (state-error on state-error-bg over bg-elevated)', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-elevated']],
@@ -289,8 +293,9 @@ const pairs = [
   ['Dark Mode: Overlay scrim foreground (overlay-fg on overlay-scrim)', darkTokens['overlay-fg'], darkTokens['overlay-scrim'], 4.5],
   ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
-  ['Public Editorial: Inline prose link G183 (--link-prose vs color-surface-200 prose)', editorialTokens['link-prose'], editorialTokens['color-surface-200'], 3.0],
+  ['Public Editorial: Inline prose link AA (--link-prose on bg-canvas)', editorialTokens['link-prose'], editorialTokens['bg-canvas'], 4.5],
   ['Public Editorial: Inline prose link AA (--link-prose on bg-elevated)', editorialTokens['link-prose'], editorialTokens['bg-elevated'], 4.5],
+  ['Public Editorial: Inline prose link AA (--link-prose on bg-muted)', editorialTokens['link-prose'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Success text on subtle bg (color-state-success on color-state-success-bg over bg-elevated)', editorialTokens['color-state-success'], editorialTokens['color-state-success-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Warning text on subtle bg (color-state-warning on color-state-warning-bg over bg-elevated)', editorialTokens['color-state-warning'], editorialTokens['color-state-warning-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Error text on subtle bg (color-state-error on color-state-error-bg over bg-elevated)', editorialTokens['color-state-error'], editorialTokens['color-state-error-bg'], 4.5, editorialTokens['bg-elevated']],
