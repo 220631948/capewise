@@ -409,10 +409,10 @@ describe('ProgressiveAuthGate UI across drawer cards', () => {
     let spectralDossier = 0;
 
     await withDom(async ({ container, render, flush }) => {
-      const [{ CadDxfExportCard }, { SpectralVegetationSection }] = await Promise.all([
-        import('@/components/planning/CadDxfExportCard'),
-        import('@/components/environmental/SpectralVegetationSection'),
-      ]);
+      const { CadDxfExportCard } = await import('@/components/planning/CadDxfExportCard');
+      const { SpectralVegetationSection } = await import(
+        '@/components/environmental/SpectralVegetationSection'
+      );
       await render(
         React.createElement(
           AuthContext.Provider,
