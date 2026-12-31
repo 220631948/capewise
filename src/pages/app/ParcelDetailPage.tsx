@@ -101,7 +101,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
