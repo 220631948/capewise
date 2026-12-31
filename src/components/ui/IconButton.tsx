@@ -38,6 +38,8 @@
  *   - 2026-12-21: Migrated ghost/surface variants and focus ring offset to semantic
  *     tokens (text-fg-secondary, text-fg-primary, bg-muted, border-border-default,
  *     ring-offset-canvas) to eliminate dark-mode double-inversion.
+ *   - 2026-12-31: Migrated `surface` variant border from border-border-default to
+ *     border-border-control for WCAG 2.2 SC 1.4.11 Level AA boundary contrast.
  *   - 2026-12-26: Added `compact` size (min-h-6 min-w-6 / 24x24px per WCAG 2.2
  *     Technique C42) for dense inline toolbars while keeping sm/md at 44x44px.
  *   - 2026-12-31: Upgraded `surface` variant border from `border-border-default` to
