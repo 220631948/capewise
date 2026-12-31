@@ -50,6 +50,9 @@
  *     canvas, input-guarded Escape, and controlled onCloseAutoFocus restoration).
  *     Fallback selector targets main[tabindex="-1"], main instead of role="main"
  *     to honor the single-main-landmark static contract.
+ *   - 2026-12-31: Removed deprecated React.MutableRefObject casts from
+ *     SheetContent and NonModalDrawer ref merging (React 19 RefObject.current
+ *     is directly mutable).
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -214,7 +217,7 @@ export const SheetContent = ({
     if (typeof ref === 'function') {
       ref(node);
     } else if (ref && 'current' in ref) {
-      (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      ref.current = node;
     }
   };
 
@@ -303,7 +306,7 @@ export const NonModalDrawer = ({
     if (typeof ref === 'function') {
       ref(node);
     } else if (ref && 'current' in ref) {
-      (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      ref.current = node;
     }
   };
 
