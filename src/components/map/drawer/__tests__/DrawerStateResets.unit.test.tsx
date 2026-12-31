@@ -12,11 +12,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { TabsContent } from '@/components/ui/Tabs';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerShell } from '../DrawerShell';
-import { CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
-import { EnvironmentTab } from '../EnvironmentTab';
 import type { CanonicalDrawerTab, DrawerTabComponentProps } from '../types';
 import type { ParcelRecord } from '@/types/domain';
 
@@ -135,7 +131,12 @@ function makeEnvironmentProps(feature: ParcelRecord): DrawerTabComponentProps {
 describe('DrawerShell synchronous tab fallback', () => {
   it('falls back to overview immediately when scheme-units is active on a freehold parcel', async () => {
     const env = setupJsdom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { DrawerShell }, { TabsContent }, { CANONICAL_DRAWER_TABS }] = await Promise.all([
+      import('react-dom/client'),
+      import('../DrawerShell'),
+      import('@/components/ui/Tabs'),
+      import('../DrawerTabBar'),
+    ]);
     const root = createRoot(env.container);
     const notifiedTabs: CanonicalDrawerTab[] = [];
 
@@ -176,7 +177,11 @@ describe('DrawerShell synchronous tab fallback', () => {
 
   it('falls back to overview immediately when valuation is active on a user drawing', async () => {
     const env = setupJsdom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { DrawerShell }, { TabsContent }] = await Promise.all([
+      import('react-dom/client'),
+      import('../DrawerShell'),
+      import('@/components/ui/Tabs'),
+    ]);
     const root = createRoot(env.container);
     const notifiedTabs: CanonicalDrawerTab[] = [];
 
@@ -229,7 +234,10 @@ describe('DrawerShell synchronous tab fallback', () => {
 describe('EnvironmentTab wildfire reset and AbortController', () => {
   it('clears wildfireAssessment on early return and aborts obsolete /api/environmental/risk requests', async () => {
     const env = setupJsdom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { EnvironmentTab }] = await Promise.all([
+      import('react-dom/client'),
+      import('../EnvironmentTab'),
+    ]);
     const root = createRoot(env.container);
 
     const prevFetch = globalThis.fetch;
