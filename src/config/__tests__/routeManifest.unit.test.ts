@@ -338,12 +338,13 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(publicTools.label, 'Public Tools');
       assert.deepStrictEqual(
         publicTools.items.map((i) => i.fullPath),
-        ['/rates', '/second-dwelling', '/str-screener', '/verify'],
+        ['/rates', '/second-dwelling', '/str-screener', '/hospitality-screener', '/verify'],
       );
 
       assert.strictEqual(searchManifestRoutes('rates', access)[0]?.fullPath, '/rates');
       assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
+      assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -394,6 +395,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
+        '/hospitality-screener',
         '/rates',
         '/second-dwelling',
         '/str-screener',
@@ -560,7 +562,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(tools, 'Public Tools group must exist');
     assert.deepStrictEqual(
       tools.items.map((i) => i.fullPath),
-      ['/rates', '/second-dwelling', '/str-screener', '/verify'],
+      ['/rates', '/second-dwelling', '/str-screener', '/hospitality-screener', '/verify'],
     );
 
     // Keyword search resolves top-level public tools for both guests and signed-in users
