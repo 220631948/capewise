@@ -50,7 +50,7 @@ export const EstimatedValuePanel: React.FC<Props> = ({ valuation }) => {
     <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4 space-y-4">
       <div>
         <div className="flex items-start justify-between mb-2">
-          <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Estimated Value (Approximate)</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Estimated Value (Approximate)</span>
           <ConfidenceScoreBadge score={valuation.confidenceScore} category={valuation.confidenceCategory} />
         </div>
         
@@ -63,7 +63,7 @@ export const EstimatedValuePanel: React.FC<Props> = ({ valuation }) => {
 
       {valuation.rentalEstimate && (
         <div className="pt-3 border-t border-surface-200">
-           <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Estimated Monthly Rental</span>
+           <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Estimated Monthly Rental</span>
            <p className="text-lg font-bold text-surface-900 mt-1">R {valuation.rentalEstimate.toLocaleString()}</p>
            <p className="text-[10px] text-surface-500 mt-1">Based on comparable current market listings in the immediate vicinity.</p>
         </div>
@@ -71,7 +71,7 @@ export const EstimatedValuePanel: React.FC<Props> = ({ valuation }) => {
 
       {valuation.marketSegment && (
          <div className="pt-3 border-t border-surface-200">
-            <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Market Segment</span>
+            <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Market Segment</span>
             <div className="mt-1">
                <span className="px-2 py-1 bg-primary-100 text-primary-700 text-xs font-bold rounded">
                  {valuation.marketSegment}
@@ -94,7 +94,7 @@ export const EstimatedValuePanel: React.FC<Props> = ({ valuation }) => {
             This value is automatically calculated using nearby comparable sales and available municipal valuation data.
             It is an indicative estimate and not an official valuation.
           </p>
-          <div className="flex justify-between items-center text-[10px] text-surface-400 font-medium mt-3 border-t border-surface-200 pt-2">
+          <div className="flex justify-between items-center text-[10px] text-fg-secondary font-medium mt-3 border-t border-surface-200 pt-2">
             <span>Method: {valuation.valuationMethod}</span>
             <span>Generated: {new Date(valuation.valuationTimestamp).toLocaleDateString()}</span>
           </div>
