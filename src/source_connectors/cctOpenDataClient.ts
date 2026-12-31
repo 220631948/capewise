@@ -41,6 +41,17 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Gated Tier-2 short-circuits in `searchCCTParcels` and
+ *     `getLiveErfRecord` behind `isSyntheticSeedHydrationAllowed()`, keyed their
+ *     LRU entries by demo/live mode, and tagged demo `searchCCTParcels` features
+ *     with `recordProvenance: SYNTHETIC_SEED` and `dataProvenance: DEMO_FIXTURE_CADASTRE`.
+ *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
+ *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
+ *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
+ *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
+ *   - 2026-12-30: Propagated upstream errors in `queryCctValuationSuburbs` and all-year
+ *     outages in `queryCctBuildingPlanApprovalTrend` via `proxiedFetchOrThrow`
+ *     (`throwOnError: true`).
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -102,7 +113,15 @@ import { getApiBaseUrl } from '../utils/apiConfig';
 import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
+  isSyntheticSeedHydrationAllowed,
 } from '../services/offlineCadastreService';
+import {
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+  OfflineCadastreRecordProvenance,
+  isSyntheticFeatureOrRecord,
+} from '../services/cadastreProvenance';
+
+export { CADASTRE_PARCELS_STORE_PROVENANCE };
 
 function writeThroughLiveFeatures(features: unknown[], shardKey: string): void {
   if (!Array.isArray(features) || features.length === 0) return;
@@ -156,6 +175,14 @@ class LruCache<K, V> {
 
 const erfRecordCache = new LruCache<string, any>(300);
 const geoJsonQueryCache = new LruCache<string, any>(200);
+
+/**
+ * Clears in-memory Tier-1 LRU query caches (primarily for deterministic test isolation).
+ */
+export function clearCctConnectorCaches(): void {
+  erfRecordCache.clear();
+  geoJsonQueryCache.clear();
+}
 
 // ============================================================
 // REPROJECTION & SPATIAL INVARIANT UTILITIES (Lo19/Lo27 -> EPSG:4326)
@@ -240,8 +267,6 @@ export interface CadastreParcelRecord {
  * DEMO_FIXTURE_CADASTRE — never as an authoritative cadastre match. Plugging in a real
  * cadastre feed replaces this constant, not the badge logic.
  */
-export const CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE' as const;
-
 export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
   // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).
   // Never present as municipal production; consumers must badge DEMO.
@@ -406,6 +431,25 @@ function findTier2ParcelByQuery(searchTerm: string): CadastreParcelRecord | null
   return null;
 }
 
+function buildTier2GeoJsonFeature(rec: CadastreParcelRecord): any {
+  return {
+    type: "Feature",
+    id: rec.objectId,
+    geometry: { type: "Polygon", coordinates: rec.coordinates },
+    properties: {
+      OBJECTID: rec.objectId,
+      TAG_VALUE: rec.erfNumber,
+      Town_name: rec.suburb,
+      MUNICNAME: rec.municipality,
+      ZONING: rec.zoningDescription,
+      ADRS_STRT_NAME: rec.address,
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true,
+    }
+  };
+}
+
 function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
   const polygonGeometry = {
     type: "Polygon",
@@ -421,6 +465,9 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
     address: rec.address,
     center: rec.center,
     status: 'demo',
+    dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+    isDemoFixture: true,
     zoning: rec.zoningDescription,
     zoningCategory: rec.zoningCode,
     zoningScheme: rec.zoningScheme,
@@ -439,7 +486,10 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
         ZONING_CODE: rec.zoningCode,
         LU_PRTY_USE_DESC: "Residential",
         MARKET_VALUATION: rec.valuationZar,
-        ADRS_STRT_NAME: rec.address
+        ADRS_STRT_NAME: rec.address,
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true
       }
     },
     zoningFeature: {
@@ -448,7 +498,10 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
       properties: {
         INT_ZONE_DESC: rec.zoningDescription,
         CODE_DESC: rec.zoningCode,
-        SCHEME: rec.zoningScheme
+        SCHEME: rec.zoningScheme,
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true
       }
     },
     properties: {
@@ -457,7 +510,10 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
       Town_name: rec.suburb,
       MUNICNAME: rec.municipality,
       ZONING: rec.zoningDescription,
-      MARKET_VALUATION: rec.valuationZar
+      MARKET_VALUATION: rec.valuationZar,
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true
     },
     provenance: {
       sourceId: 'synthetic-fixture-tier2',
@@ -467,7 +523,10 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
       fetchedAt: new Date().toISOString(),
       verifiedAt: null,
       verificationStatus: 'demo-unverified',
-      displayMode: 'demo-geometry'
+      displayMode: 'demo-geometry',
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true
     }
   };
 }
@@ -478,11 +537,15 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 export { CCT_OPEN_DATA_CONFIG };
 
-async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
+async function proxiedFetch(
+  url: string,
+  options: RequestInit & { throwOnError?: boolean } = {},
+): Promise<any> {
   // No loopback fallback. In the browser getApiBaseUrl() always returns a base
   // (production Azure backend or the serving origin). Server-side, a missing base is a
   // deployment misconfiguration, so it fails loudly instead of silently proxying to a
   // developer's machine.
+  const { throwOnError = true, ...fetchOptions } = options;
   const configuredBase = getApiBaseUrl();
   const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
   if (!origin) {
@@ -498,19 +561,41 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   }
 
   try {
-    return await fetchJson(targetUrl, options);
+    const data = await fetchJson(targetUrl, fetchOptions);
+    if (data && typeof data === 'object' && 'error' in data && data.error) {
+      const errPayload = data.error as { code?: number | string; message?: string; details?: unknown[] } | string;
+      if (typeof errPayload === 'object' && errPayload !== null) {
+        const codePart = errPayload.code != null ? ` ${errPayload.code}` : '';
+        const msgPart =
+          typeof errPayload.message === 'string' && errPayload.message.trim().length > 0
+            ? errPayload.message.trim()
+            : 'ArcGIS query failed';
+        const detailsPart =
+          Array.isArray(errPayload.details) && errPayload.details.length > 0
+            ? ` (${errPayload.details.map(String).join('; ')})`
+            : '';
+        throw new Error(`[CCT Connector] ArcGIS error${codePart}: ${msgPart}${detailsPart}`);
+      }
+      throw new Error(`[CCT Connector] ArcGIS error: ${String(errPayload)}`);
+    }
+    return data;
   } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) or caller
-    // cancellation actually stops the lookup instead of being masked as an empty result.
+    // Propagate upstream HTTP/ArcGIS errors by default (and always on abort) so
+    // callers and error-alert UIs see failures instead of silent empty collections.
     if (
-      options.signal?.aborted ||
+      throwOnError ||
+      fetchOptions.signal?.aborted ||
       (error instanceof Error && error.name === 'AbortError') ||
       (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
     ) {
       throw error;
     }
-    return { type: "FeatureCollection", features: [] };
+    return { features: [] };
   }
+}
+
+async function proxiedFetchOrThrow(url: string, options: RequestInit = {}): Promise<any> {
+  return proxiedFetch(url, { ...options, throwOnError: true });
 }
 
 function normalizeGeoJSON(data: any) {
@@ -535,9 +620,9 @@ export const ZONING_OUT_FIELDS =
 export const STREET_ADDRESS_OUT_FIELDS =
   'OBJECTID,ADR_NO,ADR_NO_PRF,ADR_NO_SFX,STR_NAME,FULL_ADR,OFC_SBRB_NAME,LU_ADR_STS_KEY,LU_ADR_TYPE_KEY';
 
-export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL';
+export const SUBURB_WARDS_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
-export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_CODE';
+export const SUBURB_WARDS_GEOJSON_OUT_FIELDS = 'OBJECTID,WARD_NAME,WARD_YEAR';
 
 export const SUBURB_WARDS_MAX_ALLOWABLE_OFFSET = 0.0002;
 
@@ -809,12 +894,11 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
 /** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with simplified polygon geometry) for map rendering. */
 export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
   const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=${SUBURB_WARDS_GEOJSON_OUT_FIELDS}&returnGeometry=true&maxAllowableOffset=${SUBURB_WARDS_MAX_ALLOWABLE_OFFSET}`;
-  try {
-    const data = await proxiedFetch(url);
-    return data ?? { type: 'FeatureCollection', features: [] };
-  } catch {
-    return { type: 'FeatureCollection', features: [] };
+  const data = await proxiedFetch(url);
+  if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new Error('[CCT Connector] Invalid GeoJSON FeatureCollection returned for suburb wards');
   }
+  return data;
 }
 
 // ============================================================
@@ -832,18 +916,24 @@ export const SUBURB_WATER_BILLING_ENDPOINT =
   CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint;
 
 export type CctBillingService = 'electricity' | 'water';
+export type CctBillingConsumptionUnit = 'kWh' | 'kL';
 
 export interface CctSuburbBillingPoint {
   /** Billing period, 'YYYY-MM' (monthly, 2021-01 through 2026-09). */
   period: string | null;
+  /** Consumption volume in the series unit (kWh for electricity, kL for water). */
+  consumption: number | null;
+  /** Electricity consumption in kWh (null for water billing series). */
   consumptionKwh: number | null;
+  /** Water consumption in kilolitres / kL (null for electricity billing series). */
+  consumptionKl: number | null;
   billedAmountZar: number | null;
 }
 
 export interface CctSuburbBillingSeries {
   suburb: string;
   service: CctBillingService;
-  unit: 'kWh' | 'ZAR';
+  unit: CctBillingConsumptionUnit;
   points: readonly CctSuburbBillingPoint[];
   /** True only when the upstream returned at least one record for this suburb. */
   available: boolean;
@@ -852,23 +942,27 @@ export interface CctSuburbBillingSeries {
   provenance: string;
   /** Human-readable explanation when the series is unavailable (null values). */
   note: string | null;
+  /** Upstream error message when the request failed (null when request succeeded or returned empty). */
+  error?: string | null;
 }
 
 function billingUnavailable(
   suburb: string,
   service: CctBillingService,
   note: string,
+  error: string | null = null,
 ): CctSuburbBillingSeries {
   return {
     suburb,
     service,
-    unit: service === 'electricity' ? 'kWh' : 'ZAR',
+    unit: service === 'electricity' ? 'kWh' : 'kL',
     points: [],
     available: false,
     source: `cct-odp-suburb-billing-${service}`,
     retrievedAt: new Date().toISOString(),
     provenance: `cct-odp-suburb-billing-${service}`,
     note,
+    error,
   };
 }
 
@@ -887,27 +981,45 @@ async function queryCctSuburbBillingSeries(
     `${endpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=120`;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, { throwOnError: true });
     const features = data?.features ?? [];
     const points: CctSuburbBillingPoint[] = features
       .map((f: any) => {
         const p = f?.properties ?? f?.attributes ?? {};
         const period =
           p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null;
+        const consumptionValue =
+          service === 'water'
+            ? coerceNumber(
+                p.CONSUMPTION_KL ??
+                  p.WATER_CONSUMPTION_KL ??
+                  p.KL ??
+                  p.TOTAL_KL ??
+                  p.KILOLITRES ??
+                  p.VOLUME_KL ??
+                  p.CONSUMPTION ??
+                  null,
+              )
+            : coerceNumber(
+                p.CONSUMPTION_KWH ??
+                  p.ELECTRICITY_CONSUMPTION_KWH ??
+                  p.KWH ??
+                  p.TOTAL_KWH ??
+                  p.CONSUMPTION ??
+                  null,
+              );
         return {
           period,
-          consumptionKwh:
-            p.CONSUMPTION_KWH ??
-            p.CONSUMPTION ??
-            p.KWH ??
-            p.TOTAL_KWH ??
-            null,
-          billedAmountZar:
+          consumption: consumptionValue,
+          consumptionKwh: service === 'electricity' ? consumptionValue : null,
+          consumptionKl: service === 'water' ? consumptionValue : null,
+          billedAmountZar: coerceNumber(
             p.BILLED_AMOUNT_ZAR ??
-            p.BILLED_AMOUNT ??
-            p.AMOUNT_ZAR ??
-            p.TOTAL_TARIFF ??
-            null,
+              p.BILLED_AMOUNT ??
+              p.AMOUNT_ZAR ??
+              p.TOTAL_TARIFF ??
+              null,
+          ),
         };
       })
       .filter((p: CctSuburbBillingPoint) => p.period != null)
@@ -918,7 +1030,7 @@ async function queryCctSuburbBillingSeries(
     return {
       suburb: trimmed,
       service,
-      unit: service === 'electricity' ? 'kWh' : 'ZAR',
+      unit: service === 'electricity' ? 'kWh' : 'kL',
       points,
       available: points.length > 0,
       source: `cct-odp-suburb-billing-${service}`,
@@ -935,6 +1047,7 @@ async function queryCctSuburbBillingSeries(
       suburb,
       service,
       `Unable to load ${service} billing series for ${trimmed}.`,
+      'The City of Cape Town Open Data Portal billing service did not respond. Please try again.',
     );
   }
 }
@@ -956,7 +1069,7 @@ export async function queryCctSuburbElectricityBilling(
 }
 
 /**
- * Monthly water billing series for a suburb (consumption kWh +
+ * Monthly water billing series for a suburb (consumption kL +
  * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
  * (points: [], available: false) when the upstream billing layer is not
  * reachable or returns no records.
@@ -1001,33 +1114,34 @@ export interface CctValuationSuburbRecord {
 
 /**
  * Fetch every suburb's GV2025 / GV2022 valuation-roll attributes from the CoCT
- * Open Data Portal. Fails closed on upstream failure: empty array, never a
- * synthetic suburb or an invented valuation.
+ * Open Data Portal. Rejects on upstream proxy or network failures so callers
+ * can render error and retry UI rather than mistaking an outage for an empty roll.
  */
 export async function queryCctValuationSuburbs(): Promise<CctValuationSuburbRecord[]> {
   const retrievedAt = new Date().toISOString();
   const url = `${VALUATION_SUBURBS_ENDPOINT}/query?f=json&where=1%3D1&outFields=${VALUATION_SUBURBS_OUT_FIELDS}&returnGeometry=false`;
-  try {
-    const data = await proxiedFetch(url);
-    const features = data?.features ?? [];
-    return features.map((f: any) => {
-      const a = f?.attributes ?? {};
-      return {
-        objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
-        suburb: a.OFFICIAL_SUBURB ?? null,
-        gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
-        gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
-        medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
-        numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
-        source: 'cct-odp-valuation-suburbs',
-        retrievedAt,
-        provenance: 'cct-odp-valuation-suburbs',
-      };
-    });
-  } catch {
-    // Upstream unreachable → no records, never fabricated ones.
-    return [];
+  const data = await proxiedFetchOrThrow(url);
+  if (data?.error) {
+    const detail = typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+      ? data.error.message.trim()
+      : 'Upstream valuation-roll query returned an error payload.';
+    throw new Error(detail);
   }
+  const features = Array.isArray(data?.features) ? data.features : [];
+  return features.map((f: any) => {
+    const a = f?.attributes ?? {};
+    return {
+      objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
+      suburb: a.OFFICIAL_SUBURB ?? null,
+      gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
+      gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
+      medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
+      numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
+      source: 'cct-odp-valuation-suburbs',
+      retrievedAt,
+      provenance: 'cct-odp-valuation-suburbs',
+    };
+  });
 }
 
 // ============================================================
@@ -1051,28 +1165,49 @@ export interface CctBuildingPlanYearCount {
  * Resolution of the building-plan approvals trend since 2014, one count-only
  * query per calendar year (ArcGIS returnCountOnly). Every figure comes straight
  * from the register — no extrapolation between years, no invented values. Years
- * the register cannot be queried for are marked unavailable rather than padded.
+ * the register cannot be queried for are marked unavailable rather than padded;
+ * if every requested year fails, the upstream error is thrown to the caller.
  */
 export async function queryCctBuildingPlanApprovalTrend(
   fromYear: number = 2014,
 ): Promise<CctBuildingPlanYearCount[]> {
   const toYear = new Date().getFullYear();
   const yearSpans = Math.max(1, toYear - fromYear + 1);
-  return Promise.all(
+  let failedCount = 0;
+  let lastError: unknown = null;
+
+  const results = await Promise.all(
     Array.from({ length: yearSpans }, (_, i) => fromYear + i).map(async (year) => {
       const where = encodeURIComponent(
         `APPROVAL_DATE >= timestamp '${year}-01-01 00:00:00' AND APPROVAL_DATE < timestamp '${year + 1}-01-01 00:00:00'`,
       );
       const url = `${BUILDING_PLAN_APPROVALS_ENDPOINT}/query?f=json&where=${where}&returnCountOnly=true`;
       try {
-        const data = await proxiedFetch(url);
+        const data = await proxiedFetchOrThrow(url);
+        if (data?.error) {
+          const detail = typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+            ? data.error.message.trim()
+            : `Building-plan approvals register error for ${year}`;
+          throw new Error(detail);
+        }
         const count = typeof data?.count === 'number' ? data.count : null;
         return { year, approvalCount: count, available: count !== null };
-      } catch {
+      } catch (error) {
+        failedCount += 1;
+        lastError = error;
         return { year, approvalCount: null, available: false };
       }
     }),
   );
+
+  if (failedCount === results.length) {
+    if (lastError instanceof Error) {
+      throw lastError;
+    }
+    throw new Error('Failed to load building-plan approvals for all requested years.');
+  }
+
+  return results;
 }
 
 // ============================================================
@@ -1152,7 +1287,7 @@ function coerceString(value: unknown): string | null {
 }
 
 async function queryCctMunicipalTable<R>(
-  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string },
+  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string | null },
   mapRecord: (record: Record<string, unknown>) => R,
   opts?: { signal?: AbortSignal },
 ): Promise<CctDatasetResult<R[]>> {
@@ -1164,7 +1299,7 @@ async function queryCctMunicipalTable<R>(
       state: 'UNAVAILABLE',
       retrievedAt,
       sourceAttribution,
-      note: `${dataset.title}: query endpoint not configured. Dataset rights are unreleased (layerDataRights('${dataset.rightsLayerId}') !== 'approved'), so no rows are fetched or rendered.`,
+      note: `${dataset.title} is not yet available from the City of Cape Town Open Data Portal pending dataset rights clearance and endpoint configuration.`,
       error: null,
     };
   }
@@ -1290,31 +1425,10 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
   // REST WHERE string literal (classic WHERE-clause injection).
   const escapedTerm = cleanTerm.replace(/'/g, "''");
-  const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
+  const allowSynthetic = isSyntheticSeedHydrationAllowed();
+  const cacheKey = `search_parcels_${allowSynthetic ? 'demo' : 'live'}_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
-
-  const tier2Hit = findTier2ParcelByQuery(cleanTerm);
-  if (tier2Hit) {
-    const res = {
-      type: "FeatureCollection",
-      features: [{
-        type: "Feature",
-        id: tier2Hit.objectId,
-        geometry: { type: "Polygon", coordinates: tier2Hit.coordinates },
-        properties: {
-          OBJECTID: tier2Hit.objectId,
-          TAG_VALUE: tier2Hit.erfNumber,
-          Town_name: tier2Hit.suburb,
-          MUNICNAME: tier2Hit.municipality,
-          ZONING: tier2Hit.zoningDescription,
-          ADRS_STRT_NAME: tier2Hit.address
-        }
-      }]
-    };
-    geoJsonQueryCache.set(cacheKey, res);
-    return res;
-  }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
   const where = isNumeric
@@ -1326,11 +1440,11 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   try {
     const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
-    geoJsonQueryCache.set(cacheKey, normalized);
     if (normalized?.features?.length > 0) {
+      geoJsonQueryCache.set(cacheKey, normalized);
       writeThroughLiveFeatures(normalized.features, 'cct-search');
+      return normalized;
     }
-    return normalized;
   } catch (error) {
     if (
       options.signal?.aborted ||
@@ -1339,8 +1453,20 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
     ) {
       throw error;
     }
-    return { type: "FeatureCollection", features: [] };
   }
+
+  // Tier-2 demo fixtures are strictly fallback-only and gated behind explicit demo mode.
+  if (isSyntheticSeedHydrationAllowed()) {
+    const tier2Hit = findTier2ParcelByQuery(cleanTerm);
+    if (tier2Hit) {
+      return {
+        type: "FeatureCollection",
+        features: [buildTier2GeoJsonFeature(tier2Hit)]
+      };
+    }
+  }
+
+  return { type: "FeatureCollection", features: [] };
 }
 
 export type StatutoryParcelProvenance = 'live-cadastre' | typeof CADASTRE_PARCELS_STORE_PROVENANCE;
@@ -1436,6 +1562,64 @@ export async function resolveParcelByErf(
   const cleanTerm = erfQuery.trim().replace(/^erf\s*/i, '').trim();
   if (!cleanTerm) return null;
 
+  const searchFn = deps.searchFn ?? searchCCTParcels;
+  let featureCollection: { type?: string; features?: any[] } | null | undefined = null;
+  try {
+    featureCollection = await searchFn(cleanTerm);
+  } catch {
+    featureCollection = null;
+  }
+  const features = Array.isArray(featureCollection?.features) ? featureCollection.features : [];
+
+  for (const feature of features) {
+    const coords = extractFeatureCentroidLngLat(feature);
+    if (!coords) continue;
+
+    const isDemo = isSyntheticFeatureOrRecord(feature);
+    const props = (feature.properties ?? {}) as Record<string, any>;
+    const rawErf = props.PRTY_NMBR ?? props.TAG_VALUE ?? props.ERF_NMBR ?? cleanTerm;
+    const erfNumber = String(rawErf).trim() || cleanTerm;
+    const objectId = props.OBJECTID ?? feature.id ?? null;
+    const parcelId = objectId !== null && objectId !== undefined && String(objectId).trim()
+      ? (isDemo ? `wcgp-${String(objectId).trim()}` : `cct-${String(objectId).trim()}`)
+      : `erf-${erfNumber}`;
+    const suburb = String(
+      props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || props.WARD_NAME || 'Cape Town'
+    ).trim();
+    const municipality = String(props.MUNICNAME || 'City of Cape Town').trim();
+    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props.area_sqm);
+    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const zoningDescription = typeof props.ZONING === 'string' && props.ZONING.trim() ? props.ZONING.trim() : null;
+
+    return {
+      parcelId,
+      erfNumber,
+      sg26Code: typeof props.SG26_CODE === 'string' && props.SG26_CODE.trim() ? props.SG26_CODE.trim() : null,
+      suburb,
+      municipality,
+      address: formatParcelAddress(props, erfNumber, suburb),
+      zoningCode: normalizeZoningCode(zoningDescription),
+      zoningDescription,
+      extentM2,
+      // CoCT Property FeatureServer omits municipal valuation fields; never fabricate a default.
+      municipalValuationZar: null,
+      coordinates: coords,
+      center: { lng: coords[0], lat: coords[1] },
+      provenance: isDemo ? CADASTRE_PARCELS_STORE_PROVENANCE : 'live-cadastre',
+      isDemoFixture: isDemo,
+      sourceLabel: isDemo
+        ? 'CapeWise Demo Fixture Cadastre (Non-Authoritative)'
+        : 'City of Cape Town Open Data Portal (Live Cadastre)',
+    };
+  }
+
+  // Tier-2 fallback: consulted only when live query returned no valid features and either
+  // a test injected deps.tier2Store explicitly or explicit demo mode is enabled.
+  const canUseTier2Fallback = deps.tier2Store !== undefined || isSyntheticSeedHydrationAllowed();
+  if (!canUseTier2Fallback) {
+    return null;
+  }
+
   const store = deps.tier2Store ?? CADASTRE_PARCELS_STORE;
   const normalizedLower = cleanTerm.toLowerCase();
   const tier2Hit = store.find(
@@ -1468,49 +1652,6 @@ export async function resolveParcelByErf(
     };
   }
 
-  const searchFn = deps.searchFn ?? searchCCTParcels;
-  const featureCollection = await searchFn(cleanTerm);
-  const features = Array.isArray(featureCollection?.features) ? featureCollection.features : [];
-
-  for (const feature of features) {
-    const coords = extractFeatureCentroidLngLat(feature);
-    if (!coords) continue;
-
-    const props = (feature.properties ?? {}) as Record<string, any>;
-    const rawErf = props.PRTY_NMBR ?? props.TAG_VALUE ?? props.ERF_NMBR ?? cleanTerm;
-    const erfNumber = String(rawErf).trim() || cleanTerm;
-    const objectId = props.OBJECTID ?? feature.id ?? null;
-    const parcelId = objectId !== null && objectId !== undefined && String(objectId).trim()
-      ? `cct-${String(objectId).trim()}`
-      : `erf-${erfNumber}`;
-    const suburb = String(
-      props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || props.WARD_NAME || 'Cape Town'
-    ).trim();
-    const municipality = String(props.MUNICNAME || 'City of Cape Town').trim();
-    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props.area_sqm);
-    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
-    const zoningDescription = typeof props.ZONING === 'string' && props.ZONING.trim() ? props.ZONING.trim() : null;
-
-    return {
-      parcelId,
-      erfNumber,
-      sg26Code: typeof props.SG26_CODE === 'string' && props.SG26_CODE.trim() ? props.SG26_CODE.trim() : null,
-      suburb,
-      municipality,
-      address: formatParcelAddress(props, erfNumber, suburb),
-      zoningCode: normalizeZoningCode(zoningDescription),
-      zoningDescription,
-      extentM2,
-      // CoCT Property FeatureServer omits municipal valuation fields; never fabricate a default.
-      municipalValuationZar: null,
-      coordinates: coords,
-      center: { lng: coords[0], lat: coords[1] },
-      provenance: 'live-cadastre',
-      isDemoFixture: false,
-      sourceLabel: 'City of Cape Town Open Data Portal (Live Cadastre)',
-    };
-  }
-
   return null;
 }
 
@@ -1518,9 +1659,11 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
   const validLng = isValidWgs84(lng, lat) ? lng : 18.4241;
   const validLat = isValidWgs84(lng, lat) ? lat : -33.9249;
 
-  const tier2Match = findTier2ParcelByCoords(validLng, validLat);
-  if (tier2Match) {
-    return buildRecordFromCadastreRecord(tier2Match);
+  if (isSyntheticSeedHydrationAllowed()) {
+    const tier2Match = findTier2ParcelByCoords(validLng, validLat);
+    if (tier2Match) {
+      return buildRecordFromCadastreRecord(tier2Match);
+    }
   }
 
   const generatedId = objectId || String(Math.floor(100000 + Math.random() * 900000));
@@ -1592,6 +1735,9 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
     address: address,
     center: { lat: validLat, lng: validLng },
     status: 'demo',
+    dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+    isDemoFixture: true,
     zoning: zoning,
     zoningCategory: zoning.split(' ')[0],
     zoningScheme: "DMS 2015",
@@ -1609,7 +1755,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
         ZONING: zoning,
         LU_PRTY_USE_DESC: "Residential",
         MARKET_VALUATION: valuationZar,
-        ADRS_STRT_NAME: address
+        ADRS_STRT_NAME: address,
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true
       }
     },
     zoningFeature: {
@@ -1617,7 +1766,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       geometry: parcelGeometry,
       properties: {
         INT_ZONE_DESC: zoning,
-        SCHEME: "DMS 2015"
+        SCHEME: "DMS 2015",
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true
       }
     },
     properties: {
@@ -1626,7 +1778,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       Town_name: suburb,
       MUNICNAME: "City of Cape Town",
       ZONING: zoning,
-      MARKET_VALUATION: valuationZar
+      MARKET_VALUATION: valuationZar,
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true
     },
     provenance: {
       sourceId: 'synthetic-fixture-fallback',
@@ -1636,7 +1791,10 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       fetchedAt: new Date().toISOString(),
       verifiedAt: null,
       verificationStatus: 'demo-unverified',
-      displayMode: 'demo-geometry'
+      displayMode: 'demo-geometry',
+      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+      isDemoFixture: true
     }
   };
 }
@@ -1714,13 +1872,6 @@ export async function getLiveErfRecordById(
   const cached = erfRecordCache.get(cacheKey);
   if (cached) return cached;
 
-  const tier2Match = CADASTRE_PARCELS_STORE.find(p => String(p.objectId) === objectId || p.id === objectId || p.erfNumber === objectId);
-  if (tier2Match) {
-    const record = buildRecordFromCadastreRecord(tier2Match);
-    erfRecordCache.set(cacheKey, record);
-    return record;
-  }
-
   try {
     const parcelData = await queryCCTParcelById(objectId, { signal: options.signal });
     if (parcelData && parcelData.features && parcelData.features.length > 0) {
@@ -1773,16 +1924,22 @@ export async function getLiveErfRecordById(
       };
       erfRecordCache.set(cacheKey, record);
       return record;
-    } else {
-      const fallback = getDynamicFallbackRecord(18.4241, -33.9249, objectId);
-      erfRecordCache.set(cacheKey, fallback);
-      return fallback;
     }
   } catch {
-    const fallback = getDynamicFallbackRecord(18.4241, -33.9249, objectId);
-    erfRecordCache.set(cacheKey, fallback);
-    return fallback;
+    // Fall through to gated demo fallback below
   }
+
+  if (isSyntheticSeedHydrationAllowed()) {
+    const tier2Match = CADASTRE_PARCELS_STORE.find(
+      (p) => String(p.objectId) === objectId || p.id === objectId || p.erfNumber === objectId
+    );
+    if (tier2Match) {
+      return buildRecordFromCadastreRecord(tier2Match);
+    }
+    return getDynamicFallbackRecord(18.4241, -33.9249, objectId);
+  }
+
+  return null;
 }
 
 export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: any): Promise<any | null> {
@@ -1794,16 +1951,10 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
     [queryLng, queryLat] = reprojected;
   }
 
-  const cacheKey = `live_erf_coords_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;
+  const allowSynthetic = isSyntheticSeedHydrationAllowed();
+  const cacheKey = `live_erf_coords_${allowSynthetic ? 'demo' : 'live'}_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;
   const cached = erfRecordCache.get(cacheKey);
   if (cached) return cached;
-
-  const tier2Hit = findTier2ParcelByCoords(queryLng, queryLat);
-  if (tier2Hit) {
-    const record = buildRecordFromCadastreRecord(tier2Hit);
-    erfRecordCache.set(cacheKey, record);
-    return record;
-  }
 
   try {
     const [parcelData, zoningData] = await Promise.all([
@@ -1886,14 +2037,18 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       };
       erfRecordCache.set(cacheKey, record);
       return record;
-    } else {
-      const fallback = getDynamicFallbackRecord(queryLng, queryLat);
-      erfRecordCache.set(cacheKey, fallback);
-      return fallback;
     }
   } catch {
-    const fallback = getDynamicFallbackRecord(queryLng, queryLat);
-    erfRecordCache.set(cacheKey, fallback);
-    return fallback;
+    // Fall through to gated demo fallback below
   }
+
+  if (isSyntheticSeedHydrationAllowed()) {
+    const tier2Hit = findTier2ParcelByCoords(queryLng, queryLat);
+    if (tier2Hit) {
+      return buildRecordFromCadastreRecord(tier2Hit);
+    }
+    return getDynamicFallbackRecord(queryLng, queryLat);
+  }
+
+  return null;
 }
