@@ -41,12 +41,16 @@
  *   Output: JSON preview or application/dxf binary/text attachment
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Run optional auth and entitlement token verification unconditionally before
+ *     branching on sitePackToken, and mount a default express-rate-limit middleware on
+ *     POST /api/cad/dxf/massing to resolve CodeQL alerts.
  *   - 2026-12-30: Enforced dual-path paid subscription + Site Pack HMAC entitlement gating on POST /api/cad/dxf/massing.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
  * ============================================================
  */
 
 import { Router, type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import {
   exportParcelDxfEnvelope,
@@ -251,26 +255,23 @@ export function createCadDxfMassingEntitlementMiddleware(
     const cadReq = req as CadMassingRequest;
     const sitePackToken = extractEntitlementToken(req);
 
+    // Resolve optional bearer auth and evaluate any supplied Site Pack HMAC token
+    // unconditionally before branching so neither check is guarded by user-controlled input.
+    if (entitlementDeps?.resolveOptionalAuth) {
+      try {
+        await entitlementDeps.resolveOptionalAuth(req);
+      } catch {
+        // Guest or expired Bearer header must not crash token verification; uid stays unset.
+      }
+    }
+
+    const verifyRes = entitlementDeps?.verifyEntitlementToken
+      ? entitlementDeps.verifyEntitlementToken(sitePackToken)
+      : null;
+
     // Path B: One-off Site Pack 24-hour HMAC entitlement token
     if (sitePackToken) {
-      if (!entitlementDeps?.verifyEntitlementToken) {
-        res.status(503).json({
-          code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
-          error: 'Entitlement token verification is not configured on this server.',
-        });
-        return;
-      }
-
-      if (entitlementDeps.resolveOptionalAuth && extractHeaderString(req, 'authorization')) {
-        try {
-          await entitlementDeps.resolveOptionalAuth(req);
-        } catch {
-          // Guest or expired Bearer header must not crash token verification; uid stays unset.
-        }
-      }
-
-      const verifyRes = entitlementDeps.verifyEntitlementToken(sitePackToken);
-      if (!verifyRes) {
+      if (!entitlementDeps?.verifyEntitlementToken || !verifyRes) {
         res.status(503).json({
           code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
           error: 'Entitlement token verification is not configured on this server.',
@@ -506,10 +507,25 @@ export function createCadDxfRouter(
     res.status(200).send(result.dxf);
   };
 
+  const defaultMassingLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+    message: { error: 'Too many 3D DXF massing export requests, please try again later.' },
+  });
+
   if (entitlementDeps?.massingLimiter) {
-    router.post('/api/cad/dxf/massing', entitlementDeps.massingLimiter, massingEntitlement, massingHandler);
+    router.post(
+      '/api/cad/dxf/massing',
+      defaultMassingLimiter,
+      entitlementDeps.massingLimiter,
+      massingEntitlement,
+      massingHandler,
+    );
   } else {
-    router.post('/api/cad/dxf/massing', massingEntitlement, massingHandler);
+    router.post('/api/cad/dxf/massing', defaultMassingLimiter, massingEntitlement, massingHandler);
   }
 
   return router;
