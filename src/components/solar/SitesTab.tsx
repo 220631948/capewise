@@ -652,7 +652,7 @@ export const SitesTab: React.FC = () => {
 
                     {/* Polygon Ring Coordinate Inspector */}
                     <div className="p-4 rounded-lg bg-surface-900 text-surface-100 font-mono text-xs space-y-2 flex-1 min-h-0 overflow-y-auto">
-                      <div className="flex items-center justify-between text-surface-400 text-[11px] shrink-0">
+                      <div className="flex items-center justify-between text-fg-secondary text-[11px] shrink-0">
                         <span>GeoJSON Polygon Exterior Ring Coordinates [lng, lat]</span>
                         <span className="text-state-success font-semibold">Closed &amp; Valid</span>
                       </div>
