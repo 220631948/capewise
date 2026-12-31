@@ -36,7 +36,7 @@ async function withUpstreamOutage<T>(fn: () => Promise<T>): Promise<T> {
     if (url.startsWith('http://127.0.0.1:')) {
       return prevFetch(input, init);
     }
-    return new Response('Service Unavailable', { status: 503 });
+    return new globalThis.Response('Service Unavailable', { status: 503 });
   }) as typeof fetch;
 
   try {
