@@ -25,7 +25,9 @@ import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import type { ErfRecord } from '@/types/spatial';
 import { StatutoryHardBlockerService } from '@/services/permitwise/StatutoryHardBlockerService';
-import { ParcelPlanningTab } from '../ParcelPlanningTab';
+import type { ParcelPlanningTab as ParcelPlanningTabType } from '../ParcelPlanningTab';
+
+let ParcelPlanningTab: typeof ParcelPlanningTabType;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,6 +91,9 @@ async function withDom(
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
+  const prevNode = (globalThis as Record<string, unknown>).Node;
+  const prevElement = (globalThis as Record<string, unknown>).Element;
+  const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
   const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
   const prevFetch = globalThis.fetch;
@@ -98,6 +103,9 @@ async function withDom(
 
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
   (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
   (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   (globalThis as Record<string, unknown>).requestAnimationFrame =
@@ -112,6 +120,9 @@ async function withDom(
     json: async () => ({ error: 'unauthenticated' }),
   })) as unknown as typeof fetch;
 
+  if (!ParcelPlanningTab) {
+    ({ ParcelPlanningTab } = await import('../ParcelPlanningTab'));
+  }
   const { createRoot } = await import('react-dom/client');
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
@@ -144,6 +155,9 @@ async function withDom(
     globalThis.fetch = prevFetch;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).Node = prevNode;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
@@ -440,6 +454,9 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
     for (const key of [
       'window',
       'document',
+      'Node',
+      'Element',
+      'HTMLElement',
       'localStorage',
       'getComputedStyle',
       'requestAnimationFrame',
@@ -451,6 +468,9 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
     }
     g.window = dom.window;
     g.document = dom.window.document;
+    g.Node = dom.window.Node;
+    g.Element = dom.window.Element;
+    g.HTMLElement = dom.window.HTMLElement;
     g.localStorage = dom.window.localStorage;
     g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
     g.requestAnimationFrame =
@@ -474,6 +494,9 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
     }
 
     try {
+      if (!ParcelPlanningTab) {
+        ({ ParcelPlanningTab } = await import('../ParcelPlanningTab'));
+      }
       const { createRoot } = await import('react-dom/client');
       const container = dom.window.document.getElementById('app')!;
       const root = createRoot(container);

@@ -35,13 +35,35 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import type { ErfRecord } from '@/types/spatial';
-import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
-import { DevelopmentPrecedentSection } from '@/components/planning/DevelopmentPrecedentSection';
-import { DevelopmentPipelineSection } from '@/components/planning/DevelopmentPipelineSection';
-import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
-import { CadDxfExportCard } from '@/components/planning/CadDxfExportCard';
-import { SpectralVegetationSection } from '@/components/environmental/SpectralVegetationSection';
-import { EnvironmentTab } from '@/components/map/drawer/EnvironmentTab';
+
+async function loadUiModules() {
+  const [
+    { ParcelPlanningTab },
+    { DevelopmentPrecedentSection },
+    { DevelopmentPipelineSection },
+    { GridCapacitySection },
+    { CadDxfExportCard },
+    { SpectralVegetationSection },
+    { EnvironmentTab },
+  ] = await Promise.all([
+    import('@/components/planning/ParcelPlanningTab'),
+    import('@/components/planning/DevelopmentPrecedentSection'),
+    import('@/components/planning/DevelopmentPipelineSection'),
+    import('@/components/infrastructure/GridCapacitySection'),
+    import('@/components/planning/CadDxfExportCard'),
+    import('@/components/environmental/SpectralVegetationSection'),
+    import('@/components/map/drawer/EnvironmentTab'),
+  ]);
+  return {
+    ParcelPlanningTab,
+    DevelopmentPrecedentSection,
+    DevelopmentPipelineSection,
+    GridCapacitySection,
+    CadDxfExportCard,
+    SpectralVegetationSection,
+    EnvironmentTab,
+  };
+}
 
 type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
 
@@ -192,6 +214,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
     const requestedUrls: string[] = [];
 
     await withDom(async ({ container, render }) => {
+      const { ParcelPlanningTab } = await loadUiModules();
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         requestedUrls.push(String(input));
         return {
@@ -277,6 +300,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
 
   test('CadDxfExportCard keeps 2D DXF preview guest-accessible, gates 3D DXF with interactive CTA, and distinguishes HTTP 403', async () => {
     await withDom(async ({ container, render, flush }) => {
+      const { CadDxfExportCard } = await loadUiModules();
       const prevCreateObj = URL.createObjectURL;
       const prevRevokeObj = URL.revokeObjectURL;
       URL.createObjectURL = () => 'blob:mock-dxf';
@@ -406,6 +430,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
 
   test('EnvironmentTab wires SpectralVegetationSection unauthorized state to buildAuthRouteUrl with returnTo + source', async () => {
     await withDom(async ({ container, render }) => {
+      const { EnvironmentTab } = await loadUiModules();
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/api/raster/stac/sample')) {
@@ -488,6 +513,12 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
     } as unknown as AuthContextValue['user'];
 
     await withDom(async ({ container, render }) => {
+      const {
+        DevelopmentPrecedentSection,
+        DevelopmentPipelineSection,
+        GridCapacitySection,
+        SpectralVegetationSection,
+      } = await loadUiModules();
       await render(
         React.createElement(
           AuthContext.Provider,
