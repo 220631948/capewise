@@ -42,6 +42,9 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Initial implementation of shared PR overlap detector
  *     and auto-merge conflict gate.
+ *   - 2026-12-31: Parse task URLs with `new URL()` and validate exact
+ *     hostnames/pathnames instead of substring matching (CodeQL
+ *     `js/incomplete-url-substring-sanitization`).
  * ============================================================
  */
 
@@ -383,12 +386,22 @@ export function extractTaskLinks(pr) {
   const urlRegex = /https?:\/\/[^\s)>"']+/gi;
   while ((match = urlRegex.exec(text)) !== null) {
     const url = match[0].replace(/[.,;]+$/, '');
-    if (
-      url.includes('/issues/') ||
-      url.includes('linear.app/') ||
-      url.includes('atlassian.net/browse/') ||
-      url.includes('jules.google.com/')
-    ) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+    const isTaskUrl =
+      pathname.includes('/issues/') ||
+      hostname === 'linear.app' ||
+      hostname.endsWith('.linear.app') ||
+      ((hostname === 'atlassian.net' || hostname.endsWith('.atlassian.net')) &&
+        pathname.startsWith('/browse/')) ||
+      hostname === 'jules.google.com';
+    if (isTaskUrl) {
       links.add(`url:${url.toLowerCase()}`);
     }
   }

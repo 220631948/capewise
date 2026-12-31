@@ -29,6 +29,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial unit and bare-git test suite.
+ *   - 2026-12-31: Added URL hostname validation tests for `extractTaskLinks`.
  * ============================================================
  */
 
@@ -51,6 +52,7 @@ import {
   computeJaccard,
   computeLabelSyncPlan,
   evaluatePrGate,
+  extractTaskLinks,
   fetchOpenPullRequests,
   findCandidatePairs,
   formatAutoMergeBlockComment,
@@ -148,6 +150,37 @@ test('classifyPair distinguishes duplicate candidates from distinct feature over
     'src/components/landing/HeroCopy.unit.test.tsx',
   ]);
   assert.equal(featureResult.classification, 'feature-overlap');
+});
+
+test('extractTaskLinks validates task URL hostnames and ignores spoofed hosts', () => {
+  const pr = makePr({
+    number: 2033,
+    title: 'feat: task links check',
+    body: [
+      'Valid links:',
+      'https://jules.google.com/task/abc-123',
+      'https://linear.app/capewise/issue/CAP-42',
+      'https://capewise.atlassian.net/browse/CAP-99',
+      'https://github.com/220631948/capewise/issues/77',
+      'Spoofed or malformed links:',
+      'https://evil.example/jules.google.com/task/abc-123',
+      'https://jules.google.com.evil.example/task/abc-123',
+      'https://evil-linear.app/capewise/issue/CAP-42',
+      'https://evil-atlassian.net/browse/CAP-99',
+      'https://[::1',
+    ].join('\n'),
+  });
+
+  const links = extractTaskLinks(pr);
+  assert.ok(links.has('url:https://jules.google.com/task/abc-123'));
+  assert.ok(links.has('url:https://linear.app/capewise/issue/cap-42'));
+  assert.ok(links.has('url:https://capewise.atlassian.net/browse/cap-99'));
+  assert.ok(links.has('url:https://github.com/220631948/capewise/issues/77'));
+
+  assert.equal(links.has('url:https://evil.example/jules.google.com/task/abc-123'), false);
+  assert.equal(links.has('url:https://jules.google.com.evil.example/task/abc-123'), false);
+  assert.equal(links.has('url:https://evil-linear.app/capewise/issue/cap-42'), false);
+  assert.equal(links.has('url:https://evil-atlassian.net/browse/cap-99'), false);
 });
 
 test('buildConnectedClusters groups transitive overlaps deterministically', () => {
