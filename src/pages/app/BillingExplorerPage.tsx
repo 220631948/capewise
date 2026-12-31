@@ -10,7 +10,7 @@
  *
  * RESPONSIBILITIES:
  * - Suburb selector (search debounced >= 300ms over GET /api/suburbs) synced
- *   with ?suburb= URL query parameter and /app/map?suburb= handoff
+ *   with ?suburb= URL query parameter and /app/map?allotmentArea= handoff
  * - Fail-closed geographic scope gate: layerDataRights('suburb_boundaries')
  * must be 'approved' before billing charts render; the canonical
  * suburb_boundaries layer (mapLayerRegistry id 'suburb_boundaries') is
@@ -650,7 +650,7 @@ export const BillingExplorerPage: React.FC = () => {
               onClick={() =>
                 navigate(
                   suburb
-                    ? `/app/map?suburb=${encodeURIComponent(suburb)}`
+                    ? `/app/map?allotmentArea=${encodeURIComponent(suburb)}`
                     : '/app/map',
                 )
               }
