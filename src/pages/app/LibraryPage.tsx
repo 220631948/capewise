@@ -34,6 +34,9 @@
  *     Tabbed preview UI; navigation to deep routes and map workspace
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added Purchased Dossiers tab (?tab=dossiers) backed by
+ *     usePurchasedDossiers and PurchasedDossiersTab with on-demand PDF download
+ *     and inline R251 Tier 2 upgrade checkout.
  *   - 2026-12-27: Replaced five non-underlined empty-state Manage links with
  *     shared InlineLink primitive (resting underline + focus-visible ring).
  *   - New file for TRACK R4; five thin routes untouched and kept as deep-links
@@ -46,7 +49,7 @@
  *   - ?tab= param allows future deep-links to render filtered library views
  * ============================================================
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Library,
@@ -58,28 +61,37 @@ import {
   Search,
   ArrowRight,
   Map as MapIcon,
+  FileCheck2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { InlineLink } from '@/components/ui/InlineLink';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { PurchasedDossiersTab } from '@/components/library/PurchasedDossiersTab';
 import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useWatchlists } from '@/hooks/useWatchlists';
+import { usePurchasedDossiers } from '@/hooks/usePurchasedDossiers';
 import { cn } from '@/lib/utils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists';
+type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists' | 'dossiers';
 
-const LIB_TABS: Array<{ id: LibraryTabId; label: string; route: string; hint: string }> = [
+const LIB_TABS: Array<{ id: LibraryTabId; label: string; route: string | null; hint: string }> = [
   { id: 'drawings', label: 'Drawings', route: '/app/drawings', hint: 'Custom shapes and boundaries' },
   { id: 'notes', label: 'Notes', route: '/app/annotations', hint: 'Planning notes and observations' },
   { id: 'bookmarks', label: 'Bookmarks', route: '/app/bookmarks', hint: 'Saved views and properties' },
   { id: 'saved-maps', label: 'Saved Maps', route: '/app/saved-maps', hint: 'Layer configurations' },
   { id: 'watchlists', label: 'Watchlists', route: '/app/watchlists', hint: 'Alerts and criteria' },
+  {
+    id: 'dossiers',
+    label: 'Purchased Dossiers',
+    route: null,
+    hint: 'Cryptographically sealed PDF dossiers purchased on your account',
+  },
 ];
 
 const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
@@ -88,6 +100,7 @@ const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
   bookmarks: <Bookmark className="h-4 w-4" aria-hidden />,
   'saved-maps': <MapPin className="h-4 w-4" aria-hidden />,
   watchlists: <Bell className="h-4 w-4" aria-hidden />,
+  dossiers: <FileCheck2 className="h-4 w-4" aria-hidden />,
 };
 
 export const LibraryPage: React.FC = () => {
@@ -100,11 +113,28 @@ export const LibraryPage: React.FC = () => {
   );
   const [searchQuery, setSearchQuery] = useState('');
 
+  useEffect(() => {
+    const paramTab = searchParams.get('tab') as LibraryTabId | null;
+    if (paramTab && LIB_TABS.some((t) => t.id === paramTab)) {
+      setActiveTab(paramTab);
+    }
+  }, [searchParams]);
+
   const { drawings, isLoading: drawingsLoading, error: drawingsError, fetchDrawings } = useDrawings();
   const { annotations, isLoading: notesLoading, error: notesError, fetchAnnotations } = useAnnotations();
   const { bookmarks, isLoading: bookmarksLoading, error: bookmarksError, fetchBookmarks } = useBookmarks();
   const { savedMaps, isLoading: mapsLoading, error: mapsError, fetchSavedMaps } = useSavedMaps();
   const { watchlists, matchLogs, isLoading: watchLoading, error: watchError, retry: retryWatchlists } = useWatchlists();
+  const {
+    dossiers,
+    isLoading: dossiersLoading,
+    error: dossiersError,
+    downloadError: dossierDownloadError,
+    downloadingSealId,
+    fetchDossiers,
+    downloadDossier,
+    clearDownloadError,
+  } = usePurchasedDossiers();
 
   const counts: Record<LibraryTabId, number> = useMemo(
     () => ({
@@ -113,8 +143,9 @@ export const LibraryPage: React.FC = () => {
       bookmarks: bookmarks.length,
       'saved-maps': savedMaps.length,
       watchlists: watchlists.length,
+      dossiers: dossiers.length,
     }),
-    [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length],
+    [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length, dossiers.length],
   );
 
   const tabLoadingMap: Record<LibraryTabId, boolean> = {
@@ -123,6 +154,7 @@ export const LibraryPage: React.FC = () => {
     bookmarks: bookmarksLoading,
     'saved-maps': mapsLoading,
     watchlists: watchLoading,
+    dossiers: dossiersLoading,
   };
 
   const tabErrorMap: Record<LibraryTabId, string | null> = {
@@ -131,6 +163,7 @@ export const LibraryPage: React.FC = () => {
     bookmarks: bookmarksError,
     'saved-maps': mapsError,
     watchlists: watchError,
+    dossiers: dossiersError,
   };
 
   const totalSaved = Object.values(counts).reduce((s, n) => s + n, 0);
@@ -159,6 +192,16 @@ export const LibraryPage: React.FC = () => {
     (m) => !q || m.title.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q),
   );
   const filteredWatchlists = watchlists.filter((w) => !q || w.name.toLowerCase().includes(q));
+  const filteredDossiers = dossiers.filter(
+    (d) =>
+      !q ||
+      d.erfNumber.toLowerCase().includes(q) ||
+      d.suburb.toLowerCase().includes(q) ||
+      d.shortCode.toLowerCase().includes(q) ||
+      d.sealId.toLowerCase().includes(q) ||
+      (d.sg26 || '').toLowerCase().includes(q) ||
+      (d.profile === 'TIER_2_FEASIBILITY' ? 'tier 2 feasibility' : 'tier 1 factual').includes(q),
+  );
   const unreadAlerts = matchLogs.filter((l) => !l.read).length;
 
   const activeConfig = LIB_TABS.find((t) => t.id === activeTab) ?? LIB_TABS[0];
@@ -248,13 +291,15 @@ export const LibraryPage: React.FC = () => {
             className="mt-0 space-y-4"
           >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-surface-500">{activeConfig.hint}</p>
-            <Link
-              to={activeConfig.route}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-200 bg-surface-50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-surface-700 hover:text-surface-900 hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              Open full list <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-            </Link>
+            <p className="text-sm text-fg-secondary">{activeConfig.hint}</p>
+            {activeConfig.route && (
+              <Link
+                to={activeConfig.route}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-elevated px-4 py-2 text-xs font-bold uppercase tracking-wider text-fg-secondary hover:text-fg-primary hover:border-border-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Open full list <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            )}
           </div>
 
           {activeTab === 'drawings' && (
@@ -410,11 +455,23 @@ export const LibraryPage: React.FC = () => {
               </div>
             </CollectionStateView>
           )}
+          {activeTab === 'dossiers' && (
+            <PurchasedDossiersTab
+              dossiers={filteredDossiers}
+              isLoading={dossiersLoading}
+              error={dossiersError}
+              downloadError={dossierDownloadError}
+              downloadingSealId={downloadingSealId}
+              onRetry={() => void fetchDossiers()}
+              onDownload={downloadDossier}
+              onDismissDownloadError={clearDownloadError}
+            />
+          )}
           </TabsContent>
         </Tabs>
 
         <div className="flex flex-wrap gap-2 border-t border-surface-200 pt-4">
-          {LIB_TABS.map((tab) => (
+          {LIB_TABS.filter((tab): tab is typeof tab & { route: string } => Boolean(tab.route)).map((tab) => (
             <Link
               key={tab.id}
               to={tab.route}

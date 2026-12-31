@@ -233,4 +233,53 @@ describe('CommercialSuccessPage', () => {
       );
     });
   });
+
+  it('shows R251 Upgrade to Tier 2 button for TIER_1_FACTUAL orders and hides it for TIER_2_FEASIBILITY orders', async () => {
+    const tier1Fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier1-demo',
+          shortCode: 'CW-TIER1001',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          sg26: 'C01600070000102900000',
+          profile: 'TIER_1_FACTUAL',
+          amountZar: 199,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-t1-1', tier1Fetch, async ({ container }) => {
+      const upgradeBtn = container.querySelector('[data-testid="success-upgrade-tier2-button"]');
+      assert.ok(upgradeBtn, 'TIER_1_FACTUAL order must render Upgrade to Tier 2 button');
+      assert.match(upgradeBtn.textContent || '', /Upgrade to Tier 2 \(R251\)/);
+    });
+
+    const tier2Fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier2-demo',
+          shortCode: 'CW-TIER2001',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          sg26: 'C01600070000102900000',
+          profile: 'TIER_2_FEASIBILITY',
+          amountZar: 450,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-t2-1', tier2Fetch, async ({ container }) => {
+      const upgradeBtn = container.querySelector('[data-testid="success-upgrade-tier2-button"]');
+      assert.strictEqual(
+        upgradeBtn,
+        null,
+        'TIER_2_FEASIBILITY order must hide Upgrade to Tier 2 button'
+      );
+    });
+  });
 });

@@ -667,4 +667,76 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.strictEqual(parsed.searchParams.get('source'), 'commercial_checkout');
     });
   });
+
+  it('displays R251 upgrade delta price and prior-purchase credit badge without sending priorPaidAmountZar to server', async () => {
+    let capturedCheckoutBody: Record<string, unknown> | null = null;
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            sg26Code: 'C01600070000102900000',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        capturedCheckoutBody = JSON.parse(String(init?.body || '{}'));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'sess_upgrade_demo',
+            checkoutUrl: 'http://localhost/commercial/success?session_id=sess_upgrade_demo',
+            amountZar: 251,
+            profile: 'TIER_2_FEASIBILITY',
+            isUpgrade: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        sg26: 'C01600070000102900000',
+        initialProfile: 'TIER_2_FEASIBILITY',
+        upgradeCreditZar: 199,
+        user: { email: 'buyer@example.com' },
+      },
+      mockFetch,
+      async ({ rootNode }) => {
+        const badge = rootNode.querySelector('[data-testid="checkout-upgrade-credit-badge"]');
+        assert.ok(badge, 'must render prior-purchase credit badge');
+        assert.match(badge.textContent || '', /-R199/);
+        assert.match(badge.textContent || '', /R251/);
+
+        const footerPrice = rootNode.querySelector('[data-testid="checkout-selected-tier-price"]');
+        assert.ok(footerPrice, 'must render sticky footer price');
+        assert.match(footerPrice.textContent || '', /R251/);
+
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+        await act(async () => {
+          ackCheckbox.click();
+        });
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        await act(async () => {
+          submitBtn.click();
+        });
+
+        assert.ok(capturedCheckoutBody, 'checkout session request must be sent');
+        assert.strictEqual(capturedCheckoutBody.profile, 'TIER_2_FEASIBILITY');
+        assert.strictEqual(
+          'priorPaidAmountZar' in capturedCheckoutBody,
+          false,
+          'client must never send priorPaidAmountZar to the server'
+        );
+      }
+    );
+  });
 });

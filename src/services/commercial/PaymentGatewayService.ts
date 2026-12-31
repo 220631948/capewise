@@ -115,6 +115,7 @@ export interface WebhookPayload {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  shortCode?: string;
   metadata?: Record<string, any>;
 }
 
@@ -200,11 +201,13 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -619,11 +622,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.uid;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -695,14 +700,15 @@ export class StripePaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const metadata: Record<string, string> = {
+      reference: params.reference,
+      buyer_email: params.buyerEmail,
+    };
+    const uid = params.customStr5 ?? params.customFields?.uid;
+    if (uid) {
+      metadata.uid = uid;
+    }
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -718,7 +724,7 @@ export class StripePaymentProvider implements IPaymentProvider {
         mode: 'payment',
         success_url: params.returnUrl,
         cancel_url: params.cancelUrl,
-        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
+        metadata: JSON.stringify(metadata),
       }),
     });
 
@@ -1008,6 +1014,7 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
       },
     });
 
@@ -1117,7 +1124,7 @@ export class PaymentGatewayService {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: payload.buyerEmail.toLowerCase().trim(),
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
@@ -1126,6 +1133,7 @@ export class PaymentGatewayService {
         status: 'PAID',
         entitlementToken,
         sealId: dummySealId,
+        shortCode: payload.shortCode || null,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };

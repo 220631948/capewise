@@ -542,6 +542,12 @@ import {
   resolvePaymentSecretKey,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
+import {
+  findPriorTier1PaidAmountZar,
+  listPurchasedDossiersForUser,
+  verifyOrderOwnershipBySealId,
+  type VerifiedBuyerIdentity,
+} from './src/services/commercial/CommercialOrderService.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
 import {
   PLAN_CATALOG,
@@ -3105,13 +3111,40 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
+      const verifiedEmail =
+        authReq.auth?.decodedToken?.email_verified === true &&
+        typeof authReq.auth?.decodedToken?.email === 'string'
+          ? authReq.auth.decodedToken.email.trim().toLowerCase()
+          : null;
+      const verifiedIdentity: VerifiedBuyerIdentity = {
+        uid: typeof uid === 'string' && uid.trim() ? uid.trim() : null,
+        verifiedEmail,
+      };
+      const resolvedProfile = (
+        profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL'
+      ) as DossierProfile;
+      let priorPaidAmountZar = 0;
+      let upgradeFromOrderId: string | undefined;
+      if (resolvedProfile === 'TIER_2_FEASIBILITY') {
+        const priorLookup = await findPriorTier1PaidAmountZar(db, verifiedIdentity, {
+          sg26: sg26 ? String(sg26) : null,
+          erfNumber: String(erfNumber),
+          suburb: String(suburb),
+        });
+        priorPaidAmountZar = priorLookup.priorPaidAmountZar;
+        if (priorLookup.priorOrderId) {
+          upgradeFromOrderId = priorLookup.priorOrderId;
+        }
+      }
       const session = await paymentService.createCheckoutSession({
-        profile: profile as DossierProfile,
+        profile: resolvedProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail,
-        uid,
+        uid: verifiedIdentity.uid ?? undefined,
         sg26: sg26 ? String(sg26) : undefined,
+        priorPaidAmountZar: priorPaidAmountZar > 0 ? priorPaidAmountZar : undefined,
+        upgradeFromOrderId,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
@@ -3224,8 +3257,8 @@ async function startServer() {
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
       const buyerEmail = rawBuyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
+      const custom_str1 = payload.custom_str5 || payload.uid || payload.custom_str1;
+      const custom_str2 = payload.custom_str4 || payload.sg26 || payload.custom_str2;
       const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
 
       // A Firestore transaction never rejects when the backend is unreachable — it
@@ -7629,6 +7662,8 @@ async function startServer() {
   });
 
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
+  // Never trusts client-supplied priorPaidAmountZar; verifies prior paid TIER_1_FACTUAL
+  // orders server-side using the authenticated Firebase ID token (uid or verified email).
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
       const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
@@ -7662,15 +7697,66 @@ async function startServer() {
 
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
+      // Optional authenticated identity resolution: extract verified uid & email_verified claim
+      let verifiedUid: string | null = null;
+      let verifiedEmail: string | null = null;
+      const bearerToken = extractBearerToken(req);
+      const adminAuth = getAdminAuth();
+      if (bearerToken && adminAuth) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(bearerToken);
+          if (typeof decoded.uid === 'string' && decoded.uid.trim()) {
+            verifiedUid = decoded.uid.trim();
+          }
+          if (decoded.email_verified === true && typeof decoded.email === 'string' && decoded.email.trim()) {
+            verifiedEmail = decoded.email.trim().toLowerCase();
+          }
+        } catch {
+          // Invalid or expired bearer token on public checkout falls back to unauthenticated guest
+          verifiedUid = null;
+          verifiedEmail = null;
+        }
+      }
+
+      const resolvedProfile = (
+        profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL'
+      ) as DossierProfile;
+
+      let priorPaidAmountZar = 0;
+      let upgradeFromOrderId: string | undefined;
+      const db = getDb();
+      if (resolvedProfile === 'TIER_2_FEASIBILITY' && db && (verifiedUid || verifiedEmail)) {
+        try {
+          const priorLookup = await findPriorTier1PaidAmountZar(
+            db,
+            { uid: verifiedUid, verifiedEmail },
+            {
+              sg26: sg26 ? String(sg26) : null,
+              erfNumber: String(erfNumber),
+              suburb: String(suburb),
+            }
+          );
+          priorPaidAmountZar = priorLookup.priorPaidAmountZar;
+          if (priorLookup.priorOrderId) {
+            upgradeFromOrderId = priorLookup.priorOrderId;
+          }
+        } catch (lookupErr) {
+          console.warn('[CommercialCheckout] Prior Tier 1 lookup failed; charging standard price:', lookupErr);
+        }
+      }
+
       const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: resolvedProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail: String(buyerEmail),
+        uid: verifiedUid ?? undefined,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        priorPaidAmountZar: priorPaidAmountZar > 0 ? priorPaidAmountZar : undefined,
+        upgradeFromOrderId,
       });
 
       res.json(session);
@@ -7678,6 +7764,106 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // 4b-i. Authenticated list of purchased dossiers for the signed-in user (/app/library?tab=dossiers).
+  app.get(
+    '/api/commercial/orders/mine',
+    planningLimiter,
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      try {
+        const db = getDb();
+        if (!db) {
+          return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+        }
+        const authReq = req as AuthedRequest;
+        const uid = authReq.auth?.decodedToken?.uid || authReq.auth?.identity?.uid || null;
+        const verifiedEmail =
+          authReq.auth?.decodedToken?.email_verified === true &&
+          typeof authReq.auth?.decodedToken?.email === 'string'
+            ? authReq.auth.decodedToken.email.trim().toLowerCase()
+            : null;
+        const sealStore = new ReportSealStore({ db });
+        const orders = await listPurchasedDossiersForUser(
+          db,
+          { uid, verifiedEmail },
+          sealStore
+        );
+        return res.json({ orders });
+      } catch (err) {
+        planningError(res, err);
+      }
+    }
+  );
+
+  // 4b-i-b. Authenticated on-demand fresh 24-hour signed download token for an owned dossier.
+  app.post(
+    '/api/commercial/orders/:sealId/refresh-download',
+    planningLimiter,
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      try {
+        const sealId = String(req.params.sealId || '').trim();
+        if (!sealId) {
+          return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
+        }
+        const db = getDb();
+        if (!db) {
+          return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+        }
+        const gateway = getPaymentGateway();
+        if (!gateway) {
+          return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+        }
+
+        const authReq = req as AuthedRequest;
+        const uid = authReq.auth?.decodedToken?.uid || authReq.auth?.identity?.uid || null;
+        const verifiedEmail =
+          authReq.auth?.decodedToken?.email_verified === true &&
+          typeof authReq.auth?.decodedToken?.email === 'string'
+            ? authReq.auth.decodedToken.email.trim().toLowerCase()
+            : null;
+
+        const ownership = await verifyOrderOwnershipBySealId(db, sealId, { uid, verifiedEmail });
+        if (ownership.ok === false) {
+          const message =
+            ownership.status === 403
+              ? 'You do not have permission to access this dossier.'
+              : 'Purchased dossier not found.';
+          return res.status(ownership.status).json({ error: message, code: ownership.code });
+        }
+
+        const order = ownership.order;
+        const durationHours = 24;
+        const entitlementToken = gateway.issueEntitlementToken({
+          sealId: order.sealId,
+          buyerEmail: order.buyerEmail || verifiedEmail || '',
+          uid: order.uid || uid || undefined,
+          sg26: order.sg26 || undefined,
+          profile: order.profile,
+          durationHours,
+        });
+
+        let shortCode = order.shortCode;
+        if (!shortCode) {
+          const sealStore = new ReportSealStore({ db });
+          const seal = await sealStore.getSealByIdOrShortCode(order.sealId).catch(() => null);
+          if (seal?.shortCode) shortCode = seal.shortCode;
+        }
+        const resolvedShortCode = shortCode || `CW-${order.sealId.slice(0, 8).toUpperCase()}`;
+
+        return res.json({
+          sealId: order.sealId,
+          shortCode: resolvedShortCode,
+          entitlementToken,
+          downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(order.sealId)}/download?token=${encodeURIComponent(entitlementToken)}`,
+          expiresAt: new Date(Date.now() + durationHours * 3600 * 1000).toISOString(),
+        });
+      } catch (err) {
+        planningError(res, err);
+      }
+    }
+  );
 
   // 4b-ii. Order fulfillment status polling for /commercial/success return page.
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
@@ -7723,6 +7909,8 @@ async function startServer() {
         entitlementToken: txData.entitlementToken,
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
+        sg26: txData.sg26 || undefined,
+        amountZar: typeof txData.amountZar === 'number' ? txData.amountZar : undefined,
         profile: txData.profile,
         downloadUrl:
           sealId && txData.entitlementToken
@@ -7763,6 +7951,7 @@ async function startServer() {
           : 'TIER_1_FACTUAL'
       ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+      const uid = rawBody.custom_str5 || rawBody.uid ? String(rawBody.custom_str5 || rawBody.uid).trim() : undefined;
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7830,7 +8019,7 @@ async function startServer() {
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          tenantId: uid ? `tenant_${uid}` : 'public',
         },
         { sealStore, blobStore }
       );
@@ -7844,9 +8033,10 @@ async function startServer() {
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
         profile,
-        uid: rawBody.uid,
+        uid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
+        shortCode: fulfilled.sealRecord.shortCode,
         metadata: rawBody?.metadata,
       };
 
