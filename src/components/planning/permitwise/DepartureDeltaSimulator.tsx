@@ -38,6 +38,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-14: Created for PBI-027 / FEAT-PERM-002 Departure Delta Engine.
+ *   - 2026-12-30: Added reactive in-place sync for parcel identity, zoning rules,
+ *     and heritage updates with dirty-field preservation and inline reset prompt.
  *
  * AI AGENT NOTES:
  *   - Strict adherence to surface-* (50-900) tokens; no surface-950 in authenticated views.
@@ -45,7 +47,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { ErfRecord } from '@/types/spatial';
 import {
@@ -55,6 +57,7 @@ import {
   ParcelSpatialContext,
 } from '@/services/permitwise/DepartureDeltaService';
 import { getDmsZoningRules } from '@/services/permitwise/dms2015RulesMatrix';
+import { getParcelSimulatorIdentityKey } from './parcelSimulatorKey';
 import {
   Sliders,
   AlertTriangle,
@@ -66,6 +69,25 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
+type SimulatorField =
+  | 'height'
+  | 'floorFactor'
+  | 'coverage'
+  | 'streetSetback'
+  | 'commonSetback'
+  | 'parking'
+  | 'heritage'
+  | 'coastal'
+  | 'flood'
+  | 'road';
+
+interface MetadataUpdateNotice {
+  zoningChanged: boolean;
+  heritageChanged: boolean;
+  zoningCode: string;
+  isHeritage: boolean;
+}
+
 interface DepartureDeltaSimulatorProps {
   parcel: ErfRecord;
 }
@@ -73,11 +95,13 @@ interface DepartureDeltaSimulatorProps {
 export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = ({
   parcel,
 }) => {
+  const parcelIdentityKey = getParcelSimulatorIdentityKey(parcel);
   const sg26 = String(
     parcel.id || parcel.properties?.['SG26'] || parcel.properties?.['sg26Code'] || ''
   );
   const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
   const zoningRules = useMemo(() => getDmsZoningRules(rawZoning), [rawZoning]);
+  const parcelIsHeritage = Boolean((parcel as { isHeritage?: boolean })?.isHeritage);
 
   // Initial proposal values initialized to statutory limits
   const [proposedHeightM, setProposedHeightM] = useState<number>(() => zoningRules.maxHeightM);
@@ -93,10 +117,94 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   const [proposedParkingBays, setProposedParkingBays] = useState<number>(2);
 
   // Hard blocker override toggles for simulation
-  const [simHeritage, setSimHeritage] = useState<boolean>(Boolean((parcel as any)?.isHeritage));
+  const [simHeritage, setSimHeritage] = useState<boolean>(parcelIsHeritage);
   const [simCoastal, setSimCoastal] = useState<boolean>(false);
   const [simFlood, setSimFlood] = useState<boolean>(false);
   const [simRoad, setSimRoad] = useState<boolean>(false);
+
+  // Track user-modified fields so in-place parcel metadata updates preserve intentional edits
+  const [dirtyFields, setDirtyFields] = useState<Set<SimulatorField>>(() => new Set());
+  const [metadataUpdateNotice, setMetadataUpdateNotice] = useState<MetadataUpdateNotice | null>(null);
+
+  const prevIdentityRef = useRef<string>(parcelIdentityKey);
+  const prevZoningCodeRef = useRef<string>(zoningRules.code);
+  const prevHeritageRef = useRef<boolean>(parcelIsHeritage);
+
+  const markFieldDirty = (field: SimulatorField) => {
+    setDirtyFields((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+  };
+
+  // Sync simulator state on parcel identity switch or in-place zoning / heritage updates
+  useEffect(() => {
+    const identityChanged = prevIdentityRef.current !== parcelIdentityKey;
+    const zoningChanged = prevZoningCodeRef.current !== zoningRules.code;
+    const heritageChanged = prevHeritageRef.current !== parcelIsHeritage;
+
+    if (!identityChanged && !zoningChanged && !heritageChanged) {
+      return;
+    }
+
+    prevIdentityRef.current = parcelIdentityKey;
+    prevZoningCodeRef.current = zoningRules.code;
+    prevHeritageRef.current = parcelIsHeritage;
+
+    if (identityChanged) {
+      setProposedHeightM(zoningRules.maxHeightM);
+      setProposedFloorFactor(zoningRules.maxFloorFactor);
+      setProposedCoveragePct(zoningRules.maxCoveragePct);
+      setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
+      setProposedCommonSetbackM(zoningRules.commonSetbackM ?? 3.0);
+      setExpectedUnits(2);
+      setProposedParkingBays(2);
+      setSimHeritage(parcelIsHeritage);
+      setSimCoastal(false);
+      setSimFlood(false);
+      setSimRoad(false);
+      setDirtyFields(new Set());
+      setMetadataUpdateNotice(null);
+      return;
+    }
+
+    // In-place update on the same parcel: sync untouched statutory fields automatically
+    if (zoningChanged) {
+      if (!dirtyFields.has('height')) {
+        setProposedHeightM(zoningRules.maxHeightM);
+      }
+      if (!dirtyFields.has('floorFactor')) {
+        setProposedFloorFactor(zoningRules.maxFloorFactor);
+      }
+      if (!dirtyFields.has('coverage')) {
+        setProposedCoveragePct(zoningRules.maxCoveragePct);
+      }
+      if (!dirtyFields.has('streetSetback')) {
+        setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
+      }
+      if (!dirtyFields.has('commonSetback')) {
+        setProposedCommonSetbackM(zoningRules.commonSetbackM ?? 3.0);
+      }
+    }
+
+    if (heritageChanged && !dirtyFields.has('heritage')) {
+      setSimHeritage(parcelIsHeritage);
+    }
+
+    // When the user has already modified fields, preserve their edits and offer a one-click reset
+    if (dirtyFields.size > 0) {
+      setMetadataUpdateNotice((prev) => ({
+        zoningChanged: Boolean(prev?.zoningChanged || zoningChanged),
+        heritageChanged: Boolean(prev?.heritageChanged || heritageChanged),
+        zoningCode: zoningRules.code,
+        isHeritage: parcelIsHeritage,
+      }));
+    } else {
+      setMetadataUpdateNotice(null);
+    }
+  }, [parcelIdentityKey, zoningRules, parcelIsHeritage, dirtyFields]);
 
   // Reset to statutory defaults
   const handleResetToLimits = () => {
@@ -110,7 +218,9 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     setSimCoastal(false);
     setSimFlood(false);
     setSimRoad(false);
-    setSimHeritage(Boolean((parcel as any)?.isHeritage));
+    setSimHeritage(parcelIsHeritage);
+    setDirtyFields(new Set());
+    setMetadataUpdateNotice(null);
   };
 
   // Evaluate departures in real-time
@@ -159,10 +269,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
   // Color mappings for risk score
   const getScoreBadgeColor = (score: number, fatal: boolean) => {
-    if (fatal) return 'bg-state-error/10 text-state-error border-state-error/30';
-    if (score >= 75) return 'bg-state-success/10 text-state-success border-state-success/30';
-    if (score >= 45) return 'bg-state-warning/10 text-state-warning border-state-warning/30';
-    return 'bg-state-error/10 text-state-error border-state-error/30';
+    if (fatal) return 'bg-state-error-bg text-state-error border-state-error-border';
+    if (score >= 75) return 'bg-state-success-bg text-state-success border-state-success-border';
+    if (score >= 45) return 'bg-state-warning-bg text-state-warning border-state-warning-border';
+    return 'bg-state-error-bg text-state-error border-state-error-border';
   };
 
   return (
@@ -191,17 +301,51 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           <button
             type="button"
             onClick={handleResetToLimits}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-default bg-muted text-fg-secondary hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors focus-ring"
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-muted text-fg-secondary hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors cursor-pointer focus-ring"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden />
             Reset to Limits
           </button>
         </div>
       </div>
 
+      {/* 1b. In-Place Parcel Metadata Update Notice (when user has custom edits) */}
+      {metadataUpdateNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs">
+            <Info className="w-4 h-4 shrink-0 text-state-warning mt-0.5" aria-hidden />
+            <div>
+              <p className="font-bold text-fg-primary">
+                {metadataUpdateNotice.zoningChanged && metadataUpdateNotice.heritageChanged
+                  ? `Parcel zoning (${metadataUpdateNotice.zoningCode}) and heritage status updated`
+                  : metadataUpdateNotice.zoningChanged
+                  ? `Parcel zoning updated to ${metadataUpdateNotice.zoningCode}`
+                  : 'Parcel heritage status updated'}
+              </p>
+              <p className="text-fg-secondary mt-0.5 leading-relaxed">
+                Your custom edits were preserved while untouched statutory defaults synced automatically.
+                Apply updated {metadataUpdateNotice.zoningCode} limits to reset all controls.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleResetToLimits}
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3.5 py-2 min-h-[44px] rounded-lg border border-state-warning/40 bg-elevated text-fg-primary hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden />
+            Apply Updated Limits
+          </button>
+        </div>
+      )}
+
       {/* 2. Fatal Blocker Alert Banner (if triggered) */}
       {evaluation.fatalBlockerDetected && (
-        <div className="rounded-xl border border-state-error/40 bg-state-error/10 p-4 text-state-error">
+        <div className="rounded-xl border border-state-error-border bg-state-error-bg p-4 text-state-error">
           <div className="flex items-start gap-3">
             <ShieldAlert className="w-6 h-6 shrink-0 text-state-error mt-0.5" />
             <div className="space-y-2">
@@ -209,7 +353,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <h5 className="text-sm font-bold tracking-tight">
                   STATUTORY FATAL BLOCKER DETECTED
                 </h5>
-                <p className="text-xs mt-0.5 opacity-90 leading-relaxed">
+                <p className="text-xs mt-0.5 leading-relaxed">
                   A non-negotiable statutory constraint impedes development approval on this erf.
                   Overall feasibility score is hard-capped at{' '}
                   <span className="font-bold underline">25/100</span> per statutory planning safety rules.
@@ -241,6 +385,23 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         </div>
       )}
 
+      {/* 2b. Provisional Scenario Notice (when statutory layers are unverified) */}
+      {!evaluation.fatalBlockerDetected &&
+        (evaluation.evidenceStatus !== 'SERVER_VERIFIED_SPATIAL' ||
+          evaluation.blockerVerdict === 'INSUFFICIENT_EVIDENCE') && (
+          <div className="rounded-xl border border-state-warning-border bg-state-warning-bg p-3.5 text-state-warning">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="text-xs leading-relaxed">
+                <span className="font-semibold">Provisional scenario simulation:</span>{' '}
+                Interactive toggles evaluate envelope departures only and do not represent verified
+                administrative clearance. Run live statutory screening to verify heritage, coastal,
+                and floodline layers.
+              </p>
+            </div>
+          </div>
+        )}
+
       {/* 3. Feasibility Score & Approval Pathway Card */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Score Dial */}
@@ -255,16 +416,16 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             )}`}
           >
             {evaluation.feasibilityScore}
-            <span className="text-lg font-normal opacity-70">/100</span>
+            <span className="text-lg font-normal">/100</span>
           </div>
           <div className="mt-2 flex items-center gap-1.5">
             <span
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 evaluation.riskCategory === 'LOW'
-                  ? 'bg-state-success/10 text-state-success'
-                  : evaluation.riskCategory === 'MODERATE'
-                  ? 'bg-state-warning/10 text-state-warning'
-                  : 'bg-state-error/10 text-state-error'
+                  ? 'bg-state-success-bg text-state-success'
+                  : evaluation.riskCategory === 'MODERATE' || evaluation.riskCategory === 'UNVERIFIED'
+                  ? 'bg-state-warning-bg text-state-warning'
+                  : 'bg-state-error-bg text-state-error'
               }`}
             >
               {evaluation.riskCategory.replace('_', ' ')}
@@ -337,8 +498,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedHeightM > zoningRules.maxHeightM
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedHeightM.toFixed(1)}m
@@ -352,8 +513,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               max="60"
               step="0.5"
               value={proposedHeightM}
-              onChange={(e) => setProposedHeightM(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onChange={(e) => {
+                markFieldDirty('height');
+                setProposedHeightM(parseFloat(e.target.value));
+              }}
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -370,8 +534,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedFloorFactor > zoningRules.maxFloorFactor
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedFloorFactor.toFixed(2)}
@@ -385,8 +549,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               max="12.0"
               step="0.1"
               value={proposedFloorFactor}
-              onChange={(e) => setProposedFloorFactor(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onChange={(e) => {
+                markFieldDirty('floorFactor');
+                setProposedFloorFactor(parseFloat(e.target.value));
+              }}
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -403,8 +570,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedCoveragePct > zoningRules.maxCoveragePct
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedCoveragePct}%
@@ -418,8 +585,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               max="100"
               step="1"
               value={proposedCoveragePct}
-              onChange={(e) => setProposedCoveragePct(parseInt(e.target.value, 10))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onChange={(e) => {
+                markFieldDirty('coverage');
+                setProposedCoveragePct(parseInt(e.target.value, 10));
+              }}
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -436,8 +606,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedStreetSetbackM < (zoningRules.streetSetbackM ?? 3.5)
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedStreetSetbackM.toFixed(1)}m
@@ -451,8 +621,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               max="15"
               step="0.5"
               value={proposedStreetSetbackM}
-              onChange={(e) => setProposedStreetSetbackM(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onChange={(e) => {
+                markFieldDirty('streetSetback');
+                setProposedStreetSetbackM(parseFloat(e.target.value));
+              }}
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -469,8 +642,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedCommonSetbackM < (zoningRules.commonSetbackM ?? 3.0)
-                      ? 'bg-state-error/10 text-state-error'
-                      : 'bg-state-success/10 text-state-success'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-success-bg text-state-success'
                   }`}
                 >
                   {proposedCommonSetbackM.toFixed(1)}m
@@ -484,8 +657,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               max="15"
               step="0.5"
               value={proposedCommonSetbackM}
-              onChange={(e) => setProposedCommonSetbackM(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onChange={(e) => {
+                markFieldDirty('commonSetback');
+                setProposedCommonSetbackM(parseFloat(e.target.value));
+              }}
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -514,8 +690,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               max="30"
               step="1"
               value={proposedParkingBays}
-              onChange={(e) => setProposedParkingBays(parseInt(e.target.value, 10))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onChange={(e) => {
+                markFieldDirty('parking');
+                setProposedParkingBays(parseInt(e.target.value, 10));
+              }}
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
         </div>
@@ -530,7 +709,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               <Checkbox
                 id="departure-sim-heritage"
                 checked={simHeritage}
-                onCheckedChange={(checked) => setSimHeritage(checked === true)}
+                onCheckedChange={(checked) => {
+                  markFieldDirty('heritage');
+                  setSimHeritage(checked === true);
+                }}
               />
               <label htmlFor="departure-sim-heritage" className="min-h-6 inline-flex items-center cursor-pointer">
                 Grade 1/2 Heritage Site
@@ -541,7 +723,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               <Checkbox
                 id="departure-sim-coastal"
                 checked={simCoastal}
-                onCheckedChange={(checked) => setSimCoastal(checked === true)}
+                onCheckedChange={(checked) => {
+                  markFieldDirty('coastal');
+                  setSimCoastal(checked === true);
+                }}
               />
               <label htmlFor="departure-sim-coastal" className="min-h-6 inline-flex items-center cursor-pointer">
                 Coastal Hazard Setback
@@ -552,7 +737,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               <Checkbox
                 id="departure-sim-flood"
                 checked={simFlood}
-                onCheckedChange={(checked) => setSimFlood(checked === true)}
+                onCheckedChange={(checked) => {
+                  markFieldDirty('flood');
+                  setSimFlood(checked === true);
+                }}
               />
               <label htmlFor="departure-sim-flood" className="min-h-6 inline-flex items-center cursor-pointer">
                 1:100yr Floodline Corridor
@@ -563,7 +751,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               <Checkbox
                 id="departure-sim-road"
                 checked={simRoad}
-                onCheckedChange={(checked) => setSimRoad(checked === true)}
+                onCheckedChange={(checked) => {
+                  markFieldDirty('road');
+                  setSimRoad(checked === true);
+                }}
               />
               <label htmlFor="departure-sim-road" className="min-h-6 inline-flex items-center cursor-pointer">
                 Transport Road Reserve
