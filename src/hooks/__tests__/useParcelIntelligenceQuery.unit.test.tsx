@@ -308,3 +308,37 @@ test('useParcelIntelligenceQuery maps ok, unmeasured, unavailable, auth/offline/
     cleanup();
   }
 });
+
+test('useParcelIntelligenceQuery maps preview outcome to preview state when TPreview is provided', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  interface SamplePreview {
+    band: string;
+  }
+
+  let latest: ParcelSectionState<string, SamplePreview> = { kind: 'empty' };
+
+  function Harness({ parcelKey }: { parcelKey: string }) {
+    const { state } = useParcelIntelligenceQuery<string, SamplePreview>({
+      enabled: true,
+      deps: [parcelKey],
+      fetcher: async () => ({ kind: 'preview', summary: { band: '3-5' } }),
+      fallbackErrorMessage: 'Failed to load.',
+    });
+    latest = state;
+    return React.createElement('div', null, state.kind);
+  }
+
+  try {
+    await act(async () => {
+      root.render(React.createElement(Harness, { parcelKey: 'parcel-preview' }));
+    });
+    assert.deepEqual(latest, { kind: 'preview', summary: { band: '3-5' } });
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});

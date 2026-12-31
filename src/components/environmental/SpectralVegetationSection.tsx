@@ -38,10 +38,15 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { SpectralSampleResult } from '@/types/earthObservation';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
 import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
@@ -50,6 +55,7 @@ import { NdviVegetationCard } from './NdviVegetationCard';
 import {
   extractSpectralCenter,
   fetchSpectralSample,
+  type SpectralSampleClientDeps,
 } from '@/services/earthObservation/spectralSampleClient';
 
 const SPECTRAL_STATUS_MESSAGES = {
@@ -79,6 +85,10 @@ export interface SpectralVegetationSectionProps {
   isMetadataLoading?: boolean;
   isLayerActive?: boolean;
   onToggleLayer?: () => void;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
+  clientDeps?: SpectralSampleClientDeps;
   className?: string;
 }
 
@@ -97,17 +107,23 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
   isMetadataLoading = false,
   isLayerActive,
   onToggleLayer,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
+  clientDeps,
   className,
 }) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
   const center = useMemo(() => extractSpectralCenter(feature), [feature]);
   const lng = center?.[0] ?? null;
   const lat = center?.[1] ?? null;
 
   const { state, retry } = useParcelIntelligenceQuery<SpectralSampleResult>({
     enabled: lng !== null && lat !== null,
-    deps: [lng, lat],
+    deps: [lng, lat, authUid],
     fetcher: (signal) =>
-      fetchSpectralSample([lng as number, lat as number], { signal }),
+      fetchSpectralSample([lng as number, lat as number], { ...clientDeps, signal }),
     fallbackErrorMessage: 'Sentinel-2 spectral sampling could not be loaded.',
   });
 
@@ -176,6 +192,41 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
           </p>
         )}
       </div>
+    );
+  }
+
+  if (state.kind === 'unauthorized') {
+    const spectralTeaserMetrics: ProgressiveAuthGateMetric[] = [];
+    const formattedDate = formatIsoDate(fallbackSceneDate ?? undefined);
+    if (formattedDate) {
+      spectralTeaserMetrics.push({ label: 'Latest scene', value: formattedDate, tone: 'info' });
+    }
+    if (typeof fallbackCloudCoverPct === 'number' && Number.isFinite(fallbackCloudCoverPct)) {
+      spectralTeaserMetrics.push({
+        label: 'Cloud cover',
+        value: `${Math.round(fallbackCloudCoverPct)}%`,
+        tone: fallbackCloudCoverPct <= 20 ? 'success' : 'neutral',
+      });
+    }
+    if (typeof fallbackSceneCount === 'number' && fallbackSceneCount > 0) {
+      spectralTeaserMetrics.push({
+        label: '180d scenes',
+        value: String(fallbackSceneCount),
+        tone: 'neutral',
+      });
+    }
+
+    return (
+      <ProgressiveAuthGateCard
+        title="Sentinel-2 Spectral Indices"
+        description="Sign in to inspect Sentinel-2 NDVI, NDWI, and NBR spectral indices for this parcel."
+        teaserMetrics={spectralTeaserMetrics.length > 0 ? spectralTeaserMetrics : undefined}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="spectral-vegetation-gate"
+        className={className}
+      />
     );
   }
 

@@ -47,18 +47,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const DEFAULT_SLOW_NETWORK_MS = 6_000;
 
-export type ParcelIntelligenceOutcome<TResult> =
+export type ParcelIntelligenceOutcome<TResult, TPreview = never> =
   | { kind: 'ok'; result: TResult }
   | { kind: 'unavailable'; result: TResult }
   | { kind: 'unmeasured'; result: TResult }
+  | ([TPreview] extends [never] ? never : { kind: 'preview'; summary: TPreview })
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
   | { kind: 'offline' }
   | { kind: 'error'; message: string; status?: number | null };
 
-export type ParcelSectionState<TResult> =
+export type ParcelSectionState<TResult, TPreview = never> =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: TResult }
+  | ([TPreview] extends [never] ? never : { kind: 'preview'; summary: TPreview })
   | { kind: 'empty' }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -66,36 +68,36 @@ export type ParcelSectionState<TResult> =
   | { kind: 'error'; message: string };
 
 export type ParcelSectionStatusState = Exclude<
-  ParcelSectionState<unknown>,
-  { kind: 'ready' }
+  ParcelSectionState<unknown, unknown>,
+  { kind: 'ready' } | { kind: 'preview' }
 >;
 
-export interface UseParcelIntelligenceQueryOptions<TResult> {
+export interface UseParcelIntelligenceQueryOptions<TResult, TPreview = never> {
   /** When false, skips fetching and transitions directly to the empty state. */
   enabled: boolean;
   /** Dependency values that trigger a fresh fetch when changed. */
   deps: readonly unknown[];
   /** Async fetcher receiving an AbortSignal and returning a typed outcome. */
-  fetcher: (signal: AbortSignal) => Promise<ParcelIntelligenceOutcome<TResult>>;
+  fetcher: (signal: AbortSignal) => Promise<ParcelIntelligenceOutcome<TResult, TPreview>>;
   /** Fallback error message used if the fetcher promise rejects unexpectedly. */
   fallbackErrorMessage: string;
   /** Milliseconds before marking a loading request as slow (default: 6000). */
   slowNetworkMs?: number;
 }
 
-export interface UseParcelIntelligenceQueryResult<TResult> {
-  state: ParcelSectionState<TResult>;
+export interface UseParcelIntelligenceQueryResult<TResult, TPreview = never> {
+  state: ParcelSectionState<TResult, TPreview>;
   retry: () => void;
 }
 
-export function useParcelIntelligenceQuery<TResult>({
+export function useParcelIntelligenceQuery<TResult, TPreview = never>({
   enabled,
   deps,
   fetcher,
   fallbackErrorMessage,
   slowNetworkMs = DEFAULT_SLOW_NETWORK_MS,
-}: UseParcelIntelligenceQueryOptions<TResult>): UseParcelIntelligenceQueryResult<TResult> {
-  const [state, setState] = useState<ParcelSectionState<TResult>>(() =>
+}: UseParcelIntelligenceQueryOptions<TResult, TPreview>): UseParcelIntelligenceQueryResult<TResult, TPreview> {
+  const [state, setState] = useState<ParcelSectionState<TResult, TPreview>>(() =>
     enabled ? { kind: 'loading', slow: false } : { kind: 'empty' },
   );
   const [reloadTick, setReloadTick] = useState(0);
@@ -145,6 +147,12 @@ export function useParcelIntelligenceQuery<TResult>({
           case 'unavailable':
           case 'unmeasured':
             setState({ kind: 'ready', result: outcome.result });
+            break;
+          case 'preview':
+            setState({
+              kind: 'preview',
+              summary: outcome.summary,
+            } as ParcelSectionState<TResult, TPreview>);
             break;
           case 'unauthorized':
             setState({ kind: 'unauthorized' });

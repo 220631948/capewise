@@ -37,10 +37,19 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
-import type { GridCapacityResult } from '@/types/gridCapacity';
+import type {
+  GridCapacityBand,
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+} from '@/types/gridCapacity';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
 import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
@@ -48,6 +57,7 @@ import { GridCapacityCard } from './GridCapacityCard';
 import {
   extractGridIdentity,
   fetchGridCapacity,
+  type GridCapacityClientDeps,
 } from '@/services/infrastructure/gridCapacityClient';
 
 const GRID_STATUS_MESSAGES = {
@@ -58,23 +68,83 @@ const GRID_STATUS_MESSAGES = {
   offline: 'You appear to be offline. Electrical grid capacity will load once your connection returns.',
 };
 
-export const GridCapacitySection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
+export interface GridCapacitySectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
+  clientDeps?: GridCapacityClientDeps;
+}
+
+function formatCapacityBand(band: GridCapacityBand): string {
+  switch (band) {
+    case 'available':
+      return 'Spare headroom';
+    case 'constrained':
+      return 'Constrained';
+    case 'unmapped':
+      return 'Unmapped / Eskom';
+    default:
+      return 'Indicative';
+  }
+}
+
+function buildGridTeaserMetrics(
+  summary: GridCapacityTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const bandTone =
+    summary.capacityBand === 'available'
+      ? 'success'
+      : summary.capacityBand === 'constrained'
+        ? 'warning'
+        : 'neutral';
+
+  return [
+    {
+      label: 'Capacity tier',
+      value: formatCapacityBand(summary.capacityBand),
+      tone: bandTone,
+    },
+    {
+      label: 'Transmission',
+      value: summary.hasTransmissionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasTransmissionCoverage ? 'info' : 'neutral',
+    },
+    {
+      label: 'Distribution',
+      value: summary.hasDistributionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasDistributionCoverage ? 'info' : 'neutral',
+    },
+  ];
+}
+
+export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
+  clientDeps,
+}) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
   const identity = useMemo(() => extractGridIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
   const lat = identity.center?.[1] ?? null;
 
-  const { state, retry } = useParcelIntelligenceQuery<GridCapacityResult>({
+  const { state, retry } = useParcelIntelligenceQuery<
+    GridCapacityResult,
+    GridCapacityTeaserSummary
+  >({
     enabled: lng !== null && lat !== null,
-    deps: [sg26, lng, lat],
+    deps: [sg26, lng, lat, authUid],
     fetcher: (signal) =>
       fetchGridCapacity(
         { sg26, center: [lng as number, lat as number] },
-        { signal },
+        { ...clientDeps, signal },
       ),
     fallbackErrorMessage: 'Electrical grid capacity could not be loaded.',
   });
-
   if (state.kind === 'ready') {
     return (
       <div className="space-y-2">
@@ -85,6 +155,34 @@ export const GridCapacitySection: React.FC<{ feature: ErfRecord }> = ({ feature 
           </Button>
         )}
       </div>
+    );
+  }
+
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view switching-station details, installed and firm MVA headroom, spare breakers, and fault levels."
+        teaserMetrics={buildGridTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'unauthorized') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view electrical grid capacity zones for this parcel."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
     );
   }
 

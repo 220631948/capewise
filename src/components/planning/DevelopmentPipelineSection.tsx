@@ -39,13 +39,19 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useContext, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   DevelopmentPipelineResult,
+  DevelopmentPipelineTeaserSummary,
   PipelineRadiusOption,
 } from '@/types/developmentPipeline';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
 import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
@@ -53,6 +59,7 @@ import { DevelopmentPipelineCard } from './DevelopmentPipelineCard';
 import {
   extractPipelineIdentity,
   fetchDevelopmentPipeline,
+  type DevelopmentPipelineClientDeps,
 } from '@/services/planning/developmentPipelineClient';
 
 const PIPELINE_STATUS_MESSAGES = {
@@ -63,7 +70,45 @@ const PIPELINE_STATUS_MESSAGES = {
   offline: 'You appear to be offline. Submitted BDM and Land Use applications will load once your connection returns.',
 };
 
-export const DevelopmentPipelineSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
+export interface DevelopmentPipelineSectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
+  clientDeps?: DevelopmentPipelineClientDeps;
+}
+
+function buildPipelineTeaserMetrics(
+  summary: DevelopmentPipelineTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  return [
+    {
+      label: 'On parcel',
+      value: summary.parcelActivityBand === 'none' ? 'None recorded' : summary.parcelActivityBand,
+      tone: summary.hasParcelCases ? 'warning' : 'neutral',
+    },
+    {
+      label: `Within ${summary.radiusMeters}m`,
+      value: summary.nearbyActivityBand === 'none' ? 'None recorded' : summary.nearbyActivityBand,
+      tone: summary.nearbyActivityBand !== 'none' ? 'info' : 'neutral',
+    },
+    {
+      label: 'In circulation',
+      value: summary.hasInCirculationCases ? 'Active' : 'None',
+      tone: summary.hasInCirculationCases ? 'warning' : 'neutral',
+    },
+  ];
+}
+
+export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
+  clientDeps,
+}) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
   const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
@@ -71,18 +116,20 @@ export const DevelopmentPipelineSection: React.FC<{ feature: ErfRecord }> = ({ f
   const parcelKey = identity.parcelKey;
   const [radiusMeters, setRadiusMeters] = useState<PipelineRadiusOption>(250);
 
-  const { state, retry } = useParcelIntelligenceQuery<DevelopmentPipelineResult>({
+  const { state, retry } = useParcelIntelligenceQuery<
+    DevelopmentPipelineResult,
+    DevelopmentPipelineTeaserSummary
+  >({
     enabled: lng !== null && lat !== null,
-    deps: [sg26, lng, lat, parcelKey, radiusMeters],
+    deps: [sg26, lng, lat, parcelKey, radiusMeters, authUid],
     fetcher: (signal) =>
       fetchDevelopmentPipeline(
         { sg26, center: [lng as number, lat as number], parcelKey },
         radiusMeters,
-        { signal },
+        { ...clientDeps, signal },
       ),
     fallbackErrorMessage: 'Development pipeline could not be loaded.',
   });
-
   if (state.kind === 'ready') {
     return (
       <div className="space-y-2">
@@ -97,6 +144,34 @@ export const DevelopmentPipelineSection: React.FC<{ feature: ErfRecord }> = ({ f
           </Button>
         )}
       </div>
+    );
+  }
+
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Submitted BDM & Land Use Pipeline"
+        description="Sign in to inspect individual building-plan and land-use case references, statuses, and surrounding applications."
+        teaserMetrics={buildPipelineTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-pipeline-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'unauthorized') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Submitted BDM & Land Use Pipeline"
+        description="Sign in to inspect active BDM and Land Use applications for this parcel."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-pipeline-gate"
+      />
     );
   }
 

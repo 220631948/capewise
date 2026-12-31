@@ -33,15 +33,24 @@
  *     "no approval history on record" state — those are different claims.
  * ============================================================
  */
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import type { ErfRecord } from '@/types/spatial';
-import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import type {
+  DevelopmentPrecedentResult,
+  DevelopmentPrecedentTeaserSummary,
+} from '@/types/developmentPrecedent';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
 import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
 import { DevelopmentPrecedentCard } from './DevelopmentPrecedentCard';
 import {
   extractParcelIdentity,
   fetchDevelopmentPrecedent,
+  type DevelopmentPrecedentClientDeps,
 } from '@/services/planning/developmentPrecedentClient';
 
 const PRECEDENT_STATUS_MESSAGES = {
@@ -52,14 +61,62 @@ const PRECEDENT_STATUS_MESSAGES = {
   offline: 'You appear to be offline. The approval history will load when your connection returns.',
 };
 
-export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
+export interface DevelopmentPrecedentSectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
+  clientDeps?: DevelopmentPrecedentClientDeps;
+}
+
+function buildPrecedentTeaserMetrics(
+  summary: DevelopmentPrecedentTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const activityLabel =
+    summary.latestActivityWindow === 'recent'
+      ? 'Last 5 yrs'
+      : summary.latestActivityWindow === 'historical'
+        ? 'Older'
+        : 'None';
+
+  return [
+    {
+      label: 'Recorded plans',
+      value: summary.recordCountBand === 'none' ? 'None recorded' : summary.recordCountBand,
+      tone: summary.hasRecords ? 'info' : 'neutral',
+    },
+    {
+      label: 'Completed works',
+      value: summary.hasCompletedWorks ? 'Yes' : 'None recorded',
+      tone: summary.hasCompletedWorks ? 'success' : 'neutral',
+    },
+    {
+      label: 'Latest activity',
+      value: activityLabel,
+      tone: 'neutral',
+    },
+  ];
+}
+
+export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
+  clientDeps,
+}) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
   const hasRequiredIdentity = Boolean(identity.erfNumber && identity.suburb);
 
-  const { state, retry } = useParcelIntelligenceQuery<DevelopmentPrecedentResult>({
+  const { state, retry } = useParcelIntelligenceQuery<
+    DevelopmentPrecedentResult,
+    DevelopmentPrecedentTeaserSummary
+  >({
     enabled: hasRequiredIdentity,
-    deps: [identity.sg26, identity.erfNumber, identity.suburb],
-    fetcher: (signal) => fetchDevelopmentPrecedent(identity, { signal }),
+    deps: [identity.sg26, identity.erfNumber, identity.suburb, authUid],
+    fetcher: (signal) => fetchDevelopmentPrecedent(identity, { ...clientDeps, signal }),
     fallbackErrorMessage: 'Development precedent could not be loaded.',
   });
 
@@ -67,6 +124,33 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
     return <DevelopmentPrecedentCard result={state.result} />;
   }
 
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Building-Plan Approval History"
+        description="Sign in to inspect full municipal case records, approval dates, floor areas, and declared work values for this parcel."
+        teaserMetrics={buildPrecedentTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-precedent-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'unauthorized') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Building-Plan Approval History"
+        description="Sign in to view this parcel’s official approval history."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="development-precedent-gate"
+      />
+    );
+  }
   return (
     <ParcelSectionStatusCard
       state={state}
