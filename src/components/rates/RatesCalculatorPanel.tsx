@@ -34,6 +34,8 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Extracted live /api/commercial/lookup/erf orchestration into shared
+ *     useCommercialErfLookup hook coordinated with fetchSuburbMedian via isCurrentRequest().
  *   - 2026-12-29: Added toggleable Short-Term Rental (STR) Commercial Reclassification
  *     Delta panel using canonical computeStrRatesReclassificationDelta() with side-by-side
  *     Residential vs Commercial cards, SAPOA/budget notices, and parcel zoning handoff.
@@ -54,6 +56,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
+import {
+  useCommercialErfLookup,
+  type CommercialErfLookupMessages,
+} from '@/hooks/useCommercialErfLookup';
 import {
   Calculator,
   AlertTriangle,
@@ -124,19 +130,27 @@ interface RatesDraftRecord {
   suburb?: string;
 }
 
-interface LiveErfParcelContext {
-  erfNumber: string;
-  suburb: string;
-  zoning: string;
-  extentM2: number | null;
-  address: string;
-}
-
 interface SuburbMedianPrefill {
   suburb: string;
   medianValueZar: number;
   propertyCount: number;
 }
+
+const RATES_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
+  missingErf: 'Enter an Erf number to look up City of Cape Town parcel details.',
+  fetchUnavailable:
+    'Live Erf lookup is unavailable in this environment. Enter a municipal valuation manually below.',
+  ambiguousFallback:
+    'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter a valuation manually.',
+  notFound: (erfQuery, suburbQuery) =>
+    suburbQuery
+      ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still enter a valuation manually below.`
+      : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter a valuation manually below.`,
+  serviceUnavailable:
+    'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter a municipal valuation manually below.',
+  networkError:
+    'Unable to reach City of Cape Town cadastre lookup. You can still enter a municipal valuation manually below.',
+};
 
 function readRatesDraft(): RatesDraftRecord | null {
   if (typeof window === 'undefined') return null;
@@ -385,10 +399,6 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [activeZoning, setActiveZoning] = useState<string>(zoning ?? '');
   const [erfInput, setErfInput] = useState<string>(resolvedInitialErf);
   const [suburbInput, setSuburbInput] = useState<string>(resolvedInitialSuburb);
-  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
-  const [erfLookupError, setErfLookupError] = useState<string | null>(null);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
-  const [resolvedParcel, setResolvedParcel] = useState<LiveErfParcelContext | null>(null);
   const [suburbMedian, setSuburbMedian] = useState<SuburbMedianPrefill | null>(null);
   const [isLoadingSuburbMedian, setIsLoadingSuburbMedian] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
@@ -407,7 +417,6 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
-  const lookupRequestIdRef = useRef<number>(0);
 
   useEffect(() => {
     setSavedSnapshots(readRatesSnapshots(activeErfNumber || undefined));
@@ -525,169 +534,88 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     setSaveNotice('idle');
   };
 
-  const fetchSuburbMedian = useCallback(async (suburbName: string, requestId: number) => {
-    const trimmedSuburb = suburbName.trim();
-    if (!trimmedSuburb || typeof fetch !== 'function') return;
-    setIsLoadingSuburbMedian(true);
-    try {
-      const response = await fetch(
-        `/api/suburbs?search=${encodeURIComponent(trimmedSuburb)}&pageSize=10`
-      );
-      if (!response.ok || lookupRequestIdRef.current !== requestId) {
-        return;
+  const fetchSuburbMedianRef = useRef<(suburbName: string, requestId: number) => Promise<void>>(
+    async () => {}
+  );
+
+  const {
+    isLookingUpErf,
+    erfLookupError,
+    ambiguousSuburbs,
+    resolvedParcel,
+    handleErfLookup,
+    isCurrentRequest,
+  } = useCommercialErfLookup({
+    erfInput,
+    suburbInput,
+    messages: RATES_ERF_LOOKUP_MESSAGES,
+    onLookupStart: () => {
+      setSuburbMedian(null);
+    },
+    onResolved: (parcel, requestId) => {
+      setActiveErfNumber(parcel.erfNumber);
+      setActiveSuburb(parcel.suburb);
+      setActiveZoning(parcel.zoning);
+      setErfInput(parcel.erfNumber);
+      setSuburbInput(parcel.suburb);
+      if (parcel.zoning) {
+        setCategory(inferRatesCategoryFromZoning(parcel.zoning));
       }
-      const data = (await response.json()) as { suburbs?: SuburbListItem[] };
-      const rows = Array.isArray(data?.suburbs) ? data.suburbs : [];
-      const needle = trimmedSuburb.toLowerCase();
-      const exactMatch = rows.find(
-        (r) =>
-          typeof r.suburb === 'string' &&
-          r.suburb.trim().toLowerCase() === needle &&
-          typeof r.medianValueZar === 'number' &&
-          Number.isFinite(r.medianValueZar) &&
-          r.medianValueZar > 0
-      );
-      const fallbackMatch =
-        exactMatch ??
-        rows.find(
+      if (parcel.suburb) {
+        void fetchSuburbMedianRef.current(parcel.suburb, requestId);
+      }
+    },
+  });
+
+  const fetchSuburbMedian = useCallback(
+    async (suburbName: string, requestId: number) => {
+      const trimmedSuburb = suburbName.trim();
+      if (!trimmedSuburb || typeof fetch !== 'function') return;
+      setIsLoadingSuburbMedian(true);
+      try {
+        const response = await fetch(
+          `/api/suburbs?search=${encodeURIComponent(trimmedSuburb)}&pageSize=10`
+        );
+        if (!response.ok || !isCurrentRequest(requestId)) {
+          return;
+        }
+        const data = (await response.json()) as { suburbs?: SuburbListItem[] };
+        const rows = Array.isArray(data?.suburbs) ? data.suburbs : [];
+        const needle = trimmedSuburb.toLowerCase();
+        const exactMatch = rows.find(
           (r) =>
+            typeof r.suburb === 'string' &&
+            r.suburb.trim().toLowerCase() === needle &&
             typeof r.medianValueZar === 'number' &&
             Number.isFinite(r.medianValueZar) &&
             r.medianValueZar > 0
         );
-      if (fallbackMatch && fallbackMatch.medianValueZar && lookupRequestIdRef.current === requestId) {
-        setSuburbMedian({
-          suburb: fallbackMatch.suburb,
-          medianValueZar: fallbackMatch.medianValueZar,
-          propertyCount: fallbackMatch.propertyCount,
-        });
-      }
-    } catch {
-      // Suburb benchmark prefill is optional; keep manual ZAR entry fully functional
-    } finally {
-      if (lookupRequestIdRef.current === requestId) {
-        setIsLoadingSuburbMedian(false);
-      }
-    }
-  }, []);
-
-  const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
-      const erfQuery = (overrideErf ?? erfInput).trim();
-      const suburbQuery = (overrideSuburb ?? suburbInput).trim();
-      if (!erfQuery) {
-        setErfLookupError('Enter an Erf number to look up City of Cape Town parcel details.');
-        setAmbiguousSuburbs([]);
-        return;
-      }
-      if (typeof fetch !== 'function') {
-        setErfLookupError(
-          'Live Erf lookup is unavailable in this environment. Enter a municipal valuation manually below.'
-        );
-        return;
-      }
-
-      const requestId = lookupRequestIdRef.current + 1;
-      lookupRequestIdRef.current = requestId;
-
-      setIsLookingUpErf(true);
-      setErfLookupError(null);
-      setAmbiguousSuburbs([]);
-      setSuburbMedian(null);
-
-      try {
-        const params = new URLSearchParams({ erfNumber: erfQuery });
-        if (suburbQuery) {
-          params.set('suburb', suburbQuery);
-        }
-        const response = await fetch(`/api/commercial/lookup/erf?${params.toString()}`);
-        if (lookupRequestIdRef.current !== requestId) return;
-
-        let payload: Record<string, unknown> = {};
-        try {
-          payload = (await response.json()) as Record<string, unknown>;
-        } catch {
-          payload = {};
-        }
-
-        if (response.status === 409) {
-          const suburbs = Array.isArray(payload.suburbs)
-            ? payload.suburbs.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-            : [];
-          if (suburbs.length > 0) {
-            setAmbiguousSuburbs(suburbs);
-          } else {
-            setErfLookupError(
-              'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter a valuation manually.'
-            );
-          }
-          return;
-        }
-
-        if (response.status === 404) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still enter a valuation manually below.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter a valuation manually below.`
+        const fallbackMatch =
+          exactMatch ??
+          rows.find(
+            (r) =>
+              typeof r.medianValueZar === 'number' &&
+              Number.isFinite(r.medianValueZar) &&
+              r.medianValueZar > 0
           );
-          return;
-        }
-
-        if (response.status === 503 || !response.ok) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter a municipal valuation manually below.'
-          );
-          return;
-        }
-
-        const nextErf =
-          typeof payload.erfNumber === 'string' && payload.erfNumber.trim()
-            ? payload.erfNumber.trim()
-            : erfQuery;
-        const nextSuburb =
-          typeof payload.suburb === 'string' ? payload.suburb.trim() : suburbQuery;
-        const nextZoning = typeof payload.zoning === 'string' ? payload.zoning.trim() : '';
-        const nextExtent =
-          typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2)
-            ? payload.extentM2
-            : null;
-        const nextAddress = typeof payload.address === 'string' ? payload.address.trim() : '';
-
-        setResolvedParcel({
-          erfNumber: nextErf,
-          suburb: nextSuburb,
-          zoning: nextZoning,
-          extentM2: nextExtent,
-          address: nextAddress,
-        });
-        setActiveErfNumber(nextErf);
-        setActiveSuburb(nextSuburb);
-        setActiveZoning(nextZoning);
-        setErfInput(nextErf);
-        setSuburbInput(nextSuburb);
-        if (nextZoning) {
-          setCategory(inferRatesCategoryFromZoning(nextZoning));
-        }
-
-        if (nextSuburb) {
-          void fetchSuburbMedian(nextSuburb, requestId);
+        if (fallbackMatch && fallbackMatch.medianValueZar && isCurrentRequest(requestId)) {
+          setSuburbMedian({
+            suburb: fallbackMatch.suburb,
+            medianValueZar: fallbackMatch.medianValueZar,
+            propertyCount: fallbackMatch.propertyCount,
+          });
         }
       } catch {
-        if (lookupRequestIdRef.current !== requestId) return;
-        setResolvedParcel(null);
-        setErfLookupError(
-          'Unable to reach City of Cape Town cadastre lookup. You can still enter a municipal valuation manually below.'
-        );
+        // Suburb benchmark prefill is optional; keep manual ZAR entry fully functional
       } finally {
-        if (lookupRequestIdRef.current === requestId) {
-          setIsLookingUpErf(false);
+        if (isCurrentRequest(requestId)) {
+          setIsLoadingSuburbMedian(false);
         }
       }
     },
-    [erfInput, suburbInput, fetchSuburbMedian]
+    [isCurrentRequest]
   );
+  fetchSuburbMedianRef.current = fetchSuburbMedian;
 
   const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
     setSuburbInput(selectedSuburb);
