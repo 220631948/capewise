@@ -25,6 +25,7 @@ import {
   queryC3ServiceVelocity,
 } from '../capewiseMcpServer.ts';
 import {
+  COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_AGSEXT_FAILOVER_BASE,
   COCT_AGSEXT_THEME_BASE,
   fetchWithCoctFailover,
@@ -165,10 +166,15 @@ describe('queryC3ServiceVelocity', () => {
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
       requestedUrls.push(url);
-      if (url.includes('arcgis.com/sharing/rest/content/items/')) {
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
         return new Response(
           JSON.stringify({
-            url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/schema_jan2023_iso/FeatureServer',
+            services: [
+              {
+                name: 'Service_Requests_2023_until_20_May_2026',
+                type: 'FeatureServer',
+              },
+            ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -201,8 +207,11 @@ describe('queryC3ServiceVelocity', () => {
     resetResolvedHubUrlCache();
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
-      if (url.includes('arcgis.com/sharing/rest/content/items/')) {
-        return new Response('{}', { status: 404 });
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
+        return new Response(JSON.stringify({ services: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       return new Response(
         JSON.stringify({ error: { code: 400, message: 'Unable to complete operation.' } }),
@@ -224,8 +233,11 @@ describe('queryC3ServiceVelocity', () => {
     resetResolvedHubUrlCache();
     const makeThrowFetch = (err: Error): typeof fetch => async (input) => {
       const url = String(input);
-      if (url.includes('arcgis.com/sharing/rest/content/items/')) {
-        return new Response('{}', { status: 404 });
+      if (url === COCT_AGOL_SERVICES_CATALOG_URL) {
+        return new Response(JSON.stringify({ services: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       throw err;
     };

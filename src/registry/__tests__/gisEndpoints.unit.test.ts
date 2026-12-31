@@ -27,6 +27,9 @@
  *   - @/components/landing/SpatialStorySection
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added offline unit tests for live CoCT AGOL catalog discovery
+ *     (24-hour positive caching, 5-minute negative caching, single-flight coalescing,
+ *     multi-match tie-breaking, URL validation, and structured fallback warnings).
  *   - 2026-12-29: Initial test suite for centralized GIS endpoints and
  *     landing story deep-link contracts.
  * ============================================================
@@ -37,14 +40,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  COCT_AGOL_LAYERS,
+  COCT_AGOL_ORG_BASE,
+  COCT_AGOL_SERVICES,
+  COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_AGSEXT_THEME_BASE,
+  COCT_CATALOG_NEGATIVE_TTL_MS,
+  COCT_CATALOG_POSITIVE_TTL_MS,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
-  resetResolvedHubUrlCache,
-  resolveCoctHubServiceUrl,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
+  resetCoctCatalogCache,
+  resetResolvedHubUrlCache,
+  resolveCoctHubServiceUrl,
+  selectCoctCatalogServices,
+  type CoctCatalogDatasetKey,
+  type CoctCatalogServiceEntry,
 } from '@/registry/gisEndpoints';
 import {
   CURATED_OPEN_DATASETS,
@@ -185,70 +196,367 @@ describe('GIS endpoint centralization contract', () => {
   });
 });
 
-describe('resolveCoctHubServiceUrl caching and null short-circuiting', () => {
-  const FALLBACK_URL = COCT_AGOL_LAYERS.serviceRequests.serviceUrl;
+function buildMock54ServiceCatalog(): CoctCatalogServiceEntry[] {
+  const realNames = [
+    '2023_Cape_Town_Emissions_Summary',
+    '2024_Household_Survey',
+    'Air_Quality___Nitrogen_Dioxide(NO2)_2022_to_2024',
+    'Air_Quality___Ozone(O3)_2022_to_2024',
+    'Air_Quality___Particulate_Matter(PM10)_2022_to_2024',
+    'Air_Quality___Sulphur_Dioxide(SO2)_2022_to_2024',
+    'Building_Plan_Approvals_2014_to_2025',
+    'Cape_Town_Industrial_Survey_2016',
+    'Circulation_Statistics_Feb_to_May_2026',
+    'City_Of_Cape_Town_Prepaid_Electricity_Sites',
+    'Crash_Data_Statistics_2019_to_2024',
+    'Dam_Levels_from_2000',
+    'Fire_Incidence_2009_to_2016',
+    'FireIncidence_Combined',
+    'GLM_2m',
+    'Inland_water_quality_2017_to_2022',
+    'Library_Membership_1June26',
+    'LoadShed_gdb',
+    'Loadshedding_Extended_Status',
+    'Main_Station_Load_on_Busbar_with_Spare_Breaker',
+    'Main_Substations_Load_Profiles',
+    'Municipal_Arrears_2024_to_2025_for_Subcouncils',
+    'Municipal_Arrears_Suburbs_and_Service_Type_2025_to_Mar2026',
+    'Open_Data_System_Energy',
+    'Prepaid_Electricity_by_Suburbs_and_Tariffs_January_2024_to_February_2026',
+    'Prepaid_Electricity_Vendors_(3rd_party)',
+    'Property',
+    'Property_Disposals_Jan_2025_to_June_2026',
+    'Rainfall_from_2000',
+    'Recycler_Collection_Areas_Cape_Town_',
+    'Recycler_Services_by_Location_Cape_Town_',
+    'Requests_for_Quotations_Awarded_2020_to_April_2026',
+    'schema_jan2023_iso',
+    'service_requests_2023_01_02_spatial',
+    'Service_Requests_2023_until_20_May_2026',
+    'Service_Requests_Oct24',
+    'SmartCape_2026',
+    'SmartCape_from_2026',
+    'Street_People_Survey_2015',
+    'Suburb_Level_Electricity_Billing_2021_to_March_2026',
+    'Suburb_Level_Water_Billing_2021_to_March_2026',
+    'survey123_ee0e9a9999164512845cd72d5a7cb7ef_form',
+    'Switching_Substation_Load_Profile',
+    'Tender_Awards_2021_to_2026',
+    'Tree_Canopies',
+    'Valuation_Suburb_2018_and_2022',
+    'Valuation_suburbs_2012_and_2015',
+    'Valuations_Suburbs_for_2022_and_2025',
+    'Waste_Recyclers',
+    'Wetlands',
+    'Wetlands_Drummond',
+    'Zoning',
+    'Minibus_taxi_fares_surveyed_between_2023_2025_Rev2_06112026',
+    'Population_Estimates_2026_(Suburb_Level)',
+  ];
+  return realNames.map((name) => ({
+    name,
+    type: 'FeatureServer',
+    // Mirror live ArcGIS REST catalog casing (/ArcGIS/rest/services/)
+    url: `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services/${name}/FeatureServer`,
+  }));
+}
 
-  it('short-circuits immediately to staticFallbackUrl when itemId is null', async () => {
-    resetResolvedHubUrlCache();
-    let fetchCalls = 0;
-    const mockFetch: typeof fetch = async () => {
-      fetchCalls += 1;
-      return new Response('{}', { status: 200 });
-    };
+describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
+  it('resolves all 5 dataset keys from a mocked 54-service catalog with 1 fetch and 24-hour positive caching', async () => {
+    resetCoctCatalogCache();
+    const catalogServices = buildMock54ServiceCatalog();
+    assert.equal(catalogServices.length, 54);
 
-    const resolved = await resolveCoctHubServiceUrl(
-      'serviceRequests',
-      FALLBACK_URL,
-      mockFetch,
-      1_700_000_000_000,
-      { ...COCT_HUB_ITEM_IDS, serviceRequests: null },
-    );
-
-    assert.equal(resolved, FALLBACK_URL);
-    assert.equal(fetchCalls, 0);
-    resetResolvedHubUrlCache();
-  });
-
-  it('caches positive services6.arcgis.com URL resolutions for 6 hours and re-fetches on expiry', async () => {
-    resetResolvedHubUrlCache();
-    let fetchCalls = 0;
-    const resolvedServiceUrl =
-      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/schema_jan2023_iso/FeatureServer';
-    const mockFetch: typeof fetch = async () => {
-      fetchCalls += 1;
-      return new Response(JSON.stringify({ url: `${resolvedServiceUrl}/` }), {
+    let fetchCount = 0;
+    const requestedUrls: string[] = [];
+    const mockFetch = (async (input: string | URL | Request) => {
+      fetchCount += 1;
+      requestedUrls.push(String(input));
+      return new Response(JSON.stringify({ services: catalogServices }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
-    };
+    }) as typeof fetch;
 
-    const t0 = 1_700_000_000_000;
-    const first = await resolveCoctHubServiceUrl('serviceRequests', FALLBACK_URL, mockFetch, t0);
-    const second = await resolveCoctHubServiceUrl(
+    const baseNow = 1_700_000_000_000;
+    const keys: CoctCatalogDatasetKey[] = [
       'serviceRequests',
-      FALLBACK_URL,
+      'suburbWaterBilling',
+      'valuations2022_2025',
+      'buildingPlans',
+      'propertyDisposals',
+    ];
+
+    for (const key of keys) {
+      const resolved = await resolveCoctHubServiceUrl(
+        key,
+        'https://fallback.invalid/FeatureServer',
+        mockFetch,
+        baseNow,
+      );
+      assert.equal(resolved, COCT_AGOL_SERVICES[key]);
+      assert.ok(resolved.startsWith(`${COCT_AGOL_ORG_BASE}/`));
+      assert.ok(resolved.endsWith('/FeatureServer'));
+    }
+
+    assert.equal(fetchCount, 1);
+    assert.equal(requestedUrls[0], COCT_AGOL_SERVICES_CATALOG_URL);
+
+    // Still cached just before 24 hours
+    const stillCached = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      'https://fallback.invalid/FeatureServer',
       mockFetch,
-      t0 + 5 * 3600 * 1000,
+      baseNow + COCT_CATALOG_POSITIVE_TTL_MS - 1_000,
     );
+    assert.equal(stillCached, COCT_AGOL_SERVICES.serviceRequests);
+    assert.equal(fetchCount, 1);
+
+    // Refetches after 24-hour expiry
     const afterExpiry = await resolveCoctHubServiceUrl(
       'serviceRequests',
-      FALLBACK_URL,
+      'https://fallback.invalid/FeatureServer',
       mockFetch,
-      t0 + 6 * 3600 * 1000 + 1,
+      baseNow + COCT_CATALOG_POSITIVE_TTL_MS + 1,
     );
-
-    assert.equal(first, resolvedServiceUrl);
-    assert.equal(second, resolvedServiceUrl);
-    assert.equal(afterExpiry, resolvedServiceUrl);
-    assert.equal(fetchCalls, 2);
-    resetResolvedHubUrlCache();
+    assert.equal(afterExpiry, COCT_AGOL_SERVICES.serviceRequests);
+    assert.equal(fetchCount, 2);
   });
 
-  it('caches fallback URL for 15 minutes on HTTP 200 CONT_0001 error and re-fetches after negative TTL expiry', async () => {
+  it('caches upstream errors negatively for 5 minutes across 3 sequential + 3 concurrent calls with 1 fetch total', async () => {
+    resetCoctCatalogCache();
+    let fetchCount = 0;
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+
+    const failingFetch = (async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({ error: { code: 503, message: 'Service Unavailable' } }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const baseNow = 1_700_100_000_000;
+    const fallbackUrl = COCT_AGOL_SERVICES.serviceRequests;
+
+    try {
+      // 3 sequential calls
+      for (let i = 0; i < 3; i += 1) {
+        const url = await resolveCoctHubServiceUrl(
+          'serviceRequests',
+          fallbackUrl,
+          failingFetch,
+          baseNow + i * 1_000,
+        );
+        assert.equal(url, fallbackUrl);
+      }
+
+      // 3 concurrent calls
+      const concurrent = await Promise.all([
+        resolveCoctHubServiceUrl('serviceRequests', fallbackUrl, failingFetch, baseNow + 10_000),
+        resolveCoctHubServiceUrl('valuations2022_2025', COCT_AGOL_SERVICES.valuations2022_2025, failingFetch, baseNow + 10_000),
+        resolveCoctHubServiceUrl('buildingPlans', COCT_AGOL_SERVICES.buildingPlans, failingFetch, baseNow + 10_000),
+      ]);
+      assert.deepEqual(concurrent, [
+        fallbackUrl,
+        COCT_AGOL_SERVICES.valuations2022_2025,
+        COCT_AGOL_SERVICES.buildingPlans,
+      ]);
+
+      assert.equal(fetchCount, 1);
+      assert.equal(warnings.length, 1);
+      const parsedWarn = JSON.parse(warnings[0]) as { event: string; reason: string };
+      assert.equal(parsedWarn.event, 'coct_agol_catalog_fetch_failed');
+      assert.equal(parsedWarn.reason, 'http_503');
+
+      // After 5-minute negative cache expiry, retries upstream
+      await resolveCoctHubServiceUrl(
+        'serviceRequests',
+        fallbackUrl,
+        failingFetch,
+        baseNow + COCT_CATALOG_NEGATIVE_TTL_MS + 1,
+      );
+      assert.equal(fetchCount, 2);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  it('coalesces concurrent Promise.all calls on a cold cache into 1 upstream fetch', async () => {
+    resetCoctCatalogCache();
+    let fetchCount = 0;
+    let releaseFetch: (() => void) | null = null;
+    const gate = new Promise<void>((resolveGate) => {
+      releaseFetch = resolveGate;
+    });
+
+    const deferredFetch = (async () => {
+      fetchCount += 1;
+      await gate;
+      return new Response(JSON.stringify({ services: buildMock54ServiceCatalog() }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const baseNow = 1_700_200_000_000;
+    const pending = Promise.all([
+      resolveCoctHubServiceUrl('serviceRequests', COCT_AGOL_SERVICES.serviceRequests, deferredFetch, baseNow),
+      resolveCoctHubServiceUrl('valuations2022_2025', COCT_AGOL_SERVICES.valuations2022_2025, deferredFetch, baseNow),
+      resolveCoctHubServiceUrl('suburbWaterBilling', COCT_AGOL_SERVICES.suburbWaterBilling, deferredFetch, baseNow),
+    ]);
+
+    assert.equal(fetchCount, 1);
+    releaseFetch?.();
+    const results = await pending;
+    assert.deepEqual(results, [
+      COCT_AGOL_SERVICES.serviceRequests,
+      COCT_AGOL_SERVICES.valuations2022_2025,
+      COCT_AGOL_SERVICES.suburbWaterBilling,
+    ]);
+    assert.equal(fetchCount, 1);
+  });
+
+  it('negatively caches empty-match outcomes for 5 minutes and emits structured warning', async () => {
+    resetCoctCatalogCache();
+    let fetchCount = 0;
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+
+    const partialFetch = (async () => {
+      fetchCount += 1;
+      return new Response(
+        JSON.stringify({
+          services: [
+            {
+              name: 'Service_Requests_2023_until_20_May_2026',
+              type: 'FeatureServer',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const baseNow = 1_700_300_000_000;
+    try {
+      const fallback = COCT_AGOL_SERVICES.buildingPlans;
+      const first = await resolveCoctHubServiceUrl('buildingPlans', fallback, partialFetch, baseNow);
+      assert.equal(first, fallback);
+      assert.equal(fetchCount, 1);
+      assert.equal(warnings.length, 1);
+      const parsedWarn = JSON.parse(warnings[0]) as { event: string; key: string };
+      assert.equal(parsedWarn.event, 'coct_agol_catalog_key_fallback');
+      assert.equal(parsedWarn.key, 'buildingPlans');
+
+      // Within 5 minutes: served from negative empty-match cache without refetching
+      const second = await resolveCoctHubServiceUrl(
+        'buildingPlans',
+        fallback,
+        partialFetch,
+        baseNow + COCT_CATALOG_NEGATIVE_TTL_MS - 1_000,
+      );
+      assert.equal(second, fallback);
+      assert.equal(fetchCount, 1);
+
+      // Past 5 minutes: retries catalog for the unmatched key
+      await resolveCoctHubServiceUrl(
+        'buildingPlans',
+        fallback,
+        partialFetch,
+        baseNow + COCT_CATALOG_NEGATIVE_TTL_MS + 1,
+      );
+      assert.equal(fetchCount, 2);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  it('deterministically selects canonical date-range services over spatial or older variants regardless of order', () => {
+    const unordered: CoctCatalogServiceEntry[] = [
+      { name: 'Service_Requests_Oct24', type: 'FeatureServer' },
+      { name: 'service_requests_2023_01_02_spatial', type: 'FeatureServer' },
+      { name: 'Service_Requests_2023_until_20_May_2026', type: 'FeatureServer' },
+      { name: 'Valuation_suburbs_2012_and_2015', type: 'FeatureServer' },
+      { name: 'Valuation_Suburb_2018_and_2022', type: 'FeatureServer' },
+      { name: 'Valuations_Suburbs_for_2022_and_2025', type: 'FeatureServer' },
+    ];
+
+    const selected = selectCoctCatalogServices(unordered);
+    assert.equal(
+      selected.get('serviceRequests')?.name,
+      'Service_Requests_2023_until_20_May_2026',
+    );
+    assert.equal(
+      selected.get('serviceRequests')?.url,
+      COCT_AGOL_SERVICES.serviceRequests,
+    );
+    assert.equal(
+      selected.get('valuations2022_2025')?.name,
+      'Valuations_Suburbs_for_2022_and_2025',
+    );
+
+    // Newer republished date-range service wins deterministically
+    const withNewer = selectCoctCatalogServices([
+      ...unordered,
+      { name: 'Service_Requests_2023_until_15_August_2026', type: 'FeatureServer' },
+    ]);
+    assert.equal(
+      withNewer.get('serviceRequests')?.name,
+      'Service_Requests_2023_until_15_August_2026',
+    );
+  });
+
+  it('rejects non-FeatureServer entries and untrusted or malformed URLs', () => {
+    const invalidEntries: CoctCatalogServiceEntry[] = [
+      {
+        name: 'Service_Requests_2023_until_20_May_2026',
+        type: 'MapServer',
+        url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Service_Requests_2023_until_20_May_2026/MapServer',
+      },
+      {
+        name: 'Building_Plan_Approvals_2014_to_2025',
+        type: 'FeatureServer',
+        url: 'https://evil.example.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer',
+      },
+      {
+        name: 'Property_Disposals_Jan_2025_to_June_2026',
+        type: 'FeatureServer',
+        url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property_Disposals_Jan_2025_to_June_2026/MapServer',
+      },
+      {
+        name: 'Suburb_Level_Water_Billing_2021_to_March_2026',
+        type: 'FeatureServer',
+        url: 'https://services6.arcgis.com/OTHERORG/arcgis/rest/services/Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer',
+      },
+      {
+        name: 'Valuations_Suburbs_for_2022_and_2025/../Other',
+        type: 'FeatureServer',
+      },
+    ];
+
+    const selected = selectCoctCatalogServices(invalidEntries);
+    assert.equal(selected.size, 0);
+  });
+
+  it('negatively caches HTTP 200 ArcGIS json.error payloads and clears cache via resetResolvedHubUrlCache', async () => {
     resetResolvedHubUrlCache();
-    let fetchCalls = 0;
-    const mockFetch: typeof fetch = async () => {
-      fetchCalls += 1;
+    let fetchCount = 0;
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+
+    const errorPayloadFetch = (async () => {
+      fetchCount += 1;
       return new Response(
         JSON.stringify({
           error: {
@@ -259,28 +567,47 @@ describe('resolveCoctHubServiceUrl caching and null short-circuiting', () => {
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
-    };
+    }) as typeof fetch;
 
-    const t0 = 1_700_000_000_000;
-    const first = await resolveCoctHubServiceUrl('valuations2022_2025', FALLBACK_URL, mockFetch, t0);
-    const withinNegativeTtl = await resolveCoctHubServiceUrl(
-      'valuations2022_2025',
-      FALLBACK_URL,
-      mockFetch,
-      t0 + 14 * 60 * 1000,
-    );
-    assert.equal(first, FALLBACK_URL);
-    assert.equal(withinNegativeTtl, FALLBACK_URL);
-    assert.equal(fetchCalls, 1);
+    const baseNow = 1_700_400_000_000;
+    const fallback = COCT_AGOL_SERVICES.valuations2022_2025;
 
-    const afterNegativeExpiry = await resolveCoctHubServiceUrl(
+    try {
+      const first = await resolveCoctHubServiceUrl('valuations2022_2025', fallback, errorPayloadFetch, baseNow);
+      const cached = await resolveCoctHubServiceUrl(
+        'valuations2022_2025',
+        fallback,
+        errorPayloadFetch,
+        baseNow + COCT_CATALOG_NEGATIVE_TTL_MS - 1_000,
+      );
+      assert.equal(first, fallback);
+      assert.equal(cached, fallback);
+      assert.equal(fetchCount, 1);
+      assert.equal(warnings.length, 1);
+      const parsed = JSON.parse(warnings[0]) as { event: string; reason: string };
+      assert.equal(parsed.event, 'coct_agol_catalog_fetch_failed');
+      assert.equal(parsed.reason, 'arcgis_error_400');
+
+      resetResolvedHubUrlCache();
+      await resolveCoctHubServiceUrl('valuations2022_2025', fallback, errorPayloadFetch, baseNow);
+      assert.equal(fetchCount, 2);
+    } finally {
+      console.warn = origWarn;
+      resetResolvedHubUrlCache();
+    }
+  });
+
+  it('retains all 5 canonical COCT_HUB_ITEM_IDS keys with 32-char hex item IDs', () => {
+    const keys: CoctCatalogDatasetKey[] = [
+      'serviceRequests',
+      'suburbWaterBilling',
       'valuations2022_2025',
-      FALLBACK_URL,
-      mockFetch,
-      t0 + 15 * 60 * 1000 + 1,
-    );
-    assert.equal(afterNegativeExpiry, FALLBACK_URL);
-    assert.equal(fetchCalls, 2);
-    resetResolvedHubUrlCache();
+      'buildingPlans',
+      'propertyDisposals',
+    ];
+    for (const key of keys) {
+      const itemId = COCT_HUB_ITEM_IDS[key];
+      assert.ok(typeof itemId === 'string' && /^[a-f0-9]{32}$/.test(itemId), `Expected 32-char hex ID for ${key}`);
+    }
   });
 });
