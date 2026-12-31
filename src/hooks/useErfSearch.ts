@@ -43,6 +43,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Filtered synthetic/demo-provenance features (`SYNTHETIC_SEED` /
+ *     `DEMO_FIXTURE_CADASTRE`) out of `geoJsonFeaturesToCadastreSeeds` and
+ *     `hydrateLiveCadastreRecords` in `searchSuggestions` and `searchByErfNumber`,
+ *     and assigned `status: 'demo'` instead of `status: 'live'` for demo features.
  *   - 2026-12-28: Added client-side WGS84 coordinate pin short-circuit via parseCoordinateQuery()
  *     at the start of searchSuggestions so decimal-degree and DMS lookups return a selectable
  *     coordinate-pin ParcelRecord locally without calling searchCCTParcels or geocodeAddress
@@ -86,7 +90,10 @@ import centroid from '@turf/centroid';
 
 const turf = { centroid };
 import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
-import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
+import {
+  CADASTRE_PARCELS_STORE,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+} from '@/fixtures/cadastreDemoFixtures';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,
@@ -143,10 +150,24 @@ interface CCTFeatureProperties {
   ZONING?: string;
   zoning?: string;
   SG26_CODE?: string;
+  recordProvenance?: OfflineCadastreRecordProvenance | string;
+  dataProvenance?: string;
+  provenance?: string;
   [key: string]: unknown;
 }
 
 type CCTSearchFeature = GeoJSON.Feature<GeoJSON.Geometry, CCTFeatureProperties>;
+
+function isSyntheticOrDemoCctFeature(f: CCTSearchFeature | null | undefined): boolean {
+  const props = f?.properties;
+  if (!props) return false;
+  return (
+    props.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED ||
+    props.dataProvenance === CADASTRE_PARCELS_STORE_PROVENANCE ||
+    props.recordProvenance === CADASTRE_PARCELS_STORE_PROVENANCE ||
+    props.provenance === CADASTRE_PARCELS_STORE_PROVENANCE
+  );
+}
 
 /** Normalize and guard coordinates; returns null for Null Island / out-of-range / NaN. */
 function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number } | null {
@@ -612,21 +633,26 @@ export function useErfSearch() {
              // EPSG:4326 guard — reject Null Island / out-of-range before emitting
              const valid = toValidGeoPoint(lng, lat);
              if (!valid) return null;
+             const isSyntheticDemo = isSyntheticOrDemoCctFeature(f);
              return {
                 id: `cct-${props.OBJECTID}`,
                 erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
                 allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
                 address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
                 center: valid,
-                status: 'live',
+                status: isSyntheticDemo ? ('demo' as const) : ('live' as const),
+                ...(isSyntheticDemo ? { recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED } : {}),
                 zoning: props.ZONING || 'Not available from source',
                 geometry: f.geometry,
                 parcelFeature: f
              };
           }).filter(Boolean) as ParcelRecord[]);
-          const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
-          if (liveSeeds.length > 0) {
-            void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'erf-search' }).catch(() => {});
+          const liveFeatures = liveData.features.filter((f: CCTSearchFeature) => !isSyntheticOrDemoCctFeature(f));
+          if (liveFeatures.length > 0) {
+            const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveFeatures);
+            if (liveSeeds.length > 0) {
+              void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'erf-search' }).catch(() => {});
+            }
           }
           setResults(parsed);
           return;
@@ -733,13 +759,17 @@ export function useErfSearch() {
               const liveData = await searchCCTParcels(searchTerm, { signal });
               if (isStale()) return [];
               if (liveData && liveData.features && liveData.features.length > 0) {
-                const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
-                if (liveSeeds.length > 0) {
-                  void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
+                const liveFeatures = liveData.features.filter((f: CCTSearchFeature) => !isSyntheticOrDemoCctFeature(f));
+                if (liveFeatures.length > 0) {
+                  const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveFeatures);
+                  if (liveSeeds.length > 0) {
+                    void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
+                  }
                 }
                 return liveData.features
                   .map((f: CCTSearchFeature) => {
                     const props = f.properties || {};
+                    const isSyntheticDemo = isSyntheticOrDemoCctFeature(f);
                     let lat = 0, lng = 0;
                     const centroid = f.geometry ? turf.centroid(f) : null;
                     if (centroid) {
@@ -791,7 +821,8 @@ export function useErfSearch() {
                       suburb: suburbName,
                       address: formattedAddress,
                       center: valid,
-                      status: 'live',
+                      status: isSyntheticDemo ? ('demo' as const) : ('live' as const),
+                      ...(isSyntheticDemo ? { recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED } : {}),
                       zoning: props.ZONING || props.zoning || 'Not available from source',
                       sg26Code: cctSg26,
                       properties: props,

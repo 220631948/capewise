@@ -44,7 +44,11 @@
  *     to `src/fixtures/cadastreDemoFixtures.ts`, removed `findTier2ParcelByQuery` and
  *     `findTier2ParcelByCoords`, and removed all synthetic fixture fallbacks from
  *     `searchCCTParcels`, `getLiveErfRecord`, `getLiveErfRecordById`, and `resolveParcelByErf`
- *     (preserving explicit `deps.tier2Store` injection with an empty default).
+ *     (preserving explicit `deps.tier2Store` injection with an empty default; supersedes #1917).
+ *   - 2026-12-30: Gated Tier-2 short-circuits in `searchCCTParcels` and
+ *     `getLiveErfRecord` behind `isSyntheticSeedHydrationAllowed()`, keyed their
+ *     LRU entries by demo/live mode, and tagged demo `searchCCTParcels` features
+ *     with `recordProvenance: SYNTHETIC_SEED` and `dataProvenance: DEMO_FIXTURE_CADASTRE`.
  *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
  *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
  *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
