@@ -1628,7 +1628,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           type="button"
                           onClick={() => handleFocusSuburbOnMap(suburbItem.suburb)}
                           aria-label={`View on map: ${suburbItem.suburb}`}
-                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>View on map</span>
@@ -1775,7 +1775,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             type="button"
                             onClick={() => handleOpenAreaProfile(profileSuburb)}
                             aria-label={`Area profile: ${profileSuburb}`}
-                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-control bg-elevated text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           >
                             <MapPinned className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>Area profile</span>
