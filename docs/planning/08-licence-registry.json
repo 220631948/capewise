@@ -378,6 +378,32 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-12-30 (Beyond Limits v4 Pillar 4 Acquisition & Disposal Radar). 2024 Household Survey microdata explicitly excluded from this registry."
+    },
+    "DATA-042": {
+      "id": "DATA-042",
+      "provider": "OpenStreetMap Contributors (Self-Hosted Nominatim)",
+      "dataset": "Self-Hosted South Africa / Western Cape Nominatim Geocoding Index (GEOCODER_NOMINATIM_BASE_URL, Geofabrik extract)",
+      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0), which permits commercial use, bulk geocoding, and internal hosting without the public OSM Foundation Nominatim 1 req/s rate limit.",
+      "redistribution": "Permitted under ODbL 1.0 with mandatory attribution ('\u00a9 OpenStreetMap contributors'); derived databases subject to share-alike terms if publicly distributed.",
+      "status": "open",
+      "licence": "open",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL)",
+      "notes": "Added 2026-12-30. Replaces public nominatim.openstreetmap.org (prohibited in production mode by src/server/services/geocodingAdapter.ts). Deployed privately via infra/nominatim/docker-compose.yml."
+    },
+    "DATA-043": {
+      "id": "DATA-043",
+      "provider": "OpenCage GmbH",
+      "dataset": "OpenCage Geocoding API (api.opencagedata.com, server-side OPENCAGE_API_KEY)",
+      "commercialRights": "Commercial geocoding API licensed under OpenCage Terms & Conditions with paid subscription plans permitting commercial production use, caching, and bulk geocoding of open-data-derived results (OSM ODbL and open gazetteers).",
+      "redistribution": "Storage and caching permitted under OpenCage terms; OpenStreetMap ODbL attribution must be preserved in UI, reports, and agent evidence.",
+      "status": "open",
+      "licence": "open",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL) & OpenCage",
+      "notes": "Added 2026-12-30. Server-only primary geocoding provider consumed by /api/geocode/forward, /api/geocode/reverse, csvEnrichmentService, and osm_geocoder via src/server/services/geocodingAdapter.ts."
     }
   },
   "gateRules": {
