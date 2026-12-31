@@ -320,7 +320,6 @@
     "src/services/SpatialComputationService.ts": 1,
     "src/services/planning/DatasetAdapterService.ts": 1,
     "src/services/planning/capewise-quality.regression.test.ts": 1,
-    "src/services/siteAssemblyService.ts": 2,
     "src/services/spatial-validation.service.ts": 3,
     "src/services/valuationAppealService.ts": 3,
     "src/source_connectors/cctOpenDataClient.ts": 3,
