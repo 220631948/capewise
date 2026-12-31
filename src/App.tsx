@@ -161,6 +161,12 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const SellReadyPage = lazy(() =>
+  import('@/pages/SellReadyPage').then(m => ({ default: m.SellReadyPage }))
+);
+const HospitalityScreenerPage = lazy(() =>
+  import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -290,7 +296,12 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
   if (route.path === 'map3d') {
     return (
       <Suspense fallback={
-        <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex h-screen w-full items-center justify-center bg-surface-900"
+        >
+          <h1 className="sr-only">Loading 3D map workspace</h1>
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
         </div>
       }>
@@ -326,6 +337,7 @@ const LoadingFallback = () => (
     aria-live="polite"
     className="flex items-center justify-center h-full w-full bg-surface-50"
   >
+    <h1 className="sr-only">Loading workspace module</h1>
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
       <p className="text-xs text-surface-500">Loading module...</p>
@@ -402,13 +414,8 @@ export default function App() {
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
-                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                    <Route path="/verify" element={<VerifyReportPage />} />
-                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                    <Route path="/rates" element={<RatesCalculatorPage />} />
-                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
-                    <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />
@@ -420,6 +427,17 @@ export default function App() {
                     {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                         404 instead of silently redirecting to the landing page. */}
                     <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+
+                  {/* Interactive Public Tools - Guest-compatible adaptive AppLayout shell */}
+                  <Route element={<AppRouteShell />}>
+                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                    <Route path="/verify" element={<VerifyReportPage />} />
+                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}

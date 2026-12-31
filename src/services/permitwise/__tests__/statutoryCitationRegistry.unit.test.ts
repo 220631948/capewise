@@ -98,6 +98,29 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(secondaryDwelling.fullCitation.includes('Item 21(b) and Item 53'));
   });
 
+  test('contains verified primary-source entries for Cape Town seller transfer compliance', () => {
+    const msa118 = getStatutoryCitation('MSA_SECTION_118_RATES_CLEARANCE');
+    assert.ok(msa118.fullCitation.includes('Municipal Systems Act (Act 32 of 2000) Section 118'));
+    assert.deepStrictEqual(msa118.mpblSections, []);
+
+    const water14 = getStatutoryCitation('COCT_WATER_BYLAW_SECTION_14_COC');
+    assert.ok(water14.fullCitation.includes('City of Cape Town Water By-law'));
+    assert.ok(water14.fullCitation.includes('Section 14'));
+
+    const electrical = getStatutoryCitation('OHS_ELECTRICAL_COC');
+    assert.ok(electrical.fullCitation.includes('Occupational Health and Safety Act (Act 85 of 1993)'));
+    assert.ok(electrical.fullCitation.includes('Electrical Installation Regulations'));
+
+    const gas = getStatutoryCitation('OHS_GAS_COC');
+    assert.ok(gas.fullCitation.includes('Pressure Equipment Regulations'));
+
+    const fence = getStatutoryCitation('OHS_ELECTRIC_FENCE_COC');
+    assert.ok(fence.fullCitation.includes('Electrical Machinery Regulations'));
+
+    const beetle = getStatutoryCitation('WESTERN_CAPE_BEETLE_COC');
+    assert.ok(beetle.fullCitation.includes('Western Cape'));
+  });
+
   test('registry contains zero banned statutory citations or false claims', () => {
     const serialized = JSON.stringify(listStatutoryCitations());
     for (const banned of [

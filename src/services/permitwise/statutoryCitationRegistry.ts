@@ -69,7 +69,13 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_137_ZONING_CERTIFICATE'
   | 'DMS_SCHEDULE_3_SDP'
   | 'DMS_ITEM_21B_53_SECONDARY_DWELLING'
-  | 'DMS_ITEM_137_PARKING';
+  | 'DMS_ITEM_137_PARKING'
+  | 'MSA_SECTION_118_RATES_CLEARANCE'
+  | 'COCT_WATER_BYLAW_SECTION_14_COC'
+  | 'OHS_ELECTRICAL_COC'
+  | 'OHS_GAS_COC'
+  | 'OHS_ELECTRIC_FENCE_COC'
+  | 'WESTERN_CAPE_BEETLE_COC';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -474,6 +480,100 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 137 / Table 13',
     verificationNote:
       'Primary source: DMS Item 137 and Table 13 prescribe use-specific off-street parking ratios across Standard, PT1, and PT2 areas.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  MSA_SECTION_118_RATES_CLEARANCE: {
+    key: 'MSA_SECTION_118_RATES_CLEARANCE',
+    statuteName: 'Local Government: Municipal Systems Act (Act 32 of 2000)',
+    sectionRef: 'Municipal Systems Act Section 118',
+    fullCitation:
+      'Local Government: Municipal Systems Act (Act 32 of 2000) Section 118',
+    noticePrefix: 'Municipal Systems Act Section 118',
+    checklistLabel: 'Municipal Rates Clearance Certificate',
+    sourceRef:
+      'Local Government: Municipal Systems Act (Act 32 of 2000) Section 118',
+    verificationNote:
+      'Primary source: Local Government: Municipal Systems Act (Act 32 of 2000) Section 118 prohibits the Registrar of Deeds from registering a property transfer unless a municipal rates clearance certificate certifies that all municipal service fees, surcharges, and property rates due during the two years preceding application have been paid in full, alongside municipal advance collection periods.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  COCT_WATER_BYLAW_SECTION_14_COC: {
+    key: 'COCT_WATER_BYLAW_SECTION_14_COC',
+    statuteName: 'City of Cape Town Water By-law (2010, as amended)',
+    sectionRef: 'City of Cape Town Water By-law Section 14',
+    fullCitation:
+      'City of Cape Town Water By-law (2010, as amended) Section 14',
+    noticePrefix: 'City of Cape Town Water By-law Section 14',
+    checklistLabel: 'Water Installation Certificate of Compliance',
+    sourceRef:
+      'City of Cape Town Water By-law (2010, as amended) Section 14',
+    verificationNote:
+      'Primary source: City of Cape Town Water By-law Section 14 requires the seller to submit a Certificate of Compliance from an accredited plumber confirming that the water installation conforms to national building regulations, the meter registers, there are no leaks, and no stormwater enters the sewer before transfer of ownership.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  OHS_ELECTRICAL_COC: {
+    key: 'OHS_ELECTRICAL_COC',
+    statuteName:
+      'Occupational Health and Safety Act (Act 85 of 1993), Electrical Installation Regulations (2009)',
+    sectionRef: 'Electrical Installation Regulations Regulation 7',
+    fullCitation:
+      'Occupational Health and Safety Act (Act 85 of 1993), Electrical Installation Regulations (2009) Regulation 7',
+    noticePrefix: 'OHS Act Electrical Installation Regulations Regulation 7',
+    checklistLabel: 'Electrical Certificate of Compliance',
+    sourceRef:
+      'Occupational Health and Safety Act (Act 85 of 1993), Electrical Installation Regulations (2009) Regulation 7',
+    verificationNote:
+      'Primary source: Electrical Installation Regulations (GN R242 of 2009) Regulation 7 under the Occupational Health and Safety Act (Act 85 of 1993) requires a valid Electrical Certificate of Compliance issued by a registered person on change of ownership (not older than two years and covering any subsequent alterations).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  OHS_GAS_COC: {
+    key: 'OHS_GAS_COC',
+    statuteName:
+      'Occupational Health and Safety Act (Act 85 of 1993), Pressure Equipment Regulations (2009)',
+    sectionRef: 'Pressure Equipment Regulations Regulation 17',
+    fullCitation:
+      'Occupational Health and Safety Act (Act 85 of 1993), Pressure Equipment Regulations (2009) Regulation 17',
+    noticePrefix: 'OHS Act Pressure Equipment Regulations Regulation 17',
+    checklistLabel: 'Gas Installation Certificate of Conformity',
+    sourceRef:
+      'Occupational Health and Safety Act (Act 85 of 1993), Pressure Equipment Regulations (2009) Regulation 17',
+    verificationNote:
+      'Primary source: Pressure Equipment Regulations (GN R734 of 2009) Regulation 17 under the Occupational Health and Safety Act (Act 85 of 1993) requires a Certificate of Conformity issued by an authorised gas practitioner registered with SAQCC Gas whenever a permanent gas installation is present on change of ownership.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  OHS_ELECTRIC_FENCE_COC: {
+    key: 'OHS_ELECTRIC_FENCE_COC',
+    statuteName:
+      'Occupational Health and Safety Act (Act 85 of 1993), Electrical Machinery Regulations (2011)',
+    sectionRef: 'Electrical Machinery Regulations Regulation 12',
+    fullCitation:
+      'Occupational Health and Safety Act (Act 85 of 1993), Electrical Machinery Regulations (2011) Regulation 12',
+    noticePrefix: 'OHS Act Electrical Machinery Regulations Regulation 12',
+    checklistLabel: 'Electric Fence System Certificate of Compliance',
+    sourceRef:
+      'Occupational Health and Safety Act (Act 85 of 1993), Electrical Machinery Regulations (2011) Regulation 12',
+    verificationNote:
+      'Primary source: Electrical Machinery Regulations (GN R250 of 2011) Regulation 12 under the Occupational Health and Safety Act (Act 85 of 1993) requires an Electric Fence System Certificate of Compliance issued by a registered installer whenever an electrified security fence is installed on the property at transfer.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WESTERN_CAPE_BEETLE_COC: {
+    key: 'WESTERN_CAPE_BEETLE_COC',
+    statuteName:
+      'Western Cape Conveyancing Practice (Standard Offer to Purchase Wood-Destroying Organism Clause)',
+    sectionRef: 'Western Cape Standard Sale Agreement Beetle Clause',
+    fullCitation:
+      'Western Cape Conveyancing Practice — Standard Offer to Purchase Wood-Destroying Organism Inspection Clause',
+    noticePrefix: 'Western Cape Transfer Practice (Beetle Inspection Clause)',
+    checklistLabel: 'Beetle (Wood-Destroying Organism) Clearance Certificate',
+    sourceRef:
+      'Western Cape Conveyancing Practice — Standard Offer to Purchase Wood-Destroying Organism Inspection Clause',
+    verificationNote:
+      'Practice source: Not mandated by national statute, but standard in Western Cape Offers to Purchase and commonly required by mortgage lenders for accessible structural timber inspection by a SAPCA-registered inspector prior to transfer.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

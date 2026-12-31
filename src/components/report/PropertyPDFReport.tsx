@@ -193,7 +193,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           </div>
         </div>
         <div className="text-right">
-          <span className="bg-primary-50 text-primary-700 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+          <span className="bg-primary-tint text-fg-primary-tint text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
             Spatial Record
           </span>
           <p className="text-xs font-medium text-surface-500 mt-2 font-mono">Date: {new Date().toLocaleDateString()}</p>
