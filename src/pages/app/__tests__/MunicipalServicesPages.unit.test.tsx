@@ -235,16 +235,16 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.strictEqual(isMunicipalArrearsServiceReady(), false);
 
     const guestGroups = getSidebarGroups({ isAuthenticated: false }, 'general');
-    const spatialPaths = guestGroups.find((g) => g.key === 'spatial')?.items.map((i) => i.fullPath) ?? [];
-    assert.ok(!spatialPaths.includes('/app/services/arrears'));
-    assert.ok(spatialPaths.includes('/app/services/billing'));
-    assert.ok(spatialPaths.includes('/app/services/valuations'));
+    const servicesPaths = guestGroups.find((g) => g.key === 'services')?.items.map((i) => i.fullPath) ?? [];
+    assert.ok(!servicesPaths.includes('/app/services/arrears'));
+    assert.ok(servicesPaths.includes('/app/services/billing'));
+    assert.ok(servicesPaths.includes('/app/services/valuations'));
 
     const readyGroups = getSidebarGroups(
       { isAuthenticated: false, municipalArrearsReady: true },
       'general',
     );
-    const readyPaths = readyGroups.find((g) => g.key === 'spatial')?.items.map((i) => i.fullPath) ?? [];
+    const readyPaths = readyGroups.find((g) => g.key === 'services')?.items.map((i) => i.fullPath) ?? [];
     assert.ok(readyPaths.includes('/app/services/arrears'));
 
     const billingEntry = APP_ROUTE_MANIFEST_BY_PATH['services/billing'];
