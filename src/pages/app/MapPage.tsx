@@ -1993,10 +1993,19 @@ export const MapPage = () => {
     };
   }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
-  // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
+  // Synchronize watchlist URL filter params (?allotmentArea, legacy ?suburb, ?zoning) on load and fly to matching suburb bounds
   const lastWatchlistBoundsKeyRef = useRef<string>('');
   useEffect(() => {
-    const allotmentAreas = searchParams.getAll('allotmentArea').map((a) => a.trim()).filter(Boolean);
+    const allotmentAreas = Array.from(
+      new Set(
+        [
+          ...searchParams.getAll('allotmentArea'),
+          ...searchParams.getAll('suburb'),
+        ]
+          .map((a) => a.trim())
+          .filter(Boolean),
+      ),
+    );
     const zonings = searchParams.getAll('zoning').map((z) => z.trim()).filter(Boolean);
     if (allotmentAreas.length === 0 && zonings.length === 0) return;
 
