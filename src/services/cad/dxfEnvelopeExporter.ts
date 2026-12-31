@@ -43,7 +43,6 @@
  *     owner handles, STYLE/BLOCK_RECORD/BLOCKS/OBJECTS sections, Lo19 delegation
  *     to coordinateTransformService with explicit axis orientation, closed 3D
  *     massing floor/roof caps, and fail-closed DMS 2015 zoning validation
- *     (also aligned exportCorridorDxfAlignment with R2000 AC1015 helpers).
  *     throwing typed CadDxfInputError.
  *
  * AI AGENT NOTES:
@@ -1334,7 +1333,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     { name: DXF_LAYER_DISCLAIMER, color: 7 }, // White/black advisory text
   ];
 
-  const handles = createHandleAllocator(1);
+  const handles = createHandleAllocator();
   const tables = buildDxfTables(layerDefs, handles);
   const blocks = buildDxfBlocks(
     tables.modelSpaceBlockRecordHandle,
@@ -1379,7 +1378,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
         ? lo19AxisOrientation === 'cad_right_handed'
-          ? 'Lo19 CAD North-Up (EPSG:2048 negated -Y/-X, m)'
+          ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
           : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
         : 'Local Metric (m, alignment origin)';
   const densityLabel =
