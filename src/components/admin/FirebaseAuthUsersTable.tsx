@@ -99,7 +99,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
         </div>
         <button 
           onClick={fetchAuthUsers}
-          className="text-xs px-3 py-1.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 font-semibold rounded-md hover:bg-primary-100 border border-primary-200 dark:border-primary-800/50"
+          className="text-xs px-3 py-1.5 bg-primary-tint text-fg-primary-tint font-semibold rounded-md hover:bg-primary-tint-strong border border-primary-tint"
         >
           Refresh Auth Store
         </button>

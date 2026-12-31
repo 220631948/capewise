@@ -425,7 +425,7 @@ export const SitesTab: React.FC = () => {
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
               Solar Sites &amp; Rooftop Digitizer
             </h2>
-            <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
+            <Badge variant="outline" className="text-xs bg-primary-tint text-fg-primary-tint border-primary-tint">
               Tenant-Scoped
             </Badge>
           </div>

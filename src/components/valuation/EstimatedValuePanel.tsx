@@ -73,7 +73,7 @@ export const EstimatedValuePanel: React.FC<Props> = ({ valuation }) => {
          <div className="pt-3 border-t border-surface-200">
             <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Market Segment</span>
             <div className="mt-1">
-               <span className="px-2 py-1 bg-primary-100 text-primary-700 text-xs font-bold rounded">
+               <span className="px-2 py-1 bg-primary-tint-strong text-fg-primary-tint text-xs font-bold rounded">
                  {valuation.marketSegment}
                </span>
             </div>

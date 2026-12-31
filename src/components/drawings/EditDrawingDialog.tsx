@@ -129,8 +129,8 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
         <div className="p-8 space-y-6">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3 text-2xl font-bold tracking-tight text-surface-900">
-              <div className="w-10 h-10 bg-primary-50 rounded-xl flex items-center justify-center">
-                <Palette className="w-5 h-5 text-primary-600" />
+              <div className="w-10 h-10 bg-primary-tint rounded-xl flex items-center justify-center">
+                <Palette className="w-5 h-5 text-fg-primary-tint" />
               </div>
               Edit Drawing
             </DialogTitle>

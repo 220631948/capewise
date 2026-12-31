@@ -1586,7 +1586,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-5">
           <div>
             <div className="flex items-center gap-2">
-              <span className="bg-primary-50 text-primary-700 text-xs font-mono py-1 px-2.5 rounded-sm uppercase tracking-wider font-semibold">Intelligence Dashboard</span>
+              <span className="bg-primary-tint text-fg-primary-tint text-xs font-mono py-1 px-2.5 rounded-sm uppercase tracking-wider font-semibold">Intelligence Dashboard</span>
               <span className="text-state-warning bg-state-warning-bg border border-state-warning-border text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
             </div>
             <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight mt-1 font-display">Property Market Analytics</h1>
@@ -1716,7 +1716,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-500 font-semibold uppercase tracking-wider">Average Valuation</span>
-                  <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Coins className="h-4 w-4" /></div>
+                  <div className="p-1.5 bg-primary-tint rounded-lg text-fg-primary-tint"><Coins className="h-4 w-4" /></div>
                 </div>
                 <div className="mt-4">
                   <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{formatZar(currentData.metrics.avgValuation)}</h3>
@@ -1734,7 +1734,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-600 font-semibold uppercase tracking-wider">Median Price / Sqm</span>
-                  <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Scaling className="h-4 w-4" /></div>
+                  <div className="p-1.5 bg-primary-tint rounded-lg text-fg-primary-tint"><Scaling className="h-4 w-4" /></div>
                 </div>
                 <div className="mt-4">
                   <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{formatZar(currentData.metrics.medianPricePerSqm)} <span className="text-xs font-normal text-surface-600 font-sans">/sqm</span></h3>
@@ -1748,7 +1748,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-600 font-semibold uppercase tracking-wider">Transaction Activity</span>
-                  <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Activity className="h-4 w-4" /></div>
+                  <div className="p-1.5 bg-primary-tint rounded-lg text-fg-primary-tint"><Activity className="h-4 w-4" /></div>
                 </div>
                 <div className="mt-4">
                   <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">Stable</h3>
@@ -1762,12 +1762,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-600 font-semibold uppercase tracking-wider">Local Affordability</span>
-                  <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><TrendingUp className="h-4 w-4" /></div>
+                  <div className="p-1.5 bg-primary-tint rounded-lg text-fg-primary-tint"><TrendingUp className="h-4 w-4" /></div>
                 </div>
                 <div className="mt-4">
                   <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{currentData.metrics.avgValuation > 5000000 ? 'Exclusive' : 'Moderate'}</h3>
                   <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
-                    <span className="font-semibold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded-sm">Segmented Index</span>
+                    <span className="font-semibold text-fg-primary-tint bg-primary-tint px-1.5 py-0.5 rounded-sm">Segmented Index</span>
                     <span>Affordability tier</span>
                   </p>
                 </div>
@@ -2007,7 +2007,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <h3 className="text-base font-bold text-surface-900 tracking-tight font-display">Commercial & Residential Price Tranche Distribution (Price Range Breakdown)</h3>
               <p className="text-xs text-surface-600">Inventory breakdown showing the distribution of active properties across market valuation bands.</p>
             </div>
-            <span className="text-xs text-primary-600 bg-primary-50 font-mono px-2.5 py-1 rounded-sm uppercase font-semibold">Affordability Curve</span>
+            <span className="text-xs text-fg-primary-tint bg-primary-tint font-mono px-2.5 py-1 rounded-sm uppercase font-semibold">Affordability Curve</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
@@ -2212,7 +2212,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
-                  <span className="p-1 px-2 border border-primary-200 bg-primary-50 text-primary-700 text-[10px] font-mono rounded font-bold uppercase">Quick Templates</span>
+                  <span className="p-1 px-2 border border-primary-tint bg-primary-tint text-fg-primary-tint text-[10px] font-mono rounded font-bold uppercase">Quick Templates</span>
                 </div>
                 <h2 className="text-sm font-bold text-surface-900 font-sans">Cape Town OSM SQL Datasets</h2>
                 <p className="text-xs text-surface-500 font-sans">
@@ -2413,7 +2413,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                               <td className="p-3 font-mono font-bold text-[11px] text-surface-500">{row.osm_id}</td>
                               <td className="p-3 font-bold text-surface-900">{row.name}</td>
                               <td className="p-3 capitalize">
-                                <span className="p-1 px-1.5 bg-primary-50 border border-primary-100 text-primary-600 rounded text-[10px] font-semibold">
+                                <span className="p-1 px-1.5 bg-primary-tint border border-primary-tint text-fg-primary-tint rounded text-[10px] font-semibold">
                                   {row.amenity || row.building || row.highway || row.feature_type || 'Point Option'}
                                 </span>
                               </td>
@@ -2425,7 +2425,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                   <button
                                     type="button"
                                     onClick={() => handleLocateBqRowOnMap(row)}
-                                    className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                    className="inline-flex items-center min-h-6 text-[10px] font-bold text-fg-primary-tint border border-primary-tint hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-tint transition"
                                   >
                                     Locate on Map
                                   </button>
@@ -2485,7 +2485,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <div className="space-y-1.5 text-left">
                       <div className="flex justify-between items-center text-xs">
                         <label htmlFor="analytics-buffer-radius-input" className="font-bold text-surface-600 font-sans">Buffer Distance (m)</label>
-                        <span className="font-mono font-bold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded text-[10px]">{bufferRadius} meters</span>
+                        <span className="font-mono font-bold text-fg-primary-tint bg-primary-tint px-1.5 py-0.5 rounded text-[10px]">{bufferRadius} meters</span>
                       </div>
                       <input
                         id="analytics-buffer-radius-input"
@@ -2553,7 +2553,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <button
                       type="button"
                       onClick={() => handleDownloadPyScript(pythonTemplate)}
-                      className="border border-primary-200 hover:border-primary-400 text-primary-700 hover:text-primary-900 bg-primary-50/50 hover:bg-primary-50 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                      className="border border-primary-tint hover:border-primary-400 text-fg-primary-tint bg-primary-tint hover:bg-primary-tint-strong rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                     >
                       <Download className="w-3.5 h-3.5" /> Download .py
                     </button>

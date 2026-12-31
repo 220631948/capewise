@@ -455,11 +455,11 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
                   {/* Dynamic Action Trigger Banner */}
                   {report.actionType && report.actionType !== 'none' && (
                     <div className="pt-2.5 border-t border-state-success-border">
-                      <div className="flex items-start gap-1.5 p-2 bg-primary-50 border border-primary-100 rounded-lg">
-                        <Sparkles className="w-4 h-4 text-primary-600 mt-0.5 shrink-0" />
+                      <div className="flex items-start gap-1.5 p-2 bg-primary-tint border border-primary-tint rounded-lg">
+                        <Sparkles className="w-4 h-4 text-fg-primary-tint mt-0.5 shrink-0" />
                         <div className="space-y-1">
-                          <p className="text-[10px] font-bold text-primary-950">Inferred Spatial Action</p>
-                          <p className="text-[11px] text-primary-700 leading-snug">
+                          <p className="text-[10px] font-bold text-fg-primary-tint">Inferred Spatial Action</p>
+                          <p className="text-[11px] text-fg-secondary leading-snug">
                             {report.actionType === 'buffer' && report.coordinates && (
                               <>Create circular <b>{report.radiusInMeters}m suitability buffer</b> around <b>{report.locationName}</b> [{-report.coordinates.lat.toFixed(4)}, {report.coordinates.lng.toFixed(4)}]</>
                             )}

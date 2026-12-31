@@ -1455,7 +1455,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
                     isEditorial
                       ? 'border-primary-500/35 bg-primary-500/10'
-                      : 'border-primary-500/30 bg-primary-50'
+                      : 'border-primary-tint bg-primary-tint'
                   }`}
                 >
                   <div>
@@ -1563,7 +1563,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 ${
                   isEditorial
                     ? 'border-primary-500/50 bg-primary-500/15 text-primary-300 hover:bg-primary-500/25'
-                    : 'border-primary-500/40 bg-primary-50 text-primary-700 hover:bg-primary-100'
+                    : 'border-primary-tint bg-primary-tint text-fg-primary-tint hover:bg-primary-tint-strong'
                 }`}
               >
                 {isExportingPdf ? (

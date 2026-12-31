@@ -225,6 +225,41 @@ const semanticRolePairs = [
   ]),
 ];
 
+const primaryTintPairs = [
+  // Light mode (:root)
+  ['Light Mode Primary Tint: fg-primary on bg-primary-tint', rootTokens['fg-primary'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: fg-secondary on bg-primary-tint', rootTokens['fg-secondary'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: surface-600 on bg-primary-tint', light['600'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: surface-700 on bg-primary-tint', light['700'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: surface-900 on bg-primary-tint', light['900'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: state-success on bg-primary-tint', rootTokens['state-success'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: fg-primary-tint on bg-primary-tint', rootTokens['fg-primary-tint'], rootTokens['bg-primary-tint'], 4.5],
+  ['Light Mode Primary Tint: fg-primary on bg-primary-tint-strong', rootTokens['fg-primary'], rootTokens['bg-primary-tint-strong'], 4.5],
+  ['Light Mode Primary Tint: fg-secondary on bg-primary-tint-strong', rootTokens['fg-secondary'], rootTokens['bg-primary-tint-strong'], 4.5],
+  ['Light Mode Primary Tint: fg-primary-tint on bg-primary-tint-strong', rootTokens['fg-primary-tint'], rootTokens['bg-primary-tint-strong'], 4.5],
+  ['Light Mode Primary Tint: fg-primary-tint on bg-elevated', rootTokens['fg-primary-tint'], rootTokens['bg-elevated'], 4.5],
+  // Dark mode (.dark) composited over both bg-canvas (#0F172A) and bg-elevated (#1E293B)
+  ...['bg-primary-tint', 'bg-primary-tint-strong'].flatMap((tintKey) =>
+    ['bg-canvas', 'bg-elevated'].flatMap((backdropKey) => [
+      [`Dark Mode Primary Tint: fg-primary on ${tintKey} over ${backdropKey}`, darkTokens['fg-primary'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+      [`Dark Mode Primary Tint: fg-secondary on ${tintKey} over ${backdropKey}`, darkTokens['fg-secondary'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+      [`Dark Mode Primary Tint: surface-600 on ${tintKey} over ${backdropKey}`, dark['600'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+      [`Dark Mode Primary Tint: surface-700 on ${tintKey} over ${backdropKey}`, dark['700'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+      [`Dark Mode Primary Tint: surface-900 on ${tintKey} over ${backdropKey}`, dark['900'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+      [`Dark Mode Primary Tint: state-success on ${tintKey} over ${backdropKey}`, darkTokens['state-success'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+      [`Dark Mode Primary Tint: fg-primary-tint on ${tintKey} over ${backdropKey}`, darkTokens['fg-primary-tint'], darkTokens[tintKey], 4.5, darkTokens[backdropKey]],
+    ])
+  ),
+  ['Dark Mode Primary Tint: fg-primary-tint on bg-canvas', darkTokens['fg-primary-tint'], darkTokens['bg-canvas'], 4.5],
+  ['Dark Mode Primary Tint: fg-primary-tint on bg-elevated', darkTokens['fg-primary-tint'], darkTokens['bg-elevated'], 4.5],
+  // Public Editorial (.public-editorial)
+  ['Public Editorial Primary Tint: fg-primary on bg-primary-tint over bg-elevated', editorialTokens['fg-primary'], editorialTokens['bg-primary-tint'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial Primary Tint: fg-secondary on bg-primary-tint over bg-elevated', editorialTokens['fg-secondary'], editorialTokens['bg-primary-tint'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial Primary Tint: fg-primary-tint on bg-primary-tint over bg-elevated', editorialTokens['fg-primary-tint'], editorialTokens['bg-primary-tint'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial Primary Tint: fg-primary-tint on bg-primary-tint-strong over bg-elevated', editorialTokens['fg-primary-tint'], editorialTokens['bg-primary-tint-strong'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial Primary Tint: fg-primary-tint on bg-elevated', editorialTokens['fg-primary-tint'], editorialTokens['bg-elevated'], 4.5],
+];
+
 const pairs = [
   ['Light Mode: Body text (surface-900 on surface-50)', light['900'], light['50'], 4.5],
   ['Light Mode: Secondary text (surface-700 on surface-50)', light['700'], light['50'], 4.5],
@@ -307,6 +342,7 @@ const pairs = [
   ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Overlay scrim foreground (overlay-fg on overlay-scrim)', editorialTokens['overlay-fg'], editorialTokens['overlay-scrim'], 4.5],
   ...semanticRolePairs,
+  ...primaryTintPairs,
 ];
 
 console.log('\n1. Contrast of the documented token pairs (WCAG 2.2 AA):');
@@ -524,6 +560,7 @@ const findings = {
   samePolaritySurfacePairing: [],
   invertedDarkSurfaceLightText: [],
   textWhiteOnLightSurface: [],
+  unDarkPrimaryTint: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -620,6 +657,28 @@ const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
+const PRIMARY_LIGHT_TINT_BG_RE =
+  /(?<![a-zA-Z0-9_:-])((?:(?:[a-z0-9-]+|data-\[[^\]]+\]):)*)bg-primary-(?:50|100)(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/g;
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findUnDarkPrimaryTintTokens(classText) {
+  const missing = [];
+  for (const m of classText.matchAll(PRIMARY_LIGHT_TINT_BG_RE)) {
+    const prefix = m[1];
+    if (/(?:^|:)(?:dark|selection):/.test(prefix)) continue;
+    const escapedPrefix = escapeRegExp(prefix);
+    const hasDarkOverride = prefix
+      ? new RegExp(`(?<![a-zA-Z0-9_:-])(?:dark:${escapedPrefix}|${escapedPrefix}dark:)bg-`).test(classText)
+      : /(?<![a-zA-Z0-9_:-])dark:bg-/.test(classText);
+    if (!hasDarkOverride) {
+      missing.push(m[0]);
+    }
+  }
+  return missing;
+}
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -812,7 +871,14 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     }
 
     if (isAuthenticatedAppFile) {
+      const flaggedPrimaryTints = new Set();
       for (const variantText of variants) {
+        for (const badTint of findUnDarkPrimaryTintTokens(variantText)) {
+          if (!flaggedPrimaryTints.has(badTint)) {
+            flaggedPrimaryTints.add(badTint);
+            findings.unDarkPrimaryTint.push(`${rel}:${line} (${badTint})`);
+          }
+        }
         const darkSurfMatch = variantText.match(UNPREFIXED_DARK_SURFACE_BG_RE)?.[0];
         const nonInvLightText = variantText.match(NON_INVERTING_LIGHT_TEXT_RE)?.[0];
         if (darkSurfMatch && nonInvLightText && !directDarkSurfFlagged) {
@@ -936,6 +1002,19 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     } else if (ts.isJsxSelfClosingElement(node)) {
       checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
+      return;
+    }
+    if (
+      isAuthenticatedAppFile &&
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    ) {
+      const badTints = findUnDarkPrimaryTintTokens(node.text);
+      if (badTints.length > 0) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        for (const badTint of new Set(badTints)) {
+          findings.unDarkPrimaryTint.push(`${rel}:${line} (${badTint})`);
+        }
+      }
       return;
     }
     ts.forEachChild(node, (child) => visit(child, inheritedBg));
@@ -1067,6 +1146,7 @@ gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-prima
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
+gatesFailed += report('Un-dark-overridden bg-primary-50/100 utility (authenticated app; use semantic bg-primary-tint / bg-primary-tint-strong / border-primary-tint / text-fg-primary-tint or pair with dark:bg-*)', findings.unDarkPrimaryTint, { show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });

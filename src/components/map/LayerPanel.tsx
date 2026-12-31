@@ -906,10 +906,10 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                    <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
+                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-tint border border-primary-tint rounded-lg">
                            <div className="flex items-center gap-2 min-w-0">
                               <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping shrink-0" />
-                              <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-primary-700 uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
+                              <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-fg-primary-tint uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
                            </div>
                            <Switch
                              id="layer-panel-project-pulse"
@@ -1158,7 +1158,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         />
                         <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
                           <span>1984</span>
-                          <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">{historicalYear}</span>
+                          <span className="text-fg-primary-tint font-bold bg-primary-tint px-1.5 py-0.5 rounded">{historicalYear}</span>
                           <span>2023</span>
                         </div>
                       </div>

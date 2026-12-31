@@ -162,7 +162,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
           name: roleName,
           description: roleDesc,
           permissions: selectedPerms,
-          color: 'bg-primary-100 text-primary-700 border-primary-200'
+          color: 'bg-primary-tint-strong text-fg-primary-tint border-primary-tint'
         });
       }
       navigate('/app/roles');
@@ -248,7 +248,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
                     className={cn(
                       "flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer select-none",
                       selectedPerms.includes(perm.id) 
-                        ? "bg-primary-50 border-primary-200 shadow-sm" 
+                        ? "bg-primary-tint border-primary-tint shadow-sm" 
                         : "bg-surface-50 border-surface-200 hover:bg-surface-50"
                     )}
                   >
