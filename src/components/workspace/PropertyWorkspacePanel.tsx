@@ -56,6 +56,8 @@
  *   - 2026-12-29: Replaced explicit-any catch clauses with typed unknown
  *     error handling via getErrorMessage helper to stay within ESLint
  *     --max-warnings budget.
+ *   - 2026-12-31: Removed unused legacy Google Keep note creation
+ *     handler; manual Google Keep exports use handlePushExistingNoteToKeep.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -655,67 +657,6 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           }));
         } catch (err: unknown) {
           setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Chat message failed to send.') }));
-        } finally {
-          setLoadingAction(null);
-        }
-      },
-    });
-  };
-
-  const handleCreateKeepNote = async () => {
-    const actionId = 'keep';
-    
-    setConfirmDialog({
-      open: true,
-      title: 'Create Google Keep Note',
-      description: 'Create a Google Keep note with the context of this property?',
-      confirmText: 'Create',
-      onConfirm: async () => {
-        setLoadingAction(actionId);
-        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-        setActionError(prev => ({ ...prev, [actionId]: null }));
-
-        try {
-          const noteTitle = `Property Intel: ERF ${parcel.erfNumber || parcel.id}`;
-          const noteText = `Property Address: ${parcel.address || 'Unknown'}
-Total Area: ${parcel.area || 'Unknown'} sqm
-Current Valuation: ZAR ${valuation?.market_value_zar?.toLocaleString() || 'N/A'}
-Risk Score: ${risk?.overall_risk_score || 'N/A'} / 100
-
-${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
-          
-          const postRes = await fetch('https://keep.googleapis.com/v1/notes', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${googleAccessToken}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              title: noteTitle,
-              body: {
-                text: {
-                  text: noteText
-                }
-              }
-            })
-          });
-
-          if (!postRes.ok) {
-            if (postRes.status === 403 || postRes.status === 401) {
-              throw new Error('Keep API requires Workspace Enterprise configuration.');
-            }
-            throw new Error(`Google Keep API post failed: ${postRes.statusText}`);
-          }
-
-          setActionSuccess(prev => ({
-            ...prev,
-            [actionId]: {
-              summary: `Note successfully created in your Google Keep inbox.`
-            }
-          }));
-        } catch (err: unknown) {
-          console.warn('Google Keep error:', err);
-          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Note failed to save.') }));
         } finally {
           setLoadingAction(null);
         }
