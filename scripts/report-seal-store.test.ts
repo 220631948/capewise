@@ -137,3 +137,29 @@ test('ReportSealStore: getSealByIdOrShortCode returns null for nonexistent seal'
   const notFound = await sealStore.getSealByIdOrShortCode('CW-UNKNOWN9');
   assert.equal(notFound, null);
 });
+
+test('ReportSealStore: getSealByPdfBinarySha256 resolves by lowercase or uppercase 64-char PDF digest', async () => {
+  const fakeDb = createFakeFirestore();
+  const sealStore = new ReportSealStore({ db: fakeDb as any });
+  const pdfSha = 'e'.repeat(64);
+
+  await sealStore.saveSeal({
+    ...mockSeal,
+    pdfBinarySha256: pdfSha,
+  });
+
+  const foundLower = await sealStore.getSealByPdfBinarySha256(pdfSha);
+  assert.ok(foundLower);
+  assert.equal(foundLower.id, mockSeal.id);
+  assert.equal(foundLower.shortCode, mockSeal.shortCode);
+
+  const foundUpper = await sealStore.getSealByPdfBinarySha256(`  ${pdfSha.toUpperCase()}  `);
+  assert.ok(foundUpper);
+  assert.equal(foundUpper.id, mockSeal.id);
+
+  const missing = await sealStore.getSealByPdfBinarySha256('f'.repeat(64));
+  assert.equal(missing, null);
+
+  const invalid = await sealStore.getSealByPdfBinarySha256('not-a-sha256');
+  assert.equal(invalid, null);
+});
