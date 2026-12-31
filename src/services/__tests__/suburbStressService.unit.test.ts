@@ -173,20 +173,51 @@ describe('suburbStressService statistical guardrails', () => {
     assert.equal(row.stressTier, 'HIGH');
   });
 
-  it('classifies TimeoutError as timeout unavailableReason', async () => {
+  it('classifies DOMException TimeoutError and AbortError as unavailableReason timeout', async () => {
     resetSuburbStressCache();
-    const snap = await getSuburbStressSnapshot(
+    const snapTimeout = await getSuburbStressSnapshot(
       {},
       {
         fetchImpl: async (url) => {
           if (String(url).includes('arcgis.com/sharing/rest/content/items')) {
             return new Response('{}', { status: 404 });
           }
-          throw new DOMException('The operation timed out', 'TimeoutError');
+          throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
         },
       },
     );
-    assert.equal(snap.provenance, 'upstream-unavailable');
-    assert.equal(snap.unavailableReason, 'timeout');
+    assert.equal(snapTimeout.provenance, 'upstream-unavailable');
+    assert.equal(snapTimeout.rows.length, 0);
+    assert.equal(snapTimeout.unavailableReason, 'timeout');
+
+    const snapAbort = await getSuburbStressSnapshot(
+      {},
+      {
+        fetchImpl: async (url) => {
+          if (String(url).includes('arcgis.com/sharing/rest/content/items')) {
+            return new Response('{}', { status: 404 });
+          }
+          throw new DOMException('The operation was aborted', 'AbortError');
+        },
+      },
+    );
+    assert.equal(snapAbort.provenance, 'upstream-unavailable');
+    assert.equal(snapAbort.rows.length, 0);
+    assert.equal(snapAbort.unavailableReason, 'timeout');
+
+    const snapNetworkErr = await getSuburbStressSnapshot(
+      {},
+      {
+        fetchImpl: async (url) => {
+          if (String(url).includes('arcgis.com/sharing/rest/content/items')) {
+            return new Response('{}', { status: 404 });
+          }
+          throw new TypeError('fetch failed');
+        },
+      },
+    );
+    assert.equal(snapNetworkErr.provenance, 'upstream-unavailable');
+    assert.equal(snapNetworkErr.rows.length, 0);
+    assert.equal(snapNetworkErr.unavailableReason, 'upstream_error');
   });
 });
