@@ -19,6 +19,10 @@
  *     are strictly stripped before serialization.
  *   - Decoupled Claims: integrity, issuer authenticity, source truth, and SACPLAN
  *     advisory are presented separately, never conflated into a generic approval.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Added handleArtifactLookup and optional getSealByPdfBinarySha256
+ *     dependency for direct PDF binary digest verification (POST /api/reports/verify/artifact).
  * ============================================================
  */
 
@@ -70,6 +74,7 @@ export interface SanitizedPublicVerification {
 
 export interface ReportVerificationDeps {
   getSeal: (sealIdOrShortCode: string) => Promise<ReportSealRecord | null>;
+  getSealByPdfBinarySha256?: (pdfBinarySha256: string) => Promise<ReportSealRecord | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +336,125 @@ export async function handleReportVerification(
       error: 'An internal error occurred during report seal verification',
       code: 'VERIFICATION_ERROR',
       detail: err?.message || String(err),
+    });
+  }
+}
+
+/**
+ * Extracts a lowercase 64-character SHA-256 artifact digest from a request body
+ * supporting JSON `{ artifactSha256 }`, JSON `{ pdfBase64 }`, or raw binary Buffer.
+ */
+function extractArtifactDigest(
+  req: Request
+): { digest: string | null; invalidBase64?: boolean } {
+  if (req.body?.artifactSha256 && typeof req.body.artifactSha256 === 'string') {
+    const candidateSha = req.body.artifactSha256.trim().toLowerCase();
+    if (/^[0-9a-f]{64}$/.test(candidateSha)) {
+      return { digest: candidateSha };
+    }
+  }
+
+  if (req.body?.pdfBase64 && typeof req.body.pdfBase64 === 'string') {
+    try {
+      const buffer = Buffer.from(req.body.pdfBase64, 'base64');
+      if (buffer.length > 0) {
+        return { digest: computeArtifactDigest(buffer) };
+      }
+    } catch {
+      return { digest: null, invalidBase64: true };
+    }
+  }
+
+  if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+    return { digest: computeArtifactDigest(req.body) };
+  }
+
+  return { digest: null };
+}
+
+/**
+ * Handles POST /api/reports/verify/artifact
+ * Direct PDF digest lookup without requiring a shortcode or seal ID upfront.
+ * Preserves POPIA zero-PII sanitization via sanitizePublicVerification.
+ */
+export async function handleArtifactLookup(
+  req: Request,
+  res: Response,
+  deps: ReportVerificationDeps
+): Promise<void> {
+  try {
+    const extracted = extractArtifactDigest(req);
+    if (extracted.invalidBase64) {
+      res.status(400).json({
+        status: 'error',
+        error: 'Failed to decode base64 PDF bytes',
+        code: 'INVALID_PDF_BASE64',
+      });
+      return;
+    }
+
+    const artifactDigest = extracted.digest;
+    if (!artifactDigest) {
+      res.status(400).json({
+        status: 'error',
+        error: 'A valid 64-character SHA-256 artifact digest or PDF payload is required',
+        code: 'MISSING_ARTIFACT_PAYLOAD',
+      });
+      return;
+    }
+
+    if (!deps.getSealByPdfBinarySha256) {
+      res.status(503).json({
+        status: 'error',
+        error: 'Direct PDF digest lookup is temporarily unavailable.',
+        code: 'ARTIFACT_LOOKUP_UNAVAILABLE',
+      });
+      return;
+    }
+
+    const record = await deps.getSealByPdfBinarySha256(artifactDigest);
+    const matches = Boolean(
+      record?.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest
+    );
+
+    if (!record || !matches) {
+      res.status(404).json({
+        status: 'unregistered',
+        sealId: artifactDigest,
+        verifiedAt: new Date().toISOString(),
+        attestationText:
+          'This PDF digest was not found in the CapeWise cryptographic registry. Enter the printed shortcode above to confirm whether the document was altered or issued prior to binary artifact binding.',
+        code: 'ARTIFACT_NOT_FOUND',
+        guidance:
+          'Enter the 8-character shortcode printed in your PDF footer to verify whether the PDF was altered or registered without a binary digest.',
+      });
+      return;
+    }
+
+    const verification: PublicVerificationResult = {
+      status: 'verified',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      verifiedAt: new Date().toISOString(),
+      attestationText: 'Artefact digest matches sealed record — document intact',
+      integrityClaim: `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`,
+      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
+      sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll',
+      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+    };
+
+    const sanitized = sanitizePublicVerification(record, verification, {
+      artifactSha256: artifactDigest,
+      artifactMatches: true,
+    });
+
+    res.json(sanitized);
+  } catch (err: unknown) {
+    res.status(500).json({
+      status: 'error',
+      error: 'An internal error occurred during artifact lookup',
+      code: 'VERIFICATION_ERROR',
+      detail: err instanceof Error ? err.message : String(err),
     });
   }
 }
