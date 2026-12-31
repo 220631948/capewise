@@ -86,6 +86,10 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-30: removed 100-PR sweep cap and integrated shared pairwise
+#     competing PR conflict detector (`scripts/qa/detect-competing-prs.mjs`)
+#     in `update-pr-branches` and `disarm-ineligible-automerge` to disarm
+#     lower-priority competing PRs while preserving existing guards.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -144,6 +148,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
 
     steps:
       - name: Checkout default branch for shared security rules
@@ -241,8 +246,27 @@ jobs:
               --repo "$REPO" \
               --state open \
               --base master \
-              --limit 100 \
+              --limit 1000 \
               --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+          fi
+
+          COMPETING_CHECK_OK=false
+          COMPETING_JSON='{"gateByPr":{}}'
+          if [[ -f scripts/qa/detect-competing-prs.mjs ]]; then
+            COMPETING_EXIT=0
+            COMPETING_OUT=$(node scripts/qa/detect-competing-prs.mjs \
+              --repo "$REPO" \
+              --base master \
+              --format json \
+              --compact) || COMPETING_EXIT=$?
+            if [[ $COMPETING_EXIT -eq 0 ]] && printf '%s\n' "$COMPETING_OUT" | jq -e 'type == "object" and (.gateByPr | type == "object")' >/dev/null 2>&1; then
+              COMPETING_JSON="$COMPETING_OUT"
+              COMPETING_CHECK_OK=true
+            else
+              echo "::warning::Competing PR overlap detector failed during sweep (exit ${COMPETING_EXIT}); competing-PR disarming unavailable for this sweep."
+            fi
+          else
+            echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; competing-PR disarming unavailable for this sweep."
           fi
 
           UPDATED_COUNT=0
@@ -304,6 +328,12 @@ jobs:
                   if [[ $RISK_EXIT -ne 0 ]]; then
                     echo "::warning::PR #$PR_NUM failed sensitive-path check (exit $RISK_EXIT): $RISK_REASON"
                     DISARM_REASON="sensitive path match or check error (exit $RISK_EXIT)"
+                  elif [[ "$COMPETING_CHECK_OK" == "true" ]]; then
+                    SHOULD_DISARM_COMPETING=$(printf '%s\n' "$COMPETING_JSON" | jq -r --arg key "$PR_NUM" 'if .gateByPr[$key].shouldDisarm == true then "true" else "false" end')
+                    if [[ "$SHOULD_DISARM_COMPETING" == "true" ]]; then
+                      COMPETING_WINNER=$(printf '%s\n' "$COMPETING_JSON" | jq -r --arg key "$PR_NUM" '.gateByPr[$key].blockedBy // .gateByPr[$key].winner // "peer"')
+                      DISARM_REASON="competing PR conflict (winner #${COMPETING_WINNER})"
+                    fi
                   fi
                 fi
               fi
@@ -403,6 +433,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
 
     steps:
       - name: Checkout default branch for shared security rules
@@ -495,6 +526,25 @@ jobs:
               if [[ $RISK_EXIT -ne 0 ]]; then
                 echo "::warning::PR #$PR_NUMBER failed sensitive-path check (exit $RISK_EXIT): $RISK_REASON"
                 DISARM_REASON="sensitive path match or check error (exit $RISK_EXIT)"
+              elif [[ ! -f scripts/qa/detect-competing-prs.mjs ]]; then
+                echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; failing closed and disarming PR #$PR_NUMBER."
+                DISARM_REASON="competing-PR detector missing (fail-closed)"
+              else
+                COMPETING_EXIT=0
+                COMPETING_OUT=$(node scripts/qa/detect-competing-prs.mjs \
+                  --repo "$REPO" \
+                  --pr "$PR_NUMBER" \
+                  --format json) || COMPETING_EXIT=$?
+                if [[ $COMPETING_EXIT -ne 0 ]] || ! printf '%s\n' "$COMPETING_OUT" | jq -e 'type == "object" and (.decision | type == "string")' >/dev/null 2>&1; then
+                  echo "::warning::PR #$PR_NUMBER: competing-PR detector failed (exit $COMPETING_EXIT); failing closed and disarming auto-merge."
+                  DISARM_REASON="competing-PR check failed (fail-closed)"
+                else
+                  COMPETING_DECISION=$(printf '%s\n' "$COMPETING_OUT" | jq -r '.decision')
+                  if [[ "$COMPETING_DECISION" != "allow" ]]; then
+                    COMPETING_WINNER=$(printf '%s\n' "$COMPETING_OUT" | jq -r '.blockedBy // .winner // "peer"')
+                    DISARM_REASON="competing PR conflict (winner #${COMPETING_WINNER})"
+                  fi
+                fi
               fi
             fi
           fi

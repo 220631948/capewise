@@ -65,6 +65,13 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-30: added shared pairwise PR overlap and conflict detection
+#     (`scripts/qa/detect-competing-prs.mjs` checked out from default branch)
+#     in `conflict-triage` so overlap detection runs even when zero PRs
+#     conflict with `master`, synced `pr:competing` and
+#     `pr:duplicate-candidate` labels with idempotent cluster comments,
+#     removed 100-PR caps, and skipped dispatching `auto-merge-jules.yml`
+#     for non-winning competing PRs.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -106,10 +113,18 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     outputs:
       triage_json: ${{ steps.triage.outputs.triage_json }}
+      competing_json: ${{ steps.overlap.outputs.competing_json }}
 
     steps:
+      - name: Checkout default branch for shared PR overlap detector
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
       - name: Classify conflicting PRs via git merge-tree
         id: triage
         shell: bash
@@ -126,7 +141,7 @@ jobs:
           OPEN_PRS=$(gh pr list \
             --repo "$GITHUB_REPOSITORY" \
             --state open \
-            --limit 100 \
+            --limit 1000 \
             --json number,title,headRefName,baseRefName,mergeable,changedFiles \
             2>/dev/null || echo "[]")
 
@@ -319,6 +334,39 @@ jobs:
             echo "${TRIAGE_EOF}"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Detect competing open PRs via pairwise git merge-tree
+        id: overlap
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          COMPETING_JSON='{"error":true,"competingByPr":{},"gateByPr":{},"labelSyncPlan":[]}'
+          if [[ -f scripts/qa/detect-competing-prs.mjs ]]; then
+            DETECT_EXIT=0
+            DETECT_OUT=$(node scripts/qa/detect-competing-prs.mjs \
+              --repo "$REPO" \
+              --base master \
+              --summary-file "$GITHUB_STEP_SUMMARY" \
+              --compact) || DETECT_EXIT=$?
+            if [[ $DETECT_EXIT -eq 0 ]] && printf '%s\n' "$DETECT_OUT" | jq -e 'type == "object" and (.competingByPr | type == "object")' >/dev/null 2>&1; then
+              COMPETING_JSON="$DETECT_OUT"
+            else
+              echo "::warning::Competing PR overlap detector failed (exit ${DETECT_EXIT}); failing closed for auto-merge dispatch."
+            fi
+          else
+            echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; failing closed for auto-merge dispatch."
+          fi
+
+          COMPETING_EOF="EOF_$(openssl rand -hex 16)"
+          {
+            echo "competing_json<<${COMPETING_EOF}"
+            printf '%s\n' "$COMPETING_JSON"
+            echo "${COMPETING_EOF}"
+          } >> "$GITHUB_OUTPUT"
+
   reconcile:
     name: Reconcile open PRs
     needs: [conflict-triage]
@@ -337,14 +385,15 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           echo "## Jules PR Reconciliation — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
 
           OPEN_PRS=$(gh pr list \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --state open \
-            --limit 100 \
+            --limit 1000 \
             --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
             2>&1)
 
@@ -416,6 +465,94 @@ jobs:
             fi
           done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
 
+      - name: Sync competing PR labels and cluster comments
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMPETING_JSON: ${{ needs.conflict-triage.outputs.competing_json }}
+        run: |
+          set -euo pipefail
+
+          if ! printf '%s\n' "${COMPETING_JSON:-{}}" | jq -e 'type == "object" and (.error != true) and (.competingByPr | type == "object")' >/dev/null 2>&1; then
+            echo "::warning::Competing PR triage output unavailable or errored; skipping label and comment sync."
+            exit 0
+          fi
+
+          # 1. Sync pr:competing and pr:duplicate-candidate labels (adds missing and removes stale).
+          while IFS= read -r item; do
+            [[ -z "$item" ]] && continue
+            PR_NUM=$(printf '%s\n' "$item" | jq -r '.prNumber')
+
+            while IFS= read -r lbl; do
+              [[ -z "$lbl" ]] && continue
+              gh pr edit "$PR_NUM" --repo "$REPO" --add-label "$lbl" >/dev/null 2>&1 || true
+            done < <(printf '%s\n' "$item" | jq -r '.add[]?')
+
+            while IFS= read -r lbl; do
+              [[ -z "$lbl" ]] && continue
+              gh pr edit "$PR_NUM" --repo "$REPO" --remove-label "$lbl" >/dev/null 2>&1 || true
+            done < <(printf '%s\n' "$item" | jq -r '.remove[]?')
+          done < <(printf '%s\n' "$COMPETING_JSON" | jq -c '.labelSyncPlan[]?')
+
+          # 2. Post or update idempotent competing-cluster triage comments.
+          while IFS= read -r entry; do
+            [[ -z "$entry" ]] && continue
+            PR_NUM=$(printf '%s\n' "$entry" | jq -r '.key')
+            CLUSTER_ID=$(printf '%s\n' "$entry" | jq -r '.value.clusterId')
+            CLASSIFICATION=$(printf '%s\n' "$entry" | jq -r '.value.classification')
+            MAX_JACCARD=$(printf '%s\n' "$entry" | jq -r '.value.maxJaccard')
+            WINNER=$(printf '%s\n' "$entry" | jq -r '.value.winner // ""')
+            PEERS_MD=$(printf '%s\n' "$entry" | jq -r '[.value.peers[]? | "#" + tostring] | join(", ")')
+            FILES_MD=$(printf '%s\n' "$entry" | jq -r '
+              (.value.conflictingFiles // []) as $files |
+              (.value.conflictingFilesCount // ($files | length)) as $total |
+              if ($files | length) == 0 then
+                "- _Confirmed via `git merge-tree`._"
+              else
+                ($files | map("- `" + . + "`") | join("\n")) +
+                (if $total > ($files | length) then "\n- _...and " + (($total - ($files | length)) | tostring) + " more file(s)_" else "" end)
+              end
+            ')
+
+            if [[ "$CLASSIFICATION" == "duplicate-candidate" ]]; then
+              CLASS_LABEL="Duplicate candidate"
+            else
+              CLASS_LABEL="Overlapping feature PRs"
+            fi
+
+            if [[ -z "$WINNER" ]]; then
+              WINNER_TEXT="None (no eligible \`auto-merge\` PR in cluster)"
+            elif [[ "$WINNER" == "$PR_NUM" ]]; then
+              WINNER_TEXT="**#${WINNER} (this PR)**"
+            else
+              WINNER_TEXT="#${WINNER}"
+            fi
+
+            CLUSTER_BODY="<!-- jules-competing-pr-triage -->"$'\n'"⚠️ **Competing PR overlap detected (${CLASS_LABEL})**"$'\n\n'"This PR has confirmed pairwise merge conflicts with open PR(s): ${PEERS_MD}."$'\n\n'"- **Cluster:** \`${CLUSTER_ID}\`"$'\n'"- **Classification:** ${CLASS_LABEL}"$'\n'"- **Max file Jaccard similarity:** ${MAX_JACCARD}"$'\n'"- **Auto-merge priority winner:** ${WINNER_TEXT}"$'\n\n'"**Conflicting files:**"$'\n'"${FILES_MD}"$'\n\n'"Only the deterministic winner may hold native auto-merge until it merges or closes. To override priority, add \`do-not-merge\` or remove \`auto-merge\` on the unwanted PR."
+
+            EXISTING_COMMENT=$(gh api \
+              "repos/${REPO}/issues/${PR_NUM}/comments?per_page=100" \
+              --jq '[.[] | select(.body | contains("<!-- jules-competing-pr-triage -->"))] | .[0] // empty' \
+              2>/dev/null || echo "")
+
+            if [[ -z "$EXISTING_COMMENT" ]]; then
+              gh pr comment "$PR_NUM" \
+                --repo "$REPO" \
+                --body "$CLUSTER_BODY" \
+                >/dev/null 2>&1 || true
+            else
+              EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
+              EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
+              if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CLUSTER_BODY" ]]; then
+                gh api -X PATCH \
+                  "repos/${REPO}/issues/comments/${EXISTING_ID}" \
+                  -f body="$CLUSTER_BODY" \
+                  >/dev/null 2>&1 || true
+              fi
+            fi
+          done < <(printf '%s\n' "$COMPETING_JSON" | jq -c '.competingByPr | to_entries[]')
+
       - name: Process auto-merge labeled PRs
         shell: bash
         env:
@@ -423,6 +560,7 @@ jobs:
           REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
           TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
+          COMPETING_JSON: ${{ needs.conflict-triage.outputs.competing_json }}
         run: |
           {
             echo "### Auto-merge eligible PRs"
@@ -523,6 +661,22 @@ jobs:
                     >/dev/null 2>&1 || true
                 fi
               fi
+              continue
+            fi
+
+            COMPETING_ERROR=$(printf '%s\n' "${COMPETING_JSON:-{}}" | jq -r 'if (.error == true) then "true" else "false" end' 2>/dev/null || echo "true")
+            COMPETING_DECISION=$(printf '%s\n' "${COMPETING_JSON:-{}}" | jq -r --arg key "$PR_NUM" '.gateByPr[$key].decision // "allow"' 2>/dev/null || echo "allow")
+            COMPETING_WINNER=$(printf '%s\n' "${COMPETING_JSON:-{}}" | jq -r --arg key "$PR_NUM" '.gateByPr[$key].blockedBy // empty' 2>/dev/null || echo "")
+
+            if [[ "$COMPETING_ERROR" == "true" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | $CI_CONCLUSION | ⚠️ Overlap check failed (fail-closed) |" >> "$GITHUB_STEP_SUMMARY"
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$COMPETING_DECISION" == "block" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | $CI_CONCLUSION | ⏸️ Competing PR conflict — deferred to #${COMPETING_WINNER} |" >> "$GITHUB_STEP_SUMMARY"
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
               continue
             fi
 

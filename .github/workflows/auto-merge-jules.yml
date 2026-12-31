@@ -75,6 +75,10 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-30: added fail-closed pairwise competing PR conflict gate
+#     (`scripts/qa/detect-competing-prs.mjs` from default branch) before
+#     arming `gh pr merge --auto --squash`, disarming blocked peers and
+#     posting an idempotent deferral notice.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -120,6 +124,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
 
     steps:
       - name: Gather PR metadata
@@ -479,13 +484,107 @@ jobs:
             echo "ci_passed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Enable native GitHub auto-merge
+      - name: Gate — check competing open PR conflicts
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
           steps.pr_meta.outputs.is_draft == 'false' &&
           steps.ci_status.outputs.ci_passed == 'true'
+        id: competing_gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          HAS_AUTOMERGE: ${{ steps.pr_meta.outputs.has_automerge }}
+        run: |
+          set -euo pipefail
+
+          disable_auto_merge_if_armed() {
+            local reason="$1"
+            if [[ "$HAS_AUTOMERGE" != "true" ]]; then
+              return 0
+            fi
+            local disable_exit=0
+            local disable_output
+            echo "PR #$PR_NUMBER: disarming native auto-merge ($reason)..."
+            disable_output=$(gh pr merge "$PR_NUMBER" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$PR_NUMBER: disabled native auto-merge."
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$PR_NUMBER: native auto-merge already disabled."
+            else
+              echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge: $disable_output"
+            fi
+          }
+
+          if [[ ! -f scripts/qa/detect-competing-prs.mjs ]]; then
+            echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; failing closed and skipping auto-merge."
+            disable_auto_merge_if_armed "competing-PR detector missing (fail-closed)"
+            echo "competing_clear=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          GATE_EXIT=0
+          GATE_JSON=$(node scripts/qa/detect-competing-prs.mjs \
+            --repo "$REPO" \
+            --pr "$PR_NUMBER" \
+            --format json) || GATE_EXIT=$?
+
+          if [[ $GATE_EXIT -ne 0 ]] || ! printf '%s\n' "$GATE_JSON" | jq -e 'type == "object" and (.decision | type == "string")' >/dev/null 2>&1; then
+            echo "::warning::Competing PR conflict detector failed (exit ${GATE_EXIT}); failing closed and skipping auto-merge."
+            disable_auto_merge_if_armed "competing-PR detector error (fail-closed)"
+            echo "competing_clear=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          DECISION=$(printf '%s\n' "$GATE_JSON" | jq -r '.decision')
+          BLOCKED_BY=$(printf '%s\n' "$GATE_JSON" | jq -r '.blockedBy // empty')
+          REASON=$(printf '%s\n' "$GATE_JSON" | jq -r '.reason // "Competing PR conflict detected"')
+
+          if [[ "$DECISION" != "allow" ]]; then
+            echo "::notice::PR #$PR_NUMBER blocked from auto-merge: $REASON"
+            disable_auto_merge_if_armed "competing PR conflict (winner #${BLOCKED_BY})"
+
+            BLOCK_COMMENT=$(printf '%s\n' "$GATE_JSON" | jq -r '.blockCommentBody // empty')
+            if [[ -n "$BLOCK_COMMENT" ]]; then
+              EXISTING_COMMENT=$(gh api \
+                "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" \
+                --jq '[.[] | select(.body | contains("<!-- jules-automerge-competing-block -->"))] | .[0] // empty' \
+                2>/dev/null || echo "")
+              if [[ -z "$EXISTING_COMMENT" ]]; then
+                gh pr comment "$PR_NUMBER" \
+                  --repo "$REPO" \
+                  --body "$BLOCK_COMMENT" \
+                  >/dev/null 2>&1 || true
+              else
+                EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
+                EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
+                if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$BLOCK_COMMENT" ]]; then
+                  gh api -X PATCH \
+                    "repos/${REPO}/issues/comments/${EXISTING_ID}" \
+                    -f body="$BLOCK_COMMENT" \
+                    >/dev/null 2>&1 || true
+                fi
+              fi
+            fi
+
+            echo "competing_clear=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "✓ No higher-priority competing PR conflicts ($REASON)"
+          echo "competing_clear=true" >> "$GITHUB_OUTPUT"
+
+      - name: Enable native GitHub auto-merge
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.is_draft == 'false' &&
+          steps.ci_status.outputs.ci_passed == 'true' &&
+          steps.competing_gate.outputs.competing_clear == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
