@@ -471,7 +471,7 @@ const AddDealDialogInner: React.FC<
               Create Property Acquisition Deal
             </DialogTitle>
           </div>
-          <p className="text-xs text-surface-400">
+          <p className="text-xs text-fg-secondary">
             Link cadastral parcel intelligence directly into the Salesforce-grade transaction pipeline.
           </p>
         </DialogHeader>
@@ -682,7 +682,7 @@ const AddDealDialogInner: React.FC<
               <div className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
                 <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-fg-secondary">
                   <div>
-                    <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
+                    <span className="text-fg-secondary dark:text-surface-500 block">Cadastral Area Extent:</span>
                     <span className="font-semibold text-fg-primary">
                       {initialData?.areaSqm ? `${initialData.areaSqm.toLocaleString()} m²` : 'Not available'}
                     </span>
@@ -693,7 +693,7 @@ const AddDealDialogInner: React.FC<
                     )}
                   </div>
                   <div>
-                    <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
+                    <span className="text-fg-secondary dark:text-surface-500 block">Zoning Code & FAR:</span>
                     <span className="font-semibold text-primary-600 dark:text-primary-300">
                       {resolvedZoningEnvelope
                         ? `${resolvedZoningEnvelope.zoningCode}${resolvedZoningEnvelope.floorFactor != null ? ` · FAR ${resolvedZoningEnvelope.floorFactor}` : ''}`
@@ -767,7 +767,7 @@ const AddDealDialogInner: React.FC<
               onClick={() => {
                 if (!isSubmitting) onClose();
               }}
-              className="text-xs text-surface-400 hover:text-surface-100 disabled:opacity-50"
+              className="text-xs text-fg-secondary hover:text-surface-100 disabled:opacity-50"
             >
               Cancel
             </Button>
