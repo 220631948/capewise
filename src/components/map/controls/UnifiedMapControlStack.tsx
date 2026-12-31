@@ -494,7 +494,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                         'flex min-h-[44px] flex-col justify-center p-2 rounded-lg text-xs font-medium border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         isSelected
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold'
-                          : 'border-border-default/70 hover:bg-muted text-fg-secondary'
+                          : 'border-border-control hover:bg-muted text-fg-secondary'
                       )}
                     >
                       <div className="flex items-center justify-between w-full">
@@ -524,7 +524,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                       'flex w-full min-h-[44px] items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       isTrafficActive
                         ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
-                        : 'border-border-default/70 hover:bg-muted text-fg-secondary'
+                        : 'border-border-control hover:bg-muted text-fg-secondary'
                     )}
                   >
                     <div className="flex items-center gap-2">
@@ -550,7 +550,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                             'min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-medium border text-center truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                             activeHeatmap === mode
                               ? 'border-state-warning bg-state-warning/15 text-state-warning font-bold'
-                              : 'border-border-default/70 hover:bg-muted text-fg-secondary'
+                              : 'border-border-control hover:bg-muted text-fg-secondary'
                           )}
                         >
                           {mode === 'none' ? 'Off' : mode === 'valuation' ? 'Valuation' : mode === 'price_sqm' ? 'Price/m²' : 'Zoning'}
@@ -664,7 +664,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                       'w-full min-h-[44px] text-left px-2.5 py-2 rounded-lg border transition-colors flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       isSelected
                         ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
-                        : 'border-border-default/70 hover:bg-muted text-fg-secondary'
+                        : 'border-border-control hover:bg-muted text-fg-secondary'
                     )}
                   >
                     <div className="flex items-center justify-between w-full gap-2">
@@ -825,7 +825,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
                 ? 'border-state-warning/40 bg-state-warning/10 text-state-warning'
-                : 'border-border-default/70 bg-elevated/85 text-fg-secondary font-medium'
+                : 'border-border-control bg-elevated/85 text-fg-secondary font-medium'
           )}
           aria-label={`${apiCallsCount}/${quotaLimit} API requests used. ${quotaExpanded ? 'Hide' : 'Show'} quota details`}
           title={`API Quota: ${apiCallsCount}/${quotaLimit}`}
