@@ -29,8 +29,8 @@
  *   - 2026-12-31: Split pure 2D preview from 2D DXF download, reset stale
  *     previews on mode/parcel change, added Lo19 axis orientation selector, and
  *     removed silent SR1 zoning fallback.
- *   - 2026-12-31: Replaced stale zoningCode reference in ProgressiveAuthGateCard
- *     teaser metrics with resolvedZoningCode.
+ *   - 2026-12-31: Fixed stale `zoningCode` reference in progressive auth gate
+ *     teaser metrics to use `resolvedZoningCode`.
  * ============================================================
  */
 
