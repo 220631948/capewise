@@ -441,9 +441,18 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          // Simulate an active in-flight socket handle so Node's event loop
+          // does not exit before the unref'd AbortSignal.timeout(25) fires.
+          const keepAlive = setTimeout(
+            () => reject(new Error('Expected timeout signal to abort before guard elapsed')),
+            5_000
+          );
           timeoutObservedSignal?.addEventListener(
             'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
+            () => {
+              clearTimeout(keepAlive);
+              reject(new DOMException('Timeout', 'TimeoutError'));
+            },
             { once: true }
           );
         });
