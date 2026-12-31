@@ -149,13 +149,13 @@ export const RBACDiagnosticView: React.FC = () => {
         
         <div className="mt-4 space-y-3">
           {loadingSessions ? (
-            <p className="text-xs text-surface-400">Loading sessions...</p>
+            <p className="text-xs text-fg-secondary">Loading sessions...</p>
           ) : sessionError ? (
             <div data-testid="audit-log-error" className="p-3 rounded-lg border border-state-error-border bg-state-error-bg text-xs text-state-error">
               {sessionError}
             </div>
           ) : activeSessions.length === 0 && !isImpersonating ? (
-            <p data-testid="audit-log-empty" className="text-xs text-surface-400">No active audit log records tracked.</p>
+            <p data-testid="audit-log-empty" className="text-xs text-fg-secondary">No active audit log records tracked.</p>
           ) : (
             <Table
               caption="Active impersonation and access audit sessions"
@@ -232,9 +232,9 @@ export const RBACDiagnosticView: React.FC = () => {
         
         <div className="mt-4 space-y-3">
           {loadingLogs ? (
-            <p className="text-xs text-surface-400">Loading diagnostics...</p>
+            <p className="text-xs text-fg-secondary">Loading diagnostics...</p>
           ) : logs.length === 0 ? (
-            <p className="text-xs text-surface-400">No failed events found. System RBAC is healthy.</p>
+            <p className="text-xs text-fg-secondary">No failed events found. System RBAC is healthy.</p>
           ) : (
             <div className="space-y-3">
               {logs.map(log => (
@@ -247,7 +247,7 @@ export const RBACDiagnosticView: React.FC = () => {
                       <span className="text-[11px] font-mono font-bold text-state-error uppercase tracking-wide">
                         [HTTP {log.status}] {log.method}
                       </span>
-                      <span className="text-[10px] text-surface-400 flex items-center gap-1">
+                      <span className="text-[10px] text-fg-secondary flex items-center gap-1">
                         <Activity className="w-3 h-3" />
                         {new Date(log.timestamp).toLocaleTimeString()}
                       </span>
