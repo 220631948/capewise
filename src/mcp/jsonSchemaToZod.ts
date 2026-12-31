@@ -39,8 +39,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
-  let schema: z.ZodTypeAny;
+function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodType {
+  let schema: z.ZodType;
 
   if (Array.isArray(prop.enum) && prop.enum.length > 0) {
     const allStrings = prop.enum.every((v): v is string => typeof v === 'string');
@@ -64,7 +64,7 @@ function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
       }
       case 'number':
       case 'integer': {
-        let numSchema = z.number().finite();
+        let numSchema = z.number();
         if (prop.type === 'integer') {
           numSchema = numSchema.int();
         }
@@ -96,7 +96,7 @@ function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
       case 'object': {
         if (prop.properties && isRecord(prop.properties)) {
           const nestedShape = jsonSchemaToZodShape(prop as Record<string, unknown>);
-          schema = z.object(nestedShape).passthrough();
+          schema = z.looseObject(nestedShape);
         } else {
           schema = z.record(z.string(), z.unknown());
         }
@@ -122,8 +122,8 @@ function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
  */
 export function jsonSchemaToZodShape(
   inputSchema: Record<string, unknown>
-): Record<string, z.ZodTypeAny> {
-  const shape: Record<string, z.ZodTypeAny> = {};
+): Record<string, z.ZodType> {
+  const shape: Record<string, z.ZodType> = {};
   const properties = isRecord(inputSchema.properties)
     ? (inputSchema.properties as Record<string, JsonSchemaProperty>)
     : {};

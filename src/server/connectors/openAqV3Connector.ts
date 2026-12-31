@@ -71,8 +71,8 @@ export const OpenAqV3DateTimeSchema = z.union([
 ]);
 
 export const OpenAqV3CoordinatesSchema = z.object({
-  latitude: z.number().finite().min(-90).max(90),
-  longitude: z.number().finite().min(-180).max(180),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
 });
 
 export const OpenAqV3SensorParameterSchema = z.object({
@@ -103,7 +103,7 @@ export const OpenAqV3LocationsResponseSchema = z.object({
 
 export const OpenAqV3LatestResultItemSchema = z.object({
   datetime: OpenAqV3DateTimeSchema,
-  value: z.number().finite().nullable().optional(),
+  value: z.number().nullable().optional(),
   sensorsId: z.union([z.number().int(), z.string().min(1)]),
   locationsId: z.union([z.number().int(), z.string().min(1)]).optional(),
   coordinates: OpenAqV3CoordinatesSchema.optional().nullable(),

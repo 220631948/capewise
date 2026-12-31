@@ -80,6 +80,40 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     assert.equal(shape.radiusMeters.safeParse(999).success, false);
   });
 
+  it('jsonSchemaToZodShape rejects non-finite numbers and preserves unrecognized keys on nested objects', () => {
+    const shape = jsonSchemaToZodShape({
+      type: 'object',
+      properties: {
+        elevation: { type: 'number' },
+        filters: {
+          type: 'object',
+          properties: {
+            suburb: { type: 'string' },
+          },
+          required: ['suburb'],
+        },
+      },
+      required: ['elevation', 'filters'],
+    });
+
+    assert.equal(shape.elevation.safeParse(42.5).success, true);
+    assert.equal(shape.elevation.safeParse(Number.POSITIVE_INFINITY).success, false);
+    assert.equal(shape.elevation.safeParse(Number.NEGATIVE_INFINITY).success, false);
+    assert.equal(shape.elevation.safeParse(Number.NaN).success, false);
+
+    const nestedParsed = shape.filters.safeParse({
+      suburb: 'Retreat',
+      extraFlag: true,
+      nestedMeta: { source: 'mcp' },
+    });
+    assert.equal(nestedParsed.success, true);
+    assert.deepEqual(nestedParsed.data, {
+      suburb: 'Retreat',
+      extraFlag: true,
+      nestedMeta: { source: 'mcp' },
+    });
+  });
+
   it('assertSpatialInputsValid rejects Null-Island [0,0] across center, lngLat, coord, and bbox', () => {
     const calls: Array<[unknown, unknown]> = [];
     const mockAssert = (lon: unknown, lat: unknown): [number, number] => {

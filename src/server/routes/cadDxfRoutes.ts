@@ -52,7 +52,7 @@ function normalizeZoningCodeInput(raw: string): string {
 
 const cadDxfRequestSchema = z.object({
   ring: z
-    .array(z.tuple([z.number().finite(), z.number().finite()]))
+    .array(z.tuple([z.number(), z.number()]))
     .min(3)
     .max(500),
   zoningCode: z.string().trim().min(1).max(120).default('SR1').transform(normalizeZoningCodeInput),
@@ -62,7 +62,7 @@ const cadDxfRequestSchema = z.object({
   coordinateMode: z
     .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
     .default('local_metric'),
-  proposedHeightM: z.number().finite().positive().max(250).nullable().optional(),
+  proposedHeightM: z.number().positive().max(250).nullable().optional(),
 });
 
 function sanitizeFileSlug(raw?: string | null): string {
