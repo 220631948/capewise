@@ -318,7 +318,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-primary-500/20 bg-primary-500/10 text-primary-700 dark:text-primary-300 text-xs font-medium font-mono"
                 >
                   <span className="font-bold">{zone}</span>
-                  <span className="text-surface-400 dark:text-surface-500">•</span>
+                  <span className="text-fg-secondary dark:text-surface-500">•</span>
                   <span>{count} ({pct}%)</span>
                 </div>
               );
