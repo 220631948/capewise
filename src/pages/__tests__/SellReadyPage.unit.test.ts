@@ -36,10 +36,12 @@ function setupJsdom(url: string) {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLFormElement: g.HTMLFormElement,
     SVGElement: g.SVGElement,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
     Element: g.Element,
+    DocumentFragment: g.DocumentFragment,
     EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
@@ -54,10 +56,12 @@ function setupJsdom(url: string) {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
