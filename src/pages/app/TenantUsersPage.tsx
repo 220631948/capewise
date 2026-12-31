@@ -35,6 +35,8 @@
  *     Team directory UI; impersonation; member removal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added try/catch/finally error handling with InlineAlert and Retry
+ *     button on initial directory load, and displayed customRoleName when assigned.
  *   - 2026-12-28: Aligned /app/roles link with canManageTeamMembers (matching
  *     TenantRolesPage and firestore.rules), gated client member edit/removal
  *     controls behind canManageRoles (super_admin only) to match firestore.rules
@@ -60,7 +62,7 @@
  *   - Super admin path calls getTenantUsers(null) for global view
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
@@ -111,6 +113,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
   const [pendingViewAsTarget, setPendingViewAsTarget] = useState<{ uid: string; label: string } | null>(null);
   const { toast } = useToast();
@@ -181,24 +184,32 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
     }
   };
 
-  useEffect(() => {
-    async function loadData() {
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
       if (canManageRoles(profile?.role)) {
-         const u = await loadUsers(null);
-         setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
-         setUsers(u);
+        const u = await loadUsers(null);
+        setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
+        setUsers(u);
       } else if (profile?.tenantId) {
         const [t, u] = await Promise.all([
           loadTenant(profile.tenantId),
-          loadUsers(profile.tenantId)
+          loadUsers(profile.tenantId),
         ]);
         setTenant(t);
         setUsers(u);
       }
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load workspace team directory.');
+    } finally {
       setLoading(false);
     }
+  }, [profile?.role, profile?.tenantId, loadTenant, loadUsers]);
+
+  useEffect(() => {
     loadData();
-  }, [profile, loadTenant, loadUsers]);
+  }, [loadData]);
 
   // Handle Search and Filter transformations
   const filteredUsers = users.filter(user => {
@@ -301,6 +312,17 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
         </div>
       </div>
 
+      {loadError && (
+        <InlineAlert variant="error" title="Failed to load team directory" className="p-4 text-sm">
+          <p>{loadError}</p>
+          <div className="mt-2">
+            <Button type="button" size="sm" variant="outline" onClick={loadData}>
+              Retry
+            </Button>
+          </div>
+        </InlineAlert>
+      )}
+
       {/* Grid containing Filters and Search Controls (Jakob's Law & Miller's Law) */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         
@@ -324,7 +346,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                   className={cn(
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
                     selectedRoleFilter === item.id 
-                      ? "bg-primary-50 text-primary-700 font-bold" 
+                      ? "bg-primary-tint text-fg-primary-tint font-bold" 
                       : "text-surface-600 hover:bg-surface-50 hover:text-surface-900"
                   )}
                 >
@@ -428,7 +450,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                       <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs uppercase shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-primary-tint-strong flex items-center justify-center text-fg-primary-tint font-bold text-xs uppercase shrink-0">
                               {u.fullName?.substring(0, 2) || u.email?.substring(0, 2) || u.uid.substring(0, 2)}
                             </div>
                             <div className="min-w-0">
@@ -443,10 +465,10 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             <span className={cn(
                               "text-[10px] font-bold tracking-wide px-2 py-0.5 rounded border-sm",
                               roleBadgeTone(u.role) === 'danger' ? "bg-state-error-bg text-state-error border-state-error-border" :
-                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
+                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-tint text-fg-primary-tint border-primary-tint" :
                               "bg-state-success-bg text-state-success border-state-success-border"
                             )}>
-                              {formatRoleLabel(u.role)}
+                              {u.customRoleName || formatRoleLabel(u.role)}
                             </span>
                           </div>
                         </td>
@@ -482,7 +504,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   disabled={isImpersonating}
                                   aria-labelledby={editAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-tint hover:bg-primary-tint-strong text-fg-primary-tint border border-primary-tint text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
