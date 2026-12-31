@@ -27,6 +27,8 @@
  * DEPENDENCIES:
  *   - lucide-react icons
  *   - @/components/RequireRole (hasAllowedRouteRole)
+ *   - @/config/cctOpenDataConfig (CCT_OPEN_DATA_CONFIG)
+ *   - @/registry/mapLayerRegistry (layerDataRights)
  *
  * DATA FLOW:
  *   Input:
@@ -39,6 +41,11 @@
  *   - 2026-12-30: Split Municipal Services and Public Tools sidebar groups,
  *     added PUBLIC_TOOL_MANIFEST_ENTRIES from publicNavCatalog.ts with unique
  *     Lucide icons, and extended getSidebarGroups and searchManifestRoutes.
+ *   - 2026-12-30: Gated /app/services/arrears out of default sidebar and
+ *     OmniSearch (showInSidebar: false, searchable: false, previewFlag: 'arrears')
+ *     until at least one backing CoCT dataset is approved and configured with a
+ *     queryUrl, or the explicit arrears preview flag is enabled, while keeping
+ *     the route mounted for direct URLs and bookmarks.
  *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
  *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
@@ -160,7 +167,7 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   /** Whether the route is indexed in OmniSearchPalette ('all' and 'pages' modes). */
   searchable: boolean;
   /** Optional preview feature flag that can opt a hidden route into sidebar & search. */
-  previewFlag?: 'solar';
+  previewFlag?: 'solar' | 'arrears';
   /** Optional live-data readiness gate that hides a route from sidebar & search until cleared and configured. */
   readinessGate?: 'municipal_arrears';
   /** Search keywords for Cmd+K matching. */
@@ -172,6 +179,7 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
 }
 
 export const SOLAR_PREVIEW_STORAGE_KEY = 'capewise_solar_preview';
+export const ARREARS_PREVIEW_STORAGE_KEY = 'capewise_arrears_preview';
 
 /**
  * Returns true when the internal Solar Analysis preview flag is explicitly enabled
@@ -193,19 +201,54 @@ export function isSolarPreviewEnabled(): boolean {
 }
 
 /**
+ * Returns true when the internal Municipal Arrears & Prepaid preview flag is
+ * explicitly enabled via build-time VITE_ARREARS_PREVIEW=true or runtime
+ * localStorage toggle.
+ */
+export function isArrearsPreviewEnabled(): boolean {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  if (env?.VITE_ARREARS_PREVIEW === 'true') {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      return window.localStorage?.getItem(ARREARS_PREVIEW_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export interface ArrearsDatasetReadinessDescriptor {
+  readonly rightsLayerId: string;
+  readonly queryUrl?: string;
+}
+
+/**
+ * Returns true once at least one backing arrears/prepaid dataset is approved
+ * in the layer data-rights registry and has a configured live query endpoint.
+ */
+export function isArrearsDatasetReady(
+  datasets: readonly ArrearsDatasetReadinessDescriptor[] = [
+    CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+    CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+  ],
+  getRights: (layerId: string) => ReturnType<typeof layerDataRights> = layerDataRights,
+): boolean {
+  return datasets.some((dataset) => {
+    const hasQueryUrl =
+      typeof dataset.queryUrl === 'string' && dataset.queryUrl.trim().length > 0;
+    return hasQueryUrl && getRights(dataset.rightsLayerId) === 'approved';
+  });
+}
+
+/**
  * Returns true when at least one municipal arrears or prepaid electricity dataset
  * is both approved in mapLayerRegistry and configured with a live queryUrl.
  */
 export function isMunicipalArrearsServiceReady(): boolean {
-  const datasets = [
-    CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
-    CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
-  ];
-  return datasets.some(
-    (dataset) =>
-      layerDataRights(dataset.rightsLayerId) === 'approved' &&
-      Boolean(dataset.queryUrl?.trim()),
-  );
+  return isArrearsDatasetReady();
 }
 
 export interface BottomUtilityNavItem {
@@ -230,6 +273,10 @@ export interface RouteAccessContext {
   isTenantAdmin?: boolean;
   /** Optional override for the Solar Analysis preview flag (defaults to isSolarPreviewEnabled()). */
   solarPreviewEnabled?: boolean;
+  /** Optional override for the Arrears & Prepaid preview flag (defaults to isArrearsPreviewEnabled()). */
+  arrearsPreviewEnabled?: boolean;
+  /** Optional override for arrears/prepaid dataset readiness (defaults to isArrearsDatasetReady()). */
+  arrearsDatasetsReady?: boolean;
   /** Optional override for municipal arrears/prepaid dataset readiness (defaults to isMunicipalArrearsServiceReady()). */
   municipalArrearsReady?: boolean;
 }
@@ -411,8 +458,9 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     iconName: 'FileText',
     navGroup: 'services',
     guard: 'public',
-    showInSidebar: true,
-    searchable: true,
+    showInSidebar: false,
+    searchable: false,
+    previewFlag: 'arrears',
     readinessGate: 'municipal_arrears',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
@@ -1210,6 +1258,12 @@ function isPreviewRouteEnabled(
   if (entry.previewFlag === 'solar') {
     return access.solarPreviewEnabled ?? isSolarPreviewEnabled();
   }
+  if (entry.previewFlag === 'arrears') {
+    return (
+      (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
+      (access.arrearsDatasetsReady ?? access.municipalArrearsReady ?? isArrearsDatasetReady())
+    );
+  }
   return false;
 }
 
@@ -1218,7 +1272,10 @@ function isRouteReady(
   access: RouteAccessContext,
 ): boolean {
   if (entry.readinessGate === 'municipal_arrears') {
-    return access.municipalArrearsReady ?? isMunicipalArrearsServiceReady();
+    return (
+      (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
+      (access.arrearsDatasetsReady ?? access.municipalArrearsReady ?? isMunicipalArrearsServiceReady())
+    );
   }
   return true;
 }
