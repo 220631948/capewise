@@ -65,6 +65,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
+import {
+  GOOGLE_WORKSPACE_SCOPES,
+  resolveFloodVerificationStatus,
+} from '@/lib/googleWorkspaceScopes';
 import { createGoogleMeetSpace } from '@/services/googleMeetService';
 import { isAbortError } from '@/utils/apiConfig';
 import { 
@@ -75,7 +79,6 @@ import {
   Video,
   CheckSquare, 
   Mail, 
-  FolderSync, 
   Loader2, 
   ExternalLink,
   ChevronDown,
@@ -113,13 +116,53 @@ const getErrorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error && err.message ? err.message : fallback;
 
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
-  const { user, claims, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const {
+    user,
+    claims,
+    googleAccessToken,
+    grantedGoogleScopes,
+    hasGoogleScopes,
+    requestGoogleScopes,
+    logout,
+  } = useAuth();
   const userId: string | null = user?.uid ?? null;
   const tenantId: string | null = typeof claims?.tenantId === 'string' ? claims.tenantId : null;
   const propId: string | null = parcel ? String(parcel.erfNumber || parcel.id || 'unknown') : null;
   const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(propId ?? 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
   const { toast } = useToast();
+
+  const ensureWorkspaceToken = useCallback(
+    async (scopes: readonly string[], featureLabel: string): Promise<string | null> => {
+      const alreadyGranted = hasGoogleScopes
+        ? hasGoogleScopes(scopes)
+        : Boolean(googleAccessToken);
+      if (alreadyGranted && googleAccessToken) {
+        return googleAccessToken;
+      }
+      if (!requestGoogleScopes) {
+        toast({
+          title: 'Google Workspace Permission Required',
+          description: `Please grant ${featureLabel} access to continue.`,
+          variant: 'destructive',
+        });
+        return null;
+      }
+      const token = await requestGoogleScopes(scopes);
+      if (!token) {
+        toast({
+          title: 'Permission Not Granted',
+          description: `${featureLabel} permission was not granted.`,
+          variant: 'warning',
+        });
+        return null;
+      }
+      return token;
+    },
+    [googleAccessToken, hasGoogleScopes, requestGoogleScopes, toast]
+  );
+
+  const floodVerificationStatus = resolveFloodVerificationStatus(risk);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -367,25 +410,6 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewNoteColor('white');
         setNewNoteIsPinned(false);
         void fetchNotes(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
-
-        // Optional dual-dispatch to Google Keep if Google session is authenticated
-        if (googleAccessToken) {
-          try {
-            await fetch('https://keep.googleapis.com/v1/notes', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${googleAccessToken}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                title: newNoteTitle.trim() || `ERF Property: ${propId}`,
-                body: { text: { text: newNoteContent.trim() } }
-              })
-            });
-          } catch (kErr) {
-            console.warn('[KEEP-DISPATCH-WARN] Consumer accounts/Scopes restrict Keep API sync bypass. Flow processed locally:', kErr);
-          }
-        }
       }
     } catch (err) {
       console.error('Note save error:', err);
@@ -530,10 +554,11 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   };
 
   
-  // Contact Search State
+  // Contact Search State (populated only when explicitly requested by user)
   const [contacts, setContacts] = useState<any[]>([]);
   const [isSearchingContacts, setIsSearchingContacts] = useState(false);
   const [selectedContactEmail, setSelectedContactEmail] = useState('');
+  const [gmailConsentConfirmed, setGmailConsentConfirmed] = useState(false);
   
   // Inspection Date Range
   const [inspectionDate, setInspectionDate] = useState('2026-06-15');
@@ -551,22 +576,17 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [selectedChatSpaceId, setSelectedChatSpaceId] = useState('');
   const [chatMessageText, setChatMessageText] = useState('');
 
-  const fetchContactsRef = React.useRef<() => Promise<void>>(async () => {});
-  const fetchChatSpacesRef = React.useRef<() => Promise<void>>(async () => {});
-
-  // Load Contacts and Chat spaces initially if token exists
-  useEffect(() => {
-    if (googleAccessToken) {
-      fetchContactsRef.current();
-      fetchChatSpacesRef.current();
-    }
-  }, [googleAccessToken]);
-
   const fetchContacts = async () => {
     setIsSearchingContacts(true);
+    setActionError(prev => ({ ...prev, gmail: null }));
     try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.CONTACTS_READ,
+        'Google Contacts'
+      );
+      if (!accessToken) return;
       const res = await fetch('https://people.googleapis.com/v1/people/me/connections?personFields=names,emailAddresses', {
-        headers: { Authorization: `Bearer ${googleAccessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (res.ok) {
         const data = await res.json();
@@ -575,14 +595,11 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           email: c.emailAddresses?.[0]?.value || '',
         })).filter((c: any) => c.email !== '');
         setContacts(simplified);
-        if (simplified.length > 0) {
-          setSelectedContactEmail(simplified[0].email);
-        }
       } else {
-        console.warn('People API Connections fetch failed:', res.statusText);
+        setActionError(prev => ({ ...prev, gmail: `Contacts lookup failed: ${res.statusText}` }));
       }
-    } catch (err) {
-      console.warn('Failed to load contacts:', err);
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, gmail: getErrorMessage(err, 'Failed to load contacts.') }));
     } finally {
       setIsSearchingContacts(false);
     }
@@ -590,9 +607,15 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
 
   const fetchChatSpaces = async () => {
     setIsSearchingChat(true);
+    setActionError(prev => ({ ...prev, chat: null }));
     try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.CHAT_READ,
+        'Google Chat Spaces'
+      );
+      if (!accessToken) return;
       const res = await fetch('https://chat.googleapis.com/v1/spaces', {
-        headers: { Authorization: `Bearer ${googleAccessToken}` }
+        headers: { Authorization: `Bearer ${accessToken}` }
       });
       if (res.ok) {
         const data = await res.json();
@@ -601,20 +624,18 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           id: s.name,
         }));
         setChatSpaces(simplified);
-        if (simplified.length > 0) {
+        if (simplified.length > 0 && !selectedChatSpaceId) {
           setSelectedChatSpaceId(simplified[0].id);
         }
       } else {
-        console.warn('Chat API failed to load spaces:', res.statusText);
+        setActionError(prev => ({ ...prev, chat: `Chat spaces lookup failed: ${res.statusText}` }));
       }
     } catch (err: unknown) {
-      console.warn('Failed to fetch Chat spaces:', err);
+      setActionError(prev => ({ ...prev, chat: getErrorMessage(err, 'Failed to load Chat spaces.') }));
     } finally {
       setIsSearchingChat(false);
     }
   };
-  fetchContactsRef.current = fetchContacts;
-  fetchChatSpacesRef.current = fetchChatSpaces;
 
   const handleSendChatMessage = async () => {
     const actionId = 'chat';
@@ -628,7 +649,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     setConfirmDialog({
       open: true,
       title: 'Send to Google Chat',
-      description: 'Deliver official appraisal status report to selected Google Chat room?',
+      description: 'Deliver official appraisal status report to selected Google Chat room? CapeWise requests Google Chat message permission only for this action.',
       confirmText: 'Send',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -636,10 +657,16 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+          const accessToken = await ensureWorkspaceToken(
+            GOOGLE_WORKSPACE_SCOPES.CHAT_SEND,
+            'Google Chat'
+          );
+          if (!accessToken) return;
+
           const postRes = await fetch(`https://chat.googleapis.com/v1/${selectedChatSpaceId}/messages`, {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${googleAccessToken}`,
+              Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ text: message })
@@ -662,78 +689,18 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     });
   };
 
-  const handleCreateKeepNote = async () => {
-    const actionId = 'keep';
-    
-    setConfirmDialog({
-      open: true,
-      title: 'Create Google Keep Note',
-      description: 'Create a Google Keep note with the context of this property?',
-      confirmText: 'Create',
-      onConfirm: async () => {
-        setLoadingAction(actionId);
-        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-        setActionError(prev => ({ ...prev, [actionId]: null }));
-
-        try {
-          const noteTitle = `Property Intel: ERF ${parcel.erfNumber || parcel.id}`;
-          const noteText = `Property Address: ${parcel.address || 'Unknown'}
-Total Area: ${parcel.area || 'Unknown'} sqm
-Current Valuation: ZAR ${valuation?.market_value_zar?.toLocaleString() || 'N/A'}
-Risk Score: ${risk?.overall_risk_score || 'N/A'} / 100
-
-${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
-          
-          const postRes = await fetch('https://keep.googleapis.com/v1/notes', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${googleAccessToken}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              title: noteTitle,
-              body: {
-                text: {
-                  text: noteText
-                }
-              }
-            })
-          });
-
-          if (!postRes.ok) {
-            if (postRes.status === 403 || postRes.status === 401) {
-              throw new Error('Keep API requires Workspace Enterprise configuration.');
-            }
-            throw new Error(`Google Keep API post failed: ${postRes.statusText}`);
-          }
-
-          setActionSuccess(prev => ({
-            ...prev,
-            [actionId]: {
-              summary: `Note successfully created in your Google Keep inbox.`
-            }
-          }));
-        } catch (err: unknown) {
-          console.warn('Google Keep error:', err);
-          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Note failed to save.') }));
-        } finally {
-          setLoadingAction(null);
-        }
-      },
-    });
-  };
-
   const handlePushExistingNoteToKeep = async (title: string, content: string) => {
-    if (!googleAccessToken) {
-      toast({ title: 'Google Workspace Required', description: 'Please connect your Google Workspace account first.', variant: 'destructive' });
-      return;
-    }
-    
     try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.KEEP,
+        'Google Keep'
+      );
+      if (!accessToken) return;
+
       const res = await fetch('https://keep.googleapis.com/v1/notes', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -793,12 +760,13 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
   };
 
   const handleOpenPicker = async () => {
-    if (!googleAccessToken) {
-      toast({ title: 'Google Workspace Required', description: 'Please connect your Google Workspace account first.', variant: 'destructive' });
-      return;
-    }
-
     try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.DRIVE,
+        'Google Drive'
+      );
+      if (!accessToken) return;
+
       await loadGooglePicker();
       const win = window as any;
 
@@ -807,7 +775,7 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
 
       const picker = new win.google.picker.PickerBuilder()
         .addView(win.google.picker.ViewId.DOCS)
-        .setOAuthToken(googleAccessToken)
+        .setOAuthToken(accessToken)
         .setDeveloperKey(developerKey)
         .setCallback(async (data: any) => {
           if (data.action === win.google.picker.Action.PICKED) {
@@ -844,15 +812,20 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
     }
   };
 
-  const handleSyncDriveAssets = async () => {
+  const handleSyncDriveAssets = async (providedToken?: string) => {
     setLoadingDrive(true);
     setActionError(prev => ({ ...prev, drive: null }));
     try {
+      const accessToken =
+        providedToken ??
+        (await ensureWorkspaceToken(GOOGLE_WORKSPACE_SCOPES.DRIVE, 'Google Drive'));
+      if (!accessToken) return;
+
       const folderName = `Property_Intelligence_ERF_${parcel.erfNumber || parcel.id}`;
       
       const searchRes = await fetch(
         `https://www.googleapis.com/drive/v3/files?q=name='${folderName}' and mimeType='application/vnd.google-apps.folder' and trashed=false`, {
-          headers: { Authorization: `Bearer ${googleAccessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` }
         }
       );
       if (!searchRes.ok) throw new Error(`Drive folder search failed: ${searchRes.statusText}`);
@@ -865,7 +838,7 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
         const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${googleAccessToken}`,
+            Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
@@ -882,7 +855,7 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
 
       const listRes = await fetch(
         `https://www.googleapis.com/drive/v3/files?q='${folderId}' in parents and trashed=false&fields=files(id,name,mimeType,webViewLink,createdTime)`, {
-          headers: { Authorization: `Bearer ${googleAccessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` }
         }
       );
       if (!listRes.ok) throw new Error(`Drive list failed: ${listRes.statusText}`);
@@ -917,6 +890,12 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
         setLoadingAction('drive-upload');
         setActionError(prev => ({ ...prev, drive: null }));
         try {
+          const accessToken = await ensureWorkspaceToken(
+            GOOGLE_WORKSPACE_SCOPES.DRIVE,
+            'Google Drive'
+          );
+          if (!accessToken) return;
+
           const metadata = {
             name: `ERF_${parcel.erfNumber || parcel.id}_Appraisal_Manifest.txt`,
             parents: [driveFolderId],
@@ -932,14 +911,14 @@ Municipality: ${parcel.allotmentArea || 'N/A'}
 Zoning Code: ${parcel.zoning || 'N/A'}
 Official Value Range: ${valuation?.officialValue || 'N/A'} ZAR
 Model Estimate Valuation: ${valuation?.estimatedValue || 'N/A'} ZAR
-Risk Category: ${risk?.floodRisk || 'Clear'}
+Flood Hazard Verification: ${resolveFloodVerificationStatus(risk)}
 ===========================================================
           `;
 
           const uploadRes = await fetch('https://www.googleapis.com/drive/v3/files?uploadType=multipart', {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${googleAccessToken}`,
+              Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'multipart/related; boundary=foo'
             },
             body: [
@@ -957,7 +936,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
           if (!uploadRes.ok) throw new Error(`Drive File Upload failed: ${uploadRes.statusText}`);
           
-          await handleSyncDriveAssets();
+          await handleSyncDriveAssets(accessToken);
           
           setActionSuccess(prev => ({
             ...prev,
@@ -985,8 +964,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     setLoadingAction('sheets-import');
     setActionError(prev => ({ ...prev, [actionId]: null }));
     try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.SHEETS,
+        'Google Sheets'
+      );
+      if (!accessToken) return;
+
       const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A1:D15`, {
-        headers: { Authorization: `Bearer ${googleAccessToken}` }
+        headers: { Authorization: `Bearer ${accessToken}` }
       });
 
       if (!res.ok) throw new Error(`Sheets Import error: ${res.status}`);
@@ -1010,21 +995,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     }
   };
 
-  const handleConnect = async () => {
-    try {
-      await signInWithGoogle();
-    } catch (e) {
-      console.error('Failed to link Google Workspace accounts:', e);
-    }
-  };
-
   // 1. Google Sheets Export: Property appraisal tracker
   const handleExportSheet = async () => {
     const actionId = 'sheets';
     setConfirmDialog({
       open: true,
       title: 'Export to Google Sheets',
-      description: `Compile and export ERF ${parcel.erfNumber || parcel.id} appraisal ledger parameters to Google Sheets? This will create a premium-formatted sheet.`,
+      description: `Compile and export ERF ${parcel.erfNumber || parcel.id} appraisal ledger parameters to Google Sheets? CapeWise requests Google Sheets permission only for this action.`,
       confirmText: 'Export',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1032,11 +1009,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+          const accessToken = await ensureWorkspaceToken(
+            GOOGLE_WORKSPACE_SCOPES.SHEETS,
+            'Google Sheets'
+          );
+          if (!accessToken) return;
+
           // Create Spreadsheet
           const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${googleAccessToken}`,
+              Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
@@ -1053,6 +1036,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           const sheetData = await createRes.json();
           const sheetId = sheetData.spreadsheetId;
           const sheetUrl = sheetData.spreadsheetUrl;
+          const currentFloodStatus = resolveFloodVerificationStatus(risk);
 
           // Prepare Appraisal Data Values
           const values = [
@@ -1068,16 +1052,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             ['Total Modelled Appraisal', valuation?.estimatedValue || 0, 'ZAR', valuation?.confidence || 'High Confidence'],
             ['', '', '', ''],
             ['RISK ASSESSMENTS', 'COMPLIANCE STATE', 'INDICATOR', 'MIGRATION NOTES'],
-            ['Zoning Overlap Compliance', valuation?.zoningCode ? 'Verified Permitted' : 'SubZone Review Needed', 'Green Status', 'No deviations detected'],
-            ['Flood & Hazard Risk', risk?.floodRisk || 'Low Hazard Flag', 'Clearance Level', 'Outside 100-year flood lines'],
-            ['Solar Radiation Suitability', 'Highly Suitable (5+ Hrs Pane Time)', 'Optimal Angle', 'Slope assessment: Nord-Face Optimal']
+            ['Zoning Overlap Compliance', valuation?.zoningCode ? 'Verified Permitted' : 'SubZone Review Needed', 'Review Status', 'Verify against municipal scheme'],
+            ['Flood & Hazard Risk', currentFloodStatus, 'Verification State', currentFloodStatus === 'Not verified' ? 'Independent flood line check required' : 'Parcel hazard data recorded'],
+            ['Solar Radiation Suitability', 'Assessment Pending', 'Site Specific', 'Confirm rooftop shading on site']
           ];
 
           // Insert Row Values
           const updateRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A1:D15?valueInputOption=USER_ENTERED`, {
             method: 'PUT',
             headers: {
-              Authorization: `Bearer ${googleAccessToken}`,
+              Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({ values })
@@ -1110,7 +1094,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     setConfirmDialog({
       open: true,
       title: 'Export to Google Docs',
-      description: 'Generate property appraisal report in Google Docs? This writes municipal metrics and the AI parcel insights to the page.',
+      description: 'Generate property appraisal report in Google Docs? CapeWise requests Google Docs permission only for this action.',
       confirmText: 'Generate',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1118,15 +1102,21 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.DOCS,
+        'Google Docs'
+      );
+      if (!accessToken) return;
+
       // 1. Create Empty Doc
       const docRes = await fetch('https://docs.googleapis.com/v1/documents', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          title: `Appraisal Appraisal Dossier - ERF ${parcel.erfNumber || parcel.id}`
+          title: `Appraisal Dossier - ERF ${parcel.erfNumber || parcel.id}`
         })
       });
 
@@ -1150,7 +1140,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const writeRes = await fetch(`https://docs.googleapis.com/v1/documents/${documentId}:batchUpdate`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ requests })
@@ -1180,7 +1170,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     setConfirmDialog({
       open: true,
       title: 'Export to Google Slides',
-      description: 'Assemble client slide presentation in Google Slides? This compiles zoning, risk, and structural assets.',
+      description: 'Assemble client slide presentation in Google Slides? CapeWise requests Google Slides permission only for this action.',
       confirmText: 'Create Presentation',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1188,10 +1178,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.SLIDES,
+        'Google Slides'
+      );
+      if (!accessToken) return;
+
       const slideRes = await fetch('https://slides.googleapis.com/v1/presentations', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -1217,7 +1213,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       await fetch(`https://slides.googleapis.com/v1/presentations/${pId}:batchUpdate`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ requests })
@@ -1241,15 +1237,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
   // Google Meet Instant Video Room Provisioning
   const handleCreateInstantMeet = async () => {
-    if (!googleAccessToken) {
-      toast({ title: 'Google Workspace Required', description: 'Please connect your Google Workspace account first.', variant: 'destructive' });
-      return;
-    }
-
     setConfirmDialog({
       open: true,
       title: 'Create Google Meet Room',
-      description: `Create a dynamic, secure Google Meet room for ERF ${parcel.erfNumber || parcel?.id}?`,
+      description: `Create a dynamic, secure Google Meet room for ERF ${parcel.erfNumber || parcel?.id}? CapeWise requests Google Meet space permission only for this action.`,
       confirmText: 'Create Room',
       onConfirm: async () => {
         setLoadingAction('meet');
@@ -1257,7 +1248,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, meet: null }));
 
     try {
-      const { meetingUri: url, meetingCode: code } = await createGoogleMeetSpace(googleAccessToken);
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.MEET,
+        'Google Meet'
+      );
+      if (!accessToken) return;
+
+      const { meetingUri: url, meetingCode: code } = await createGoogleMeetSpace(accessToken);
 
       setCreatedMeet({ url, code });
       
@@ -1309,7 +1306,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     setConfirmDialog({
       open: true,
       title: 'Schedule Site Inspection',
-      description: `Schedule a site inspection calendar event for ERF ${parcel.erfNumber || parcel.id}? Date: ${inspectionDate} at ${inspectionTime}.`,
+      description: `Schedule a site inspection calendar event for ERF ${parcel.erfNumber || parcel.id}? Date: ${inspectionDate} at ${inspectionTime}. CapeWise requests Google Calendar permission only for this action.`,
       confirmText: 'Schedule',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1317,6 +1314,12 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.CALENDAR,
+        'Google Calendar'
+      );
+      if (!accessToken) return;
+
       const startDateTime = `${inspectionDate}T${inspectionTime}:00`;
       const endHour = parseInt(inspectionTime.split(':')[0]) + 1;
       const endDateTime = `${inspectionDate}T${endHour.toString().padStart(2, '0')}:${inspectionTime.split(':')[1]}:00`;
@@ -1347,7 +1350,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const calendarRes = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(eventBody),
@@ -1380,7 +1383,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     setConfirmDialog({
       open: true,
       title: 'Create Google Task',
-      description: `Register cadastral follow-up task on Google Tasks for ERF ${parcel.erfNumber || parcel.id}?`,
+      description: `Register cadastral follow-up task on Google Tasks for ERF ${parcel.erfNumber || parcel.id}? CapeWise requests Google Tasks permission only for this action.`,
       confirmText: 'Create Task',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1388,16 +1391,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.TASKS,
+        'Google Tasks'
+      );
+      if (!accessToken) return;
+
       const taskBody = {
         title: `Cadastre Verify: ERF ${parcel.erfNumber || parcel.id}`,
-        notes: `Review property parameters.\nAddress: ${parcel.address || 'N/A'}\nZoning: ${parcel.zoning || 'N/A'}\nFlood Compliance: ${risk?.floodRisk || 'Check necessary'}\nAssigned via Cape Town Urban Spatial Intelligence.`,
+        notes: `Review property parameters.\nAddress: ${parcel.address || 'N/A'}\nZoning: ${parcel.zoning || 'N/A'}\nFlood Hazard Verification: ${resolveFloodVerificationStatus(risk)}\nAssigned via Cape Town Urban Spatial Intelligence.`,
         due: `${inspectionDate}T18:00:00Z`
       };
 
       const taskRes = await fetch('https://tasks.googleapis.com/v1/lists/@default/tasks', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(taskBody),
@@ -1420,18 +1429,29 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     });
   };
 
-  // 6. Gmail dispatch
+  // 6. Gmail dispatch (gated by recipient consent, POPIA Section 69 & ECTA Section 45 opt-out, real flood status, and audit logging)
   const handleSendGmail = async () => {
     const actionId = 'gmail';
-    if (!selectedContactEmail) {
+    const recipientEmail = selectedContactEmail.trim();
+    if (!recipientEmail) {
       toast({ title: 'Recipient Required', description: 'Please select or specify a destination recipient email first.', variant: 'warning' });
       return;
     }
+    if (!gmailConsentConfirmed) {
+      toast({
+        title: 'Recipient Consent Required',
+        description: 'Confirm that the recipient has consented to receive this appraisal email before dispatching.',
+        variant: 'warning',
+      });
+      return;
+    }
+
+    const currentFloodStatus = resolveFloodVerificationStatus(risk);
 
     setConfirmDialog({
       open: true,
       title: 'Send via Gmail',
-      description: `Send styled appraisal overview email via Gmail to ${selectedContactEmail}?`,
+      description: `Send appraisal overview email via Gmail to ${recipientEmail}? Flood Hazard Verification: ${currentFloodStatus}. Includes a POPIA Section 69 and ECTA Section 45 opt-out notice and logs a metadata-only dispatch audit entry.`,
       confirmText: 'Send Email',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1439,6 +1459,12 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
     try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.GMAIL_SEND,
+        'Gmail'
+      );
+      if (!accessToken) return;
+
       const subject = `Property Dossier Appraisal: ERF ${parcel.erfNumber || 'Parcel'}`;
       const emailHtml = `
         <div style="font-family: sans-serif; color: #333; max-width: 600px; border: 1px solid #e2e8f0; padding: 24px; border-radius: 8px;">
@@ -1463,20 +1489,25 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <td style="padding: 6px 0; color: #16a34a; font-weight: bold;">R${(valuation?.estimatedValue || parcel.properties?.OFFICIAL_VALUE || 0).toLocaleString()}</td>
             </tr>
             <tr>
-              <td style="padding: 6px 0; font-weight: bold;">Safety Clearances:</td>
-              <td style="padding: 6px 0;">Flood Hazards Verification: CLEAR</td>
+              <td style="padding: 6px 0; font-weight: bold;">Flood Hazard Verification:</td>
+              <td style="padding: 6px 0;">${currentFloodStatus}</td>
             </tr>
           </table>
           <hr style="border: none; border-top: 1px solid #e2e8f0;" />
-          <p style="font-size: 13px; color: #64748b; margin-bottom: 0;">
-            Generated by Cape Town & Western Cape Property Intelligence Platform. Base metrics correspond with live cadastral updates.
+          <p style="font-size: 13px; color: #64748b; margin-bottom: 10px;">
+            Generated by Cape Town &amp; Western Cape Property Intelligence Platform. Base metrics correspond with live cadastral updates.
+          </p>
+          <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">
+            <strong>Direct Communication &amp; Opt-Out Notice (POPIA Section 69 &amp; ECTA Section 45):</strong>
+            This appraisal was sent at the request of an authorised CapeWise user who confirmed your consent to receive it.
+            You may opt out of receiving further communications from the sender at any time at no cost by replying with &ldquo;UNSUBSCRIBE&rdquo; or contacting the sender directly.
           </p>
         </div>
       `;
 
       // Helper to pack raw email in base64url format for the Gmail API
       const rfc = [
-        `To: ${selectedContactEmail}`,
+        `To: ${recipientEmail}`,
         `Subject: ${subject}`,
         `Mime-Version: 1.0`,
         `Content-Type: text/html; charset=utf-8`,
@@ -1492,7 +1523,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const gmailRes = await fetch('https://gmail.googleapis.com/v1/users/me/messages/send', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ raw }),
@@ -1500,10 +1531,43 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
       if (!gmailRes.ok) throw new Error(`Gmail API dispatch error: ${gmailRes.status}`);
 
+      // Record metadata-only audit log entry on the backend (no email body or OAuth token)
+      try {
+        const idToken = await user?.getIdToken();
+        if (idToken) {
+          const recipientDomain = recipientEmail.includes('@')
+            ? recipientEmail.split('@')[1].toLowerCase()
+            : 'unknown';
+          await fetch('/api/admin/audit-log', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              action: 'gmail_appraisal_dispatched',
+              targetId: String(propId ?? 'unknown'),
+              ...(tenantId ? { targetTenant: tenantId } : {}),
+              metadata: {
+                propertyId: String(propId ?? 'unknown'),
+                recipientDomain,
+                consentConfirmed: true,
+                optOutNoticeIncluded: true,
+                floodVerificationStatus: currentFloodStatus,
+                dispatchedAt: new Date().toISOString(),
+              },
+            }),
+          });
+        }
+      } catch (auditErr) {
+        console.warn('[GMAIL-AUDIT-WARN] Failed to record Gmail dispatch audit entry:', auditErr);
+      }
+
+      setGmailConsentConfirmed(false);
       setActionSuccess(prev => ({
         ...prev,
         [actionId]: {
-          summary: `Appraisal summary successfully dispatched through secure Gmail tunnel to ${selectedContactEmail}`
+          summary: `Appraisal summary successfully dispatched via Gmail to ${recipientEmail}`
         }
       }));
     } catch (err: unknown) {
@@ -1521,7 +1585,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     setConfirmDialog({
       open: true,
       title: 'Create Google Form',
-      description: `Construct a customized site survey form on Google Forms for ERF ${parcel.erfNumber || parcel.id}? This will append physical structural integrity and utility checks.`,
+      description: `Construct a customized site survey form on Google Forms for ERF ${parcel.erfNumber || parcel.id}? CapeWise requests Google Forms permission only for this action.`,
       confirmText: 'Create Form',
       onConfirm: async () => {
         setLoadingAction(actionId);
@@ -1529,11 +1593,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         setActionError(prev => ({ ...prev, [actionId]: null }));
 
         try {
+      const accessToken = await ensureWorkspaceToken(
+        GOOGLE_WORKSPACE_SCOPES.FORMS,
+        'Google Forms'
+      );
+      if (!accessToken) return;
+
       const title = `ERF ${parcel.erfNumber || parcel.id} Site Inspection Survey`;
       const createRes = await fetch('https://forms.googleapis.com/v1/forms', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -1553,7 +1623,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const updateRes = await fetch(`https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -1648,43 +1718,34 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     });
   };
 
-  // Connect State Render
-  if (!googleAccessToken) {
-    return (
-      <div id="workspace-connect-panel" className="flex flex-col items-center justify-center p-8 bg-canvas border border-dashed border-border-control rounded-xl max-w-lg mx-auto text-center space-y-4">
-        <FolderSync className="w-12 h-12 text-primary-500 animate-pulse" />
-        <h3 className="font-semibold text-lg text-fg-primary">Enable Google Workspace Core Tools</h3>
-        <p className="text-sm text-fg-secondary max-w-sm">
-          With your authorization, connect Google Drive, Google Sheets, Google Docs, Gmail, and Google Calendar directly to compile, share, and manage cadastral report elements seamlessly.
-        </p>
-        <Button onClick={handleConnect} className="w-full bg-primary-600 hover:bg-primary-700 text-white rounded-lg py-2 justify-center gap-2">
-          <Sparkles className="w-4 h-4" /> Link Google Workspace Accounts
-        </Button>
-        <span className="text-[10px] text-fg-secondary">
-          Authorization uses your active session credentials in memory.
-        </span>
-      </div>
-    );
-  }
+  const activeWorkspaceScopeCount = (grantedGoogleScopes ?? []).filter(
+    (s) => s !== 'profile' && s !== 'email'
+  ).length;
 
   return (
     <div id="workspace-active-panel" className="space-y-6">
-      {/* Active User Token Banner */}
-      <div className="flex flex-wrap items-center justify-between p-4 bg-primary-50/60 border border-primary-100/80 rounded-xl">
+      {/* Incremental Workspace Permission Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-primary-tint border border-primary-tint rounded-xl">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary-100 rounded-lg text-primary-600">
+          <div className="p-2 bg-primary-tint-strong rounded-lg text-fg-primary-tint">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="font-semibold text-sm text-fg-primary">Google Workspace Workspace Connected</h4>
+            <h4 className="font-semibold text-sm text-fg-primary">
+              {activeWorkspaceScopeCount > 0
+                ? `Google Workspace Connected (${activeWorkspaceScopeCount} feature ${activeWorkspaceScopeCount === 1 ? 'permission' : 'permissions'} active)`
+                : 'Google Workspace — Incremental Permissions'}
+            </h4>
             <p className="text-xs text-fg-secondary">
-              Active Session Token: In-Memory Caching Shield Enabled
+              Permissions are requested only when you click a Workspace action, stored in memory only, and revoked on sign-out.
             </p>
           </div>
         </div>
-        <Button onClick={logout} variant="outline" className="text-xs text-state-error hover:bg-state-error/10 py-1 px-3">
-          Disconnect Workspace
-        </Button>
+        {googleAccessToken && (
+          <Button onClick={logout} variant="outline" className="text-xs text-state-error hover:bg-state-error/10 py-1 px-3">
+            Disconnect Workspace
+          </Button>
+        )}
       </div>
 
       {/* Grid of Actions */}
@@ -1843,7 +1904,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="calendar-schedule-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md md:col-span-2 lg:col-span-1">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <Calendar className="w-6 h-6" />
               </div>
               <Badge variant="secondary">Google Calendar</Badge>
@@ -1890,9 +1951,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-border-default space-y-3">
             {actionSuccess.calendar && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-100">
+              <div className="p-2 bg-primary-tint text-fg-primary-tint text-xs rounded border border-primary-tint">
                 <p className="font-medium mb-1">Assessment scheduled!</p>
-                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
+                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-fg-primary-tint hover:underline">
                   Open Event <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -1959,7 +2020,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <CheckSquare className="w-6 h-6" />
               </div>
               <Badge variant="outline">Google Tasks</Badge>
@@ -1973,7 +2034,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-border-default space-y-3">
             {actionSuccess.tasks && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
+              <div className="p-2 bg-primary-tint text-fg-primary-tint text-xs rounded border border-primary-tint">
                 <p className="font-medium">{actionSuccess.tasks.summary}</p>
               </div>
             )}
@@ -2008,34 +2069,65 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               </p>
             </div>
 
-            {/* Contact Dropdown Selector */}
-            <div className="space-y-1.5 mt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-fg-secondary uppercase">RECIPIENT CONTACT</span>
-                {isSearchingContacts ? <Loader2 className="w-3 h-3 text-fg-secondary animate-spin" /> : null}
+            {/* Recipient Input & Explicit Contacts Lookup */}
+            <div className="space-y-2 mt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-fg-secondary uppercase">RECIPIENT EMAIL</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={fetchContacts}
+                  disabled={isSearchingContacts}
+                  className="text-[11px] py-1 px-2 min-h-[28px] gap-1"
+                >
+                  {isSearchingContacts ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                  Load Google Contacts
+                </Button>
               </div>
-              {contacts.length > 0 ? (
+              <input 
+                type="email" 
+                placeholder="Enter recipient email address..." 
+                value={selectedContactEmail}
+                onChange={(e) => {
+                  setSelectedContactEmail(e.target.value);
+                  setGmailConsentConfirmed(false);
+                }}
+                className="w-full text-xs p-1.5 border border-border-control rounded text-fg-primary focus:outline-primary-500"
+              />
+              {contacts.length > 0 && (
                 <div className="relative">
                   <select 
+                    aria-label="Choose from Google Contacts"
                     value={selectedContactEmail}
-                    onChange={(e) => setSelectedContactEmail(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedContactEmail(e.target.value);
+                      setGmailConsentConfirmed(false);
+                    }}
                     className="w-full text-xs p-1.5 bg-canvas border border-border-control rounded text-fg-primary pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
+                    <option value="">Choose a contact...</option>
                     {contacts.map((c, idx) => (
                       <option key={idx} value={c.email}>{c.name} ({c.email})</option>
                     ))}
                   </select>
                   <ChevronDown className="w-4 h-4 text-fg-secondary absolute right-2.5 top-2 pointer-events-none" />
                 </div>
-              ) : (
-                <input 
-                  type="email" 
-                  placeholder="Enter custom email address..." 
-                  value={selectedContactEmail}
-                  onChange={(e) => setSelectedContactEmail(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-border-control rounded text-fg-primary focus:outline-primary-500"
-                />
               )}
+
+              <p className="text-[11px] text-fg-secondary">
+                Flood Hazard Verification: <strong className="text-fg-primary">{floodVerificationStatus}</strong>
+              </p>
+
+              <div className="flex items-start gap-2 pt-1">
+                <Checkbox
+                  id="gmail-consent-chk"
+                  checked={gmailConsentConfirmed}
+                  onCheckedChange={(checked) => setGmailConsentConfirmed(checked === true)}
+                />
+                <label htmlFor="gmail-consent-chk" className="text-[11px] text-fg-secondary leading-snug cursor-pointer">
+                  I confirm the recipient has consented to receive this property appraisal email (POPIA Section 69 &amp; ECTA Section 45).
+                </label>
+              </div>
             </div>
 
           </div>
@@ -2052,7 +2144,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleSendGmail} 
-              disabled={loadingAction === 'gmail'}
+              disabled={loadingAction === 'gmail' || !gmailConsentConfirmed}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'gmail' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Dispatch Gmail Summary'}
@@ -2064,7 +2156,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-canvas border border-border-default hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
+              <div className="p-2.5 bg-primary-tint rounded-lg text-fg-primary-tint">
                 <ClipboardList className="w-6 h-6" />
               </div>
               <Badge variant="outline">Google Forms</Badge>
@@ -2078,9 +2170,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-border-default space-y-3">
             {actionSuccess.forms && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
+              <div className="p-2 bg-primary-tint text-fg-primary-tint text-xs rounded border border-primary-tint">
                 <p className="font-medium mb-1">Checklist Form Generated!</p>
-                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
+                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-fg-primary-tint hover:underline">
                   Open Form Link <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -2147,21 +2239,21 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     const isSlide = att.mimeType.includes('presentation') || att.fileName.endsWith('.pptx');
 
                     return (
-                      <div key={att.id} className="flex items-center justify-between p-1.5 bg-primary-50/40 hover:bg-primary-50 rounded border border-primary-100/50 transition-colors">
+                      <div key={att.id} className="flex items-center justify-between p-1.5 bg-primary-tint hover:bg-primary-tint-strong rounded border border-primary-tint transition-colors">
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           {isSheet ? (
                             <FileSpreadsheet className="w-3.5 h-3.5 text-state-success shrink-0" />
                           ) : isSlide ? (
                             <Presentation className="w-3.5 h-3.5 text-state-warning shrink-0" />
                           ) : (
-                            <FileText className="w-3.5 h-3.5 text-primary-600 shrink-0" />
+                            <FileText className="w-3.5 h-3.5 text-fg-primary-tint shrink-0" />
                           )}
                           <div className="min-w-0">
                             <a 
                               href={att.url} 
                               target="_blank" 
                               rel="noreferrer" 
-                              className="text-[10px] font-medium text-primary-950 hover:underline truncate block max-w-[150px]"
+                              className="text-[10px] font-medium text-fg-primary hover:underline truncate block max-w-[150px]"
                               title={att.fileName}
                             >
                               {att.fileName}
@@ -2207,7 +2299,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             
             <div className="flex gap-2">
               <Button 
-                onClick={handleSyncDriveAssets} 
+                onClick={() => void handleSyncDriveAssets()} 
                 disabled={loadingDrive}
                 className="flex-1 bg-primary-600 hover:bg-primary-700 text-white text-[11px] py-1.5 justify-center gap-1"
                 title="Sync connected Google Drive portfolio assets"
@@ -2218,7 +2310,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
               <Button 
                 onClick={handleOpenPicker} 
-                disabled={isPickerLoading || !googleAccessToken}
+                disabled={isPickerLoading}
                 className="flex-1 bg-primary-600 hover:bg-primary-700 text-white text-[11px] py-1.5 justify-center gap-1"
                 title="Attach arbitrary document from Google Drive using Google Picker API"
               >
@@ -2232,7 +2324,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 onClick={handleUploadDriveAsset} 
                 disabled={loadingAction === 'drive-upload'}
                 variant="outline"
-                className="w-full border-primary-200 hover:bg-primary-50 text-primary-700 text-xs py-1.5 justify-center gap-1"
+                className="w-full border-primary-tint hover:bg-primary-tint text-fg-primary-tint text-xs py-1.5 justify-center gap-1"
               >
                 {loadingAction === 'drive-upload' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                 Upload Appraisal Manifest
@@ -2264,13 +2356,21 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
 
             {/* Target Space Selection */}
-            <div className="space-y-1 mt-2">
-              <label className="text-caption font-bold text-fg-secondary uppercase tracking-wider block">Target Channel/Space</label>
-              {isSearchingChat ? (
-                <div className="flex items-center gap-2 text-xs text-fg-secondary">
-                  <Loader2 className="w-3 h-3 animate-spin text-fg-secondary" /> Finding joined spaces...
-                </div>
-              ) : chatSpaces.length > 0 ? (
+            <div className="space-y-1.5 mt-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-caption font-bold text-fg-secondary uppercase tracking-wider block">Target Channel/Space</label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={fetchChatSpaces}
+                  disabled={isSearchingChat}
+                  className="text-[11px] py-1 px-2 min-h-[28px] gap-1"
+                >
+                  {isSearchingChat ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                  Load Chat Spaces
+                </Button>
+              </div>
+              {chatSpaces.length > 0 ? (
                 <div className="relative">
                   <select 
                     value={selectedChatSpaceId}

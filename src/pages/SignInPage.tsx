@@ -348,12 +348,12 @@ export const SignInPage = () => {
                          initial={{ opacity: 0, y: -5 }} 
                          animate={{ opacity: 1, y: 0 }} 
                          exit={{ opacity: 0 }} 
-                         className="p-3.5 bg-state-success/15 border border-state-success/30 rounded-xl text-xs text-state-success flex items-center gap-3"
+                         className="p-3.5 bg-state-success-bg border border-state-success-border rounded-xl text-xs text-state-success flex items-center gap-3"
                        >
                          <CheckCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-success shrink-0" />
                          <div className="flex flex-col gap-0.5">
                            <span className="font-bold tracking-wide text-surface-50">{AUTH_COPY.forgotPasswordSuccessTitle}</span>
-                           <span className="text-state-success/80 text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
+                           <span className="text-state-success text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
                          </div>
                        </motion.div>
                      )}

@@ -648,10 +648,10 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
               <div
                 role="region"
                 aria-label="Guest compare preview options"
-                className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+                className="rounded-lg border border-primary-tint bg-primary-tint p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
               >
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-primary-900">
+                  <p className="text-sm font-semibold text-fg-primary-tint">
                     Guest Preview — Public Parcel &amp; Suburb Comparison
                   </p>
                   <p className="text-sm text-fg-secondary">
