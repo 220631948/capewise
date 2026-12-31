@@ -101,6 +101,10 @@ export interface CommercialSnapshotCheckoutModalProps {
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Optional sectional title scheme number (e.g. "SS 124/2018") for unit-level dossier checkout. */
+  schemeNumber?: string;
+  /** Optional sectional title section number (e.g. "12") for unit-level dossier checkout. */
+  sectionNumber?: string;
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
@@ -135,7 +139,12 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
   'INVALID_BUYER_EMAIL',
 ]);
 
-export function buildPilotFallbackHref(erfNumber: string, suburb?: string): string {
+export function buildPilotFallbackHref(
+  erfNumber: string,
+  suburb?: string,
+  schemeNumber?: string,
+  sectionNumber?: string
+): string {
   const params = new URLSearchParams({
     intent: 'single_dossier',
   });
@@ -146,6 +155,14 @@ export function buildPilotFallbackHref(erfNumber: string, suburb?: string): stri
   const trimmedSuburb = suburb?.trim() ?? '';
   if (trimmedSuburb) {
     params.set('suburb', trimmedSuburb);
+  }
+  const trimmedScheme = schemeNumber?.trim() ?? '';
+  if (trimmedScheme) {
+    params.set('scheme', trimmedScheme);
+  }
+  const trimmedSection = sectionNumber?.trim() ?? '';
+  if (trimmedSection) {
+    params.set('section', trimmedSection);
   }
   params.set('source', 'commercial_checkout');
   return `/pilot?${params.toString()}`;
@@ -165,17 +182,25 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   user,
   erfNumber: initialErfNumber,
   suburb,
+  schemeNumber: initialSchemeNumber = '',
+  sectionNumber: initialSectionNumber = '',
   initialProfile = 'TIER_1_FACTUAL',
   portalContainer,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
   const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
+  const hasUnitScopeContext =
+    initialSchemeNumber.trim().length > 0 || initialSectionNumber.trim().length > 0;
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
+  const [schemeNumber, setSchemeNumber] = useState<string>(initialSchemeNumber);
+  const [sectionNumber, setSectionNumber] = useState<string>(initialSectionNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
+  const unitScopeRef = React.useRef({ schemeNumber, sectionNumber });
+  unitScopeRef.current = { schemeNumber, sectionNumber };
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [session, setSession] = useState<{
     sessionId: string;
@@ -203,10 +228,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   useEffect(() => {
     setErfNumber(initialErfNumber);
+    setSchemeNumber(initialSchemeNumber);
+    setSectionNumber(initialSectionNumber);
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialSchemeNumber, initialSectionNumber, initialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -248,10 +275,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       setIsLoading(true);
 
       try {
+        const trimmedScheme = unitScopeRef.current.schemeNumber.trim();
+        const trimmedSection = unitScopeRef.current.sectionNumber.trim();
         const cancelQuery = new URLSearchParams({
           erfNumber: resolvedErf,
           profile: selectedProfile,
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
+          ...(trimmedScheme ? { schemeNumber: trimmedScheme } : {}),
+          ...(trimmedSection ? { sectionNumber: trimmedSection } : {}),
         }).toString();
 
         const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
@@ -262,6 +293,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             erfNumber: resolvedErf,
             suburb: targetSuburb,
             sg26: lookupResult?.sg26Code,
+            ...(trimmedScheme ? { schemeNumber: trimmedScheme } : {}),
+            ...(trimmedSection ? { sectionNumber: trimmedSection } : {}),
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
@@ -470,7 +503,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const selectedTier = DOSSIER_TIERS[selectedProfile];
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
   const isPspNotConfigured = error?.code === 'PSP_NOT_CONFIGURED';
-  const pilotFallbackHref = buildPilotFallbackHref(erfNumber, selectedSuburb);
+  const pilotFallbackHref = buildPilotFallbackHref(
+    erfNumber,
+    selectedSuburb,
+    schemeNumber,
+    sectionNumber
+  );
   const showTryAgainButton =
     Boolean(error?.retryable) &&
     !isPspNotConfigured &&
@@ -605,13 +643,32 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             <div className="space-y-4">
               {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
               {isParcelLocked ? (
-                <div className="flex items-center space-x-3 p-3 bg-muted rounded-lg border border-border-default">
-                  <Building2 className="w-5 h-5 text-fg-primary shrink-0" />
-                  <div>
-                    <p className="text-xs text-fg-secondary">ERF Number</p>
-                    <p className="text-sm font-medium text-fg-primary">{erfNumber}</p>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted rounded-lg border border-border-default">
+                  <div className="flex items-center space-x-3">
+                    <Building2 className="w-5 h-5 text-fg-primary shrink-0" />
+                    <div>
+                      <p className="text-xs text-fg-secondary">ERF Number</p>
+                      <p className="text-sm font-medium text-fg-primary">{erfNumber}</p>
+                    </div>
+                    <p className="text-xs text-fg-secondary">{selectedSuburb}</p>
                   </div>
-                  <p className="text-xs text-fg-secondary">{selectedSuburb}</p>
+                  {(schemeNumber.trim() || sectionNumber.trim()) && (
+                    <div
+                      data-testid="checkout-unit-scope-badge"
+                      className="flex flex-wrap items-center gap-2 text-xs font-mono text-fg-primary"
+                    >
+                      {schemeNumber.trim() && (
+                        <span className="px-2 py-0.5 rounded bg-elevated border border-border-default">
+                          Scheme: {schemeNumber.trim()}
+                        </span>
+                      )}
+                      {sectionNumber.trim() && (
+                        <span className="px-2 py-0.5 rounded bg-elevated border border-border-default">
+                          Section: {sectionNumber.trim()}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3 p-3 bg-muted rounded-lg border border-border-default">
@@ -667,6 +724,48 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       />
                     </div>
                   </div>
+                  {(hasUnitScopeContext || schemeNumber.trim() || sectionNumber.trim()) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 items-end gap-3 pt-1 border-t border-border-default">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-scheme-number"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          Sectional Scheme Number (optional)
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-scheme-number"
+                          value={schemeNumber}
+                          onChange={(e) => {
+                            setSchemeNumber(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. SS 124/2018"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-section-number"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          Section Number (optional)
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-section-number"
+                          value={sectionNumber}
+                          onChange={(e) => {
+                            setSectionNumber(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. 12"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

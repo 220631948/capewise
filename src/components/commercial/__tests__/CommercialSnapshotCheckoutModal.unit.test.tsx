@@ -667,4 +667,70 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.strictEqual(parsed.searchParams.get('source'), 'commercial_checkout');
     });
   });
+
+  it('displays and submits optional schemeNumber and sectionNumber for unit-level dossier checkout', async () => {
+    let checkoutPayload: Record<string, unknown> | null = null;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        schemeNumber: 'SS 124/2018',
+        sectionNumber: '12',
+        initialProfile: 'TIER_1_FACTUAL',
+      },
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/commercial/lookup/erf')) {
+          return new Response(
+            JSON.stringify({
+              erfNumber: '1029',
+              suburb: 'Sea Point',
+              sg26Code: 'C016000000000102900000',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('/api/commercial/checkout/snapshot')) {
+          checkoutPayload = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+          return new Response(
+            JSON.stringify({
+              sessionId: 'sess_unit_1234567890abcdef1234567890abcdef',
+              checkoutUrl: 'http://localhost/commercial/success?session_id=sess_unit_1234567890abcdef1234567890abcdef',
+              amountZar: 199,
+              profile: 'TIER_1_FACTUAL',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('{}', { status: 404 });
+      }) as typeof fetch,
+      async ({ dom, rootNode }) => {
+        const badge = rootNode.querySelector('[data-testid="checkout-unit-scope-badge"]');
+        assert.ok(badge, 'Locked parcel banner must render unit scope badge');
+        assert.match(badge.textContent || '', /SS 124\/2018/);
+        assert.match(badge.textContent || '', /Section: 12/);
+
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+        const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+
+        await act(async () => {
+          ackCheckbox.click();
+          setInputValue(dom, emailInput, 'buyer@example.com');
+        });
+
+        await act(async () => {
+          submitBtn.click();
+        });
+
+        assert.ok(checkoutPayload, 'Checkout POST must be sent');
+        assert.strictEqual(checkoutPayload.erfNumber, '1029');
+        assert.strictEqual(checkoutPayload.suburb, 'Sea Point');
+        assert.strictEqual(checkoutPayload.schemeNumber, 'SS 124/2018');
+        assert.strictEqual(checkoutPayload.sectionNumber, '12');
+        assert.strictEqual(checkoutPayload.profile, 'TIER_1_FACTUAL');
+      }
+    );
+  });
 });

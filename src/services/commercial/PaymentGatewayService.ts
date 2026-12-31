@@ -88,6 +88,8 @@ export interface CreateCheckoutParams {
   notifyUrl?: string;
   uid?: string;
   sg26?: string;
+  schemeNumber?: string;
+  sectionNumber?: string;
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
@@ -114,6 +116,8 @@ export interface WebhookPayload {
   profile: DossierProfile;
   uid?: string;
   sg26?: string;
+  schemeNumber?: string;
+  sectionNumber?: string;
   sealId?: string;
   metadata?: Record<string, any>;
 }
@@ -136,6 +140,8 @@ export interface FulfillConciergeParams {
   reason: string;
   uid?: string;
   sg26?: string;
+  schemeNumber?: string;
+  sectionNumber?: string;
   sealId?: string;
 }
 
@@ -154,6 +160,8 @@ export interface TokenVerificationResult {
   buyerEmail?: string;
   uid?: string;
   sg26?: string;
+  schemeNumber?: string;
+  sectionNumber?: string;
   profile?: DossierProfile;
   expiresAt?: number;
 }
@@ -200,13 +208,59 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    schemeNumber?: string;
+    sectionNumber?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
+}
+
+/**
+ * Normalize an optional sectional title identifier (schemeNumber or sectionNumber).
+ */
+export function normalizeOptionalUnitField(value: unknown, maxLength = 64): string | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed || trimmed.length > maxLength) return undefined;
+  return trimmed;
+}
+
+/**
+ * Encode optional sectional title unit identifiers into PayFast custom_str5.
+ * Returns undefined when neither field is present so erf-only PayFast payloads remain untouched.
+ */
+export function encodeUnitCustomStr5(
+  schemeNumber?: string,
+  sectionNumber?: string
+): string | undefined {
+  const cleanScheme = normalizeOptionalUnitField(schemeNumber);
+  const cleanSection = normalizeOptionalUnitField(sectionNumber);
+  if (!cleanScheme && !cleanSection) return undefined;
+  const params = new URLSearchParams();
+  if (cleanScheme) params.set('scheme', cleanScheme);
+  if (cleanSection) params.set('section', cleanSection);
+  return params.toString();
+}
+
+/**
+ * Decode sectional title unit identifiers from PayFast custom_str5.
+ */
+export function decodeUnitCustomStr5(
+  raw: unknown
+): { schemeNumber?: string; sectionNumber?: string } {
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  const params = new URLSearchParams(raw.trim());
+  const schemeNumber = normalizeOptionalUnitField(params.get('scheme'));
+  const sectionNumber = normalizeOptionalUnitField(params.get('section'));
+  return {
+    ...(schemeNumber ? { schemeNumber } : {}),
+    ...(sectionNumber ? { sectionNumber } : {}),
+  };
 }
 
 const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
@@ -234,6 +288,8 @@ export interface EntitlementBindingRequest {
   uid?: string;
   buyerEmail?: string;
   sg26?: string;
+  schemeNumber?: string;
+  sectionNumber?: string;
   profile?: DossierProfile | string;
 }
 
@@ -268,6 +324,20 @@ export function doesEntitlementTokenMatchRequest(
 
   // 3. Tier binding: token profile must cover requested profile
   if (!doesProfileCover(verifyRes.profile, request.profile)) return false;
+
+  // 4. Optional sectional unit binding: when either token or request specifies unit scope,
+  //    enforce exact case-insensitive match so unit-level entitlements stay scoped to that unit.
+  const tokenScheme = typeof verifyRes.schemeNumber === 'string' ? verifyRes.schemeNumber.trim().toLowerCase() : '';
+  const reqScheme = typeof request.schemeNumber === 'string' ? request.schemeNumber.trim().toLowerCase() : '';
+  if (tokenScheme || reqScheme) {
+    if (!tokenScheme || !reqScheme || tokenScheme !== reqScheme) return false;
+  }
+
+  const tokenSection = typeof verifyRes.sectionNumber === 'string' ? verifyRes.sectionNumber.trim().toLowerCase() : '';
+  const reqSection = typeof request.sectionNumber === 'string' ? request.sectionNumber.trim().toLowerCase() : '';
+  if (tokenSection || reqSection) {
+    if (!tokenSection || !reqSection || tokenSection !== reqSection) return false;
+  }
 
   return true;
 }
@@ -619,11 +689,15 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 =
+      params.customStr5 ??
+      encodeUnitCustomStr5(params.customFields?.schemeNumber, params.customFields?.sectionNumber);
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -889,16 +963,22 @@ export class PaymentGatewayService {
     durationHours?: number;
     uid?: string;
     sg26?: string;
+    schemeNumber?: string;
+    sectionNumber?: string;
     profile?: DossierProfile;
   }): string {
     const durationHours = params.durationHours ?? 24;
     const expiresAt = Date.now() + durationHours * 3600 * 1000;
+    const schemeNumber = normalizeOptionalUnitField(params.schemeNumber);
+    const sectionNumber = normalizeOptionalUnitField(params.sectionNumber);
     const payload = JSON.stringify({
       sealId: params.sealId,
       buyerEmail: params.buyerEmail.toLowerCase().trim(),
       expiresAt,
       uid: params.uid,
       sg26: params.sg26,
+      ...(schemeNumber ? { schemeNumber } : {}),
+      ...(sectionNumber ? { sectionNumber } : {}),
       profile: params.profile,
     });
 
@@ -950,6 +1030,8 @@ export class PaymentGatewayService {
           buyerEmail: data.buyerEmail,
           uid: data.uid,
           sg26: data.sg26,
+          ...(data.schemeNumber ? { schemeNumber: String(data.schemeNumber) } : {}),
+          ...(data.sectionNumber ? { sectionNumber: String(data.sectionNumber) } : {}),
           profile: data.profile,
           expiresAt: data.expiresAt,
         };
@@ -961,6 +1043,8 @@ export class PaymentGatewayService {
         buyerEmail: data.buyerEmail,
         uid: data.uid,
         sg26: data.sg26,
+        ...(data.schemeNumber ? { schemeNumber: String(data.schemeNumber) } : {}),
+        ...(data.sectionNumber ? { sectionNumber: String(data.sectionNumber) } : {}),
         profile: data.profile,
         expiresAt: data.expiresAt,
       };
@@ -990,10 +1074,17 @@ export class PaymentGatewayService {
     }
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
     const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
+    const schemeNumber = normalizeOptionalUnitField(params.schemeNumber);
+    const sectionNumber = normalizeOptionalUnitField(params.sectionNumber);
+    const unitParts = [
+      schemeNumber ? schemeNumber : null,
+      sectionNumber ? `Section ${sectionNumber}` : null,
+    ].filter(Boolean);
+    const unitSuffix = unitParts.length > 0 ? ` · ${unitParts.join(' ')}` : '';
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
-        ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
-        : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+        ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb}${unitSuffix})`
+        : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb}${unitSuffix})`;
 
     const session = await this.provider.createSession({
       amountZar,
@@ -1003,11 +1094,14 @@ export class PaymentGatewayService {
       returnUrl: params.returnUrl,
       cancelUrl: params.cancelUrl,
       notifyUrl: params.notifyUrl,
+      customStr5: encodeUnitCustomStr5(schemeNumber, sectionNumber),
       customFields: {
         erfNumber: params.erfNumber,
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        schemeNumber,
+        sectionNumber,
       },
     });
 
@@ -1104,11 +1198,15 @@ export class PaymentGatewayService {
       }
 
       const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
+      const schemeNumber = normalizeOptionalUnitField(payload.schemeNumber);
+      const sectionNumber = normalizeOptionalUnitField(payload.sectionNumber);
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
+        schemeNumber,
+        sectionNumber,
         profile: payload.profile,
         durationHours: 24,
       });
@@ -1122,6 +1220,8 @@ export class PaymentGatewayService {
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
         suburb: payload.suburb,
+        schemeNumber: schemeNumber || null,
+        sectionNumber: sectionNumber || null,
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
@@ -1198,9 +1298,17 @@ export class PaymentGatewayService {
     const orderId = `ord_concierge_${crypto.randomBytes(8).toString('hex')}`;
     const dummySealId = params.sealId || crypto.createHash('sha256').update(orderId).digest('hex');
 
+    const schemeNumber = normalizeOptionalUnitField(params.schemeNumber);
+    const sectionNumber = normalizeOptionalUnitField(params.sectionNumber);
+
     const entitlementToken = this.issueEntitlementToken({
       sealId: dummySealId,
       buyerEmail: params.buyerEmail,
+      uid: params.uid,
+      sg26: params.sg26,
+      schemeNumber,
+      sectionNumber,
+      profile: params.profile,
       durationHours: 24,
     });
 
@@ -1210,6 +1318,8 @@ export class PaymentGatewayService {
       buyerEmail: params.buyerEmail,
       erfNumber: params.erfNumber,
       suburb: params.suburb,
+      schemeNumber: schemeNumber || null,
+      sectionNumber: sectionNumber || null,
       profile: params.profile,
       reason: params.reason,
       sealId: dummySealId,
@@ -1224,6 +1334,8 @@ export class PaymentGatewayService {
       sg26: params.sg26 || null,
       erfNumber: params.erfNumber,
       suburb: params.suburb,
+      schemeNumber: schemeNumber || null,
+      sectionNumber: sectionNumber || null,
       profile: params.profile,
       status: 'PAID',
       isConcierge: true,

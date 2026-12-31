@@ -537,7 +537,9 @@ import {
   PaymentGatewayService,
   MockPaymentProvider,
   buildPaymentGatewayService,
+  decodeUnitCustomStr5,
   isValidOrderLookupToken,
+  normalizeOptionalUnitField,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -616,7 +618,10 @@ async function dispatchCommercialReceiptEmailSafely(params: {
 }
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
-import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
+import {
+  sectionalTitleService,
+  STSMA_EUA_DISCLAIMER,
+} from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
 import { syncReconciledScheme } from './src/source_connectors/coctSectionalTitleConnector.ts';
 import {
@@ -7178,6 +7183,71 @@ async function startServer() {
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
   // ---------------------------------------------------------------------------
 
+  // 0. Public Guest Preview — rate-limited, unauthenticated, scheme-level summary ONLY.
+  // Never exposes raw sectional_units Deeds Office rosters, door numbers, EUA arrays, or PII.
+  app.get('/api/public/schemes/preview', planningLimiter, async (req, res) => {
+    try {
+      const rawParentErf =
+        typeof req.query.parentErfId === 'string'
+          ? req.query.parentErfId
+          : typeof req.query.erfNumber === 'string'
+            ? req.query.erfNumber
+            : typeof req.query.erf === 'string'
+              ? req.query.erf
+              : '';
+      const rawSchemeNumber =
+        typeof req.query.schemeNumber === 'string' ? req.query.schemeNumber : '';
+      const parentErfId = rawParentErf.trim();
+      const schemeNumber = rawSchemeNumber.trim();
+
+      if (!parentErfId && !schemeNumber) {
+        return res.status(400).json({
+          error: 'Provide a parent erf number or scheme number to preview a sectional title scheme.',
+          code: 'INVALID_SCHEME_QUERY',
+        });
+      }
+
+      if (parentErfId.length > 80 || schemeNumber.length > 64) {
+        return res.status(400).json({
+          error: 'Scheme query parameters exceed maximum allowed length.',
+          code: 'INVALID_SCHEME_QUERY',
+        });
+      }
+
+      let unitValuationZar: number | null = null;
+      if (req.query.unitValuationZar !== undefined && String(req.query.unitValuationZar).trim() !== '') {
+        const parsedVal = Number(req.query.unitValuationZar);
+        if (!Number.isFinite(parsedVal) || parsedVal <= 0 || parsedVal > 1_000_000_000_000) {
+          return res.status(400).json({
+            error: 'unitValuationZar must be a positive finite number.',
+            code: 'INVALID_VALUATION',
+          });
+        }
+        unitValuationZar = parsedVal;
+      }
+
+      const zoning =
+        typeof req.query.zoning === 'string' && req.query.zoning.trim().length > 0
+          ? req.query.zoning.trim().slice(0, 80)
+          : undefined;
+
+      const preview = await sectionalTitleService.getPublicSchemePreview({
+        parentErfId: parentErfId || undefined,
+        schemeNumber: schemeNumber || undefined,
+        unitValuationZar,
+        zoning,
+      });
+
+      return res.json(preview);
+    } catch {
+      return res.status(503).json({
+        error: 'Sectional title register is temporarily unavailable. You can still estimate independent unit municipal rates below.',
+        code: 'SCHEME_REGISTER_UNAVAILABLE',
+        euaDisclaimer: STSMA_EUA_DISCLAIMER,
+      });
+    }
+  });
+
   // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
   app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
@@ -7631,11 +7701,32 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const {
+        profile,
+        erfNumber,
+        suburb,
+        buyerEmail,
+        returnUrl,
+        cancelUrl,
+        sg26,
+        schemeNumber: rawSchemeNumber,
+        sectionNumber: rawSectionNumber,
+      } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
+        });
+      }
+
+      const hasRawScheme = rawSchemeNumber !== undefined && rawSchemeNumber !== null && String(rawSchemeNumber).trim() !== '';
+      const hasRawSection = rawSectionNumber !== undefined && rawSectionNumber !== null && String(rawSectionNumber).trim() !== '';
+      const schemeNumber = hasRawScheme ? normalizeOptionalUnitField(rawSchemeNumber, 64) : undefined;
+      const sectionNumber = hasRawSection ? normalizeOptionalUnitField(rawSectionNumber, 32) : undefined;
+      if ((hasRawScheme && !schemeNumber) || (hasRawSection && !sectionNumber)) {
+        return res.status(400).json({
+          error: 'Invalid sectional title scheme or section identifier.',
+          code: 'INVALID_UNIT_IDENTIFIER',
         });
       }
 
@@ -7671,6 +7762,8 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        schemeNumber,
+        sectionNumber,
       });
 
       res.json(session);
@@ -7723,6 +7816,8 @@ async function startServer() {
         entitlementToken: txData.entitlementToken,
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
+        schemeNumber: txData.schemeNumber || undefined,
+        sectionNumber: txData.sectionNumber || undefined,
         profile: txData.profile,
         downloadUrl:
           sealId && txData.entitlementToken
@@ -7763,6 +7858,11 @@ async function startServer() {
           : 'TIER_1_FACTUAL'
       ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+      const decodedUnitMeta = decodeUnitCustomStr5(rawBody.custom_str5);
+      const schemeNumber =
+        normalizeOptionalUnitField(rawBody.schemeNumber, 64) ?? decodedUnitMeta.schemeNumber;
+      const sectionNumber =
+        normalizeOptionalUnitField(rawBody.sectionNumber, 32) ?? decodedUnitMeta.sectionNumber;
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7846,6 +7946,8 @@ async function startServer() {
         profile,
         uid: rawBody.uid,
         sg26: fulfilled.sealRecord.parcelId,
+        schemeNumber,
+        sectionNumber,
         sealId: fulfilled.sealRecord.id,
         metadata: rawBody?.metadata,
       };
@@ -8100,6 +8202,12 @@ async function startServer() {
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('X-CapeWise-Seal-Id', seal.id);
       res.setHeader('X-CapeWise-Short-Code', seal.shortCode);
+      if (verification.schemeNumber) {
+        res.setHeader('X-CapeWise-Scheme-Number', verification.schemeNumber.replace(/[\r\n]/g, ''));
+      }
+      if (verification.sectionNumber) {
+        res.setHeader('X-CapeWise-Section-Number', verification.sectionNumber.replace(/[\r\n]/g, ''));
+      }
       return res.status(200).send(verifiedPdfBytes);
     } catch (err) {
       planningError(res, err);
