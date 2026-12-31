@@ -681,6 +681,8 @@ import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -7917,6 +7919,37 @@ async function startServer() {
           code: err.code,
         });
       }
+      planningError(res, err);
+    }
+  });
+
+  // 4a-iii. Public hospitality 500m sensitive-use proximity & nearest fire-station screen.
+  // Queries live CoCT ODP schools, health facilities, and fire stations with failover;
+  // rejects invalid or [0, 0] coordinates and fails closed per layer on upstream outages.
+  app.get('/api/commercial/hospitality/proximity', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenHospitalityProximity([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
       planningError(res, err);
     }
   });
