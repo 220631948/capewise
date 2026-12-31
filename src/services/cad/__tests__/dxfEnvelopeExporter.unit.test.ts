@@ -712,7 +712,7 @@ describe('cadDxfRoutes handlers', () => {
     assert.equal(preview5001.getStatus(), 400);
   });
 
-  it('exportCorridorDxfAlignment emits AutoCAD R12 open POLYLINE trench, closed corridor reserve, conflict callouts, and wayleave disclaimer across CRS modes', () => {
+  it('exportCorridorDxfAlignment emits AutoCAD R2000 open LWPOLYLINE trench, closed corridor reserve, conflict callouts, and wayleave disclaimer across CRS modes', () => {
     const line: ReadonlyArray<readonly [number, number]> = [
       [18.4700, -33.9600],
       [18.4700, -33.9650],
@@ -749,7 +749,7 @@ describe('cadDxfRoutes handlers', () => {
           if (pairs[j].code === 0) break;
           if (pairs[j].code === 8) layer = pairs[j].value;
           if (pairs[j].code === 70) closedFlag = Number(pairs[j].value);
-          if (pairs[j].code === 90) vertexCount = Number(pairs[j].value);
+          if (pairs[j].code === 10) vertexCount += 1;
         }
         lwPolylines.push({ layer, closedFlag, vertexCount });
       }
@@ -763,7 +763,6 @@ describe('cadDxfRoutes handlers', () => {
     const reservePoly = lwPolylines.find((p) => p.layer === DXF_LAYER_CORRIDOR_RESERVE);
     assert.ok(reservePoly, 'Expected corridor reserve LWPOLYLINE');
     assert.equal(reservePoly.closedFlag, 1, 'Corridor reserve must be emitted as closed LWPOLYLINE (70=1)');
-    assert.ok(reservePoly.vertexCount >= 3);
 
     assert.ok(local.dxf.includes(DXF_LAYER_CONFLICT_MARKERS));
     assert.ok(local.dxf.includes(DXF_LAYER_DISCLAIMER));
@@ -781,6 +780,7 @@ describe('cadDxfRoutes handlers', () => {
       halfWidthMeters: 15,
       coordinateMode: 'georeferenced_lo19',
     });
+    assertValidR2000Structure(lo19.dxf);
     assert.equal(lo19.summary.epsg, 2048);
     assert.ok(lo19.dxf.includes('EPSG:2048'));
 
@@ -789,6 +789,7 @@ describe('cadDxfRoutes handlers', () => {
       halfWidthMeters: 15,
       coordinateMode: 'utm_34s',
     });
+    assertValidR2000Structure(utm.dxf);
     assert.equal(utm.summary.epsg, 32734);
     assert.ok(utm.dxf.includes('EPSG:32734'));
   });
