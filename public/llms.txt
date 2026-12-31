@@ -1,8 +1,32 @@
 # CapeWise Urban Property Intelligence
 
-> CapeWise is an enterprise Urban Property Intelligence and GIS analysis application focused on the City of Cape Town (CoCT), South Africa.
+> CapeWise is an urban property intelligence and WebGIS platform focused on the City of Cape Town (CoCT) and Western Cape, South Africa.
 
-## Documentation & API Endpoints
-- [Data Catalog](/sources): Public spatial data source catalogue and municipal property attributes.
-- [Spatial Invariants](/app/map): EPSG:4326 and EPSG:3857 spatial geometry boundaries.
-- [Platform Overview](/): CapeWise WebGIS platform overview.
+## Public Zero-Auth Surfaces
+- [Interactive Map](/app/map): EPSG:4326 interchange / EPSG:3857 WebGIS parcel explorer.
+- [Suburb Index](/app/suburbs): Suburb valuation, billing, and infrastructure stress benchmarks.
+- [Municipal Billing Explorer](/app/services/billing): Suburb-level water and electricity billing time series (2021–2026).
+- [Arrears & Prepaid](/app/services/arrears): Municipal arrears ageing and prepaid electricity sales.
+- [Valuation Services](/app/services/valuations): GV2022/GV2025 valuation bands and building plan approvals.
+- [Heritage Overlay](/app/heritage): Heritage Protection Overlay Zone (HPOZ) explorer and NHRA Section 34 context.
+- [Data Catalog](/sources): Official open-data provenance, refresh cadence, and Policy 27781 v3 licensing.
+
+## Machine-Readable Discovery
+- [API Catalog](/.well-known/api-catalog): RFC 9727 Linkset describing public and authenticated HTTP endpoints.
+- [MCP Server Metadata](/.well-known/mcp.json): Outbound CapeWise Model Context Protocol (MCP) v2 Streamable HTTP discovery document.
+- [Agent Skills Index](/.well-known/agent-skills/index.json): Versioned skill manifest with SHA-256 integrity hashes.
+
+## Core Read-Only Endpoints & Capabilities
+- `POST /api/cad/dxf/preview` (public, rate-limited): Single-erf 2D R2000 ASCII DXF boundary and DMS 2015 setback preview (`$INSUNITS=6`, Local Metric, Lo19 EPSG:2048, or UTM 34S EPSG:32734).
+- `POST /api/cad/dxf/massing` (authenticated): 4-layer 3D massing DXF envelope export with PPA Section 41 disclaimer layer.
+- `GET /api/planning/development-pipeline` (authenticated): CoCT BDM/LUM active development pipeline records (`DATA-031`).
+- `GET /api/infrastructure/grid-capacity` (authenticated): CoCT Electricity substation capacity & load context (`DATA-032`).
+- `GET /api/raster/stac/sample` (authenticated): Server-side Sentinel-2 L2A COG spectral sampling (NDVI, NDWI, NBR + SCL cloud masking).
+- `POST /api/mcp` (Streamable HTTP, API key or Firebase ID token): CapeWise MCP v2 server with `CAPEWISE_MCP_TIER=core|all`, `capewise_health`, `compare_parcels` prompt, `capewise://datasets/index` and `capewise://reference/dms-2015` resources.
+
+## Data Rights & Spatial Invariants
+- All interchange coordinates use WGS84 EPSG:4326 `[longitude, latitude]`. Null Island `[0, 0]` is rejected.
+- Municipal rates calculations delegate to CapeWise's verified CoCT statutory rate tables (advisory estimates, not municipal invoices).
+- Restricted `zoning_dms` polygons (`ODP_SPLIT_5/0`) are never redistributed inside exported DXF files.
+- All exported CAD/planning outputs carry an advisory non-Professional Land Surveyor (PPA Section 41) disclaimer.
+- Open data derived from City of Cape Town Open Data Portal (Policy 27781 v3), Western Cape Government Spatial Data Warehouse, Copernicus Sentinel-2 (ESA), Open-Meteo (CC BY 4.0), NASA FIRMS, USGS, and OpenStreetMap (ODbL 1.0).
