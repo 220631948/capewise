@@ -470,7 +470,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <SymbologyLegend activeLayers={activeLayers} layerLabels={layerLabels} />
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
-                <p className="text-[11px] text-surface-400 leading-normal">
+                <p className="text-[11px] text-fg-secondary leading-normal">
                   No spatial layers currently active on map canvas.
                 </p>
                 <p className="text-[11px] text-primary-500 font-semibold mt-1">
@@ -493,12 +493,12 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         <span className="truncate">{item.name}</span>
                       </span>
                       {item.demo && (
-                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                        <span className="font-mono text-[11px] text-fg-secondary shrink-0">
                           (demo)
                         </span>
                       )}
                       {legendTab === 'reference' && isItemActive && (
-                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                        <span className="font-mono text-[11px] text-fg-secondary shrink-0">
                           (active)
                         </span>
                       )}

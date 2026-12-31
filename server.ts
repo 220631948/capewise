@@ -513,10 +513,8 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import {
-  PermitWiseScreeningOrchestrator,
-  createStoreParcelEvidenceAdapter,
-} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { createLiveCoctParcelEvidenceAdapter } from './src/services/permitwise/LiveCoctParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -678,6 +676,8 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
+import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
@@ -5687,6 +5687,8 @@ async function startServer() {
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
   app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({
       getStore: () => {
@@ -6854,10 +6856,10 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves live CoCT SG26 parcel evidence with fail-closed provenance and live sub-screeners
   // ---------------------------------------------------------------------------
   const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+    adapter: createLiveCoctParcelEvidenceAdapter(),
   });
 
   // ---------------------------------------------------------------------------
