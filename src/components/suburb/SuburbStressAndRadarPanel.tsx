@@ -1,0 +1,476 @@
+/**
+ * ============================================================
+ * FILE: src/components/suburb/SuburbStressAndRadarPanel.tsx
+ * PURPOSE:
+ *   Quiet, semantic-token-only dual-tab intelligence panel mounted in
+ *   SuburbIndexPage (/app/suburbs):
+ *   1) Suburb & Infrastructure Stress 360° (n >= 200 floor, n < 5 suppression,
+ *      industrial bulk quarantine).
+ *   2) Acquisition & Disposal Radar ("Paper Bulk vs Energizable Bulk", public
+ *      top-3 per suburb preview).
+ *   Supports dev-only `?data=worst|empty|one|1000` break-ui stress harness
+ *   strictly gated behind `import.meta.env.DEV`.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillars 1 & 4.
+ *   - 2026-12-31: Render fail-closed unavailable banner when Acquisition Radar
+ *     is upstream-unavailable, fix SARS Section 13quat UDZ spelling, render
+ *     neutral UNSCORED stress badges, and update attribution footers.
+ * ============================================================
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { ShieldAlert, TrendingUp, Activity, Lock } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { getApiBaseUrl } from '@/utils/apiConfig';
+import { formatZar as formatZarCached } from '@/utils/formatters';
+import type { SuburbStressRow, SuburbStressSnapshot } from '@/services/suburbStressService';
+import type { AcquisitionRadarItem, AcquisitionRadarResult } from '@/services/planning/acquisitionRadarService';
+import type { BreakUiMode } from '@/utils/breakUiFixtures';
+
+const BREAK_MODES: ReadonlyArray<BreakUiMode> = ['live', 'worst', 'empty', 'one', '1000'];
+
+function formatZar(val: number | null): string {
+  if (val === null || !Number.isFinite(val)) return '—';
+  return formatZarCached(val);
+}
+
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count.toLocaleString('en-ZA')} ${count === 1 ? singular : plural}`;
+}
+
+export const SuburbStressAndRadarPanel: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'stress' | 'radar'>('stress');
+  const [breakMode, setBreakMode] = useState<BreakUiMode>('live');
+  const [breakFixtures, setBreakFixtures] = useState<{
+    stress: SuburbStressRow[];
+    radar: AcquisitionRadarItem[];
+  } | null>(null);
+  const [stressSnapshot, setStressSnapshot] = useState<SuburbStressSnapshot | null>(null);
+  const [radarResult, setRadarResult] = useState<AcquisitionRadarResult | null>(null);
+  const [includeIndustrial, setIncludeIndustrial] = useState(false);
+  const [stressError, setStressError] = useState<string | null>(null);
+  const [radarError, setRadarError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const PAGE_SIZE = 25;
+
+  useEffect(() => {
+    if (!import.meta.env?.DEV) return;
+    let active = true;
+    void import('@/utils/breakUiFixtures')
+      .then((mod) => {
+        if (!active) return;
+        const initial = mod.readBreakUiMode();
+        setBreakMode(initial);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!import.meta.env?.DEV || breakMode === 'live') {
+      setBreakFixtures(null);
+      return;
+    }
+    let active = true;
+    void import('@/utils/breakUiFixtures')
+      .then((mod) => {
+        if (!active) return;
+        setBreakFixtures({
+          stress: mod.getBreakUiStressRows(breakMode) ?? [],
+          radar: mod.getBreakUiRadarItems(breakMode) ?? [],
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [breakMode]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const base = getApiBaseUrl();
+    setIsLoading(true);
+    setStressError(null);
+    setRadarError(null);
+
+    Promise.allSettled([
+      fetch(
+        `${base}/api/suburbs/stress?includeIndustrial=${includeIndustrial ? 'true' : 'false'}&includeSuppressed=true`,
+        { signal: controller.signal },
+      ).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
+      fetch(`${base}/api/planning/acquisition-radar/preview`, {
+        signal: controller.signal,
+      }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
+    ]).then(([stressRes, radarRes]) => {
+      if (controller.signal.aborted) return;
+      if (stressRes.status === 'fulfilled') {
+        setStressSnapshot((stressRes.value as { data?: SuburbStressSnapshot }).data ?? null);
+      } else {
+        setStressError('Suburb valuation roll benchmarks could not be loaded.');
+      }
+      if (radarRes.status === 'fulfilled') {
+        setRadarResult((radarRes.value as { data?: AcquisitionRadarResult }).data ?? null);
+      } else {
+        setRadarError('Acquisition radar preview could not be loaded.');
+      }
+      setIsLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [includeIndustrial]);
+
+  const activeError = activeTab === 'stress' ? stressError : radarError;
+
+  const displayedStressRows = useMemo<SuburbStressRow[]>(() => {
+    if (breakFixtures !== null) return breakFixtures.stress;
+    return stressSnapshot?.rows ?? [];
+  }, [breakFixtures, stressSnapshot]);
+
+  const displayedRadarItems = useMemo<AcquisitionRadarItem[]>(() => {
+    if (breakFixtures !== null) return breakFixtures.radar;
+    return radarResult?.items ?? [];
+  }, [breakFixtures, radarResult]);
+
+  const activeTotal = activeTab === 'stress' ? displayedStressRows.length : displayedRadarItems.length;
+  const maxPage = Math.max(0, Math.ceil(activeTotal / PAGE_SIZE) - 1);
+  const safePage = Math.min(page, maxPage);
+  const pagedStressRows = displayedStressRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const pagedRadarItems = displayedRadarItems.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
+  return (
+    <section
+      aria-label="Infrastructure Stress and Acquisition Radar"
+      className="rounded-xl border border-border-default bg-elevated overflow-hidden"
+    >
+      {/* Header & Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-fg-primary">
+            Suburb Infrastructure Stress &amp; Acquisition Radar
+          </h2>
+          <p className="text-xs text-fg-secondary">
+            Sample floor n &ge; 200 · small samples (n &lt; 5) suppressed · industrial bulk quarantined
+          </p>
+        </div>
+
+        <div
+          className="inline-flex rounded-lg border border-border-default bg-muted p-0.5 shrink-0"
+          role="tablist"
+          aria-label="Intelligence views"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'stress'}
+            onClick={() => {
+              setActiveTab('stress');
+              setPage(0);
+            }}
+            className={cn(
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+              activeTab === 'stress'
+                ? 'bg-primary-fill text-fg-on-primary'
+                : 'text-fg-secondary hover:text-fg-primary',
+            )}
+          >
+            <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Stress 360°</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'radar'}
+            onClick={() => {
+              setActiveTab('radar');
+              setPage(0);
+            }}
+            className={cn(
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+              activeTab === 'radar'
+                ? 'bg-primary-fill text-fg-on-primary'
+                : 'text-fg-secondary hover:text-fg-primary',
+            )}
+          >
+            <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Acquisition Radar</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Controls Bar */}
+      {activeTab === 'stress' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
+          <span className="tabular-nums">
+            Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
+            {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial quarantined` : ''}
+          </span>
+          <label className="inline-flex min-h-6 items-center gap-2 cursor-pointer text-fg-primary">
+            <input
+              type="checkbox"
+              checked={includeIndustrial}
+              onChange={(e) => setIncludeIndustrial(e.target.checked)}
+              className="h-6 w-6 rounded border-border-control"
+            />
+            <span>Include quarantined industrial bulk suburbs</span>
+          </label>
+        </div>
+      )}
+
+      {activeTab === 'radar' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
+          <span className="inline-flex items-center gap-1.5">
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live'
+                ? 'Live cross-layer municipal joins not yet active'
+                : 'Public preview: top 3 opportunity pockets per suburb'}
+            </span>
+          </span>
+          <span className="tabular-nums">
+            {pluralize(displayedRadarItems.length, 'signal', 'signals')}
+          </span>
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="overflow-x-auto">
+        {isLoading && breakMode === 'live' ? (
+          <div className="p-4 space-y-2" role="status" aria-busy="true" aria-label="Loading suburb benchmarks">
+            {Array.from({ length: 5 }, (_, idx) => (
+              <div key={idx} className="h-9 w-full rounded bg-muted animate-pulse" />
+            ))}
+          </div>
+        ) : activeError && breakMode === 'live' ? (
+          <div className="p-6 text-xs text-state-error flex items-center gap-2" role="alert">
+            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{activeError}</span>
+          </div>
+        ) : activeTab === 'stress' ? (
+          stressSnapshot?.provenance === 'upstream-unavailable' && breakMode === 'live' ? (
+            <div className="p-6 text-xs text-state-warning flex items-center gap-2 bg-state-warning-bg" role="status">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Live City of Cape Town valuation roll service is temporarily unavailable
+                {stressSnapshot.unavailableReason ? ` (${stressSnapshot.unavailableReason})` : ''}.
+                No fallback estimates are shown.
+              </span>
+            </div>
+          ) : pagedStressRows.length === 0 ? (
+            <div className="p-6 text-xs text-fg-secondary">
+              No suburbs match the current sample floor and filter criteria.
+            </div>
+          ) : (
+            <table
+              aria-label="Suburb infrastructure stress benchmarks"
+              className="w-full text-left border-collapse text-xs"
+            >
+              <thead>
+                <tr className="border-b border-border-default bg-muted text-fg-secondary uppercase tracking-wider text-[10px]">
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Suburb</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">Properties</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">GV2025 Median</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">GV Delta</th>
+                  <th scope="col" className="py-2.5 px-3 font-semibold text-right">C3 / 100</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold text-right">Stress</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-default">
+                {pagedStressRows.map((row) => (
+                  <tr key={row.suburb} className="hover:bg-muted/40 transition-colors">
+                    <td className="py-2.5 px-4 max-w-[260px]">
+                      <div className="font-medium text-fg-primary truncate" title={row.suburb}>
+                        {row.suburb}
+                      </div>
+                      {row.suppressed && (
+                        <span className="inline-block mt-0.5 text-[10px] text-state-warning whitespace-nowrap">
+                          Suppressed (n &lt; 5)
+                        </span>
+                      )}
+                      {row.industrialQuarantined && (
+                        <span className="inline-block mt-0.5 text-[10px] text-fg-secondary whitespace-nowrap">
+                          Industrial bulk quarantined
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
+                      {row.propertyCount.toLocaleString('en-ZA')}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
+                      {row.suppressed ? '—' : formatZar(row.gv2025MedianZar)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
+                      {row.gvDeltaPct === null ? '—' : `${row.gvDeltaPct >= 0 ? '+' : ''}${row.gvDeltaPct.toFixed(1)}%`}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
+                      {row.c3Per100Properties === null ? '—' : row.c3Per100Properties.toFixed(1)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <span
+                        className={cn(
+                          'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold border tabular-nums',
+                          row.stressTier === 'UNSCORED'
+                            ? 'bg-muted text-fg-secondary border-border-control'
+                            : row.stressTier === 'HIGH'
+                              ? 'bg-state-error-bg text-state-error border-state-error-border'
+                              : row.stressTier === 'ELEVATED' || row.stressTier === 'SUPPRESSED'
+                                ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
+                                : 'bg-muted text-fg-secondary border-border-control',
+                        )}
+                      >
+                        {row.stressScore !== null ? `${row.stressScore} · ${row.stressTier}` : row.stressTier}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        ) : radarResult?.dataStatus === 'upstream-unavailable' && breakMode === 'live' ? (
+          <div className="p-6 text-xs text-state-warning flex items-center gap-2 bg-state-warning-bg" role="status">
+            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {radarResult.disclaimer ||
+                'Acquisition Radar is currently unavailable — live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are not yet active. No fallback rankings are shown.'}
+            </span>
+          </div>
+        ) : pagedRadarItems.length === 0 ? (
+          <div className="p-6 text-xs text-fg-secondary">
+            No acquisition or disposal radar signals match the current filter.
+          </div>
+        ) : (
+          <table
+            aria-label="Acquisition and disposal radar opportunities"
+            className="w-full text-left border-collapse text-xs"
+          >
+            <thead>
+              <tr className="border-b border-border-default bg-muted text-fg-secondary uppercase tracking-wider text-[10px]">
+                <th scope="col" className="py-2.5 px-4 font-semibold">Precinct</th>
+                <th scope="col" className="py-2.5 px-3 font-semibold">Zone</th>
+                <th scope="col" className="py-2.5 px-3 font-semibold text-right">Pipeline 12m</th>
+                <th scope="col" className="py-2.5 px-3 font-semibold text-right">Spare MVA</th>
+                <th scope="col" className="py-2.5 px-3 font-semibold">Grid Status</th>
+                <th scope="col" className="py-2.5 px-4 font-semibold text-right">Score</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-default">
+              {pagedRadarItems.map((item) => (
+                <tr key={item.id} className="hover:bg-muted/40 transition-colors">
+                  <td className="py-2.5 px-4 max-w-[280px]">
+                    <div className="font-medium text-fg-primary truncate" title={item.label}>
+                      {item.label}
+                    </div>
+                    <div className="text-[10px] text-fg-secondary flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span>{item.suburb}</span>
+                      {item.udzEligible && (
+                        <span className="px-1.5 py-0.5 rounded bg-state-info-bg text-state-info border border-state-info-border whitespace-nowrap">
+                          SARS Section 13quat UDZ
+                        </span>
+                      )}
+                      {item.disposalActive && (
+                        <span className="px-1.5 py-0.5 rounded bg-state-success-bg text-state-success border border-state-success-border whitespace-nowrap">
+                          City Disposal
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 font-mono text-fg-primary whitespace-nowrap">
+                    {item.zoningBand}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
+                    {item.pipelineCases12m.toLocaleString('en-ZA')}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
+                    {item.substationSpareMva === null ? '—' : `${item.substationSpareMva.toFixed(1)} MVA`}
+                  </td>
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    <span
+                      className={cn(
+                        'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold border',
+                        item.energizableStatus === 'ENERGIZABLE'
+                          ? 'bg-state-success-bg text-state-success border-state-success-border'
+                          : item.energizableStatus === 'CONSTRAINED'
+                            ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
+                            : 'bg-muted text-fg-secondary border-border-control',
+                      )}
+                    >
+                      {item.energizableStatus}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-fg-primary">
+                    {item.radarScore}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Pagination when > PAGE_SIZE (e.g. 1,000-row break-ui stress fixture) */}
+      {maxPage > 0 && (
+        <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-border-default text-xs text-fg-secondary">
+          <span className="tabular-nums">
+            Page {safePage + 1} of {maxPage + 1}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary disabled:opacity-40 cursor-pointer"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= maxPage}
+              onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
+              className="min-h-[44px] px-3 rounded-md border border-border-control text-fg-primary disabled:opacity-40 cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Attribution Footer */}
+      <div className="px-4 py-2.5 border-t border-border-default text-[10px] text-fg-secondary leading-relaxed">
+        {activeTab === 'stress'
+          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. C3 service request and municipal arrears stress scoring awaits live joins; suburbs display UNSCORED until those feeds are connected. No fabricated fallback figures are shown during upstream outages.'
+          : 'Acquisition Radar is currently unavailable while live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are pending. No fallback rankings or Deeds Office title or ownership data is implied.'}
+      </div>
+
+      {/* Dev-only break-ui toggle (completely tree-shaken in production builds) */}
+      {Boolean(import.meta.env?.DEV) && (
+        <div
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 rounded-full border border-border-control bg-elevated px-2 py-1 shadow-sm text-[11px]"
+          role="group"
+          aria-label="Dev break-ui data mode"
+        >
+          {BREAK_MODES.map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => {
+                setBreakMode(m);
+                setPage(0);
+              }}
+              className={cn(
+                'min-h-[44px] px-3 py-1 rounded-full cursor-pointer font-medium',
+                breakMode === m
+                  ? 'bg-primary-fill text-fg-on-primary'
+                  : 'text-fg-secondary hover:text-fg-primary',
+              )}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};

@@ -513,10 +513,9 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import {
-  PermitWiseScreeningOrchestrator,
-  createStoreParcelEvidenceAdapter,
-} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { FirestoreSpatialEvidenceLedgerStore } from './src/services/permitwise/SpatialEvidenceLedger.ts';
+import { createPersistedParcelEvidenceAdapter } from './src/services/permitwise/PersistedParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -526,6 +525,7 @@ import {
 import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
 import {
   handleReportVerification,
+  handleArtifactLookup,
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
@@ -677,6 +677,12 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
+import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
+import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -3961,14 +3967,66 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: erfNumber ? String(erfNumber) : null,
-        coordinates: [numLon, numLat],
-        address: address ?? null,
-        suburb: suburb ?? null,
-        zoningCode: zoningCode ?? null,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null
-      });
+      const dossier = await propertySpatialContextService.assemblePropertyDossier(
+        {
+          erfNumber: erfNumber ? String(erfNumber) : null,
+          coordinates: [numLon, numLat],
+          address: address ?? null,
+          suburb: suburb ?? null,
+          zoningCode: zoningCode ?? null,
+          marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+        },
+        {
+          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
+          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
+            const dLat = 40 / 111_320;
+            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
+            const bbox: [number, number, number, number] = [
+              coords[0] - dLng,
+              coords[1] - dLat,
+              coords[0] + dLng,
+              coords[1] + dLat,
+            ];
+            const now = new Date();
+            const recent = await searchAndSampleSentinelCog(
+              { bbox, daysLookback: 60, maxCloudCover: 25 },
+              { now: () => now },
+            );
+            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
+            const prior = await searchAndSampleSentinelCog(
+              { bbox, daysLookback: 60, maxCloudCover: 25 },
+              { now: () => priorDate },
+            );
+            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
+            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
+            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
+            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
+            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
+            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
+            const delta = (a: number | null, b: number | null): number | null =>
+              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
+            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
+            return {
+              status: anyMeasured ? 'measured' : 'unavailable',
+              recentNdvi,
+              recentNdwi,
+              recentNbr,
+              recentSceneDate: recent.acquisitionDate ?? null,
+              priorNdvi,
+              priorNdwi,
+              priorNbr,
+              priorSceneDate: prior.acquisitionDate ?? null,
+              ndviDelta: delta(recentNdvi, priorNdvi),
+              ndwiDelta: delta(recentNdwi, priorNdwi),
+              nbrDelta: delta(recentNbr, priorNbr),
+              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+              unavailableReason: anyMeasured
+                ? null
+                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
+            };
+          },
+        },
+      );
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'verified-multi-provider');
@@ -5622,7 +5680,7 @@ async function startServer() {
   app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
-  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  app.use(createSurveyRouter(requireAuth(), adminRequireRole, { getAuditLogService }));
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
@@ -5630,6 +5688,9 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
+  app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({
       getStore: () => {
@@ -6666,6 +6727,41 @@ async function startServer() {
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const ledgerRecordToReportSealRecord = (memMatch: {
+    sha256Digest: string;
+    canonicalPayload: string;
+    metadata?: {
+      shortCode?: string;
+      parcelId?: string;
+      sg26Code?: string;
+      erfNumber?: string;
+      suburb?: string;
+      valuationZar?: number;
+      monthlyRatesZar?: number;
+      zoningCode?: string;
+      coordinates?: [number, number];
+      pdfBinarySha256?: string;
+    };
+    createdAt: string;
+    tenantId: string;
+  }): ReportSealRecord => ({
+    id: memMatch.sha256Digest,
+    shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+    parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+    erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+    allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+    valuationZar: memMatch.metadata?.valuationZar || 0,
+    monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+    zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+    coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+    tenantId: memMatch.tenantId,
+    generatedAt: memMatch.createdAt,
+    expiresAt: null,
+    reportType: 'due_diligence_dossier',
+    canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+    pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+  });
+
   const reportSealVerificationDeps: ReportVerificationDeps = {
     getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
@@ -6683,23 +6779,26 @@ async function startServer() {
       const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
 
       if (memMatch) {
-        return {
-          id: memMatch.sha256Digest,
-          shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
-          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
-          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
-          valuationZar: memMatch.metadata?.valuationZar || 0,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
-          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
-          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
-          tenantId: memMatch.tenantId,
-          generatedAt: memMatch.createdAt,
-          expiresAt: null,
-          reportType: 'due_diligence_dossier',
-          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
-          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
-        } as ReportSealRecord;
+        return ledgerRecordToReportSealRecord(memMatch);
+      }
+
+      return null;
+    },
+    getSealByPdfBinarySha256: async (pdfBinarySha256: string) => {
+      const db = getDb();
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByPdfBinarySha256(pdfBinarySha256);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
+        }
+      }
+
+      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByPdfBinarySha256(pdfBinarySha256);
+      if (memMatch) {
+        return ledgerRecordToReportSealRecord(memMatch);
       }
 
       return null;
@@ -6708,6 +6807,11 @@ async function startServer() {
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
     await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13A. Public Direct PDF Digest Lookup API
+  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+    await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
@@ -6797,10 +6901,27 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves parcel evidence via persisted spatial evidence ledger with live
+  // CoCT SG26 hydration, fail-closed provenance, and background TTL refresh.
   // ---------------------------------------------------------------------------
-  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+  const spatialEvidenceLedger = new FirestoreSpatialEvidenceLedgerStore({
+    getDb: () => getDb() as any,
+  });
+  let permitWiseScreeningOrchestrator!: PermitWiseScreeningOrchestrator;
+  const persistedParcelEvidenceAdapter = createPersistedParcelEvidenceAdapter({
+    ledger: spatialEvidenceLedger,
+    onScheduleRefresh: (sg26) => {
+      void PermitwiseJobService.enqueueParcelEvidenceRefresh(sg26, {
+        parcelRefreshHandler: async (targetSg26) => {
+          await permitWiseScreeningOrchestrator.screenParcel(targetSg26, {
+            forceRefresh: true,
+          });
+        },
+      }).catch(() => {});
+    },
+  });
+  permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: persistedParcelEvidenceAdapter,
   });
 
   // ---------------------------------------------------------------------------
