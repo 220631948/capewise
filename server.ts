@@ -560,6 +560,11 @@ import {
   type CommercialRecoveryEmailServiceDeps,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 
+import {
+  createBillingInvoicePdfHandler,
+  createCommercialOrderInvoicePdfHandler,
+} from './src/server/routes/taxInvoiceRoutes.ts';
+
 async function dispatchCommercialReceiptEmailSafely(params: {
   db: CommercialRecoveryEmailServiceDeps['db'];
   transactionId: string;
@@ -570,6 +575,7 @@ async function dispatchCommercialReceiptEmailSafely(params: {
   erfNumber?: string;
   suburb?: string;
   orderId?: string;
+  orderReference?: string;
   amountZar?: number;
   alreadyProcessed?: boolean;
 }): Promise<void> {
@@ -589,7 +595,16 @@ async function dispatchCommercialReceiptEmailSafely(params: {
   const shortCode =
     params.shortCode || `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
   const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(params.sealId)}/download?token=${encodeURIComponent(params.entitlementToken)}`;
+  const invoiceRef = params.orderReference || params.orderId || params.transactionId;
+  const invoiceDownloadUrl =
+    invoiceRef && typeof params.amountZar === 'number' && params.amountZar > 0
+      ? `${apiBaseUrl}/api/commercial/orders/${encodeURIComponent(invoiceRef)}/invoice.pdf?token=${encodeURIComponent(params.entitlementToken)}`
+      : undefined;
   const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(params.sealId)}`;
+  const vat =
+    typeof params.amountZar === 'number' && Number.isFinite(params.amountZar) && params.amountZar > 0
+      ? calculateVatBreakdownZar(params.amountZar)
+      : null;
 
   const emailService = new CommercialRecoveryEmailService({ db: params.db });
   try {
@@ -600,11 +615,14 @@ async function dispatchCommercialReceiptEmailSafely(params: {
       sealId: params.sealId,
       shortCode,
       downloadUrl,
+      invoiceDownloadUrl,
       verificationUrl,
       erfNumber: params.erfNumber,
       suburb: params.suburb,
       orderId: params.orderId || params.transactionId,
       amountZar: params.amountZar,
+      subtotalZar: vat?.subtotalZar,
+      vatZar: vat?.vatZar,
       expiresInHours: 24,
     });
   } catch (err: unknown) {
@@ -3472,6 +3490,21 @@ async function startServer() {
         return sendSafeError(res, err, { message: "Failed to list tenant invoices" });
       }
     }
+  );
+
+  // 6b. Download server-generated SARS Section 20 PDF tax invoice for a tenant transaction
+  app.get(
+    "/api/billing/invoices/:invoiceId/pdf",
+    billingLimiter,
+    adminRequireRole(["tenant_admin", "owner"]),
+    requireDbInitialized,
+    requireBillingManagementPermission,
+    requireBillingTenant,
+    createBillingInvoicePdfHandler({
+      getDb,
+      getAuthorizedTenantId,
+      sendSafeError,
+    })
   );
 
   // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
@@ -7716,6 +7749,17 @@ async function startServer() {
         if (seal) shortCode = seal.shortCode;
       }
 
+      const rawAmountZar = Number(txData.amountZar);
+      const effectiveAmountZar =
+        Number.isFinite(rawAmountZar) && rawAmountZar > 0
+          ? rawAmountZar
+          : txData.status === 'PAID'
+            ? txData.profile === 'TIER_2_FEASIBILITY'
+              ? 450
+              : 199
+            : 0;
+      const vatBreakdown = calculateVatBreakdownZar(effectiveAmountZar);
+
       res.json({
         status: txData.status || 'PENDING',
         sealId,
@@ -7724,15 +7768,33 @@ async function startServer() {
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
         profile: txData.profile,
+        amountZar: vatBreakdown.grossZar,
+        subtotalZar: vatBreakdown.subtotalZar,
+        vatZar: vatBreakdown.vatZar,
         downloadUrl:
           sealId && txData.entitlementToken
             ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
+            : undefined,
+        invoiceDownloadUrl:
+          txData.status === 'PAID' && txData.entitlementToken
+            ? `/api/commercial/orders/${encodeURIComponent(reference)}/invoice.pdf?token=${encodeURIComponent(txData.entitlementToken)}`
             : undefined,
       });
     } catch (err) {
       planningError(res, err);
     }
   });
+
+  // 4b-iii. Server-generated SARS PDF tax invoice for a paid commercial dossier order
+  app.get(
+    '/api/commercial/orders/:reference/invoice.pdf',
+    planningLimiter,
+    createCommercialOrderInvoicePdfHandler({
+      getDb,
+      getPaymentGateway,
+      planningError,
+    })
+  );
 
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
@@ -7885,6 +7947,7 @@ async function startServer() {
           erfNumber: fulfilled.sealRecord.erfNumber,
           suburb: fulfilled.sealRecord.allotmentArea,
           orderId: result.orderId || pspReference,
+          orderReference: sessionId || result.orderId || pspReference,
           amountZar,
           alreadyProcessed: result.alreadyProcessed,
         });
@@ -8280,6 +8343,14 @@ async function startServer() {
           'https://capewise.co.za'
         ).replace(/\/$/, '');
         const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(resolvedSealId)}/download?token=${encodeURIComponent(freshToken)}`;
+        const invoiceRef =
+          (typeof matchedTx.sessionId === 'string' && matchedTx.sessionId.trim()) ||
+          (typeof matchedTx.orderId === 'string' && matchedTx.orderId.trim()) ||
+          (typeof matchedTx.pspReference === 'string' && matchedTx.pspReference.trim()) ||
+          '';
+        const invoiceDownloadUrl = invoiceRef
+          ? `${apiBaseUrl}/api/commercial/orders/${encodeURIComponent(invoiceRef)}/invoice.pdf?token=${encodeURIComponent(freshToken)}`
+          : undefined;
         const recoveryEmailService = new CommercialRecoveryEmailService({ db });
         try {
           await recoveryEmailService.deliverRecoveryLink({
@@ -8287,6 +8358,7 @@ async function startServer() {
             sealId: resolvedSealId,
             shortCode: resolvedShortCode,
             downloadUrl,
+            invoiceDownloadUrl,
             expiresInMinutes: 60,
           });
         } catch (deliveryErr: unknown) {

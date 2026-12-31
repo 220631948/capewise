@@ -54,6 +54,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
+  FileText,
   RefreshCw,
   ShieldCheck,
   AlertCircle,
@@ -62,12 +63,17 @@ import {
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { formatZar } from '@/utils/formatters';
 
 interface OrderEntitlement {
   sealId: string;
   shortCode: string;
   entitlementToken: string;
   downloadUrl: string;
+  invoiceDownloadUrl?: string;
+  amountZar?: number;
+  subtotalZar?: number;
+  vatZar?: number;
   erfNumber?: string;
   suburb?: string;
 }
@@ -95,6 +101,8 @@ export const CommercialSuccessPage: React.FC = () => {
   const [status, setStatus] = useState<PageStatus>('loading');
   const [entitlement, setEntitlement] = useState<OrderEntitlement | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [invoiceError, setInvoiceError] = useState<string>('');
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const [isExpired, setIsExpired] = useState(false);
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
@@ -146,6 +154,13 @@ export const CommercialSuccessPage: React.FC = () => {
           downloadUrl:
             data.downloadUrl ||
             `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
+          invoiceDownloadUrl:
+            typeof data.invoiceDownloadUrl === 'string' && data.invoiceDownloadUrl
+              ? data.invoiceDownloadUrl
+              : `/api/commercial/orders/${encodeURIComponent(ref)}/invoice.pdf?token=${encodeURIComponent(data.entitlementToken)}`,
+          amountZar: typeof data.amountZar === 'number' ? data.amountZar : undefined,
+          subtotalZar: typeof data.subtotalZar === 'number' ? data.subtotalZar : undefined,
+          vatZar: typeof data.vatZar === 'number' ? data.vatZar : undefined,
           erfNumber: data.erfNumber,
           suburb: data.suburb,
         });
@@ -241,6 +256,42 @@ export const CommercialSuccessPage: React.FC = () => {
     } catch (err: any) {
       setStatus('error');
       setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
+    }
+  };
+
+  const handleDownloadInvoice = async () => {
+    if (!entitlement?.invoiceDownloadUrl) return;
+    setDownloadingInvoice(true);
+    setInvoiceError('');
+
+    try {
+      const response = await fetch(resolveApiUrl(entitlement.invoiceDownloadUrl), {
+        headers: { Accept: 'application/pdf, application/json' },
+      });
+
+      if (response.status === 403 || response.status === 401) {
+        const body = await response.json().catch(() => ({}));
+        setInvoiceError(
+          body?.code === 'TOKEN_EXPIRED'
+            ? 'Your 24-hour download link has expired. Request a fresh link on the Report Recovery page.'
+            : body?.error || 'Your tax invoice download token is invalid or expired.'
+        );
+        return;
+      }
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body?.error || `Tax invoice download failed (${response.status})`);
+      }
+
+      const blob = await response.blob();
+      downloadBlob(blob, `capewise-tax-invoice-${entitlement.shortCode}.pdf`);
+    } catch (err: any) {
+      setInvoiceError(
+        err?.message || 'Unable to download your PDF tax invoice right now. Please try again.'
+      );
+    } finally {
+      setDownloadingInvoice(false);
     }
   };
 
@@ -444,7 +495,39 @@ export const CommercialSuccessPage: React.FC = () => {
                   {entitlement.sealId}
                 </dd>
               </div>
+              {typeof entitlement.amountZar === 'number' && entitlement.amountZar > 0 && (
+                <div className="sm:col-span-2 border-t border-border-subtle pt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+                  <span>
+                    <span className="text-fg-secondary">Subtotal (Excl. VAT): </span>
+                    <strong className="font-mono">
+                      {formatZar(entitlement.subtotalZar ?? 0, { spaceAfterSymbol: false, maximumFractionDigits: 2 })}
+                    </strong>
+                  </span>
+                  <span>
+                    <span className="text-fg-secondary">VAT (15%): </span>
+                    <strong className="font-mono">
+                      {formatZar(entitlement.vatZar ?? 0, { spaceAfterSymbol: false, maximumFractionDigits: 2 })}
+                    </strong>
+                  </span>
+                  <span>
+                    <span className="text-fg-secondary">Total Paid: </span>
+                    <strong className="font-mono">
+                      {formatZar(entitlement.amountZar, { spaceAfterSymbol: false, maximumFractionDigits: 2 })}
+                    </strong>
+                  </span>
+                </div>
+              )}
             </dl>
+
+            {invoiceError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-state-error-border bg-state-error-bg px-4 py-3 text-xs text-state-error flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{invoiceError}</span>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-3">
               <button
@@ -460,6 +543,23 @@ export const CommercialSuccessPage: React.FC = () => {
                 )}
                 {status === 'downloading' ? 'Downloading PDF…' : 'Download Sealed PDF Dossier'}
               </button>
+
+              {entitlement.invoiceDownloadUrl && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadInvoice()}
+                  disabled={downloadingInvoice}
+                  data-testid="download-tax-invoice-btn"
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl border border-border-default bg-elevated px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {downloadingInvoice ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="w-4 h-4 text-primary-400" aria-hidden="true" />
+                  )}
+                  {downloadingInvoice ? 'Downloading Invoice…' : 'Download Tax Invoice (PDF)'}
+                </button>
+              )}
 
               <Link
                 to={`/verify/${encodeURIComponent(entitlement.sealId)}`}

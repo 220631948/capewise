@@ -54,6 +54,20 @@ export class TransactionLedger {
     return querySnap.docs[0].data() as PaymentTransactionRecord;
   }
 
+  async getById(id: string): Promise<PaymentTransactionRecord | null> {
+    const trimmed = String(id || '').trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const docSnap = await this.deps.db.collection(this.collectionName).doc(trimmed).get();
+    if (!docSnap || !docSnap.exists) {
+      return null;
+    }
+
+    return docSnap.data() as PaymentTransactionRecord;
+  }
+
   async listByTenant(tenantId: string, limitCount = 50): Promise<PaymentTransactionRecord[]> {
     const querySnap = await this.deps.db
       .collection(this.collectionName)

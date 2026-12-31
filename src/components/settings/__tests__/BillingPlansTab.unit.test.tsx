@@ -424,4 +424,111 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('downloads server-generated PDF tax invoice from /api/billing/invoices/:invoiceId/pdf', async () => {
+    const requestedUrls: Array<{ url: string; authHeader: string | null }> = [];
+    const mockFetch: typeof fetch = async (input: any, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      requestedUrls.push({ url, authHeader: headers.get('Authorization') });
+
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 3,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 2, maxUsers: 5 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices/tx_pdf_1/pdf')) {
+        return new Response(Buffer.from('%PDF-1.7\n%mock-invoice'), {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(
+          JSON.stringify({
+            invoices: [
+              {
+                id: 'tx_pdf_1',
+                gatewayPaymentId: 'pf_777',
+                tenantId: 'tenant-1',
+                amountZar: 299,
+                subtotalZar: 260,
+                vatZar: 39,
+                currency: 'ZAR',
+                status: 'succeeded',
+                gatewayId: 'payfast',
+                planId: 'pro',
+                invoiceNumber: 'CW-2026-0777',
+                description: 'CapeWise Pro Plan',
+                createdAt: '2026-12-10T10:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ dom, container }) => {
+        const downloadBtn = container.querySelector(
+          'button[aria-label="Download tax invoice PDF CW-2026-0777"]'
+        ) as HTMLButtonElement | null;
+        assert.ok(downloadBtn, 'Invoice row must render Download tax invoice PDF button');
+
+        let downloadedFilename = '';
+        const origCreateElement = dom.window.document.createElement.bind(dom.window.document);
+        dom.window.URL.createObjectURL = () => 'blob:mock-pdf';
+        dom.window.URL.revokeObjectURL = () => {};
+        const prevGlobalUrl = globalThis.URL;
+        (globalThis as any).URL = dom.window.URL;
+        dom.window.document.createElement = ((tag: string, options?: any) => {
+          const el = origCreateElement(tag, options);
+          if (tag.toLowerCase() === 'a') {
+            el.click = () => {
+              downloadedFilename = (el as HTMLAnchorElement).download;
+            };
+          }
+          return el;
+        }) as typeof dom.window.document.createElement;
+
+        try {
+          await act(async () => {
+            downloadBtn.click();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          const pdfCall = requestedUrls.find((c) =>
+            c.url.includes('/api/billing/invoices/tx_pdf_1/pdf')
+          );
+          assert.ok(pdfCall, 'Must fetch server PDF endpoint /api/billing/invoices/tx_pdf_1/pdf');
+          assert.equal(pdfCall.authHeader, 'Bearer mock-id-token');
+          assert.equal(downloadedFilename, 'CW-2026-0777.pdf');
+        } finally {
+          (globalThis as any).URL = prevGlobalUrl;
+        }
+      }
+    );
+  });
 });

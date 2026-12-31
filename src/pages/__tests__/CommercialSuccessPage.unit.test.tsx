@@ -233,4 +233,87 @@ describe('CommercialSuccessPage', () => {
       );
     });
   });
+
+  it('renders VAT summary and Download Tax Invoice (PDF) button for PAID orders and fetches invoice PDF', async () => {
+    const requestedUrls: string[] = [];
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/status')) {
+        return new Response(
+          JSON.stringify({
+            status: 'PAID',
+            sealId: 'seal-paid-450',
+            shortCode: 'CW-PAID450',
+            entitlementToken: 'tok-paid-450',
+            erfNumber: '8801',
+            suburb: 'Sea Point',
+            amountZar: 450,
+            subtotalZar: 391.3,
+            vatZar: 58.7,
+            downloadUrl: '/api/commercial/artifacts/seal-paid-450/download?token=tok-paid-450',
+            invoiceDownloadUrl:
+              '/api/commercial/orders/pf_ord_paid450/invoice.pdf?token=tok-paid-450',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/invoice.pdf')) {
+        return new Response(Buffer.from('%PDF-1.7\n%mock-commercial-invoice'), {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=pf_ord_paid450',
+      mockFetch,
+      async ({ dom, container }) => {
+        const invoiceBtn = container.querySelector(
+          '[data-testid="download-tax-invoice-btn"]'
+        ) as HTMLButtonElement | null;
+        assert.ok(invoiceBtn, 'PAID ready view must render Download Tax Invoice (PDF) button');
+        assert.match(invoiceBtn.textContent || '', /Download Tax Invoice \(PDF\)/i);
+        assert.match(container.textContent || '', /Subtotal \(Excl\. VAT\)/i);
+        assert.match(container.textContent || '', /VAT \(15%\)/i);
+
+        let downloadedName = '';
+        const origCreateElement = dom.window.document.createElement.bind(dom.window.document);
+        dom.window.URL.createObjectURL = () => 'blob:mock-invoice';
+        dom.window.URL.revokeObjectURL = () => {};
+        const prevGlobalUrl = globalThis.URL;
+        (globalThis as any).URL = dom.window.URL;
+        dom.window.document.createElement = ((tag: string, options?: any) => {
+          const el = origCreateElement(tag, options);
+          if (tag.toLowerCase() === 'a') {
+            el.click = () => {
+              downloadedName = (el as HTMLAnchorElement).download;
+            };
+          }
+          return el;
+        }) as typeof dom.window.document.createElement;
+
+        try {
+          await act(async () => {
+            invoiceBtn.click();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.ok(
+            requestedUrls.some((u) =>
+              u.includes('/api/commercial/orders/pf_ord_paid450/invoice.pdf?token=tok-paid-450')
+            ),
+            'Clicking Download Tax Invoice (PDF) must fetch invoiceDownloadUrl'
+          );
+          assert.equal(downloadedName, 'capewise-tax-invoice-CW-PAID450.pdf');
+        } finally {
+          (globalThis as any).URL = prevGlobalUrl;
+        }
+      }
+    );
+  });
 });

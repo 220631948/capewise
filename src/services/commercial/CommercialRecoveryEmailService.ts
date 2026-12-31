@@ -41,6 +41,7 @@
  */
 
 import crypto from 'node:crypto';
+import { calculateVatBreakdownZar } from '../billing/planCatalog.ts';
 
 export const UNIFORM_RECOVERY_RESPONSE_MESSAGE =
   'If a completed purchase matches that email address and seal code, we will send a fresh download link to that email address.';
@@ -63,6 +64,7 @@ export interface RecoveryEmailPayload {
   sealId: string;
   shortCode: string;
   downloadUrl: string;
+  invoiceDownloadUrl?: string;
   expiresInMinutes: number;
 }
 
@@ -72,10 +74,13 @@ export interface PurchaseReceiptEmailPayload {
   shortCode: string;
   downloadUrl: string;
   verificationUrl: string;
+  invoiceDownloadUrl?: string;
   erfNumber?: string;
   suburb?: string;
   orderId?: string;
   amountZar?: number;
+  subtotalZar?: number;
+  vatZar?: number;
   expiresInHours?: number;
 }
 
@@ -206,25 +211,39 @@ export class CommercialRecoveryEmailService {
   } {
     const safeCode = payload.shortCode || payload.sealId;
     const subject = `Your CapeWise dossier download link (${safeCode})`;
-    const text = [
+    const textLines = [
       'Hello,',
       '',
       `A fresh download link was requested for your CapeWise sealed dossier (${safeCode}).`,
       '',
       'Download your sealed PDF using the link below:',
       payload.downloadUrl,
+    ];
+    if (payload.invoiceDownloadUrl) {
+      textLines.push('', 'Download your SARS PDF tax invoice:', payload.invoiceDownloadUrl);
+    }
+    textLines.push(
       '',
-      `This link expires in ${payload.expiresInMinutes} minutes. If you did not request this link, you can safely ignore this email.`,
-    ].join('\n');
+      `This link expires in ${payload.expiresInMinutes} minutes. If you did not request this link, you can safely ignore this email.`
+    );
+    const text = textLines.join('\n');
 
     const escapedCode = escapeHtml(safeCode);
     const escapedUrl = escapeHtml(payload.downloadUrl);
-    const html = [
+    const htmlParts = [
       '<p>Hello,</p>',
       `<p>A fresh download link was requested for your CapeWise sealed dossier (<strong>${escapedCode}</strong>).</p>`,
       `<p><a href="${escapedUrl}">Download your sealed PDF</a></p>`,
-      `<p>This link expires in ${payload.expiresInMinutes} minutes. If you did not request this link, you can safely ignore this email.</p>`,
-    ].join('');
+    ];
+    if (payload.invoiceDownloadUrl) {
+      htmlParts.push(
+        `<p><a href="${escapeHtml(payload.invoiceDownloadUrl)}">Download Tax Invoice (PDF)</a></p>`
+      );
+    }
+    htmlParts.push(
+      `<p>This link expires in ${payload.expiresInMinutes} minutes. If you did not request this link, you can safely ignore this email.</p>`
+    );
+    const html = htmlParts.join('');
 
     return { subject, text, html };
   }
@@ -243,6 +262,20 @@ export class CommercialRecoveryEmailService {
       .filter(Boolean)
       .join(', ');
 
+    const hasAmount =
+      typeof payload.amountZar === 'number' &&
+      Number.isFinite(payload.amountZar) &&
+      payload.amountZar > 0;
+    const vatBreakdown = hasAmount ? calculateVatBreakdownZar(payload.amountZar!) : null;
+    const subtotalZar =
+      typeof payload.subtotalZar === 'number' && Number.isFinite(payload.subtotalZar)
+        ? payload.subtotalZar
+        : vatBreakdown?.subtotalZar;
+    const vatZar =
+      typeof payload.vatZar === 'number' && Number.isFinite(payload.vatZar)
+        ? payload.vatZar
+        : vatBreakdown?.vatZar;
+
     const subject = `Your CapeWise dossier receipt and download link (${safeCode})`;
 
     const textLines = [
@@ -259,13 +292,20 @@ export class CommercialRecoveryEmailService {
     if (payload.orderId) {
       textLines.push(`Order Reference: ${payload.orderId}`);
     }
-    if (typeof payload.amountZar === 'number' && Number.isFinite(payload.amountZar) && payload.amountZar > 0) {
-      textLines.push(`Amount Paid: R${payload.amountZar.toFixed(2)} ZAR`);
+    if (hasAmount && typeof subtotalZar === 'number' && typeof vatZar === 'number') {
+      textLines.push(`Subtotal (Excl. VAT): R${subtotalZar.toFixed(2)} ZAR`);
+      textLines.push(`VAT (15%): R${vatZar.toFixed(2)} ZAR`);
+      textLines.push(`Total Paid (Incl. VAT): R${payload.amountZar!.toFixed(2)} ZAR`);
     }
     textLines.push(
       '',
       'Download your sealed PDF dossier:',
-      payload.downloadUrl,
+      payload.downloadUrl
+    );
+    if (payload.invoiceDownloadUrl) {
+      textLines.push('', 'Download your SARS PDF tax invoice:', payload.invoiceDownloadUrl);
+    }
+    textLines.push(
       '',
       'Verify your report seal publicly:',
       payload.verificationUrl,
@@ -286,12 +326,23 @@ export class CommercialRecoveryEmailService {
     if (payload.orderId) {
       htmlParts.push(`<li><strong>Order Reference:</strong> <code>${escapeHtml(payload.orderId)}</code></li>`);
     }
-    if (typeof payload.amountZar === 'number' && Number.isFinite(payload.amountZar) && payload.amountZar > 0) {
-      htmlParts.push(`<li><strong>Amount Paid:</strong> R${escapeHtml(payload.amountZar.toFixed(2))} ZAR</li>`);
+    if (hasAmount && typeof subtotalZar === 'number' && typeof vatZar === 'number') {
+      htmlParts.push(
+        `<li><strong>Subtotal (Excl. VAT):</strong> R${escapeHtml(subtotalZar.toFixed(2))} ZAR</li>`,
+        `<li><strong>VAT (15%):</strong> R${escapeHtml(vatZar.toFixed(2))} ZAR</li>`,
+        `<li><strong>Total Paid (Incl. VAT):</strong> R${escapeHtml(payload.amountZar!.toFixed(2))} ZAR</li>`
+      );
     }
     htmlParts.push(
       '</ul>',
-      `<p><a href="${escapeHtml(payload.downloadUrl)}">Download your sealed PDF dossier</a></p>`,
+      `<p><a href="${escapeHtml(payload.downloadUrl)}">Download your sealed PDF dossier</a></p>`
+    );
+    if (payload.invoiceDownloadUrl) {
+      htmlParts.push(
+        `<p><a href="${escapeHtml(payload.invoiceDownloadUrl)}">Download Tax Invoice (PDF)</a></p>`
+      );
+    }
+    htmlParts.push(
       `<p>Verify your seal publicly: <a href="${escapeHtml(payload.verificationUrl)}">${escapeHtml(payload.verificationUrl)}</a></p>`,
       `<p>Your download link remains active for ${expiresInHours} hours. If it expires, visit /support/report-recovery with your purchase email and seal code, Erf number, or payment reference to request a fresh link.</p>`
     );
@@ -501,6 +552,7 @@ export class CommercialRecoveryEmailService {
         sealId: payload.sealId,
         shortCode: payload.shortCode,
         downloadUrl: payload.downloadUrl,
+        invoiceDownloadUrl: payload.invoiceDownloadUrl,
         expiresInMinutes: payload.expiresInMinutes,
       },
       fallbackRecord: {
@@ -531,11 +583,14 @@ export class CommercialRecoveryEmailService {
         sealId: payload.sealId,
         shortCode: payload.shortCode,
         downloadUrl: payload.downloadUrl,
+        invoiceDownloadUrl: payload.invoiceDownloadUrl,
         verificationUrl: payload.verificationUrl,
         erfNumber: payload.erfNumber,
         suburb: payload.suburb,
         orderId: payload.orderId,
         amountZar: payload.amountZar,
+        subtotalZar: payload.subtotalZar,
+        vatZar: payload.vatZar,
         expiresInHours,
       },
       fallbackRecord: {

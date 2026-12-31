@@ -67,6 +67,9 @@ export interface TenantSettingsValues {
   defaultZoom: string;
   logoUrl: string;
   customDisclaimer: string;
+  billingLegalName: string;
+  billingVatNumber: string;
+  billingAddress: string;
 }
 
 export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
@@ -83,6 +86,9 @@ export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
   defaultZoom: '11',
   logoUrl: '',
   customDisclaimer: '',
+  billingLegalName: '',
+  billingVatNumber: '',
+  billingAddress: '',
 };
 
 export interface Tenant {
@@ -115,6 +121,10 @@ export interface Tenant {
   defaultZoom?: string;
   logoUrl?: string;
   customDisclaimer?: string;
+  // Optional SARS tax invoice billing profile fields
+  billingLegalName?: string;
+  billingVatNumber?: string;
+  billingAddress?: string;
 }
 
 export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSettingsValues {
@@ -133,6 +143,9 @@ export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSe
     defaultZoom: tenant?.defaultZoom ?? DEFAULT_TENANT_SETTINGS.defaultZoom,
     logoUrl: tenant?.logoUrl ?? DEFAULT_TENANT_SETTINGS.logoUrl,
     customDisclaimer: tenant?.customDisclaimer ?? DEFAULT_TENANT_SETTINGS.customDisclaimer,
+    billingLegalName: tenant?.billingLegalName ?? DEFAULT_TENANT_SETTINGS.billingLegalName,
+    billingVatNumber: tenant?.billingVatNumber ?? DEFAULT_TENANT_SETTINGS.billingVatNumber,
+    billingAddress: tenant?.billingAddress ?? DEFAULT_TENANT_SETTINGS.billingAddress,
   };
 }
 
