@@ -254,7 +254,7 @@ export const MusipWaterResilienceCard: React.FC<MusipWaterResilienceCardProps> =
               onClick={() => setRetryTick((n) => n + 1)}
               disabled={isLoading}
               aria-label="Refresh live water-resilience screening"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-border-default bg-muted/60 text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-border-control bg-muted/60 text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className={cn('w-3.5 h-3.5', isLoading && 'animate-spin')} />
             </button>
