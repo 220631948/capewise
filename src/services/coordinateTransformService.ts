@@ -19,6 +19,10 @@
  * KEY ELEMENTS:
  *   - wgs84ToLo19(lng, lat): Lo19Coordinates { y, x, centralMeridian: 19, crs: 'EPSG:2048' }
  *   - formatLoDisplay(coords): canonical statutory coordinate string
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Fixed meridional arc e^6 exponent typo (E2^4 -> E2^3) so
+ *     South-Oriented EPSG:2048 Southing matches PROJ within 0.01m.
  * ============================================================
  */
 
