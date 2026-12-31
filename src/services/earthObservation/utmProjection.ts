@@ -14,8 +14,9 @@
  *     bounded by maxWindowDim (default 64px) to cap HTTP Range downloads.
  *
  * ARCHITECTURE ROLE:
- *   Pure leaf spatial utility consumed by sentinelCogSampler.ts and
- *   dxfEnvelopeExporter.ts. Zero Node or external dependencies.
+ *   Pure leaf spatial utility consumed by sentinelCogSampler.ts,
+ *   coordinateTransformService.ts, and dxfEnvelopeExporter.ts. Zero Node or
+ *   external dependencies.
  *
  * KEY ELEMENTS:
  *   - parseUtmEpsg()
