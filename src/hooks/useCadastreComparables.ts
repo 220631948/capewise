@@ -55,6 +55,11 @@
  *     flags, and loading/hydration state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed 2,000 m minimum remote clamp (preserving radii down
+ *     to 250 m) and upgraded fetchCoctSpatialNeighbors to bounded concentric
+ *     rings with resultOffset pagination, deterministic orderByFields,
+ *     deduplication, Haversine distance sorting, AbortSignal propagation, and
+ *     verified coverage bounds ({ neighbors, complete, completeUpToRadiusMeters }).
  *   - 2026-12-30: Switched fetchCoctSpatialNeighbors from @turf/buffer polygons
  *     to lightweight WGS84 bbox envelopes with AbortSignal propagation, delegated
  *     Phase 2 to spatialNeighborCoordinator (deduplication, ref-counted aborts,
@@ -88,7 +93,7 @@ import {
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import {
   COCT_FEATURE_ENDPOINTS,
-  queryFeatureServer,
+  queryFeatureServerWithMeta,
 } from '@/agent-core/tools/arcGisQuery';
 import { DataConfidenceTier } from '@/types/confidence';
 import type { Wgs84Bbox } from '@/utils/coordinateGuards';
@@ -217,10 +222,20 @@ export interface UseCadastreComparablesResult extends ScoreAndFilterResult {
 
 const NULL_ISLAND_EPSILON = 0.0001;
 const MIN_LOCAL_CANDIDATES_BEFORE_REMOTE = 5;
-const REMOTE_FALLBACK_MIN_RADIUS_M = 2000;
+const REMOTE_FALLBACK_MIN_RADIUS_M = 250;
 const REMOTE_FALLBACK_MAX_RADIUS_M = 5000;
 export const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
+export const SPATIAL_INNER_RING_RADIUS_M = 500;
+export const SPATIAL_PAGE_SIZE = 100;
+export const SPATIAL_MAX_REQUESTS = 3;
+export const SPATIAL_ORDER_BY_FIELDS = 'SL_LAND_PRCL_KEY ASC';
 const EARTH_RADIUS_METERS = 6_371_008.8;
+
+export interface FetchCoctSpatialNeighborsResult {
+  neighbors: ComparableCandidateInput[];
+  complete: boolean;
+  completeUpToRadiusMeters: number;
+}
 
 /**
  * Validates that a coordinate pair is finite EPSG:4326 [lng, lat] and rejects
@@ -400,95 +415,183 @@ export function computeRadiusBbox(
   return [minLng, minLat, maxLng, maxLat];
 }
 
+function createSpatialAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+const COCT_SPATIAL_OUT_FIELDS = [
+  'SL_LAND_PRCL_KEY',
+  'SG26_CODE',
+  'PRTY_NMBR',
+  'ZONING',
+  'STR_NAME',
+  'ADR_NO',
+  'ADR_NO_SFX',
+  'OFC_SBRB_NAME',
+  'LU_LGL_STS_DSCR',
+  'Shape__Area',
+];
+
 /**
- * Queries the CoCT Property FeatureServer for spatial neighbors within a WGS84
- * bounding-box envelope around `center`. Never fabricates street addresses,
- * sale prices, or transfer dates.
+ * Queries the CoCT Property FeatureServer for spatial neighbors using bounded
+ * concentric WGS84 bounding-box rings with resultOffset pagination and
+ * deterministic ordering. Deduplicates parcels by key, sorts by Haversine
+ * distance from `center`, and reports verified coverage bounds. Never
+ * fabricates street addresses, sale prices, or transfer dates.
  */
 export async function fetchCoctSpatialNeighbors(
   center: [number, number],
   radiusMeters: number,
   fetcher: typeof fetch = fetch,
   signal?: AbortSignal
-): Promise<ComparableCandidateInput[]> {
-  if (!isValidCapeTownCoord(center)) return [];
+): Promise<FetchCoctSpatialNeighborsResult> {
+  if (!isValidCapeTownCoord(center)) {
+    return { neighbors: [], complete: true, completeUpToRadiusMeters: 0 };
+  }
+
+  if (signal?.aborted) {
+    throw createSpatialAbortError(signal.reason);
+  }
 
   const boundedRadiusM = Math.min(
     REMOTE_FALLBACK_MAX_RADIUS_M,
-    Math.max(250, radiusMeters)
+    Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, Math.round(radiusMeters))
   );
-  const bbox = computeRadiusBbox(center, boundedRadiusM);
+  const innerRadiusM = Math.min(boundedRadiusM, SPATIAL_INNER_RING_RADIUS_M);
+  const ringRadii =
+    innerRadiusM < boundedRadiusM
+      ? [innerRadiusM, boundedRadiusM]
+      : [boundedRadiusM];
 
-  const fc = await queryFeatureServer(
-    COCT_FEATURE_ENDPOINTS.parcels,
-    {
-      bbox,
-      outFields: [
-        'SL_LAND_PRCL_KEY',
-        'SG26_CODE',
-        'PRTY_NMBR',
-        'ZONING',
-        'STR_NAME',
-        'ADR_NO',
-        'ADR_NO_SFX',
-        'OFC_SBRB_NAME',
-        'LU_LGL_STS_DSCR',
-        'Shape__Area',
-      ],
-      maxFeatures: 25,
-      signal,
-    },
-    fetcher
-  );
+  const dedupedByKey = new Map<string, ComparableCandidateInput>();
+  let requestsUsed = 0;
+  let completeUpToRadiusMeters = 0;
+  let allRingsComplete = true;
 
-  const features = Array.isArray(fc?.features) ? fc.features : [];
-  const results: ComparableCandidateInput[] = [];
-
-  for (let i = 0; i < features.length; i++) {
-    const f = features[i] as Record<string, any> | null;
-    if (!f) continue;
-    const props = (f.properties as Record<string, any> | undefined) ?? {};
-    const coord = extractFeatureCenter(f.geometry);
-    if (!coord) continue;
-
-    const erfNumber = String(props.PRTY_NMBR ?? props.SG26_CODE ?? '').trim();
-    if (!erfNumber) continue;
-
-    const streetName = String(props.STR_NAME ?? '').trim();
-    const adrNo = String(props.ADR_NO ?? '').trim();
-    const adrSfx = String(props.ADR_NO_SFX ?? '').trim();
-    const suburb = String(props.OFC_SBRB_NAME ?? '').trim() || null;
-
-    // Never fabricate a street address: only assemble if upstream STR_NAME exists
-    let address: string | null = null;
-    if (streetName) {
-      const streetPart = adrNo ? `${adrNo}${adrSfx} ${streetName}`.trim() : streetName;
-      address = suburb ? `${streetPart}, ${suburb}` : streetPart;
+  for (const ringRadiusM of ringRadii) {
+    if (signal?.aborted) {
+      throw createSpatialAbortError(signal.reason);
+    }
+    if (requestsUsed >= SPATIAL_MAX_REQUESTS) {
+      allRingsComplete = false;
+      break;
     }
 
-    const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()']);
-    const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const bbox = computeRadiusBbox(center, ringRadiusM);
+    let resultOffset = 0;
+    let ringComplete = false;
 
-    const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();
+    while (requestsUsed < SPATIAL_MAX_REQUESTS) {
+      if (signal?.aborted) {
+        throw createSpatialAbortError(signal.reason);
+      }
 
-    results.push({
-      id: `cct-${key}`,
-      erfNumber,
-      address,
-      suburb,
-      zoningCode: props.ZONING ? String(props.ZONING).trim() : null,
-      zoningDescription: props.LU_LGL_STS_DSCR ? String(props.LU_LGL_STS_DSCR).trim() : null,
-      areaSqm,
-      valuationZar: null, // CoCT Property FeatureServer carries no valuation columns
-      lastSalePrice: null, // Deeds Office transfer feed not integrated
-      transferDate: null,
-      lng: coord[0],
-      lat: coord[1],
-      source: 'coct_featureserver',
-    });
+      requestsUsed += 1;
+      const { featureCollection, exceededTransferLimit } =
+        await queryFeatureServerWithMeta(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          {
+            bbox,
+            outFields: COCT_SPATIAL_OUT_FIELDS,
+            maxFeatures: SPATIAL_PAGE_SIZE,
+            resultOffset,
+            orderByFields: SPATIAL_ORDER_BY_FIELDS,
+            signal,
+          },
+          fetcher
+        );
+
+      const features = featureCollection.features;
+
+      for (let i = 0; i < features.length; i++) {
+        const f = features[i] as Record<string, any> | null;
+        if (!f) continue;
+        const props = (f.properties as Record<string, any> | undefined) ?? {};
+        const coord = extractFeatureCenter(f.geometry);
+        if (!coord) continue;
+
+        const erfNumber = String(props.PRTY_NMBR ?? props.SG26_CODE ?? '').trim();
+        if (!erfNumber) continue;
+
+        const streetName = String(props.STR_NAME ?? '').trim();
+        const adrNo = String(props.ADR_NO ?? '').trim();
+        const adrSfx = String(props.ADR_NO_SFX ?? '').trim();
+        const suburb = String(props.OFC_SBRB_NAME ?? '').trim() || null;
+
+        // Never fabricate a street address: only assemble if upstream STR_NAME exists
+        let address: string | null = null;
+        if (streetName) {
+          const streetPart = adrNo ? `${adrNo}${adrSfx} ${streetName}`.trim() : streetName;
+          address = suburb ? `${streetPart}, ${suburb}` : streetPart;
+        }
+
+        const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()']);
+        const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+
+        const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();
+        const candidateId = `cct-${key}`;
+        if (dedupedByKey.has(candidateId)) continue;
+
+        dedupedByKey.set(candidateId, {
+          id: candidateId,
+          erfNumber,
+          address,
+          suburb,
+          zoningCode: props.ZONING ? String(props.ZONING).trim() : null,
+          zoningDescription: props.LU_LGL_STS_DSCR ? String(props.LU_LGL_STS_DSCR).trim() : null,
+          areaSqm,
+          valuationZar: null, // CoCT Property FeatureServer carries no valuation columns
+          lastSalePrice: null, // Deeds Office transfer feed not integrated
+          transferDate: null,
+          lng: coord[0],
+          lat: coord[1],
+          source: 'coct_featureserver',
+        });
+      }
+
+      if (!exceededTransferLimit || features.length === 0) {
+        ringComplete = true;
+        break;
+      }
+
+      resultOffset += features.length;
+    }
+
+    if (ringComplete) {
+      completeUpToRadiusMeters = ringRadiusM;
+    } else {
+      allRingsComplete = false;
+      break;
+    }
   }
 
-  return results;
+  const [centerLng, centerLat] = center;
+  const neighbors = Array.from(dedupedByKey.values())
+    .map((candidate) => ({
+      candidate,
+      distanceMeters: haversineMeters(centerLat, centerLng, candidate.lat, candidate.lng),
+    }))
+    .sort((a, b) => {
+      if (a.distanceMeters !== b.distanceMeters) {
+        return a.distanceMeters - b.distanceMeters;
+      }
+      return a.candidate.id.localeCompare(b.candidate.id);
+    })
+    .map((entry) => entry.candidate);
+
+  return {
+    neighbors,
+    complete: allRingsComplete,
+    completeUpToRadiusMeters,
+  };
 }
 
 /**
