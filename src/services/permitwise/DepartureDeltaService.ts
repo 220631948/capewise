@@ -495,7 +495,7 @@ export class DepartureDeltaService {
       proposedEnvelope: proposal,
       deltas,
       departuresRequiredCount,
-      hardBlockers,
+      hardBlockers: [...hardBlockers],
       fatalBlockerDetected,
       blockerVerdict,
       evidenceStatus,
