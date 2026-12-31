@@ -80,6 +80,7 @@
 import type { AgentEngineDeps, CapeWiseTool } from '../types';
 import { createToolEgressFetch } from '../security/egressGuard';
 import { spatialBufferTool } from './spatialBuffer';
+import { spatialCorridorBufferTool } from './spatialCorridorBuffer';
 import { spatialIntersectionTool } from './spatialIntersection';
 import { createCctFeatureTools } from './cctFeatureTools';
 import { createParcelLookupTool } from './parcelLookup';
@@ -127,6 +128,7 @@ export type {
  */
 export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'spatial_buffer',
+  'spatial_corridor_buffer',
   'spatial_intersection',
   // createCctFeatureTools(deps) builds three tools sharing one factory
   'cct_parcels',
@@ -239,6 +241,7 @@ export function createDefaultRegistry(
 ): CapeWiseTool[] {
   const registry: CapeWiseTool[] = [
     widen(spatialBufferTool),
+    widen(spatialCorridorBufferTool),
     widen(spatialIntersectionTool),
     ...buildToolsWithSharedEgressGuard(createCctFeatureTools, deps),
     buildToolWithEgressGuard(createParcelLookupTool, deps),
