@@ -14,6 +14,8 @@
  *   - Preserve explicit provenance & non-deeds advisory notices.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added sanitized lockedCount and lockedTeasers ({ suburb, zoningBand })
+ *     for unauthenticated preview responses without leaking gated signal metrics.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 4.
  * ============================================================
  */
@@ -34,10 +36,17 @@ export interface AcquisitionRadarItem {
   provenance: string;
 }
 
+export interface AcquisitionRadarLockedTeaser {
+  suburb: string;
+  zoningBand: string;
+}
+
 export interface AcquisitionRadarResult {
   items: AcquisitionRadarItem[];
   totalMatched: number;
   truncatedForPublic: boolean;
+  lockedCount: number;
+  lockedTeasers: AcquisitionRadarLockedTeaser[];
   maxPerSuburb: number | null;
   dataStatus: 'illustrative-preview';
   disclaimer: string;
@@ -102,16 +111,25 @@ export function getAcquisitionRadar(options: {
     // Public zero-auth wedge: strictly cap at top 3 hits per suburb
     const countsBySuburb = new Map<string, number>();
     const capped: AcquisitionRadarItem[] = [];
+    const lockedTeasers: AcquisitionRadarLockedTeaser[] = [];
     for (const item of scored) {
       const seen = countsBySuburb.get(item.suburb) ?? 0;
-      if (seen >= 3) continue;
+      if (seen >= 3) {
+        lockedTeasers.push({
+          suburb: item.suburb,
+          zoningBand: item.zoningBand,
+        });
+        continue;
+      }
       countsBySuburb.set(item.suburb, seen + 1);
       capped.push(item);
     }
     return {
       items: capped,
       totalMatched: scored.length,
-      truncatedForPublic: scored.length > capped.length,
+      truncatedForPublic: lockedTeasers.length > 0,
+      lockedCount: lockedTeasers.length,
+      lockedTeasers,
       maxPerSuburb: 3,
       dataStatus: 'illustrative-preview',
       disclaimer: ACQUISITION_RADAR_DISCLAIMER,
@@ -128,6 +146,8 @@ export function getAcquisitionRadar(options: {
     items: scored.slice(0, maxLimit),
     totalMatched: scored.length,
     truncatedForPublic: false,
+    lockedCount: 0,
+    lockedTeasers: [],
     maxPerSuburb: null,
     dataStatus: 'illustrative-preview',
     disclaimer: ACQUISITION_RADAR_DISCLAIMER,

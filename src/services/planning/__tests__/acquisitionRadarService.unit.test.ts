@@ -15,17 +15,43 @@ import {
 } from '../acquisitionRadarService.ts';
 
 describe('acquisitionRadarService', () => {
-  it('caps public preview strictly at 3 signals per suburb', () => {
+  it('caps public preview strictly at 3 signals per suburb and returns sanitized lockedTeasers', () => {
     const publicRes = getAcquisitionRadar({ suburb: 'WOODSTOCK', authenticated: false });
     assert.equal(publicRes.maxPerSuburb, 3);
     assert.equal(publicRes.items.length, 3);
     assert.equal(publicRes.totalMatched, 4);
     assert.equal(publicRes.truncatedForPublic, true);
+    assert.equal(publicRes.lockedCount, 1);
+    assert.deepEqual(publicRes.lockedTeasers, [
+      { suburb: 'WOODSTOCK', zoningBand: 'GR4' },
+    ]);
+
+    for (const teaser of publicRes.lockedTeasers) {
+      assert.deepEqual(Object.keys(teaser).sort(), ['suburb', 'zoningBand']);
+      const raw = teaser as unknown as Record<string, unknown>;
+      assert.equal(raw.label, undefined);
+      assert.equal(raw.radarScore, undefined);
+      assert.equal(raw.pipelineCases12m, undefined);
+      assert.equal(raw.substationSpareMva, undefined);
+      assert.equal(raw.disposalActive, undefined);
+      assert.equal(raw.gvDeltaPct, undefined);
+    }
 
     const authRes = getAcquisitionRadar({ suburb: 'WOODSTOCK', authenticated: true });
     assert.equal(authRes.maxPerSuburb, null);
     assert.equal(authRes.items.length, 4);
     assert.equal(authRes.truncatedForPublic, false);
+    assert.equal(authRes.lockedCount, 0);
+    assert.deepEqual(authRes.lockedTeasers, []);
+  });
+
+  it('returns lockedCount 0 and truncatedForPublic false when suburb has <= 3 items', () => {
+    const publicRes = getAcquisitionRadar({ suburb: 'CLAREMONT', authenticated: false });
+    assert.equal(publicRes.items.length, 1);
+    assert.equal(publicRes.totalMatched, 1);
+    assert.equal(publicRes.truncatedForPublic, false);
+    assert.equal(publicRes.lockedCount, 0);
+    assert.deepEqual(publicRes.lockedTeasers, []);
   });
 
   it('classifies Paper Bulk vs Energizable Bulk transparently from spare MVA', () => {

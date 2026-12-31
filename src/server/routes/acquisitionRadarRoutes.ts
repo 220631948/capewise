@@ -3,18 +3,66 @@
  * FILE: src/server/routes/acquisitionRadarRoutes.ts
  * PURPOSE:
  *   Express routes for Acquisition & Disposal Radar:
- *   - GET /api/planning/acquisition-radar/preview (public, rate-limited, top 3 per suburb)
- *   - GET /api/planning/acquisition-radar (authenticated, full ranked list)
+ *   - GET /api/planning/acquisition-radar (dual-mode: verifies Bearer token when
+ *     present for full ranked list; falls back to public top-3 preview when absent;
+ *     returns HTTP 401 on invalid/expired Authorization headers)
+ *   - GET /api/planning/acquisition-radar/preview (backwards-compatible public alias)
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Converted GET /api/planning/acquisition-radar to dual-mode with
+ *     optional auth resolution and strict Cache-Control / Vary: Authorization headers.
  * ============================================================
  */
 
-import { Router, type Request, type Response, type RequestHandler } from 'express';
+import {
+  Router,
+  type Request,
+  type Response,
+  type NextFunction,
+  type RequestHandler,
+} from 'express';
 import { getAcquisitionRadar } from '../../services/planning/acquisitionRadarService.ts';
+
+function hasAuthorizationHeader(req: Request): boolean {
+  const raw = req.headers.authorization;
+  return typeof raw === 'string' && raw.trim().length > 0;
+}
+
+export function createOptionalRadarAuthMiddleware(
+  requireAuthMiddleware: RequestHandler,
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!hasAuthorizationHeader(req)) {
+      res.locals.acquisitionRadarAuthenticated = false;
+      next();
+      return;
+    }
+
+    const onVerified: NextFunction = (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      res.locals.acquisitionRadarAuthenticated = true;
+      next();
+    };
+
+    try {
+      const maybePromise = requireAuthMiddleware(req, res, onVerified) as unknown;
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+        void (maybePromise as Promise<unknown>).catch(next);
+      }
+    } catch (err) {
+      next(err);
+    }
+  };
+}
 
 export function handleAcquisitionRadarPreview(req: Request, res: Response): Response {
   const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
   const result = getAcquisitionRadar({ suburb, authenticated: false });
   res.setHeader('Cache-Control', 'public, max-age=300');
+  res.setHeader('Vary', 'Authorization');
   return res.status(200).json({ data: result });
 }
 
@@ -23,6 +71,8 @@ export function handleAcquisitionRadarFull(req: Request, res: Response): Respons
   const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
   const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
   const result = getAcquisitionRadar({ suburb, authenticated: true, limit });
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Vary', 'Authorization');
   return res.status(200).json({ data: result });
 }
 
@@ -31,17 +81,27 @@ export function createAcquisitionRadarRouter(
   previewLimiter?: RequestHandler,
 ): Router {
   const router = Router();
+  const optionalAuth = createOptionalRadarAuthMiddleware(requireAuthMiddleware);
+
+  const previewHandlers: RequestHandler[] = previewLimiter
+    ? [previewLimiter, (req, res) => { handleAcquisitionRadarPreview(req, res); }]
+    : [(req, res) => { handleAcquisitionRadarPreview(req, res); }];
+
+  router.get('/api/planning/acquisition-radar/preview', ...previewHandlers);
+
+  const dualModeHandler: RequestHandler = (req, res) => {
+    if (res.locals.acquisitionRadarAuthenticated === true) {
+      handleAcquisitionRadarFull(req, res);
+      return;
+    }
+    handleAcquisitionRadarPreview(req, res);
+  };
+
   if (previewLimiter) {
-    router.get('/api/planning/acquisition-radar/preview', previewLimiter, (req, res) => {
-      handleAcquisitionRadarPreview(req, res);
-    });
+    router.get('/api/planning/acquisition-radar', previewLimiter, optionalAuth, dualModeHandler);
   } else {
-    router.get('/api/planning/acquisition-radar/preview', (req, res) => {
-      handleAcquisitionRadarPreview(req, res);
-    });
+    router.get('/api/planning/acquisition-radar', optionalAuth, dualModeHandler);
   }
-  router.get('/api/planning/acquisition-radar', requireAuthMiddleware, (req, res) => {
-    handleAcquisitionRadarFull(req, res);
-  });
+
   return router;
 }
