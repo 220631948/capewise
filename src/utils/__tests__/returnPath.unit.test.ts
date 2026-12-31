@@ -38,6 +38,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildAuthEntryPath,
+  buildAuthRouteUrl,
   buildAuthSwitchPath,
   formatReturnPath,
   isAuthOnlyPath,
@@ -46,8 +47,10 @@ import {
   parseRequestedPaidPlan,
   parseReturnToParam,
   resolveBillingPlanReturnPath,
+  resolveDefaultPlanForUpgradeSource,
   resolveInternalReturnDestination,
   resolvePostAuthDestination,
+  resolveUpgradeSourceMeta,
 } from '../returnPath.ts';
 
 test('isSafeInternalPath accepts single-slash internal paths and rejects open redirects', () => {
@@ -218,6 +221,10 @@ test('parseReturnToParam reads ?returnTo= (and legacy ?next=), rejecting open re
     '/rates?val=2500000',
   );
   assert.equal(
+    parseReturnToParam('?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%23planning'),
+    '/app/map?erf=1029#planning',
+  );
+  assert.equal(
     parseReturnToParam('?next=%2Fapp%2Fplanning%3Ferf%3D123'),
     '/app/planning?erf=123',
   );
@@ -238,17 +245,22 @@ test('parseReturnToParam reads ?returnTo= (and legacy ?next=), rejecting open re
 
   // Open redirects rejected
   assert.equal(parseReturnToParam('?returnTo=//evil.com'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2F%2Fevil.com%2Fphish'), null);
   assert.equal(parseReturnToParam('?returnTo=https://evil.com/phish'), null);
+  assert.equal(parseReturnToParam('?returnTo=https%3A%2F%2Fevil.com%2Fphish'), null);
   assert.equal(parseReturnToParam('?returnTo=/\\evil.com'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2F%5Cevil.com'), null);
   assert.equal(parseReturnToParam('?returnTo=javascript:alert(1)'), null);
 
   // Auth-only loops rejected
   assert.equal(parseReturnToParam('?returnTo=%2Fsign-in'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Fsign-in%3Fplan%3Dpro'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Fsignin'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Flogin'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Fsign-up'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Fsignup'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Fregister-tenant'), null);
+  assert.equal(parseReturnToParam(''), null);
 });
 
 test('resolveInternalReturnDestination rejects auth-only return targets to prevent redirect loops', () => {
@@ -267,6 +279,17 @@ test('resolvePostAuthDestination prioritizes safe ?returnTo= over state.from and
   assert.equal(
     resolvePostAuthDestination(undefined, '?returnTo=%2Frates%3Fval%3D2500000'),
     '/rates?val=2500000',
+  );
+  assert.equal(
+    resolvePostAuthDestination(
+      undefined,
+      '?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26erf%3D1029%26source%3Dsectional-units&plan=pro',
+    ),
+    '/app/settings?tab=billing&erf=1029&source=sectional-units',
+  );
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=%2Fapp%2Fmap%3Ferf%3D1029'),
+    '/app/map?erf=1029',
   );
 
   // Safe URL returnTo takes precedence over state.from and ?plan=
@@ -301,6 +324,14 @@ test('resolvePostAuthDestination prioritizes safe ?returnTo= over state.from and
   );
   assert.equal(
     resolvePostAuthDestination({ pathname: '/sign-in' }, '?returnTo=/\\evil.com'),
+    '/app/map',
+  );
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=https%3A%2F%2Fevil.com%2Fsteal'),
+    '/app/map',
+  );
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=%2F%2Fevil.com%2Fsteal'),
     '/app/map',
   );
 });
@@ -358,4 +389,48 @@ test('formatReturnPath, buildAuthEntryPath, and buildAuthSwitchPath encode safe 
     buildAuthSwitchPath('/sign-up', '?returnTo=//evil.com&plan=pro', undefined),
     '/sign-up?plan=pro',
   );
+});
+
+test('buildAuthRouteUrl builds canonical /sign-in and /sign-up URLs with validated params', () => {
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      returnTo: { pathname: '/app/map', search: '?erf=1029', hash: '#planning' },
+    }),
+    '/sign-in?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%23planning',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      returnTo: '/app/settings?tab=billing&erf=1029&source=sectional-units',
+      plan: 'pro',
+      erf: '1029',
+      source: 'sectional-units',
+    }),
+    '/sign-up?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26erf%3D1029%26source%3Dsectional-units&plan=pro&erf=1029&source=sectional-units',
+  );
+  // Unsafe returnTo and invalid plan are stripped
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      returnTo: 'https://evil.com/phish',
+      plan: 'free',
+    }),
+    '/sign-in',
+  );
+  // Self-referencing auth routes are omitted to prevent loops
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      returnTo: { pathname: '/sign-in', search: '?foo=1', hash: '' },
+    }),
+    '/sign-in',
+  );
+});
+
+test('resolveUpgradeSourceMeta and resolveDefaultPlanForUpgradeSource map known paywall sources', () => {
+  assert.deepEqual(resolveUpgradeSourceMeta('sectional-units'), {
+    defaultPlan: 'pro',
+    label: 'Sectional Units Roster',
+  });
+  assert.equal(resolveDefaultPlanForUpgradeSource('solar_sealed_report'), 'pro');
+  assert.equal(resolveDefaultPlanForUpgradeSource('commercial_checkout'), 'pro');
+  assert.equal(resolveDefaultPlanForUpgradeSource('unknown_source'), null);
+  assert.equal(resolveDefaultPlanForUpgradeSource(null), null);
 });

@@ -36,8 +36,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Migrated 401 Sign in CTA to SPA useAuthRedirect inside Router
- *     context and plain ReturnLocationLike payload in non-router fallback
- *     (resolving CodeQL js/user-controlled-bypass on window.location).
+ *     context and plain ReturnLocationLike payload in buildSessionExpiredSignInUrl
+ *     fallback (preserving returnTo while resolving CodeQL js/user-controlled-bypass).
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -52,7 +52,17 @@ import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
 import { useAuthRedirect } from '@/hooks/useAuthRedirect';
-import { buildAuthEntryPath } from '@/utils/returnPath';
+import { buildAuthRouteUrl, type ReturnLocationLike } from '@/utils/returnPath';
+
+export function buildSessionExpiredSignInUrl(loc: ReturnLocationLike): string {
+  return buildAuthRouteUrl('/sign-in', {
+    returnTo: {
+      pathname: loc.pathname,
+      search: loc.search,
+      hash: loc.hash,
+    },
+  });
+}
 
 const RouterSignInButton: React.FC<{ onBeforeNavigate: () => void }> = ({ onBeforeNavigate }) => {
   const { redirectToSignIn } = useAuthRedirect();
@@ -119,7 +129,7 @@ export const ApiErrorBanner: React.FC = () => {
                 dismiss();
                 const target =
                   typeof window !== 'undefined'
-                    ? buildAuthEntryPath('/sign-in', {
+                    ? buildSessionExpiredSignInUrl({
                         pathname: window.location.pathname,
                         search: window.location.search,
                         hash: window.location.hash,

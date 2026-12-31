@@ -10,7 +10,7 @@
  *   - Guard event.detail against missing or non-object payloads
  *   - Build /app/settings?tab=billing[&erf=...]&source=... URLs for billing admins
  *   - Show a workspace-admin toast instead of navigating for non-admin members
- *   - Route guests to /sign-up
+ *   - Route guests to /sign-up with validated returnTo, plan, erf, and source context
  *   - Attach and clean up the window listener on mount/unmount
  *
  * ARCHITECTURE ROLE:
@@ -18,6 +18,8 @@
  *   'capewise:open-commercial-checkout' without importing router or role state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Preserved erf, source, inferred plan, and billing returnTo when
+ *     routing unauthenticated guests to /sign-up via buildCommercialCheckoutSignUpUrl.
  *   - 2026-12-24: Routed in-app upgrade events to /app/settings?tab=billing for
  *     billing admins, added non-admin toast fallback to avoid RequireRole denial,
  *     and routed guests to /sign-up.
@@ -26,7 +28,11 @@
 
 import { useEffect } from 'react';
 import type { NavigateFunction } from 'react-router';
-import { buildAuthEntryPath } from '@/utils/returnPath';
+import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import {
+  buildAuthRouteUrl,
+  resolveDefaultPlanForUpgradeSource,
+} from '@/utils/returnPath';
 
 export const COMMERCIAL_CHECKOUT_EVENT = 'capewise:open-commercial-checkout';
 
@@ -42,19 +48,24 @@ export interface CommercialCheckoutRoutingOptions {
   toast?: (payload: CommercialCheckoutToastPayload) => unknown;
 }
 
-export function buildCommercialCheckoutBillingUrl(rawDetail: unknown): string {
+interface ParsedCheckoutDetail {
+  erf: string | null;
+  source: string;
+  explicitPlan: PaidPlanTier | null;
+}
+
+function parseCommercialCheckoutDetail(rawDetail: unknown): ParsedCheckoutDetail {
   const detail =
     rawDetail && typeof rawDetail === 'object'
       ? (rawDetail as Record<string, unknown>)
       : null;
 
-  const params = new URLSearchParams({ tab: 'billing' });
-
+  let erf: string | null = null;
   const rawErf = detail?.erf;
   if (typeof rawErf === 'string' && rawErf.trim()) {
-    params.set('erf', rawErf.trim());
+    erf = rawErf.trim();
   } else if (typeof rawErf === 'number' && Number.isFinite(rawErf)) {
-    params.set('erf', String(rawErf));
+    erf = String(rawErf);
   }
 
   const rawFeature = detail?.feature;
@@ -62,9 +73,41 @@ export function buildCommercialCheckoutBillingUrl(rawDetail: unknown): string {
     typeof rawFeature === 'string' && rawFeature.trim()
       ? rawFeature.trim()
       : 'commercial_checkout';
+
+  const rawPlan = typeof detail?.plan === 'string' ? detail.plan.trim().toLowerCase() : '';
+  const explicitPlan: PaidPlanTier | null = isPaidPlanTier(rawPlan) ? rawPlan : null;
+
+  return { erf, source, explicitPlan };
+}
+
+export function buildCommercialCheckoutBillingUrl(rawDetail: unknown): string {
+  const { erf, source, explicitPlan } = parseCommercialCheckoutDetail(rawDetail);
+  const params = new URLSearchParams({ tab: 'billing' });
+
+  if (erf) {
+    params.set('erf', erf);
+  }
+
   params.set('source', source);
 
+  if (explicitPlan) {
+    params.set('plan', explicitPlan);
+  }
+
   return `/app/settings?${params.toString()}`;
+}
+
+export function buildCommercialCheckoutSignUpUrl(rawDetail: unknown): string {
+  const { erf, source, explicitPlan } = parseCommercialCheckoutDetail(rawDetail);
+  const inferredPlan = explicitPlan ?? resolveDefaultPlanForUpgradeSource(source);
+  const returnTo = buildCommercialCheckoutBillingUrl(rawDetail);
+
+  return buildAuthRouteUrl('/sign-up', {
+    returnTo,
+    plan: inferredPlan,
+    erf,
+    source,
+  });
 }
 
 export function useCommercialCheckoutRouting(
@@ -76,10 +119,11 @@ export function useCommercialCheckoutRouting(
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
-      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
+      const detail = (event as CustomEvent<unknown>).detail;
+      const target = buildCommercialCheckoutBillingUrl(detail);
 
       if (!isAuthenticated) {
-        navigate(buildAuthEntryPath('/sign-up', target), { state: { from: target } });
+        navigate(buildCommercialCheckoutSignUpUrl(detail), { state: { from: target } });
         return;
       }
 

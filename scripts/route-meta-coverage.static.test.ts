@@ -30,8 +30,8 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Added LegacyAuthRedirect (non-page redirect wrapper for
- *     /signin, /login, /signup) to NON_PAGE_COMPONENTS.
+ *   - 2026-12-30: Added PreserveRouteRedirect to NON_PAGE_COMPONENTS (pure
+ *     redirect wrapper for public route aliases, analogous to Navigate/IndexRedirect).
  *   - 2026-12-25: Updated minimum unique /app/* page component count from 42 to 41
  *     after /app/areas (AreaIndexPage) was consolidated into a redirect alias to /app/suburbs.
  *   - 2026-12-21: Created alongside authenticated useRouteMeta rollout.
@@ -61,10 +61,10 @@ const NON_PAGE_COMPONENTS = new Set([
   'RequireAuth',
   'RequireRole',
   'Navigate',
+  'PreserveRouteRedirect',
   'Outlet',
   'IndexRedirect',
   'AppIndexRedirect',
-  'LegacyAuthRedirect',
   'Suspense',
 ]);
 

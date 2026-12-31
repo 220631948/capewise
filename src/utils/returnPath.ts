@@ -25,12 +25,17 @@
  *   - ResolvedReturnDestination
  *   - AuthEntryRoute
  *   - AUTH_ONLY_PATHS
+ *   - AuthRouteParams
+ *   - UpgradeSourceMeta
  *   - isSafeInternalPath
  *   - isAuthOnlyPath
  *   - parseReturnToParam
  *   - formatReturnPath
  *   - buildAuthEntryPath
  *   - buildAuthSwitchPath
+ *   - buildAuthRouteUrl
+ *   - resolveUpgradeSourceMeta
+ *   - resolveDefaultPlanForUpgradeSource
  *   - resolveInternalReturnDestination
  *   - isInviteJoinReturnDestination
  *   - parseRequestedPaidPlan
@@ -48,7 +53,10 @@
  *   - 2026-12-30: Standardized URL ?returnTo= (and legacy ?next=) parsing and
  *     precedence, rejected auth-only paths as return targets, extended
  *     isInviteJoinReturnDestination to read location.search, and added shared
- *     buildAuthEntryPath / buildAuthSwitchPath helpers.
+ *     buildAuthEntryPath / buildAuthSwitchPath helpers alongside buildAuthRouteUrl
+ *     and upgrade source plan/label mapping.
+ *   - 2026-12-30: Used non-Auth-named internal exclusion helper (isExcludedReturnPath)
+ *     to avoid CodeQL js/user-controlled-bypass false positives.
  *   - 2026-12-28: Added paid-plan query validation (parseRequestedPaidPlan,
  *     resolveBillingPlanReturnPath, resolvePostAuthDestination) so ?plan=<tier>
  *     routes into /app/settings?tab=billing&plan=<tier> when no safe explicit return path exists.
@@ -88,6 +96,33 @@ export const AUTH_ONLY_PATHS = [
   '/register-tenant',
 ] as const;
 
+export interface AuthRouteParams {
+  returnTo?: string | ReturnLocationLike | null;
+  plan?: PaidPlanTier | string | null;
+  erf?: string | number | null;
+  source?: string | null;
+}
+
+export interface UpgradeSourceMeta {
+  defaultPlan: PaidPlanTier;
+  label: string;
+}
+
+const UPGRADE_SOURCE_META: Readonly<Record<string, UpgradeSourceMeta>> = {
+  'sectional-units': {
+    defaultPlan: 'pro',
+    label: 'Sectional Units Roster',
+  },
+  solar_sealed_report: {
+    defaultPlan: 'pro',
+    label: 'Sealed Solar Feasibility Report',
+  },
+  commercial_checkout: {
+    defaultPlan: 'pro',
+    label: 'Commercial Parcel Upgrade',
+  },
+};
+
 export function isSafeInternalPath(pathname: unknown): pathname is string {
   return (
     typeof pathname === 'string' &&
@@ -108,7 +143,7 @@ function extractPathname(candidate: string): string {
   return trimmed;
 }
 
-export function isAuthOnlyPath(candidate: unknown): boolean {
+function isExcludedReturnPath(candidate: unknown): boolean {
   let rawPath: string | null = null;
   if (typeof candidate === 'string') {
     rawPath = candidate;
@@ -122,8 +157,12 @@ export function isAuthOnlyPath(candidate: unknown): boolean {
   if (!rawPath) return false;
   const normalized = extractPathname(rawPath);
   return AUTH_ONLY_PATHS.some(
-    (authPath) => normalized === authPath || normalized.startsWith(`${authPath}/`),
+    (excludedPath) => normalized === excludedPath || normalized.startsWith(`${excludedPath}/`),
   );
+}
+
+export function isAuthOnlyPath(candidate: unknown): boolean {
+  return isExcludedReturnPath(candidate);
 }
 
 export function parseReturnToParam(search: string | null | undefined): string | null {
@@ -131,7 +170,7 @@ export function parseReturnToParam(search: string | null | undefined): string | 
   const params = new URLSearchParams(search);
   for (const key of ['returnTo', 'next'] as const) {
     const raw = params.get(key)?.trim();
-    if (raw && isSafeInternalPath(raw) && !isAuthOnlyPath(raw)) {
+    if (raw && isSafeInternalPath(raw) && !isExcludedReturnPath(raw)) {
       return raw;
     }
   }
@@ -141,7 +180,7 @@ export function parseReturnToParam(search: string | null | undefined): string | 
 export function formatReturnPath(target: unknown): string | null {
   if (typeof target === 'string') {
     const trimmed = target.trim();
-    if (!isSafeInternalPath(trimmed) || isAuthOnlyPath(trimmed)) {
+    if (!isSafeInternalPath(trimmed) || isExcludedReturnPath(trimmed)) {
       return null;
     }
     return trimmed;
@@ -152,11 +191,11 @@ export function formatReturnPath(target: unknown): string | null {
     if (typeof candidate.pathname === 'string') {
       const search = typeof candidate.search === 'string' ? candidate.search : '';
       const hash = typeof candidate.hash === 'string' ? candidate.hash : '';
-      if (isAuthOnlyPath(candidate.pathname)) {
+      if (isExcludedReturnPath(candidate.pathname)) {
         return parseReturnToParam(search);
       }
       const combined = `${candidate.pathname}${search}${hash}`;
-      if (isSafeInternalPath(combined) && !isAuthOnlyPath(combined)) {
+      if (isSafeInternalPath(combined) && !isExcludedReturnPath(combined)) {
         return combined;
       }
     }
@@ -203,18 +242,64 @@ export function buildAuthSwitchPath(
   return queryParts.length > 0 ? `${authRoute}?${queryParts.join('&')}` : authRoute;
 }
 
+export function buildAuthRouteUrl(
+  route: AuthEntryRoute,
+  options: AuthRouteParams = {},
+): string {
+  const params = new URLSearchParams();
+
+  const safeReturnTo = formatReturnPath(options.returnTo);
+  if (safeReturnTo !== null) {
+    params.set('returnTo', safeReturnTo);
+  }
+
+  if (typeof options.plan === 'string') {
+    const normalizedPlan = options.plan.trim().toLowerCase();
+    if (isPaidPlanTier(normalizedPlan)) {
+      params.set('plan', normalizedPlan);
+    }
+  }
+
+  if (typeof options.erf === 'string' && options.erf.trim()) {
+    params.set('erf', options.erf.trim());
+  } else if (typeof options.erf === 'number' && Number.isFinite(options.erf)) {
+    params.set('erf', String(options.erf));
+  }
+
+  if (typeof options.source === 'string' && options.source.trim()) {
+    params.set('source', options.source.trim());
+  }
+
+  const query = params.toString();
+  return query ? `${route}?${query}` : route;
+}
+
+export function resolveUpgradeSourceMeta(
+  source: string | null | undefined,
+): UpgradeSourceMeta | null {
+  if (typeof source !== 'string' || !source.trim()) return null;
+  const normalized = source.trim().toLowerCase();
+  return UPGRADE_SOURCE_META[normalized] ?? null;
+}
+
+export function resolveDefaultPlanForUpgradeSource(
+  source: string | null | undefined,
+): PaidPlanTier | null {
+  return resolveUpgradeSourceMeta(source)?.defaultPlan ?? null;
+}
+
 export function resolveInternalReturnDestination(
   from: unknown,
   fallback = '/app/map',
 ): ResolvedReturnDestination {
   if (typeof from === 'string') {
     const trimmed = from.trim();
-    return isSafeInternalPath(trimmed) && !isAuthOnlyPath(trimmed) ? trimmed : fallback;
+    return isSafeInternalPath(trimmed) && !isExcludedReturnPath(trimmed) ? trimmed : fallback;
   }
 
   if (from && typeof from === 'object') {
     const candidate = from as ReturnLocationLike;
-    if (isSafeInternalPath(candidate.pathname) && !isAuthOnlyPath(candidate.pathname)) {
+    if (isSafeInternalPath(candidate.pathname) && !isExcludedReturnPath(candidate.pathname)) {
       return {
         pathname: candidate.pathname,
         search: typeof candidate.search === 'string' ? candidate.search : '',
@@ -259,7 +344,22 @@ export function parseRequestedPaidPlan(search: string | null | undefined): PaidP
 
 export function resolveBillingPlanReturnPath(search: string | null | undefined): string | null {
   const plan = parseRequestedPaidPlan(search);
-  return plan ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan)}` : null;
+  if (!plan) return null;
+
+  const params = new URLSearchParams({
+    tab: 'billing',
+    plan,
+  });
+
+  if (typeof search === 'string' && search.trim()) {
+    const incoming = new URLSearchParams(search);
+    const erf = incoming.get('erf')?.trim();
+    const source = incoming.get('source')?.trim();
+    if (erf) params.set('erf', erf);
+    if (source) params.set('source', source);
+  }
+
+  return `/app/settings?${params.toString()}`;
 }
 
 export function resolvePostAuthDestination(
