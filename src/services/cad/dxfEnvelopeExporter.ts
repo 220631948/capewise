@@ -44,9 +44,6 @@
  *     to coordinateTransformService with explicit axis orientation, closed 3D
  *     massing floor/roof caps, and fail-closed DMS 2015 zoning validation
  *     throwing typed CadDxfInputError.
- *   - 2026-12-31: Migrated exportCorridorDxfAlignment to the AutoCAD R2000
- *     (AC1015) builder/handle pipeline (open/closed LWPOLYLINE, AcDbCircle,
- *     handles, owner handles, BLOCKS/OBJECTS) after #2098 merged after #2008.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
@@ -1336,7 +1333,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     { name: DXF_LAYER_DISCLAIMER, color: 7 }, // White/black advisory text
   ];
 
-  const handles = createHandleAllocator(1);
+  const handles = createHandleAllocator();
   const tables = buildDxfTables(layerDefs, handles);
   const blocks = buildDxfBlocks(
     tables.modelSpaceBlockRecordHandle,
@@ -1381,7 +1378,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
         ? lo19AxisOrientation === 'cad_right_handed'
-          ? 'EPSG:2048 (Lo19 CAD Right-Handed: Easting=-Y, Northing=-X, m)'
+          ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
           : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
         : 'Local Metric (m, alignment origin)';
   const densityLabel =
