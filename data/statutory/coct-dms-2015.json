@@ -309,6 +309,12 @@
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
           ],
           "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 26(c)",
+          "description": "On- or off-consumption alcohol sales subject to municipal consent and WCLA licence."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1264,6 +1270,11 @@
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
           ],
           "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 57(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1394,6 +1405,11 @@
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
           "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 58(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1515,6 +1531,11 @@
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
           "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1640,6 +1661,11 @@
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
           "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 60(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1765,6 +1791,11 @@
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
           "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 61(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1812,11 +1843,6 @@
           "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
-          "useName": "Sale of alcoholic beverages",
-          "sectionReference": "CoCT MPBL Item 67(a)",
-          "description": "Sale of alcoholic beverages ancillary to permitted restaurant or business premises in Mixed Use 1."
-        },
-        {
           "useName": "EV charging station",
           "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
@@ -1829,6 +1855,14 @@
       "additionalUses": [
         {
           "useName": "Home occupation",
+          "sectionReference": "CoCT MPBL Item 67(b)"
+        },
+        {
+          "useName": "Sale of alcoholic beverages",
+          "conditions": [
+            "Incidental to a lawful Restaurant or Business premises",
+            "Subject to Western Cape Liquor Act licence and municipal trading hours"
+          ],
           "sectionReference": "CoCT MPBL Item 67(b)"
         }
       ],
@@ -2001,6 +2035,11 @@
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
           "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 70(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2122,6 +2161,11 @@
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
           "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
+        },
+        {
+          "useName": "Tavern",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 71(c)"
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
