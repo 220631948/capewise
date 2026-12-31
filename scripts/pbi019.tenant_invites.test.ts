@@ -754,3 +754,139 @@ test('/join route, auth hydration, provisioning deferral, and invite preview end
   );
 });
 
+test('TenantInviteService - validates workspace custom roles, rejects unknown/cross-tenant/legacy roles with 400 INVALID_ROLE, and enforces role ceiling', async () => {
+  const { createFirestoreCustomRoleResolver } = await import('../src/services/tenancy/TenantInviteService.ts');
+  const store = new InMemoryTenantInviteStore();
+  const customRolesByTenant: Record<string, Record<string, { name: string; permissions: string[]; isSystem?: boolean }>> = {
+    'tenant-alpha': {
+      'role-surveyor': {
+        name: 'Field Surveyor',
+        permissions: ['read_map', 'create_annotations', 'read:parcels'],
+        isSystem: false,
+      },
+      'role-wildcard': {
+        name: 'Wildcard Role',
+        permissions: ['*:*:*'],
+        isSystem: false,
+      },
+      'role-legacy-sys': {
+        name: 'Legacy System',
+        permissions: ['read_map'],
+        isSystem: true,
+      },
+    },
+    'tenant-beta': {
+      'role-beta-only': {
+        name: 'Beta Inspector',
+        permissions: ['read_map'],
+        isSystem: false,
+      },
+    },
+  };
+
+  const mockRoleDb = {
+    collection: (name: string) => {
+      assert.strictEqual(name, 'tenants');
+      return {
+        doc: (tenantId: string) => ({
+          collection: (sub: string) => {
+            assert.strictEqual(sub, 'roles');
+            return {
+              doc: (roleId: string) => ({
+                get: async () => {
+                  const data = customRolesByTenant[tenantId]?.[roleId];
+                  return {
+                    exists: Boolean(data),
+                    data: () => data,
+                  };
+                },
+              }),
+            };
+          },
+        }),
+      };
+    },
+  };
+
+  const resolver = createFirestoreCustomRoleResolver(mockRoleDb);
+  const service = new TenantInviteService(store, resolver);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+
+  // 1. Valid custom role stores canonical standard_user tier + customRoleId + customRoleName
+  const customInvite = await service.createInvite(alphaAdmin, {
+    tenantName: 'Alpha Org',
+    role: 'role-surveyor',
+    targetEmail: 'surveyor@alpha.com',
+  });
+  assert.strictEqual(customInvite.role, 'standard_user');
+  assert.strictEqual(customInvite.customRoleId, 'role-surveyor');
+  assert.strictEqual(customInvite.customRoleName, 'Field Surveyor');
+
+  // Preview response includes customRoleName without exposing sensitive IDs
+  const preview = buildInvitePreviewResponse(customInvite);
+  assert.strictEqual(preview.httpStatus, 200);
+  assert.strictEqual(preview.body.role, 'standard_user');
+  assert.strictEqual(preview.body.customRoleName, 'Field Surveyor');
+
+  // 2. Unknown, deleted, legacy ('analyst', 'viewer'), system, and cross-tenant role IDs reject with 400 INVALID_ROLE
+  for (const invalidRole of ['role-deleted', 'role-beta-only', 'role-legacy-sys', 'analyst', 'viewer', 'owner']) {
+    await assert.rejects(
+      async () => {
+        await service.createInvite(alphaAdmin, { role: invalidRole });
+      },
+      (err: any) => {
+        assert.strictEqual(err instanceof TenantInviteError, true);
+        assert.strictEqual(err.code, 'INVALID_ROLE', `Expected INVALID_ROLE for ${invalidRole}, got ${err.code}`);
+        assert.strictEqual(err.statusCode, 400);
+        return true;
+      }
+    );
+  }
+
+  // 3. tenant_admin cannot mint invite for a custom role granting *:*:* wildcard super_admin permission
+  await assert.rejects(
+    async () => {
+      await service.createInvite(alphaAdmin, { role: 'role-wildcard' });
+    },
+    (err: any) => {
+      assert.strictEqual(err instanceof TenantInviteError, true);
+      assert.strictEqual(err.code, 'ROLE_ESCALATION_FORBIDDEN');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+});
+
+test('server.ts - wires custom role validation into POST /api/tenants/invites without normalizeRole coercion and propagates customRoleId on redemption', () => {
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+
+  assert.ok(
+    serverSource.includes('createFirestoreCustomRoleResolver(db)'),
+    'server.ts must wire createFirestoreCustomRoleResolver into getTenantInviteService'
+  );
+
+  const postTenantInvitesMatch = serverSource.match(
+    /app\.post\(\s*['"]\/api\/tenants\/invites['"][\s\S]*?(?=const authDiagnosticsDeps)/
+  );
+  assert.ok(postTenantInvitesMatch, 'POST /api/tenants/invites handler must exist in server.ts');
+  const handlerBlock = postTenantInvitesMatch[0];
+  assert.ok(
+    !handlerBlock.includes('normalizeRole(requestedRoleRaw)'),
+    'POST /api/tenants/invites must not silently coerce requestedRoleRaw via normalizeRole'
+  );
+  assert.ok(
+    handlerBlock.includes('role: requestedRoleRaw'),
+    'POST /api/tenants/invites must pass requestedRoleRaw directly to inviteService.createInvite'
+  );
+
+  assert.ok(
+    serverSource.includes('resolvedCrudPermissions !== null ? { crudPermissions: resolvedCrudPermissions } : {}'),
+    'Invite redemption in server.ts must copy custom role permissions into crudPermissions'
+  );
+  assert.ok(
+    serverSource.includes('customRoleFallback: true'),
+    'Invite redemption in server.ts must return a fallback notice when a referenced custom role was deleted'
+  );
+});
+
+
