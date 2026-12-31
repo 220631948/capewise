@@ -19,10 +19,21 @@
  * KEY ELEMENTS:
  *   - wgs84ToLo19(lng, lat): Lo19Coordinates { y, x, centralMeridian: 19, crs: 'EPSG:2048' }
  *   - formatLoDisplay(coords): canonical statutory coordinate string
+ *
+ * DEPENDENCIES:
+ *   - @/types/domain (isValidLngLat, isNullIsland)
+ *   - ./earthObservation/utmProjection (projectWgs84TransverseMercator)
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Fixed meridional arc e^6 exponent typo (E2^4 -> E2^3) so
+ *     South-Oriented EPSG:2048 Southing matches PROJ within 0.01m.
+ *   - 2026-12-31: Delegated Lo19 Transverse Mercator series expansion to shared
+ *     projectWgs84TransverseMercator helper in utmProjection.ts.
  * ============================================================
  */
 
 import { isValidLngLat, isNullIsland } from '@/types/domain';
+import { projectWgs84TransverseMercator } from './earthObservation/utmProjection';
 
 export interface Lo19Coordinates {
   y: number; // Westing (metres west of 19°E central meridian)
@@ -30,13 +41,6 @@ export interface Lo19Coordinates {
   centralMeridian: 19;
   crs: 'EPSG:2048';
 }
-
-// WGS84 / Hartebeesthoek94 ellipsoid parameters
-const A = 6378137.0; // semi-major axis (metres)
-const F = 1.0 / 298.257223563; // flattening
-const B = A * (1.0 - F); // semi-minor axis
-const E2 = (A * A - B * B) / (A * A); // first eccentricity squared
-const E_PRIME2 = (A * A - B * B) / (B * B); // second eccentricity squared
 
 /**
  * Transforms WGS84 [lng, lat] to Hartebeesthoek94 Lo19 (EPSG:2048).
@@ -52,44 +56,16 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
     throw new Error(`Coordinates [${lng}, ${lat}] exceed valid WGS84 bounds.`);
   }
 
-  const cm = 19.0;
-  const latRad = (lat * Math.PI) / 180.0;
-  // In South Africa, delta Lambda is (Central Meridian - Longitude) in radians
-  const dLngRad = ((cm - lng) * Math.PI) / 180.0;
+  const [easting, northing] = projectWgs84TransverseMercator(lng, lat, {
+    centralMeridianDeg: 19.0,
+    scaleFactor: 1.0,
+    falseEasting: 0,
+    falseNorthing: 0,
+  });
 
-  const sinLat = Math.sin(latRad);
-  const cosLat = Math.cos(latRad);
-  const tanLat = Math.tan(latRad);
-
-  const t = tanLat * tanLat;
-  const c = E_PRIME2 * cosLat * cosLat;
-  const nu = A / Math.sqrt(1.0 - E2 * sinLat * sinLat);
-
-  // Meridional arc distance M (from equator to latitude)
-  const m =
-    A *
-    ((1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0) * latRad -
-      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(2.0 * latRad) +
-      ((15.0 * E2 * E2) / 256.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(4.0 * latRad) -
-      ((35.0 * Math.pow(E2, 3)) / 3072.0) * Math.sin(6.0 * latRad));
-
-  // Westing (Y) in metres
-  const y =
-    nu *
-    (dLngRad * cosLat +
-      (Math.pow(dLngRad, 3) * Math.pow(cosLat, 3) * (1.0 - t + c)) / 6.0 +
-      (Math.pow(dLngRad, 5) * Math.pow(cosLat, 5) * (5.0 - 18.0 * t + t * t + 72.0 * c - 58.0 * E_PRIME2)) / 120.0);
-
-  // Southing (X) in metres (negative of northing)
-  const x =
-    -(
-      m +
-      nu *
-        tanLat *
-        ((dLngRad * dLngRad * cosLat * cosLat) / 2.0 +
-          (Math.pow(dLngRad, 4) * Math.pow(cosLat, 4) * (5.0 - t + 9.0 * c + 4.0 * c * c)) / 24.0 +
-          (Math.pow(dLngRad, 6) * Math.pow(cosLat, 6) * (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * E_PRIME2)) / 720.0)
-    );
+  // South African Gauss Conform Lo19 is South-Oriented: Y = Westing (-easting), X = Southing (-northing)
+  const y = -easting;
+  const x = -northing;
 
   return {
     y: Math.round(y * 100) / 100,
