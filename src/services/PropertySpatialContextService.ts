@@ -69,6 +69,29 @@ import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/Fir
 import type { PropertySeismicRiskSummary } from '@/services/geospatialProviders/UsgsSeismicProvider';
 import type { PropertyTransitSummary } from '@/services/geospatialProviders/OsmTransportProvider';
 import type { PropertyEarthObservationSummary } from '@/services/geospatialProviders/StacSentinelProvider';
+import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
+
+export interface SeasonalSpectralDelta {
+  status: 'measured' | 'unavailable';
+  recentNdvi: number | null;
+  recentNdwi: number | null;
+  recentNbr: number | null;
+  recentSceneDate: string | null;
+  priorNdvi: number | null;
+  priorNdwi: number | null;
+  priorNbr: number | null;
+  priorSceneDate: string | null;
+  ndviDelta: number | null;
+  ndwiDelta: number | null;
+  nbrDelta: number | null;
+  attribution: string;
+  unavailableReason: string | null;
+}
+
+export interface DossierEnrichmentHooks {
+  resolveNearestFireStation?: (coordinates: [number, number]) => Promise<NearestFireStationSummary>;
+  resolveSeasonalSpectralDelta?: (coordinates: [number, number]) => Promise<SeasonalSpectralDelta>;
+}
 
 export interface DossierProvenanceItem {
   layer: string;
@@ -101,6 +124,8 @@ export interface PropertySpatialDossier {
     fireRisk: PropertyFireRiskSummary | null;
     seismicRisk: PropertySeismicRiskSummary | null;
     earthObservation: PropertyEarthObservationSummary | null;
+    seasonalSpectralDelta?: SeasonalSpectralDelta | null;
+    nearestFireStation?: NearestFireStationSummary | null;
     floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
   };
   transportAccessibility: PropertyTransitSummary | null;
@@ -149,7 +174,10 @@ export class PropertySpatialContextService {
   /**
    * Assembles a comprehensive spatial intelligence dossier for a selected property parcel.
    */
-  public async assemblePropertyDossier(params: AssembleDossierParams): Promise<PropertySpatialDossier> {
+  public async assemblePropertyDossier(
+    params: AssembleDossierParams,
+    hooks?: DossierEnrichmentHooks,
+  ): Promise<PropertySpatialDossier> {
     const [lon, lat] = params.coordinates;
 
     // Strict EPSG:4326, finite coordinate, and Null-Island guardrail
@@ -190,13 +218,20 @@ export class PropertySpatialContextService {
     const transportProvider = this.registry.getTransportProvider();
     const eoProvider = this.registry.getStacSentinelProvider();
 
-    const [weatherRes, fireRes, seismicRes, transportRes, eoRes] = await Promise.allSettled([
+    const [weatherRes, fireRes, seismicRes, transportRes, eoRes, fireStationRes, spectralDeltaRes] = await Promise.allSettled([
       weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
       fireProvider ? fireProvider.getPropertyFireRisk(lon, lat) : Promise.reject('Fire provider unconfigured'),
       seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
       transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
-      eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured')
+      eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured'),
+      hooks?.resolveNearestFireStation ? hooks.resolveNearestFireStation([lon, lat]) : Promise.resolve(null),
+      hooks?.resolveSeasonalSpectralDelta ? hooks.resolveSeasonalSpectralDelta([lon, lat]) : Promise.resolve(null),
     ]);
+
+    const nearestFireStation =
+      fireStationRes.status === 'fulfilled' ? fireStationRes.value : null;
+    const seasonalSpectralDelta =
+      spectralDeltaRes.status === 'fulfilled' ? spectralDeltaRes.value : null;
 
     const weatherData = weatherRes.status === 'fulfilled' ? weatherRes.value.data : null;
     const weatherState = weatherRes.status === 'fulfilled' ? weatherRes.value.state : 'UNAVAILABLE';
@@ -370,6 +405,8 @@ export class PropertySpatialContextService {
         fireRisk: fireData,
         seismicRisk: seismicData,
         earthObservation: eoData,
+        seasonalSpectralDelta,
+        nearestFireStation,
         floodVulnerabilityIndex: floodIndex
       },
       transportAccessibility: transportData,
