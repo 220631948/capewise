@@ -36,12 +36,12 @@
  *   - dispatchCenterOnComparable (map:center-on-feature dispatcher)
  *
  * DEPENDENCIES:
- *   - @/utils/haversine (EARTH_RADIUS_METERS, haversineMeters)
- *   - @/utils/coordinateGuards (Wgs84Bbox)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, hydrateLiveCadastreRecords)
  *   - @/services/SpatialComputationService (SpatialComputationService.coctFY2025)
  *   - @/agent-core/tools/arcGisQuery (COCT_FEATURE_ENDPOINTS, queryFeatureServer)
  *   - @/types/confidence (DataConfidenceTier)
+ *   - @/utils/coordinateGuards (Wgs84Bbox)
+ *   - @/utils/haversine (EARTH_RADIUS_METERS, haversineMeters)
  *
  * DATA FLOW:
  *   Input:
@@ -56,11 +56,10 @@
  * CHANGE NOTES:
  *   - 2026-12-24: Initial creation unifying ComparableSalesFinder scoring,
  *     offlineCadastreService queries, and CoCT FeatureServer spatial fallback.
- *   - 2026-12-30: Replaced @turf/buffer polygon with WGS84 bbox envelope query,
- *     propagated AbortSignal into fetchCoctSpatialNeighbors and Phase 2 cleanup,
- *     stabilized clamped remoteRadiusM with debounced subsequent updates,
- *     gated hydrateLiveCadastreRecords on cancellation/abort, and parallelized
- *     Phase 1 suburb + Cape Town offline searches.
+ *   - 2026-12-30: Replaced @turf/buffer polygon queries with WGS84 bbox envelopes,
+ *     propagated AbortSignal cancellation, stabilized clamped remoteRadiusM,
+ *     debounced subsequent Phase 2 triggers, guarded IndexedDB hydration against
+ *     superseded responses, and parallelized Phase 1 suburb + Cape Town lookups.
  *
  * AI AGENT NOTES:
  *   - All coordinates are strictly EPSG:4326 [lng, lat].
@@ -83,8 +82,8 @@ import {
   queryFeatureServer,
 } from '@/agent-core/tools/arcGisQuery';
 import { DataConfidenceTier } from '@/types/confidence';
-import { EARTH_RADIUS_METERS, haversineMeters } from '@/utils/haversine';
 import type { Wgs84Bbox } from '@/utils/coordinateGuards';
+import { EARTH_RADIUS_METERS, haversineMeters } from '@/utils/haversine';
 
 export type ComparableSourceKind = 'offline_cadastre' | 'coct_featureserver' | 'external_sales';
 
@@ -203,7 +202,7 @@ const NULL_ISLAND_EPSILON = 0.0001;
 const MIN_LOCAL_CANDIDATES_BEFORE_REMOTE = 5;
 const REMOTE_FALLBACK_MIN_RADIUS_M = 2000;
 const REMOTE_FALLBACK_MAX_RADIUS_M = 5000;
-const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
+export const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
 
 /**
  * Validates that a coordinate pair is finite EPSG:4326 [lng, lat] and rejects
@@ -362,7 +361,7 @@ function extractFeatureCenter(geometry: unknown): [number, number] | null {
   return isValidCapeTownCoord(centroid) ? centroid : null;
 }
 
-function buildWgs84SearchBbox(
+function buildWgs84BboxAroundCenter(
   center: [number, number],
   radiusMeters: number
 ): Wgs84Bbox {
@@ -396,7 +395,7 @@ export async function fetchCoctSpatialNeighbors(
     REMOTE_FALLBACK_MAX_RADIUS_M,
     Math.max(250, radiusMeters)
   );
-  const bbox = buildWgs84SearchBbox(center, boundedRadiusM);
+  const bbox = buildWgs84BboxAroundCenter(center, boundedRadiusM);
 
   const fc = await queryFeatureServer(
     COCT_FEATURE_ENDPOINTS.parcels,
@@ -870,7 +869,7 @@ export function useCadastreComparables({
   const [completedOfflineKey, setCompletedOfflineKey] = useState<string | null>(null);
   const [isHydratingRemote, setIsHydratingRemote] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const hasHydratedRemoteOnceRef = useRef<boolean>(false);
+  const hasTriggeredRemoteRef = useRef<boolean>(false);
 
   // Sync externalCandidates if explicitly supplied
   useEffect(() => {
@@ -886,6 +885,7 @@ export function useCadastreComparables({
       if (lng === null || lat === null) {
         setRemoteCandidates([]);
       }
+      setCompletedOfflineKey(null);
       setIsLoadingOffline(false);
       return;
     }
@@ -900,9 +900,8 @@ export function useCadastreComparables({
           mapCenter: { lat, lng },
           limit: 50,
         };
-        const isBroaderSuburb = suburbQuery.toLowerCase() !== 'cape town';
-
-        const [found, broader] = isBroaderSuburb
+        const shouldQueryBroader = suburbQuery.toLowerCase() !== 'cape town';
+        const [found, broader] = shouldQueryBroader
           ? await Promise.all([
               cadastreSearcher(suburbQuery, searchOpts),
               cadastreSearcher('Cape Town', searchOpts),
@@ -965,8 +964,8 @@ export function useCadastreComparables({
     REMOTE_FALLBACK_MAX_RADIUS_M,
     Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, Math.round(radiusKm * 1000))
   );
-  const hasEnoughLocalCandidates =
-    offlineResult.localWithinRadiusCount >= MIN_LOCAL_CANDIDATES_BEFORE_REMOTE;
+  const needsRemoteFallback =
+    offlineResult.localWithinRadiusCount < MIN_LOCAL_CANDIDATES_BEFORE_REMOTE;
 
   // Phase 2: Non-blocking asynchronous CoCT FeatureServer spatial neighbor fallback
   useEffect(() => {
@@ -978,7 +977,7 @@ export function useCadastreComparables({
       lat === null ||
       isLoadingOffline ||
       completedOfflineKey !== offlineQueryKey ||
-      hasEnoughLocalCandidates
+      !needsRemoteFallback
     ) {
       setIsHydratingRemote(false);
       return;
@@ -992,9 +991,10 @@ export function useCadastreComparables({
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const hydrateRemote = async () => {
-      if (cancelled || controller.signal.aborted) return;
+      if (cancelled || controller.signal.aborted) {
+        return;
+      }
       setIsHydratingRemote(true);
-
       try {
         const neighbors = await fetchCoctSpatialNeighbors(
           [lng, lat],
@@ -1018,7 +1018,9 @@ export function useCadastreComparables({
             }).catch(() => {});
           }
         }
-        setRemoteCandidates(neighbors);
+        if (!cancelled && !controller.signal.aborted) {
+          setRemoteCandidates(neighbors);
+        }
       } catch {
         // Non-blocking fallback: keep offline results visible if FeatureServer is unreachable or aborted
       } finally {
@@ -1028,8 +1030,8 @@ export function useCadastreComparables({
       }
     };
 
-    if (!hasHydratedRemoteOnceRef.current) {
-      hasHydratedRemoteOnceRef.current = true;
+    if (!hasTriggeredRemoteRef.current) {
+      hasTriggeredRemoteRef.current = true;
       void hydrateRemote();
     } else {
       debounceTimer = setTimeout(() => {
@@ -1055,7 +1057,7 @@ export function useCadastreComparables({
     isLoadingOffline,
     completedOfflineKey,
     offlineQueryKey,
-    hasEnoughLocalCandidates,
+    needsRemoteFallback,
     remoteFetcher,
     suburbQuery,
   ]);
