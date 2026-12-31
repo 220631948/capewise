@@ -405,13 +405,7 @@ export default function App() {
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
-                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                    <Route path="/verify" element={<VerifyReportPage />} />
-                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                    <Route path="/rates" element={<RatesCalculatorPage />} />
-                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
-                    <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
@@ -424,6 +418,16 @@ export default function App() {
                     {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                         404 instead of silently redirecting to the landing page. */}
                     <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+
+                  {/* Interactive Public Tools - Guest-compatible adaptive AppLayout shell */}
+                  <Route element={<AppRouteShell />}>
+                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                    <Route path="/verify" element={<VerifyReportPage />} />
+                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/str-screener" element={<StrScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
