@@ -159,7 +159,8 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20">
+        <h1 className="sr-only">Loading team member permissions</h1>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
       </div>
     );
@@ -168,8 +169,8 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   if (error && !user) {
     return (
       <div className="p-8 max-w-4xl mx-auto">
-        <div className="bg-state-error-bg text-state-error p-6 rounded-lg text-sm border border-state-error-border">
-          <p className="font-bold text-base mb-2">Error</p>
+        <div role="alert" className="bg-state-error-bg text-state-error p-6 rounded-lg text-sm border border-state-error-border">
+          <h1 className="font-bold text-base mb-2">Error</h1>
           <p>{error}</p>
           <Button className="mt-4" onClick={() => navigate('/app/team')}>Return to Team</Button>
         </div>

@@ -229,7 +229,8 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
 
   if (loading) {
     return (
-      <div id="tenant-users-loading" className="p-8 max-w-5xl mx-auto flex flex-col items-center justify-center py-24 space-y-4">
+      <div id="tenant-users-loading" role="status" aria-live="polite" className="p-8 max-w-5xl mx-auto flex flex-col items-center justify-center py-24 space-y-4">
+        <h1 className="sr-only">Loading team directory</h1>
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600"></div>
         <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">Loading Workspace Team Directory...</p>
       </div>
