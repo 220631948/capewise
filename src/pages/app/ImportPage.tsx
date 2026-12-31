@@ -2143,7 +2143,7 @@ export const ImportPage = ({
                                   <RotateCcw className="h-3 w-3" /> Retry
                                 </Button>
                               ) : (
-                                <span className="text-surface-400">—</span>
+                                <span className="text-fg-secondary">—</span>
                               )}
                             </td>
                           </tr>
