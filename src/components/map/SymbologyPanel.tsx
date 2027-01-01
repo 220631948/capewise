@@ -47,6 +47,7 @@
  * ============================================================
  *   - 2026-11-29 (symbology loop): classification is now persisted into the config as `breaks` for both graduated renderers, so Jenks/quantile/equal-interval/geometric/standard-deviation reach the map. The preview alone was a dead end because the renderer needs the boundaries to build a step expression.
  *   - 2026-12-26: Offloaded classification to a dedicated Web Worker via `useClassificationWorker` with debounced slider dispatches, split visual-only graduated-colour controls (`handleGraduatedVisualChange`) from classification controls (`handleClassificationChange` / `handleGraduatedSymbolsClassificationChange`), exported pure state transition helpers, and eliminated stale `localConfig` closures.
+ *   - 2026-12-31: Removed dead synchronous classification helpers (`classifyGraduatedColours`, `classifyGraduatedSymbols`, `applyGraduatedClassificationUpdate`, `applyGraduatedSymbolsClassificationUpdate`, `applyFieldChangeUpdate`), unused default `classificationService` import, and unread `availableSchemes` state hook.
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -67,7 +68,7 @@ import { Label } from '@/components/ui/Label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
 import { Checkbox } from '@/components/ui/Checkbox';
-import classificationService, {
+import {
   ClassificationMethod,
   formatBreakLabel,
   type ClassificationResult,
@@ -330,59 +331,6 @@ function mergeGraduatedSymbolsConfig(
   };
 }
 
-function classifyGraduatedColours(
-  mergedConfig: GraduatedColoursConfig,
-  sampleValues: (number | null | undefined)[]
-): { graduatedColoursConfig: GraduatedColoursConfig; preview: ClassificationResult | null } {
-  if (sampleValues.length === 0) {
-    return { graduatedColoursConfig: mergedConfig, preview: null };
-  }
-
-  const result = classificationService.calculateBreaks(
-    sampleValues,
-    mergedConfig.method,
-    mergedConfig.classCount,
-    mergedConfig.manualBreaks ? { breaks: mergedConfig.manualBreaks } : undefined
-  );
-
-  const manual = mergedConfig.manualBreaks;
-  if (manual && manual.length > 0) {
-    return { graduatedColoursConfig: mergedConfig, preview: result };
-  }
-  if (
-    mergedConfig.breaks &&
-    mergedConfig.breaks.length === result.breaks.length &&
-    mergedConfig.breaks.every((b, i) => b === result.breaks[i])
-  ) {
-    return { graduatedColoursConfig: mergedConfig, preview: result };
-  }
-  return {
-    graduatedColoursConfig: { ...mergedConfig, breaks: result.breaks },
-    preview: result,
-  };
-}
-
-function classifyGraduatedSymbols(
-  mergedConfig: GraduatedSymbolsConfig,
-  sampleValues: (number | null | undefined)[]
-): GraduatedSymbolsConfig {
-  if (sampleValues.length === 0) return mergedConfig;
-
-  const result = classificationService.calculateBreaks(
-    sampleValues,
-    mergedConfig.method,
-    mergedConfig.classCount
-  );
-  if (
-    mergedConfig.breaks &&
-    mergedConfig.breaks.length === result.breaks.length &&
-    mergedConfig.breaks.every((b, i) => b === result.breaks[i])
-  ) {
-    return mergedConfig;
-  }
-  return { ...mergedConfig, breaks: result.breaks };
-}
-
 /**
  * Pure transition for visual-only graduated-colours edits.
  * Never invokes classificationService.calculateBreaks.
@@ -395,65 +343,6 @@ export function applyGraduatedVisualUpdate(
     ...currentConfig,
     graduatedColoursConfig: mergeGraduatedColoursConfig(currentConfig, updates),
   };
-}
-
-/**
- * Pure transition for graduated-colours classification edits.
- * Computes breaks directly from the newly merged config (never a stale closure).
- */
-export function applyGraduatedClassificationUpdate(
-  currentConfig: LayerSymbologyConfig,
-  updates: GraduatedClassificationUpdates,
-  sampleValues: (number | null | undefined)[]
-): { config: LayerSymbologyConfig; preview: ClassificationResult | null } {
-  const merged = mergeGraduatedColoursConfig(currentConfig, updates);
-  const { graduatedColoursConfig, preview } = classifyGraduatedColours(merged, sampleValues);
-  return {
-    config: { ...currentConfig, graduatedColoursConfig },
-    preview,
-  };
-}
-
-/**
- * Pure transition for graduated-symbols classification edits.
- * Computes breaks directly from the newly merged config (never a stale closure).
- */
-export function applyGraduatedSymbolsClassificationUpdate(
-  currentConfig: LayerSymbologyConfig,
-  updates: GraduatedSymbolsClassificationUpdates,
-  sampleValues: (number | null | undefined)[]
-): LayerSymbologyConfig {
-  const merged = mergeGraduatedSymbolsConfig(currentConfig, updates);
-  const graduatedSymbolsConfig = classifyGraduatedSymbols(merged, sampleValues);
-  return { ...currentConfig, graduatedSymbolsConfig };
-}
-
-/**
- * Pure transition for field changes across renderers.
- * Passes newly merged configs into break calculation without clobbering valueField.
- */
-export function applyFieldChangeUpdate(
-  currentConfig: LayerSymbologyConfig,
-  activeTab: RendererType,
-  field: string,
-  sampleValues: (number | null | undefined)[]
-): { config: LayerSymbologyConfig; preview: ClassificationResult | null } {
-  const nextConfig: LayerSymbologyConfig = { ...currentConfig, valueField: field };
-  let preview: ClassificationResult | null = null;
-
-  if (currentConfig.graduatedColoursConfig || activeTab === 'graduated_colours') {
-    const mergedColours = mergeGraduatedColoursConfig(nextConfig, { field });
-    const classified = classifyGraduatedColours(mergedColours, sampleValues);
-    nextConfig.graduatedColoursConfig = classified.graduatedColoursConfig;
-    preview = classified.preview;
-  }
-
-  if (currentConfig.graduatedSymbolsConfig || activeTab === 'graduated_symbols') {
-    const mergedSymbols = mergeGraduatedSymbolsConfig(nextConfig, { field });
-    nextConfig.graduatedSymbolsConfig = classifyGraduatedSymbols(mergedSymbols, sampleValues);
-  }
-
-  return { config: nextConfig, preview };
 }
 // ------------------------------------------------------------
 // Main Component
@@ -473,7 +362,6 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     valueField: fields[0]?.name || '',
   });
   const [classificationPreview, setClassificationPreview] = useState<ClassificationResult | null>(null);
-  const [availableSchemes] = useState(() => listColourSchemes());
 
   // Track latest config and callback in refs so debounced/async worker
   // completions always merge against current state rather than stale closures.

@@ -118,9 +118,16 @@ export function createGridCapacityTool(
         };
       }
 
+      const isDegraded = Boolean(
+        result.provenance.partialWarning ||
+        result.provenance.truncated ||
+        (result.provenance.failedSources && result.provenance.failedSources.length > 0),
+      );
       const coverageNote = result.provenance.partialWarning
         ? ` Incomplete coverage: ${result.provenance.partialWarning}`
-        : '';
+        : isDegraded
+          ? ' Incomplete coverage: results reflect partial or truncated register coverage.'
+          : '';
 
       const summary =
         (result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE'
@@ -137,7 +144,7 @@ export function createGridCapacityTool(
         toolName: 'grid_capacity',
         capturedAt: result.provenance.retrievedAt,
         geometryType: 'polygon',
-        confidence: result.provenance.partialWarning ? 'medium' : 'high',
+        confidence: isDegraded ? 'medium' : 'high',
         tier: 1,
         assertions: [summary],
       };

@@ -87,7 +87,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -117,6 +117,7 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
+import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -162,6 +163,11 @@ const StrHospitalityWorkbenchTab = lazy(() =>
     default: m.StrHospitalityWorkbenchTab,
   }))
 );
+const PbsaStudentWorkbenchTab = lazy(() =>
+  import('@/components/property/PbsaStudentWorkbenchTab').then((m) => ({
+    default: m.PbsaStudentWorkbenchTab,
+  }))
+);
 const LiquorSitingWorkbench = lazy(() =>
   import('@/components/property/LiquorSitingWorkbench').then((m) => ({
     default: m.LiquorSitingWorkbench,
@@ -170,6 +176,11 @@ const LiquorSitingWorkbench = lazy(() =>
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
+  }))
+);
+const EnergyWheelingSummaryPanel = lazy(() =>
+  import('@/components/infrastructure/EnergyWheelingSummaryPanel').then((m) => ({
+    default: m.EnergyWheelingSummaryPanel,
   }))
 );
 const InclusionaryIncentiveCalculator = lazy(() =>
@@ -270,6 +281,7 @@ const ParcelDetailPageContent = () => {
       'str_hospitality',
       'tax_udz',
       'bulk_services_dc',
+      'energy_wheeling',
       'inclusionary',
       'risk',
       'market',
@@ -604,9 +616,11 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'pbsa_student', label: 'PBSA Student' },
     { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
+    { id: 'energy_wheeling', label: 'Energy Wheeling' },
     { id: 'inclusionary', label: 'Inclusionary Calculator' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
@@ -770,6 +784,29 @@ const ParcelDetailPageContent = () => {
                   </DropdownMenu>
                 </div>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isParcelActionDisabled}
+                onClick={() => {
+                  if (!parcelData) return;
+                  const qs = new URLSearchParams({ tab: 'outdoor_advertising' });
+                  if (parcelData.id) qs.set('erf', String(parcelData.id));
+                  if (parcelData.suburb || parcelData.allotmentArea) {
+                    qs.set('suburb', String(parcelData.suburb || parcelData.allotmentArea));
+                  }
+                  navigate(`/app/planning?${qs.toString()}`, {
+                    state: {
+                      selectedErf: parcelData,
+                      initialTab: 'outdoor_advertising',
+                    },
+                  });
+                }}
+                className="min-h-[44px]"
+              >
+                <Monitor className="w-4 h-4 mr-2" aria-hidden="true" />
+                Outdoor Advertising
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -1139,6 +1176,9 @@ const ParcelDetailPageContent = () => {
                 </div>
               </div>
             </div>
+            {isAuthenticated && parcelData && (
+              <GridCapacitySection feature={parcelData} />
+            )}
           </TabsContent>
           <TabsContent value="zoning" className="mt-0 space-y-6">
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
@@ -1211,6 +1251,26 @@ const ParcelDetailPageContent = () => {
               />
             </Suspense>
           </TabsContent>
+          <TabsContent value="pbsa_student" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <PbsaStudentWorkbenchTab
+                parcelId={parcelId ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                origin={
+                  parcelData?.center &&
+                  Number.isFinite(parcelData.center.lng) &&
+                  Number.isFinite(parcelData.center.lat)
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : parcelData?.centroidLng && parcelData?.centroidLat
+                      ? [parcelData.centroidLng, parcelData.centroidLat]
+                      : null
+                }
+              />
+            </Suspense>
+          </TabsContent>
           <TabsContent value="liquor_siting" className="mt-0 space-y-6">
             <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
               <LiquorSitingWorkbench
@@ -1224,6 +1284,20 @@ const ParcelDetailPageContent = () => {
                     : null
                 }
                 officialRollValue={officialRollValue ?? null}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="energy_wheeling" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+              <EnergyWheelingSummaryPanel
+                coordinates={
+                  parcelData?.center
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                parcelSg26={parcelData?.id ?? null}
               />
             </Suspense>
           </TabsContent>
