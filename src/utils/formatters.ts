@@ -7,6 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - formatZar: Format numbers or nullish values as standard South African ZAR currency (R X,XXX,XXX) using cached Intl.NumberFormat instances
+ *   - formatSignedZar: Format signed whole-Rand deltas (+R N, -R N, R 0) using cached en-ZA integer formatting
  *   - formatZarCompact: Format large ZAR currency values concisely (R 1.2M, R 850k)
  *   - formatNumberZa: Format numbers using a cached en-ZA decimal Intl.NumberFormat instance
  *   - formatExtent: Format land/building area extents (m² and ha)
@@ -18,7 +19,7 @@ export interface FormatZarOptions {
   minimumFractionDigits?: number;
   /** Maximum fraction digits (default: 0) */
   maximumFractionDigits?: number;
-  /** Fallback string for null/undefined/NaN (default: '—') */
+  /** Fallback string for null/undefined/non-finite values (default: '—') */
   fallback?: string;
   /**
    * Optional explicit space between 'R' and the formatted number.
@@ -34,8 +35,13 @@ export interface FormatZarOptions {
   omitWholeDecimals?: boolean;
 }
 
+export interface FormatSignedZarOptions {
+  /** Fallback string for null/undefined/non-finite values (default: '—') */
+  fallback?: string;
+}
+
 export interface FormatZarCompactOptions {
-  /** Fallback string for null/undefined/NaN (default: '—') */
+  /** Fallback string for null/undefined/non-finite values (default: '—') */
   fallback?: string;
   /** Decimal places for million-scale values (default: 1) */
   millionDecimals?: number;
@@ -51,7 +57,7 @@ export interface FormatZarCompactOptions {
   spaceAfterSymbol?: boolean;
   /**
    * Formatting mode for values below the compact threshold:
-   * - 'intl': delegates to formatZar(val) (default)
+   * - 'intl': delegates to formatZar(val, { spaceAfterSymbol }) (default)
    * - 'plain': `${sign}R${space}${abs}`
    * - 'locale': `${sign}R${space}${abs.toLocaleString()}`
    */
@@ -173,7 +179,7 @@ export function formatZar(
     omitWholeDecimals = false,
   } = options;
 
-  if (val === null || val === undefined || Number.isNaN(val)) {
+  if (val === null || val === undefined || !Number.isFinite(val)) {
     return fallback;
   }
 
@@ -199,16 +205,46 @@ export function formatZar(
 export const formatCurrency = formatZar;
 
 /**
+ * Formats a signed whole-Rand delta using the cached 'en-ZA' integer formatter.
+ * Returns '+R N' for positive rounded values, '-R N' for negative rounded values,
+ * 'R 0' for zero, and the configured fallback for nullish or non-finite inputs.
+ *
+ * @param delta Numeric delta, null, or undefined
+ * @param fallbackOrOptions Fallback string or options object (default fallback: '—')
+ */
+export function formatSignedZar(
+  delta: number | null | undefined,
+  fallbackOrOptions: string | FormatSignedZarOptions = '—'
+): string {
+  const fallback =
+    typeof fallbackOrOptions === 'string'
+      ? fallbackOrOptions
+      : (fallbackOrOptions.fallback ?? '—');
+
+  if (delta === null || delta === undefined || !Number.isFinite(delta)) {
+    return fallback;
+  }
+
+  const rounded = Math.round(delta);
+  if (rounded === 0) {
+    return 'R 0';
+  }
+
+  const formattedAbs = DEFAULT_EN_ZA_INTEGER_DECIMAL_FORMATTER.format(Math.abs(rounded));
+  return rounded > 0 ? `+R ${formattedAbs}` : `-R ${formattedAbs}`;
+}
+
+/**
  * Formats a numeric value using the cached 'en-ZA' decimal formatter without currency symbols.
  *
  * @param val Number, null, or undefined to format
- * @param fallback String to return if value is nullish or NaN
+ * @param fallback String to return if value is nullish or non-finite
  */
 export function formatNumberZa(
   val: number | null | undefined,
   fallback: string = '—'
 ): string {
-  if (val === null || val === undefined || Number.isNaN(val)) {
+  if (val === null || val === undefined || !Number.isFinite(val)) {
     return fallback;
   }
 
@@ -242,7 +278,7 @@ export function formatZarCompact(
     smallValueFormat = 'intl',
   } = opts;
 
-  if (val === null || val === undefined || Number.isNaN(val)) {
+  if (val === null || val === undefined || !Number.isFinite(val)) {
     return fallback;
   }
 
@@ -270,7 +306,7 @@ export function formatZarCompact(
     return `${sign}R${space}${abs.toLocaleString()}`;
   }
 
-  return formatZar(val);
+  return formatZar(val, { spaceAfterSymbol });
 }
 
 /**
