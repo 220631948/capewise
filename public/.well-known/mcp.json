@@ -15,8 +15,8 @@
       "api-key"
     ],
     "caveats": {
-      "apiKey": "API-key and unbound stdio sessions may invoke public Tier-0/Tier-1 and legacy spatial tools only. The 22 bridged agent-core tools marked requiresAuth require a verified firebase-id-token-bearer session.",
-      "firebaseIdTokenBearer": "Required for all 22 auth-gated bridged agent-core tools and tenant-scoped operations."
+      "apiKey": "API-key and unbound stdio sessions may invoke public Tier-0/Tier-1 and legacy spatial tools only. The 25 bridged agent-core tools marked requiresAuth require a verified firebase-id-token-bearer session.",
+      "firebaseIdTokenBearer": "Required for all 25 auth-gated bridged agent-core tools and tenant-scoped operations."
     },
     "toolAuth": {
       "apiKeyOrFirebase": [
@@ -58,7 +58,10 @@
         "bylaw_rag_search",
         "valuation_estimate",
         "site_assembly_evaluate",
-        "parcel_mcda_compare"
+        "parcel_mcda_compare",
+        "coct_development_charges",
+        "permitwise_prescreen",
+        "parcel_potential_score"
       ]
     }
   },
@@ -119,6 +122,9 @@
       "valuation_estimate",
       "site_assembly_evaluate",
       "parcel_mcda_compare",
+      "coct_development_charges",
+      "permitwise_prescreen",
+      "parcel_potential_score",
       "run_spatial_agent",
       "capewise_health",
       "c3_service_velocity",
