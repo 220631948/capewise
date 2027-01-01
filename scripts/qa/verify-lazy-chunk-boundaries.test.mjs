@@ -105,6 +105,8 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'WaterResilienceScreenerPage-WRS1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function WaterResilienceScreenerPage(){return r("div",null,"water")}',
+    'CadPreviewPage-CPP1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function CadPreviewPage(){const load=()=>import("./vendor-firebase-VF1.js");return r("div",null,load)}',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
     'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
@@ -112,6 +114,7 @@ function makeCleanAssets() {
     'vendor-react-RRR.js': 'export const a=(t)=>t;',
     'vendor-pdf-PPP.js': 'export const PDFDocument={create:()=>null};',
     'vendor-turf-T1.js': 'export const point=(c)=>c;',
+    'vendor-firebase-VF1.js': 'export const auth={currentUser:null};',
     'CartesianChart-CCC.js': 'export const a=(t)=>t;',
     'UdzTaxSimulatorStudio-U1.js': 'export const a=()=>null;',
   };
@@ -386,6 +389,23 @@ describe('verify-lazy-chunk-boundaries', () => {
         (v) => v.includes('WaterResilienceScreenerPage-WRS1.js') && v.includes('SpatialComputationService-S1.js'),
       ),
       `Expected WaterResilienceScreenerPage SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when CadPreviewPage statically imports vendor-firebase', () => {
+    const assets = makeCleanAssets();
+    assets['firebase-FB1.js'] =
+      'import{auth as a}from"./vendor-firebase-VF1.js";export const auth=a;';
+    assets['CadPreviewPage-CPP1.js'] =
+      'import{auth as a}from"./firebase-FB1.js";export function CadPreviewPage(){return a.currentUser}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false, 'Expected failure for CadPreviewPage');
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('CadPreviewPage-CPP1.js') && v.includes('vendor-firebase-VF1.js'),
+      ),
+      `Expected CadPreviewPage vendor-firebase leak violation, got: ${result.violations.join('\n')}`,
     );
   });
 });

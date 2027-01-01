@@ -32,6 +32,8 @@
  *     (preventing regression to an isolated IIFE duplicating jsts/polyclip)
  *   - Verify SelectionWorkbench does not directly statically import vendor-turf
  *     or locationQueryService (non-Worker fallback stays dynamically imported)
+ *   - Verify CadPreviewPage does not statically import (directly or transitively)
+ *     vendor-firebase
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -128,6 +130,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'WaterResilienceScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
+  },
+  {
+    sourcePrefix: 'CadPreviewPage',
+    forbiddenPrefixes: ['vendor-firebase'],
   },
 ];
 
