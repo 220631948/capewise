@@ -37,8 +37,6 @@ function setupJsdom(url: string) {
     document: g.document,
     HTMLElement: g.HTMLElement,
     HTMLFormElement: g.HTMLFormElement,
-    HTMLInputElement: g.HTMLInputElement,
-    HTMLButtonElement: g.HTMLButtonElement,
     SVGElement: g.SVGElement,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
@@ -58,8 +56,6 @@ function setupJsdom(url: string) {
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
-  g.HTMLInputElement = dom.window.HTMLInputElement;
-  g.HTMLButtonElement = dom.window.HTMLButtonElement;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
@@ -80,7 +76,11 @@ function setupJsdom(url: string) {
 
   const restore = () => {
     for (const [k, v] of Object.entries(saved)) {
-      g[k] = v;
+      if (v === undefined) {
+        delete g[k];
+      } else {
+        g[k] = v;
+      }
     }
     dom.window.close();
   };
