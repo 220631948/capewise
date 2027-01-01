@@ -147,7 +147,7 @@ export const ImpersonationBanner = () => {
                 {targetIdentifier}
               </span>
               {impersonatingAdminUid && (
-                <span className="text-[11px] text-state-warning/80 font-mono hidden md:inline">
+                <span className="text-[11px] text-state-error-on-solid font-mono hidden md:inline">
                   (Admin: {impersonatingAdminUid}{impersonatorRole ? ` • ${impersonatorRole}` : ''})
                 </span>
               )}
@@ -156,7 +156,7 @@ export const ImpersonationBanner = () => {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <span className="hidden lg:inline-flex items-center gap-1 text-[10px] uppercase font-mono text-state-warning/80 bg-surface-900/20 px-2 py-1 rounded">
+          <span className="hidden lg:inline-flex items-center gap-1 text-[10px] uppercase font-mono text-state-error-on-solid bg-surface-900/20 px-2 py-1 rounded">
             <Eye className="w-3 h-3 text-state-warning" aria-hidden="true" />
             Audit Logging Active
           </span>

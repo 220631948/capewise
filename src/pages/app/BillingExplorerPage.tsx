@@ -10,7 +10,7 @@
  *
  * RESPONSIBILITIES:
  * - Suburb selector (search debounced >= 300ms over GET /api/suburbs) synced
- *   with ?suburb= URL query parameter and /app/map?suburb= handoff
+ *   with ?suburb= URL query parameter and /app/map?allotmentArea= handoff
  * - Fail-closed geographic scope gate: layerDataRights('suburb_boundaries')
  * must be 'approved' before billing charts render; the canonical
  * suburb_boundaries layer (mapLayerRegistry id 'suburb_boundaries') is
@@ -42,7 +42,7 @@
  * - @/source_connectors/cctOpenDataClient (billing + ward queries)
  * - @/registry/mapLayerRegistry (getLayer, layerDataRights)
  * - @/components/ui (Button, Input), @/components/ui/AccessibleChartContainer
- * - @/utils/formatters (formatZar, formatNumberZa)
+ * - @/utils/formatters (formatZar, formatZarCompact, formatNumberZa)
  * - @/types/suburb (SuburbListItem), @/hooks/useRouteMeta
  * - lucide-react (Search, ChevronDown, Zap, Droplets, AlertCircle, Info, X)
  *
@@ -63,6 +63,15 @@
  * - layerDataRights('suburb_boundaries') !== 'approved' fails closed:
  * charts stay unavailable and a gate note explains why.
  * - No values fabricated: absent upstream fields render as null.
+ * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
+ *   corrected water consumption units to kilolitres (kL), replaced duplicate
+ *   SVG gradient IDs with per-instance useId() Area fills and dark-mode-safe
+ *   CHART_COLORS series tokens, fixed suburb search picker and option rows,
+ *   and rewrote leaked technical provenance strings into plain copy.
+ * - 2026-12-31: Added explicit combobox open state (isPickerOpen), AbortController
+ *   and monotonic request sequence guard for debounced /api/suburbs search,
+ *   inline per-utility Retry recovery for partial billing outages, and compact
+ *   YAxis tick formatting inside a 56px axis column.
  *
  * AI AGENT NOTES:
  * - Authenticated route: registered behind RequireAuth ('auth' guard) in
@@ -74,13 +83,12 @@
  * - Never place governance markers in user-facing copy.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   AlertCircle,
   Banknote,
   BarChart3,
-  ChevronDown,
   Download,
   Info,
   Map,
@@ -90,9 +98,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   Tooltip,
@@ -107,7 +114,7 @@ import {
   type CctSuburbBillingSeries,
 } from '@/source_connectors/cctOpenDataClient';
 import { getLayer, layerDataRights } from '@/registry/mapLayerRegistry';
-import { formatNumberZa, formatZar } from '@/utils/formatters';
+import { formatNumberZa, formatZar, formatZarCompact } from '@/utils/formatters';
 import { downloadCsv } from '@/utils/csvExport';
 import {
   Button,
@@ -121,7 +128,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
-import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import {
+  ThemedChartFrame,
+  ThemedChartTooltip,
+} from '@/components/charts/ThemedChartPrimitives';
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+} from '@/lib/chartTheme';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 interface SuburbsResponse {
@@ -132,72 +147,116 @@ interface SuburbsResponse {
  totalPages: number;
 }
 
-interface BillingChartDataPoint {
- period: string;
- value: number | null;
-}
+export type BillingUnit = 'kWh' | 'kL' | 'ZAR';
 
-type BillingDisplayUnit = 'kWh' | 'kL' | 'ZAR';
+interface BillingChartDataPoint {
+  period: string;
+  value: number | null;
+}
 
 interface BillingLineChartProps {
   title: string;
   measure: string;
-  unit: BillingDisplayUnit;
+  unit: BillingUnit;
   data: readonly BillingChartDataPoint[];
   available: boolean;
   note: string | null;
+  error?: string | null;
+  onRetry?: () => void;
+  retrying?: boolean;
   accent: string;
+  classLabel?: string;
 }
 
-const ELECTRICITY_ACCENT = 'var(--color-primary-500)';
-const WATER_ACCENT = 'var(--color-primary-700)';
+const ELECTRICITY_ACCENT = CHART_COLORS.series1;
+const WATER_ACCENT = CHART_COLORS.series6;
 
-const GRID_STROKE = 'var(--color-surface-200)';
-const AXIS_FILL = 'var(--color-surface-500)';
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
 
-const formatValue = (value: number | null, unit: BillingDisplayUnit): string => {
-  if (value == null) return '—';
-  return unit === 'ZAR' ? formatZar(value) : `${formatNumberZa(value)} ${unit}`;
-};
-
-const formatNumericCell = (value: number | null, unit: BillingDisplayUnit): string => {
+export function formatBillingValue(value: number | null, unit: BillingUnit): string {
   if (value == null) return '—';
   return unit === 'ZAR' ? formatZar(value) : formatNumberZa(value);
-};
+}
 
-const BillingTooltip: React.FC<{
-  active: boolean;
-  payload: readonly { value: number | null }[];
-  label: string;
-  unit: BillingDisplayUnit;
-}> = ({ active, payload, label, unit }) => {
-  if (!active || !payload.length) return null;
-  const value = payload[0].value;
-  return (
-    <div
-      className="rounded-lg border border-border-default bg-canvas p-2 shadow-elevation-1"
-      style={{ minWidth: '140px' }}
-    >
-      <p className="text-xs text-fg-secondary">{label}</p>
-      <p className="text-sm font-mono text-fg-primary">
-        {formatValue(value, unit)}
-      </p>
-    </div>
-  );
-};
+export function formatBillingTooltipValue(value: number | null, unit: BillingUnit): string {
+  if (value == null) return '—';
+  if (unit === 'ZAR') return formatZar(value);
+  return `${formatNumberZa(value)} ${unit}`;
+}
+
+export function formatBillingAxisTick(value: number, unit: BillingUnit): string {
+  if (!Number.isFinite(value)) return '';
+  if (unit === 'ZAR') {
+    return formatZarCompact(value);
+  }
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs >= 1_000_000) {
+    const scaled = (abs / 1_000_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}${scaled}M`;
+  }
+  if (abs >= 1_000) {
+    const scaled = (abs / 1_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}${scaled}k`;
+  }
+  return `${sign}${Math.round(abs)}`;
+}
+
+export function getBillingSeriesSpec(
+  service: 'electricity' | 'water',
+  measure: 'consumption' | 'consumptionKwh' | 'billedAmountZar',
+): {
+  title: string;
+  measureLabel: string;
+  plainMeasure: string;
+  unit: BillingUnit;
+  accent: string;
+} {
+  const title = service === 'electricity' ? 'Electricity billing' : 'Water billing';
+  const accent = service === 'electricity' ? ELECTRICITY_ACCENT : WATER_ACCENT;
+  if (measure === 'billedAmountZar') {
+    return {
+      title,
+      measureLabel: 'Billed amount (ZAR)',
+      plainMeasure: 'billed amount',
+      unit: 'ZAR',
+      accent,
+    };
+  }
+  const unit: BillingUnit = service === 'water' ? 'kL' : 'kWh';
+  return {
+    title,
+    measureLabel: `Consumption (${unit})`,
+    plainMeasure: 'consumption',
+    unit,
+    accent,
+  };
+}
 
 const BillingLineChart: React.FC<BillingLineChartProps> = ({
- title,
- measure,
- unit,
- data,
- available,
- note,
- accent,
+  title,
+  measure,
+  unit,
+  data,
+  available,
+  note,
+  error = null,
+  onRetry,
+  retrying = false,
+  accent,
+  classLabel,
 }) => {
- const ticks = useMemo(
+  const rawGradientId = useId();
+  const gradientId = `billing-area-${rawGradientId.replace(/:/g, '')}`;
+
+  const ticks = useMemo(
     () =>
- data
+      data
         .map((d) => d.period)
         .filter((_, index) => index % 6 === 0),
     [data],
@@ -205,27 +264,27 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
 
   const tableRows = useMemo(
     () =>
-      data.map((d) => [d.period, formatNumericCell(d.value, unit)]),
+      data.map((d) => [d.period, formatBillingTooltipValue(d.value, unit)]),
     [data, unit],
   );
 
- return (
+  return (
     <section
- className="rounded-xl border border-border-default bg-canvas overflow-hidden flex flex-col"
+      className="rounded-xl border border-border-default bg-canvas overflow-hidden flex flex-col"
     >
-      <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted shrink-0">
-        <div>
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border-default bg-muted shrink-0">
+        <div className="min-w-0">
           <h3 className="text-sm font-bold text-fg-primary">
             {title}
           </h3>
           <p className="text-xs text-fg-secondary">
-            {measure}, monthly &middot; 2021-01 &rarr; 2026-09
+            {measure}, monthly &middot; {classLabel ?? 'All classes'} &middot; 2021-01 &rarr; 2026-09
           </p>
         </div>
         {!available && (
           <span
- className="inline-flex items-center gap-1 rounded border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-medium text-state-warning"
- data-availability="unavailable"
+            className="inline-flex items-center gap-1 rounded border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-medium text-state-warning shrink-0"
+            data-availability="unavailable"
           >
             <AlertCircle className="h-3 w-3" aria-hidden="true" />
             Unavailable
@@ -233,84 +292,106 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
         )}
       </header>
       <div className="flex-1 p-4">
-        <AccessibleChartContainer
- label={`${title} — ${measure} time series for ${data.length ? data.map((d) => d.period).join(', ') : 'no periods'}`}
- summary={
- available
+        <ThemedChartFrame
+          label={`${title} — ${measure} time series for ${data.length ? data.map((d) => d.period).join(', ') : 'no periods'}`}
+          summary={
+            available
               ? `${tableRows.length} monthly periods plotted. Null values render as "—".`
- : `No ${measure.toLowerCase()} series returned; all values render as null. ${note ?? ''}`
+              : `No ${measure.toLowerCase()} series returned; all values render as null. ${note ?? ''}`
           }
-  tableData={{
-  caption: `${title} — ${measure} history`,
-  headers: ['Period', `${measure} (${unit})`],
-  rows: tableRows,
-           }}
- className="h-[260px] min-h-[260px] w-full"
+          tableData={{
+            caption: `${title} — ${measure} history (${classLabel ?? 'All classes'})`,
+            headers: ['Period', measure],
+            rows: tableRows,
+          }}
+          className="h-[260px] min-h-[260px] w-full"
         >
-          <div className="h-full w-full">
-            <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
-              <LineChart
- data={data}
- margin={{ top: 8, right: 16, left: 32, bottom: 8 }}
+          <AreaChart
+            data={data as BillingChartDataPoint[]}
+            margin={{ top: 8, right: 16, left: 16, bottom: 8 }}
+          >
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={accent} stopOpacity={0.28} />
+                <stop offset="100%" stopColor={accent} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid {...CHART_GRID_PROPS} />
+            <XAxis
+              dataKey="period"
+              ticks={ticks}
+              tick={CHART_AXIS_TICK}
+              axisLine={false}
+              tickLine={false}
+              dy={8}
+            />
+            <YAxis
+              axisLine={false}
+              tickLine={false}
+              width={56}
+              tick={CHART_AXIS_TICK}
+              tickFormatter={(val: number) => formatBillingAxisTick(val, unit)}
+            />
+            <Tooltip
+              content={(props: TooltipContentProps) => {
+                const { active, payload, label } = props;
+                if (!active || !payload || payload.length === 0) return null;
+                const rawValue = payload[0]?.value;
+                const value = typeof rawValue === 'number' ? rawValue : null;
+                return (
+                  <ThemedChartTooltip
+                    title={String(label ?? '')}
+                    rows={[
+                      {
+                        label: measure,
+                        value: formatBillingTooltipValue(value, unit),
+                        color: accent,
+                      },
+                    ]}
+                  />
+                );
+              }}
+            />
+            <Area
+              type="monotone"
+              dataKey="value"
+              stroke={accent}
+              strokeWidth={2}
+              fill={`url(#${gradientId})`}
+              dot={{ fill: accent, stroke: CHART_COLORS.surfaceElevated, strokeWidth: 1.5 }}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ThemedChartFrame>
+        {available === false && (error || note) && (
+          <div
+            className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+              error
+                ? 'border-state-error/30 bg-state-error/10'
+                : 'border-border-subtle bg-muted/50'
+            }`}
+            data-availability="unavailable"
+          >
+            <p className={`text-xs ${error ? 'text-state-error' : 'text-fg-secondary'}`}>
+              {error ?? note}
+            </p>
+            {error && onRetry && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[44px] shrink-0 text-xs"
+                disabled={retrying}
+                onClick={onRetry}
               >
-                <defs>
-                  <linearGradient id="billing-gradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
-                    <stop offset="100%" stopColor={accent} stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
- stroke={GRID_STROKE}
- strokeOpacity={0.4}
- vertical={false}
+                <RefreshCw
+                  className={`h-3.5 w-3.5 mr-1.5 ${retrying ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
                 />
-                <XAxis
- dataKey="period"
- ticks={ticks}
- tick={{ fontSize: 10, fill: AXIS_FILL }}
- axisLine={false}
- tickLine={false}
- dy={8}
-                />
-                <YAxis
- axisLine={false}
- tickLine={false}
- width={40}
- tick={{ fontSize: 10, fill: AXIS_FILL }}
-                />
-                <Tooltip
- content={(props: TooltipContentProps) => {
- const { active, payload, label } = props;
- const tooltipPayload = payload.map(
-                      (p) => ({ value: typeof p.value === 'number' ? p.value : null }),
-                    );
- return (
-                      <BillingTooltip
- active={active}
- payload={tooltipPayload}
- label={String(label)}
- unit={unit}
-                      />
-                    );
-                  }}
-                />
-                <Line
- type="monotone"
- dataKey="value"
- stroke={accent}
- strokeWidth={2}
- fill="url(#billing-gradient)"
- dot={{ fill: accent, stroke: 'var(--color-surface-50)', strokeWidth: 1.5 }}
- isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+                {retrying ? 'Retrying…' : 'Retry'}
+              </Button>
+            )}
           </div>
-        </AccessibleChartContainer>
-        {note && available === false && (
-          <p className="mt-3 text-xs text-fg-secondary" data-availability="unavailable">
-            {note}
-          </p>
         )}
       </div>
     </section>
@@ -319,6 +400,7 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
 
 const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 25;
+const ALL_BILLING_CLASSES = 'all';
 
 export const BillingExplorerPage: React.FC = () => {
   useRouteMeta({ title: 'Municipal Billing Explorer — CapeWise GIS' });
@@ -328,6 +410,8 @@ export const BillingExplorerPage: React.FC = () => {
 
   const [suburb, setSuburb] = useState<string | null>(urlSuburb);
   const [searchQuery, setSearchQuery] = useState(urlSuburb ?? '');
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [lastFetchedQuery, setLastFetchedQuery] = useState<string | null>(null);
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
   const [suburbsLoading, setSuburbsLoading] = useState(false);
   const [suburbsError, setSuburbsError] = useState<string | null>(null);
@@ -337,20 +421,59 @@ export const BillingExplorerPage: React.FC = () => {
   const [waterSeries, setWaterSeries] = useState<CctSuburbBillingSeries | null>(null);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [serviceRetrying, setServiceRetrying] = useState<{
+    electricity: boolean;
+    water: boolean;
+  }>({ electricity: false, water: false });
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const [selectedBillingClass, setSelectedBillingClass] = useState<string>(ALL_BILLING_CLASSES);
 
   const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
 
+  const listboxId = useId();
   const suburbRef = useRef<string | null>(urlSuburb);
+  const pickerContainerRef = useRef<HTMLDivElement | null>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suburbAbortRef = useRef<AbortController | null>(null);
+  const suburbGenerationRef = useRef(0);
+
+  const cancelPendingSuburbSearch = useCallback(() => {
+    if (searchTimeoutRef.current !== null) {
+      clearTimeout(searchTimeoutRef.current);
+      searchTimeoutRef.current = null;
+    }
+    if (suburbAbortRef.current) {
+      suburbAbortRef.current.abort();
+      suburbAbortRef.current = null;
+    }
+    suburbGenerationRef.current += 1;
+  }, []);
 
   useEffect(() => {
     if (urlSuburb !== suburbRef.current) {
       suburbRef.current = urlSuburb;
       setSuburb(urlSuburb);
       setSearchQuery(urlSuburb ?? '');
+      setSelectedBillingClass(ALL_BILLING_CLASSES);
+      setIsPickerOpen(false);
     }
   }, [urlSuburb]);
+
+  useEffect(() => {
+    if (!isPickerOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        pickerContainerRef.current &&
+        !pickerContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [isPickerOpen]);
 
   // Canonical suburb/ward boundary layer from the registry; its rights
   // gate the billing data path fail-closed (approved = may render).
@@ -358,36 +481,68 @@ export const BillingExplorerPage: React.FC = () => {
   const layerRights = layer ? layerDataRights(layer.id) : 'unverified';
   const scopeCleared = layerRights === 'approved' && Boolean(layer);
 
-  // Debounced suburb search over GET /api/suburbs (>= 300ms).
+  // Debounced suburb search over GET /api/suburbs (>= 300ms) guarded by
+  // AbortController + monotonic generation counter.
   const fetchSuburbs = useCallback(async (query: string) => {
+    const trimmed = query.trim();
+    if (suburbAbortRef.current) {
+      suburbAbortRef.current.abort();
+      suburbAbortRef.current = null;
+    }
+    const generation = ++suburbGenerationRef.current;
+    const controller = new AbortController();
+    suburbAbortRef.current = controller;
+    const { signal } = controller;
+    const isStale = () => signal.aborted || generation !== suburbGenerationRef.current;
+
     setSuburbsLoading(true);
     setSuburbsError(null);
     try {
-      const params = new URLSearchParams({ search: query, pageSize: String(PAGE_SIZE) });
-      const response = await fetch(`/api/suburbs?${params.toString()}`);
+      const params = new URLSearchParams({ search: trimmed, pageSize: String(PAGE_SIZE) });
+      const response = await fetch(`/api/suburbs?${params.toString()}`, { signal });
+      if (isStale()) return;
       if (!response.ok) {
         throw new Error(`Suburb list request failed (${response.status})`);
       }
       const data = (await response.json()) as SuburbsResponse;
+      if (isStale()) return;
       setSuburbs(Array.isArray(data.suburbs) ? data.suburbs : []);
+      setLastFetchedQuery(trimmed);
     } catch (err: unknown) {
+      if (isAbortError(err) || isStale()) return;
       const message = err instanceof Error ? err.message : 'Unknown error';
       setSuburbsError(message);
       setSuburbs([]);
+      setLastFetchedQuery(null);
     } finally {
-      setSuburbsLoading(false);
+      if (suburbAbortRef.current === controller) {
+        suburbAbortRef.current = null;
+      }
+      if (!isStale()) {
+        setSuburbsLoading(false);
+      }
     }
   }, []);
 
+  const trimmedSearchQuery = searchQuery.trim();
+
   useEffect(() => {
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    cancelPendingSuburbSearch();
+
+    if (!isPickerOpen || (suburb !== null && trimmedSearchQuery === suburb)) {
+      setSuburbsLoading(false);
+      return;
+    }
+
     searchTimeoutRef.current = setTimeout(() => {
-      void fetchSuburbs(searchQuery);
+      searchTimeoutRef.current = null;
+      void fetchSuburbs(trimmedSearchQuery);
     }, DEBOUNCE_MS);
+
     return () => {
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      cancelPendingSuburbSearch();
     };
-  }, [searchQuery, fetchSuburbs]);
+  }, [trimmedSearchQuery, isPickerOpen, suburb, fetchSuburbs, cancelPendingSuburbSearch]);
 
   // Ward layer spatial context from City of Cape Town Open Data Portal.
   useEffect(() => {
@@ -405,6 +560,7 @@ export const BillingExplorerPage: React.FC = () => {
     suburbRef.current = targetSuburb;
     setSeriesLoading(true);
     setSeriesError(null);
+    setServiceRetrying({ electricity: false, water: false });
     try {
       const [electricity, water] = await Promise.all([
         queryCctSuburbElectricityBilling(targetSuburb),
@@ -430,6 +586,52 @@ export const BillingExplorerPage: React.FC = () => {
     }
   }, []);
 
+  const retryUtilitySeries = useCallback(
+    async (targetSuburb: string, service: 'electricity' | 'water') => {
+      setServiceRetrying((prev) => ({ ...prev, [service]: true }));
+      try {
+        const result =
+          service === 'electricity'
+            ? await queryCctSuburbElectricityBilling(targetSuburb)
+            : await queryCctSuburbWaterBilling(targetSuburb);
+        if (suburbRef.current !== targetSuburb) return;
+        if (service === 'electricity') {
+          setElectricitySeries(result);
+        } else {
+          setWaterSeries(result);
+        }
+      } catch (err: unknown) {
+        if (suburbRef.current !== targetSuburb) return;
+        const message = err instanceof Error ? err.message : `Failed to load ${service} billing series`;
+        const fallback: CctSuburbBillingSeries = {
+          suburb: targetSuburb,
+          service,
+          unit: service === 'electricity' ? 'kWh' : 'kL',
+          points: [],
+          billingClasses: [],
+          byBillingClass: {},
+          redactedQuantityCount: 0,
+          available: false,
+          source: `cct-odp-suburb-billing-${service}`,
+          retrievedAt: new Date().toISOString(),
+          provenance: `cct-odp-suburb-billing-${service}`,
+          note: `Unable to load ${service} billing series for ${targetSuburb}.`,
+          error: message,
+        };
+        if (service === 'electricity') {
+          setElectricitySeries(fallback);
+        } else {
+          setWaterSeries(fallback);
+        }
+      } finally {
+        if (suburbRef.current === targetSuburb) {
+          setServiceRetrying((prev) => ({ ...prev, [service]: false }));
+        }
+      }
+    },
+    [],
+  );
+
   // Load billing series for the selected suburb.
   useEffect(() => {
     if (!suburb) {
@@ -438,6 +640,7 @@ export const BillingExplorerPage: React.FC = () => {
       setWaterSeries(null);
       setSeriesError(null);
       setSeriesLoading(false);
+      setServiceRetrying({ electricity: false, water: false });
       return;
     }
     void loadBillingSeries(suburb);
@@ -445,39 +648,84 @@ export const BillingExplorerPage: React.FC = () => {
 
   const selectSuburb = (name: string) => {
     const trimmed = name.trim();
+    cancelPendingSuburbSearch();
     suburbRef.current = trimmed;
     setSuburb(trimmed);
     setSearchQuery(trimmed);
+    setSelectedBillingClass(ALL_BILLING_CLASSES);
+    setIsPickerOpen(false);
     setSuburbs([]);
+    setSuburbsLoading(false);
+    setSuburbsError(null);
     const next = new URLSearchParams(searchParams);
     next.set('suburb', trimmed);
     setSearchParams(next, { replace: true });
   };
 
   const clearSuburb = () => {
+    cancelPendingSuburbSearch();
     suburbRef.current = null;
     setSuburb(null);
     setSearchQuery('');
+    setSelectedBillingClass(ALL_BILLING_CLASSES);
+    setIsPickerOpen(false);
+    setLastFetchedQuery(null);
     setSuburbs([]);
+    setSuburbsLoading(false);
+    setSuburbsError(null);
     const next = new URLSearchParams(searchParams);
     next.delete('suburb');
     setSearchParams(next, { replace: true });
   };
 
-  const seriesFor = (service: 'electricity' | 'water') =>
-    service === 'electricity' ? electricitySeries : waterSeries;
+  const availableBillingClasses = useMemo(() => {
+    const set = new Set<string>();
+    for (const cls of electricitySeries?.billingClasses ?? []) set.add(cls);
+    for (const cls of waterSeries?.billingClasses ?? []) set.add(cls);
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [electricitySeries, waterSeries]);
+
+  const activeBillingClass =
+    selectedBillingClass !== ALL_BILLING_CLASSES &&
+    availableBillingClasses.includes(selectedBillingClass)
+      ? selectedBillingClass
+      : ALL_BILLING_CLASSES;
+
+  const activeClassLabel =
+    activeBillingClass === ALL_BILLING_CLASSES ? 'All classes' : activeBillingClass;
+
+  const seriesFor = useCallback(
+    (service: 'electricity' | 'water') =>
+      service === 'electricity' ? electricitySeries : waterSeries,
+    [electricitySeries, waterSeries],
+  );
+
+  const pointsFor = useCallback(
+    (service: 'electricity' | 'water') => {
+      const series = seriesFor(service);
+      if (!series) return [];
+      if (activeBillingClass === ALL_BILLING_CLASSES) return series.points;
+      return series.byBillingClass?.[activeBillingClass] ?? [];
+    },
+    [seriesFor, activeBillingClass],
+  );
+
+  const activeRedactedQuantityCount = useMemo(() => {
+    if (activeBillingClass === ALL_BILLING_CLASSES) {
+      return (
+        (electricitySeries?.redactedQuantityCount ?? 0) +
+        (waterSeries?.redactedQuantityCount ?? 0)
+      );
+    }
+    const elecCount = pointsFor('electricity').filter((p) => p.hasRedactedQuantity).length;
+    const waterCount = pointsFor('water').filter((p) => p.hasRedactedQuantity).length;
+    return elecCount + waterCount;
+  }, [activeBillingClass, electricitySeries, waterSeries, pointsFor]);
 
   const panel = (service: 'electricity' | 'water', measure: 'consumption' | 'billedAmountZar') => {
     const series = seriesFor(service);
-    const points = series?.points ?? [];
-    const unit: BillingDisplayUnit =
-      measure === 'billedAmountZar' ? 'ZAR' : service === 'water' ? 'kL' : 'kWh';
-    const measureLabel =
-      measure === 'billedAmountZar'
-        ? 'Billed amount (ZAR)'
-        : service === 'water'
-          ? 'Consumption (kL)'
-          : 'Consumption (kWh)';
+    const points = pointsFor(service);
+    const spec = getBillingSeriesSpec(service, measure);
     const data: BillingChartDataPoint[] = points.map((p) => ({
       period: p.period ?? '—',
       value:
@@ -487,42 +735,52 @@ export const BillingExplorerPage: React.FC = () => {
             ? (p.consumptionKl ?? p.consumption)
             : (p.consumptionKwh ?? p.consumption),
     }));
-    const available = Boolean(series?.available);
+    const available = Boolean(series?.available && points.length > 0);
+    const seriesErr = !series?.available ? (series?.error ?? null) : null;
     return (
       <BillingLineChart
         key={`${service}-${measure}`}
-        title={service === 'electricity' ? 'Electricity billing' : 'Water billing'}
-        measure={measureLabel}
-        unit={unit}
+        title={spec.title}
+        measure={spec.measureLabel}
+        unit={spec.unit}
         data={data}
         available={available}
+        classLabel={activeClassLabel}
         note={
-          available && points.length > 0
+          available
             ? null
-            : series?.note ??
-              `No ${service} ${measureLabel.toLowerCase()} series returned for ${suburb ?? '—'}.`
+            : activeBillingClass !== ALL_BILLING_CLASSES && series?.available
+              ? `No ${service} ${spec.plainMeasure} records returned for ${suburb ?? '—'} (${activeClassLabel}).`
+              : series?.note ??
+                `No ${service} ${spec.plainMeasure} series returned for ${suburb ?? '—'}.`
         }
-        accent={service === 'electricity' ? ELECTRICITY_ACCENT : WATER_ACCENT}
+        error={seriesErr}
+        onRetry={
+          seriesErr && suburb
+            ? () => void retryUtilitySeries(suburb, service)
+            : undefined
+        }
+        retrying={serviceRetrying[service]}
+        accent={spec.accent}
       />
     );
   };
 
   const latestValue = (
-    series: CctSuburbBillingSeries | null,
     service: 'electricity' | 'water',
     measure: 'consumption' | 'billedAmountZar',
   ): string => {
-    const point = series?.points[series.points.length - 1];
+    const points = pointsFor(service);
+    const point = points[points.length - 1];
     if (!point) return '—';
-    const unit: BillingDisplayUnit =
-      measure === 'billedAmountZar' ? 'ZAR' : service === 'water' ? 'kL' : 'kWh';
+    const spec = getBillingSeriesSpec(service, measure);
     const value =
       measure === 'billedAmountZar'
         ? point.billedAmountZar
         : service === 'water'
           ? (point.consumptionKl ?? point.consumption)
           : (point.consumptionKwh ?? point.consumption);
-    return formatValue(value, unit);
+    return formatBillingTooltipValue(value, spec.unit);
   };
 
   const combinedRows = useMemo(() => {
@@ -537,7 +795,7 @@ export const BillingExplorerPage: React.FC = () => {
       }
     >();
 
-    for (const p of electricitySeries?.points ?? []) {
+    for (const p of pointsFor('electricity')) {
       if (!p.period) continue;
       const existing = byPeriod.get(p.period) ?? {
         period: p.period,
@@ -551,7 +809,7 @@ export const BillingExplorerPage: React.FC = () => {
       byPeriod.set(p.period, existing);
     }
 
-    for (const p of waterSeries?.points ?? []) {
+    for (const p of pointsFor('water')) {
       if (!p.period) continue;
       const existing = byPeriod.get(p.period) ?? {
         period: p.period,
@@ -566,15 +824,20 @@ export const BillingExplorerPage: React.FC = () => {
     }
 
     return [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period));
-  }, [electricitySeries, waterSeries]);
+  }, [pointsFor]);
 
   const handleExportCsv = () => {
     if (!suburb || combinedRows.length === 0) return;
     const slug = suburb.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'suburb';
+    const classSlug =
+      activeBillingClass === ALL_BILLING_CLASSES
+        ? ''
+        : `-${activeBillingClass.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
     downloadCsv(
-      `${slug}-municipal-billing.csv`,
+      `${slug}${classSlug}-municipal-billing.csv`,
       [
         'Period',
+        'Billing class',
         'Electricity consumption (kWh)',
         'Electricity billed (ZAR)',
         'Water consumption (kL)',
@@ -582,6 +845,7 @@ export const BillingExplorerPage: React.FC = () => {
       ],
       combinedRows.map((row) => [
         row.period,
+        activeClassLabel,
         row.electricityKwh,
         row.electricityZar,
         row.waterKl,
@@ -598,11 +862,11 @@ export const BillingExplorerPage: React.FC = () => {
         : 'Pending verification';
 
   return (
-    <div className="flex flex-col h-full w-full min-h-screen bg-canvas">
+    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden min-h-screen bg-canvas">
       <header className="bg-canvas border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center text-sm text-fg-secondary mb-1">
                 <span>App</span>
                 <span className="w-4 h-4 mx-1">/</span>
@@ -611,7 +875,7 @@ export const BillingExplorerPage: React.FC = () => {
                 <span>Billing Explorer</span>
               </div>
               <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2">
-                <Banknote className="h-5 w-5 text-primary-500" aria-hidden="true" />
+                <Banknote className="h-5 w-5 text-primary-500 shrink-0" aria-hidden="true" />
                 Municipal Billing Explorer
               </h1>
               <p className="text-sm text-fg-secondary mt-1">
@@ -625,11 +889,11 @@ export const BillingExplorerPage: React.FC = () => {
               onClick={() =>
                 navigate(
                   suburb
-                    ? `/app/map?suburb=${encodeURIComponent(suburb)}`
+                    ? `/app/map?allotmentArea=${encodeURIComponent(suburb)}`
                     : '/app/map',
                 )
               }
-              className="inline-flex items-center gap-2 rounded-lg border border-border-default bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
+              className="inline-flex items-center gap-2 rounded-lg border border-border-control bg-canvas px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors min-h-[44px]"
             >
               <Map className="h-4 w-4 mr-2" aria-hidden="true" />
               Open in Map
@@ -654,70 +918,107 @@ export const BillingExplorerPage: React.FC = () => {
  billing series.
               </p>
             </div>
-            <div className="p-4 space-y-3">
+            <div ref={pickerContainerRef} className="p-4 space-y-3">
               <div className="relative flex-1 max-w-md">
                 <Search
- className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary"
- aria-hidden="true"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary pointer-events-none"
+                  aria-hidden="true"
                 />
                 <Input
- type="search"
- placeholder="Search suburbs…"
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- className="pl-10 min-h-[44px] text-sm"
- aria-label="Search suburbs"
+                  type="text"
+                  role="combobox"
+                  aria-expanded={isPickerOpen}
+                  aria-controls={listboxId}
+                  aria-autocomplete="list"
+                  placeholder="Search suburbs…"
+                  value={searchQuery}
+                  onFocus={() => setIsPickerOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsPickerOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setIsPickerOpen(false);
+                    }
+                  }}
+                  className="pl-10 pr-11 min-h-[44px] text-sm"
+                  aria-label="Search suburbs"
                 />
-                {suburbs.length > 0 && (
-                  <ChevronDown
- className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary"
- aria-hidden="true"
-                  />
+                {searchQuery.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Clear suburb search"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 text-fg-secondary hover:text-fg-primary"
+                    onClick={clearSuburb}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 )}
               </div>
-              {suburbsLoading && (
+              {isPickerOpen && suburbsLoading && (
                 <p className="text-xs text-fg-secondary flex items-center gap-1.5">
                   <span className="animate-spin h-3.5 w-3.5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
                   Loading suburbs…
                 </p>
               )}
-              {suburbsError && (
+              {isPickerOpen && suburbsError && (
                 <p className="text-xs text-state-error">
                   {suburbsError}
                   <Button
- type="button"
- size="sm"
- variant="outline"
- className="ml-2 min-h-[44px] text-xs"
- onClick={() => void fetchSuburbs(searchQuery)}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="ml-2 min-h-[44px] text-xs"
+                    onClick={() => void fetchSuburbs(trimmedSearchQuery)}
                   >
                     Retry
                   </Button>
                 </p>
               )}
-              {!suburbsLoading && !suburbsError && searchQuery && suburbs.length === 0 && (
-                <p className="text-xs text-fg-secondary">
-                  No suburbs match "{searchQuery}".
-                </p>
-              )}
-              <div className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas">
-                {suburbs.map((s) => (
-                  <Button
-                    key={s.suburb}
-                    type="button"
-                    variant="ghost"
-                    className="w-full justify-start text-left text-xs px-3 py-2 min-h-[44px] text-fg-primary hover:bg-muted transition-colors"
-                    onClick={() => selectSuburb(s.suburb)}
-                  >
-                    {s.suburb}
-                  </Button>
-                ))}
-                {suburbs.length === 0 && !suburbsLoading && !suburbsError && !searchQuery && (
-                  <p className="px-3 py-2 text-xs text-fg-secondary">
-                    Type a suburb name to see matches.
+              {isPickerOpen &&
+                !suburbsLoading &&
+                !suburbsError &&
+                trimmedSearchQuery.length > 0 &&
+                trimmedSearchQuery !== suburb &&
+                lastFetchedQuery === trimmedSearchQuery &&
+                suburbs.length === 0 && (
+                  <p className="text-xs text-fg-secondary">
+                    No suburbs match &ldquo;{trimmedSearchQuery}&rdquo;.
                   </p>
                 )}
-              </div>
+              {isPickerOpen && (
+                <div
+                  id={listboxId}
+                  role="listbox"
+                  aria-label="Matching suburbs"
+                  className="max-h-60 overflow-y-auto border border-border-default rounded-lg bg-canvas divide-y divide-border-subtle"
+                >
+                  {suburbs.map((s) => (
+                    <Button
+                      key={s.suburb}
+                      type="button"
+                      role="option"
+                      aria-selected={suburb === s.suburb}
+                      variant="ghost"
+                      className="w-full justify-start rounded-none text-left text-sm font-normal text-fg-primary px-3 py-2 min-h-[44px] hover:bg-muted transition-colors"
+                      onClick={() => selectSuburb(s.suburb)}
+                    >
+                      {s.suburb}
+                    </Button>
+                  ))}
+                  {suburbs.length === 0 &&
+                    !suburbsLoading &&
+                    !suburbsError &&
+                    (!trimmedSearchQuery || trimmedSearchQuery === suburb) && (
+                      <p className="px-3 py-2 text-xs text-fg-secondary">
+                        Type a suburb name to see matches.
+                      </p>
+                    )}
+                </div>
+              )}
             </div>
             {suburb && (
               <div className="px-4 py-2 border-t border-border-default bg-canvas">
@@ -769,12 +1070,12 @@ export const BillingExplorerPage: React.FC = () => {
                 <div className="flex flex-col gap-1">
                   <span className="text-fg-secondary">Coverage</span>
                   <span className="font-medium text-fg-primary truncate">
-                    Cape Town suburbs &amp; wards
+                    {layer?.name ?? 'Cape Town suburbs & wards'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-fg-secondary">Wards on record</span>
-                  <span className="font-mono text-fg-primary">
+                  <span className="font-mono text-fg-primary tabular-nums">
                     {wardsLoaded === null ? '—' : wardsLoaded.toLocaleString()}
                   </span>
                 </div>
@@ -833,6 +1134,30 @@ export const BillingExplorerPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {availableBillingClasses.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="billing-class-filter"
+                        className="text-xs font-medium text-fg-secondary whitespace-nowrap"
+                      >
+                        Billing class
+                      </label>
+                      <select
+                        id="billing-class-filter"
+                        aria-label="Billing class"
+                        value={activeBillingClass}
+                        onChange={(e) => setSelectedBillingClass(e.target.value)}
+                        className="min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-medium text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      >
+                        <option value={ALL_BILLING_CLASSES}>All classes</option>
+                        {availableBillingClasses.map((cls) => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div
                     role="group"
                     aria-label="Billing view mode"
@@ -920,6 +1245,32 @@ export const BillingExplorerPage: React.FC = () => {
                 </div>
               ) : (
                 <>
+                  {activeRedactedQuantityCount > 0 && (
+                    <div
+                      role="note"
+                      data-testid="redacted-quantity-note"
+                      className="flex items-start gap-2.5 rounded-xl border border-border-default bg-muted px-4 py-3 text-xs text-fg-secondary"
+                    >
+                      <Info
+                        className="h-4 w-4 text-primary-500 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <p className="min-w-0 whitespace-normal break-words">
+                        <span className="font-medium text-fg-primary">
+                          Suppressed consumption quantities:
+                        </span>{' '}
+                        City of Cape Town suppresses (&ldquo;*&rdquo;) small-cell consumption
+                        quantities to protect account privacy (
+                        {activeRedactedQuantityCount.toLocaleString()}{' '}
+                        {activeRedactedQuantityCount === 1
+                          ? 'suppressed entry'
+                          : 'suppressed entries'}{' '}
+                        in this view). Suppressed values display as &ldquo;&mdash;&rdquo; and are
+                        never estimated.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Latest KPI summary strip */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -927,7 +1278,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest electricity
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(electricitySeries, 'electricity', 'consumption')}
+                        {latestValue('electricity', 'consumption')}
                       </div>
                     </div>
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -935,7 +1286,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest electricity billed
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(electricitySeries, 'electricity', 'billedAmountZar')}
+                        {latestValue('electricity', 'billedAmountZar')}
                       </div>
                     </div>
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -943,7 +1294,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest water
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(waterSeries, 'water', 'consumption')}
+                        {latestValue('water', 'consumption')}
                       </div>
                     </div>
                     <div className="rounded-xl border border-border-default bg-canvas p-4">
@@ -951,7 +1302,7 @@ export const BillingExplorerPage: React.FC = () => {
                         Latest water billed
                       </div>
                       <div className="mt-1 text-lg font-mono font-bold text-fg-primary tabular-nums">
-                        {latestValue(waterSeries, 'water', 'billedAmountZar')}
+                        {latestValue('water', 'billedAmountZar')}
                       </div>
                     </div>
                   </div>
@@ -967,21 +1318,23 @@ export const BillingExplorerPage: React.FC = () => {
                     <section className="rounded-xl border border-border-default bg-canvas overflow-hidden">
                       <div className="px-4 py-3 border-b border-border-default bg-muted">
                         <h3 className="text-sm font-bold text-fg-primary">
-                          {suburb} — Monthly billing table
+                          {suburb} — Monthly billing table ({activeClassLabel})
                         </h3>
                         <p className="text-xs text-fg-secondary">
-                          Electricity (kWh / ZAR) and water (kL / ZAR) monthly billing records.
+                          Electricity (kWh / ZAR) and water (kL / ZAR) monthly billing records for{' '}
+                          {activeClassLabel.toLowerCase()}.
                         </p>
                       </div>
                       <div className="p-4 overflow-x-auto">
                         {combinedRows.length === 0 ? (
                           <p className="text-sm text-fg-secondary text-center py-6">
-                            No billing rows returned for {suburb}.
+                            No billing rows returned for {suburb} ({activeClassLabel}).
                           </p>
                         ) : (
                           <Table>
                             <TableCaption className="sr-only">
-                              Monthly electricity and water billing records for {suburb}
+                              Monthly electricity and water billing records for {suburb} (
+                              {activeClassLabel})
                             </TableCaption>
                             <TableHeader>
                               <TableRow>
@@ -999,16 +1352,16 @@ export const BillingExplorerPage: React.FC = () => {
                                     {row.period}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.electricityKwh, 'kWh')}
+                                    {formatBillingValue(row.electricityKwh, 'kWh')}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.electricityZar, 'ZAR')}
+                                    {formatBillingValue(row.electricityZar, 'ZAR')}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.waterKl, 'kL')}
+                                    {formatBillingValue(row.waterKl, 'kL')}
                                   </TableCell>
                                   <TableCell className="font-mono text-sm tabular-nums text-right">
-                                    {formatNumericCell(row.waterZar, 'ZAR')}
+                                    {formatBillingValue(row.waterZar, 'ZAR')}
                                   </TableCell>
                                 </TableRow>
                               ))}

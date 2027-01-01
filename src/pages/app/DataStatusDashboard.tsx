@@ -206,13 +206,13 @@ export const DataStatusDashboard: React.FC = () => {
                  {activeLiveSources} <CheckCircle2 className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
+            <div className="p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
                <span className="text-state-warning text-sm font-medium">Degraded Sources</span>
                <div className="text-3xl font-bold text-state-warning flex items-center gap-2">
                  {degradedSources} <AlertTriangle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
+            <div className="p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
                <span className="text-state-error text-sm font-medium">Failed Sources</span>
                <div className="text-3xl font-bold text-state-error flex items-center gap-2">
                  {failedSources} <AlertCircle className="h-6 w-6" />
@@ -280,7 +280,7 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <span className="text-[10px] bg-primary-tint-strong text-fg-primary-tint px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">

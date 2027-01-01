@@ -235,7 +235,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <button
             onClick={handleRefresh}
             disabled={loading || fixing}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-elevated border border-border-control text-fg-secondary hover:text-surface-900 dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{loading ? 'Auditing...' : 'Run Auth/SQL Audit'}</span>
@@ -323,11 +323,11 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
           <div className={`p-3.5 rounded-lg border flex items-center justify-between ${
             report.summary.usr3ErrorDetected 
-              ? 'bg-state-error/10 border-state-error/25 text-state-error' 
-              : 'bg-state-success/10 border-state-success/25 text-state-success'
+              ? 'bg-state-error-bg border-state-error-border text-state-error' 
+              : 'bg-state-success-bg border-state-success-border text-state-success'
           }`}>
             <div>
-              <span className="text-[10px] font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
+              <span className="text-[10px] font-mono uppercase font-bold block">usr-3 Impersonation Blocker</span>
               <span className="text-xs font-bold block mt-0.5">
                 {report.summary.usr3ErrorDetected ? '⚠️ MISMATCH DETECTED' : '✅ READY / RESOLVED'}
               </span>

@@ -60,6 +60,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import {
   normalizeParcelToDossierEntry,
@@ -99,9 +100,12 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
     hydrationStatus,
     removeFromCompare,
     clearCompare,
+    restoreCompareItems,
   } = useCompareState();
+  const { deferDelete } = useDestructiveAction();
   const navigate = useNavigate();
   const closeButtonRef = React.useRef<HTMLButtonElement>(null);
+  const clearedAllRef = React.useRef(false);
   const compareItemIds = React.useMemo(() => compareItems.map((item) => item.id), [compareItems]);
   const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
     itemKeys: compareItemIds,
@@ -117,8 +121,36 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
   };
 
   const handleClearAll = () => {
-    clearCompare();
-    onOpenChange(false);
+    if (compareItems.length === 0) return;
+    const snapshot = compareItems.map((item) => ({ ...item }));
+    deferDelete({
+      key: 'compare:clear-all',
+      title: 'Compare list cleared',
+      description: `Removed ${snapshot.length} comparison ${snapshot.length === 1 ? 'item' : 'items'}.`,
+      undoAltText: 'Undo clearing comparison items',
+      onOptimisticHide: () => {
+        clearedAllRef.current = true;
+        clearCompare();
+        onOpenChange(false);
+      },
+      onFocusAfterHide: () => {
+        const focusMain = () => {
+          const fallback = document.getElementById('main-content');
+          if (fallback?.isConnected) {
+            fallback.focus({ preventScroll: true });
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(focusMain);
+        } else {
+          focusMain();
+        }
+      },
+      onUndo: () => {
+        restoreCompareItems(snapshot);
+      },
+      onCommit: () => {},
+    });
   };
 
   return (
@@ -126,12 +158,22 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
       <DialogContent
         size="6xl"
         hideCloseButton
+        onCloseAutoFocus={(event) => {
+          if (clearedAllRef.current) {
+            clearedAllRef.current = false;
+            event.preventDefault();
+            const fallback = document.getElementById('main-content');
+            if (fallback?.isConnected) {
+              fallback.focus({ preventScroll: true });
+            }
+          }
+        }}
         className="bg-surface-50 border-surface-200 rounded-3xl shadow-elevation-3 flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
       >
         {/* Header */}
         <div className="p-3 sm:p-5 border-b border-surface-200 flex flex-wrap items-center justify-between gap-3 bg-surface-50 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 bg-primary-100 text-primary-700 rounded-xl shrink-0">
+            <div className="p-2.5 bg-primary-tint-strong text-fg-primary-tint rounded-xl shrink-0">
               <Scale className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -230,7 +272,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                   {/* Item Header */}
                   <div className="p-4 sm:p-6 border-b border-surface-200 bg-surface-50">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
+                      <span className="px-2.5 py-1 bg-primary-tint text-fg-primary-tint font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-tint">
                         Option {index + 1}
                       </span>
                       <span className="text-[10px] text-surface-500 font-medium uppercase">

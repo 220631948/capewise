@@ -10,6 +10,7 @@
  *   - Immutable: Seals cannot be updated once created.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added getSealByPdfBinarySha256 for direct PDF binary digest lookup.
  *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers that had been
  *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
  *   - 2026-11-04 (seal persistence): saveSeal now drops `undefined` properties
@@ -94,6 +95,25 @@ export class ReportSealStore {
     }
 
     return this.getSealByShortCode(clean);
+  }
+
+  async getSealByPdfBinarySha256(pdfBinarySha256: string): Promise<ReportSealRecord | null> {
+    const cleanDigest = pdfBinarySha256.toLowerCase().trim();
+    if (!/^[0-9a-f]{64}$/.test(cleanDigest)) {
+      return null;
+    }
+
+    const querySnap = await this.deps.db
+      .collection(this.collectionName)
+      .where('pdfBinarySha256', '==', cleanDigest)
+      .limit(1)
+      .get();
+
+    if (querySnap.empty || querySnap.docs.length === 0) {
+      return null;
+    }
+
+    return querySnap.docs[0].data() as ReportSealRecord;
   }
 
   /**

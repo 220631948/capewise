@@ -27,6 +27,8 @@
  *   Output: TAP assertions on resolved navigation targets
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added unit tests for resolvePostAuthNavigation (from.state forwarding,
+ *     omission on fallback/rejected targets, open-redirect guards) and isExcludedReturnPath.
  *   - 2026-12-21: Created unit tests for return-path helper.
  *
  * AI AGENT NOTES:
@@ -37,7 +39,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAuthEntryPath,
   buildAuthRouteUrl,
+  buildAuthSwitchPath,
+  formatReturnPath,
+  isAuthOnlyPath,
+  isExcludedReturnPath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
   parseRequestedPaidPlan,
@@ -46,6 +53,7 @@ import {
   resolveDefaultPlanForUpgradeSource,
   resolveInternalReturnDestination,
   resolvePostAuthDestination,
+  resolvePostAuthNavigation,
   resolveUpgradeSourceMeta,
 } from '../returnPath.ts';
 
@@ -196,20 +204,86 @@ test('resolvePostAuthDestination prioritizes safe location.state.from over ?plan
   assert.equal(resolvePostAuthDestination(undefined, ''), '/app/map');
 });
 
-test('parseReturnToParam validates internal returnTo paths and rejects open redirects or auth loops', () => {
+test('isAuthOnlyPath detects all auth-only routes and variants to prevent redirect loops', () => {
+  for (const path of ['/sign-in', '/signin', '/login', '/sign-up', '/signup', '/register-tenant']) {
+    assert.equal(isAuthOnlyPath(path), true, `expected ${path} to be auth-only`);
+    assert.equal(isAuthOnlyPath(`${path}/`), true, `expected ${path}/ to be auth-only`);
+    assert.equal(isAuthOnlyPath(path.toUpperCase()), true, `expected uppercase ${path} to be auth-only`);
+    assert.equal(isAuthOnlyPath(`${path}?returnTo=%2Fapp%2Fmap`), true, `expected ${path}?... to be auth-only`);
+    assert.equal(isAuthOnlyPath({ pathname: path, search: '?x=1' }), true, `expected object ${path} to be auth-only`);
+  }
+
+  assert.equal(isAuthOnlyPath('/app/map'), false);
+  assert.equal(isAuthOnlyPath('/rates?val=2500000'), false);
+  assert.equal(isAuthOnlyPath('/join?invite=INV-123'), false);
+  assert.equal(isAuthOnlyPath(null), false);
+});
+
+test('parseReturnToParam reads ?returnTo= (and legacy ?next=), rejecting open redirects and auth loops', () => {
+  assert.equal(
+    parseReturnToParam('?returnTo=%2Frates%3Fval%3D2500000'),
+    '/rates?val=2500000',
+  );
   assert.equal(
     parseReturnToParam('?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%23planning'),
     '/app/map?erf=1029#planning',
   );
-  assert.equal(parseReturnToParam('?returnTo=https%3A%2F%2Fevil.com%2Fphish'), null);
+  assert.equal(
+    parseReturnToParam('?next=%2Fapp%2Fplanning%3Ferf%3D123'),
+    '/app/planning?erf=123',
+  );
+  // returnTo wins over legacy next
+  assert.equal(
+    parseReturnToParam('?next=%2Fstr-screener&returnTo=%2Frates%3Fval%3D2500000'),
+    '/rates?val=2500000',
+  );
+  // Falls back to safe next when returnTo is unsafe or auth-only
+  assert.equal(
+    parseReturnToParam('?returnTo=//evil.com&next=%2Fapp%2Fplanning'),
+    '/app/planning',
+  );
+  assert.equal(
+    parseReturnToParam('?returnTo=%2Fsign-in&next=%2Fapp%2Fplanning'),
+    '/app/planning',
+  );
+
+  // Open redirects rejected
+  assert.equal(parseReturnToParam('?returnTo=//evil.com'), null);
   assert.equal(parseReturnToParam('?returnTo=%2F%2Fevil.com%2Fphish'), null);
+  assert.equal(parseReturnToParam('?returnTo=https://evil.com/phish'), null);
+  assert.equal(parseReturnToParam('?returnTo=https%3A%2F%2Fevil.com%2Fphish'), null);
+  assert.equal(parseReturnToParam('?returnTo=/\\evil.com'), null);
   assert.equal(parseReturnToParam('?returnTo=%2F%5Cevil.com'), null);
+  assert.equal(parseReturnToParam('?returnTo=javascript:alert(1)'), null);
+
+  // Auth-only loops rejected
+  assert.equal(parseReturnToParam('?returnTo=%2Fsign-in'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Fsign-in%3Fplan%3Dpro'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Fsignin'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Flogin'), null);
   assert.equal(parseReturnToParam('?returnTo=%2Fsign-up'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Fsignup'), null);
+  assert.equal(parseReturnToParam('?returnTo=%2Fregister-tenant'), null);
   assert.equal(parseReturnToParam(''), null);
 });
 
-test('resolvePostAuthDestination uses validated returnTo query param and rejects external URLs', () => {
+test('resolveInternalReturnDestination rejects auth-only return targets to prevent redirect loops', () => {
+  assert.equal(resolveInternalReturnDestination('/sign-in'), '/app/map');
+  assert.equal(resolveInternalReturnDestination('/signin'), '/app/map');
+  assert.equal(resolveInternalReturnDestination('/login'), '/app/map');
+  assert.equal(resolveInternalReturnDestination('/sign-up'), '/app/map');
+  assert.equal(resolveInternalReturnDestination('/signup'), '/app/map');
+  assert.equal(resolveInternalReturnDestination('/register-tenant'), '/app/map');
+  assert.equal(resolveInternalReturnDestination({ pathname: '/sign-in', search: '?plan=pro' }), '/app/map');
+  assert.equal(resolveInternalReturnDestination({ pathname: '/register-tenant' }), '/app/map');
+});
+
+test('resolvePostAuthDestination prioritizes safe ?returnTo= over state.from and ?plan= (surviving reloads)', () => {
+  // Reloading /sign-in?returnTo=%2Frates%3Fval%3D2500000 with empty router state
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?returnTo=%2Frates%3Fval%3D2500000'),
+    '/rates?val=2500000',
+  );
   assert.equal(
     resolvePostAuthDestination(
       undefined,
@@ -221,7 +295,41 @@ test('resolvePostAuthDestination uses validated returnTo query param and rejects
     resolvePostAuthDestination(undefined, '?returnTo=%2Fapp%2Fmap%3Ferf%3D1029'),
     '/app/map?erf=1029',
   );
-  // External returnTo is rejected and falls back to /app/map when no valid plan exists
+
+  // Safe URL returnTo takes precedence over state.from and ?plan=
+  assert.equal(
+    resolvePostAuthDestination(
+      { pathname: '/app/projects', search: '', hash: '' },
+      '?returnTo=%2Fapp%2Fplanning%3Ferf%3D123&plan=pro',
+    ),
+    '/app/planning?erf=123',
+  );
+
+  // Unsafe or auth-loop ?returnTo= falls back to safe state.from
+  assert.deepEqual(
+    resolvePostAuthDestination(
+      { pathname: '/app/planning', search: '?erf=456', hash: '' },
+      '?returnTo=//evil.com',
+    ),
+    { pathname: '/app/planning', search: '?erf=456', hash: '' },
+  );
+  assert.deepEqual(
+    resolvePostAuthDestination(
+      { pathname: '/str-screener', search: '', hash: '' },
+      '?returnTo=%2Fsign-in',
+    ),
+    { pathname: '/str-screener', search: '', hash: '' },
+  );
+
+  // Unsafe ?returnTo= and auth-loop state.from fall back to ?plan= then /app/map
+  assert.equal(
+    resolvePostAuthDestination({ pathname: '/register-tenant' }, '?returnTo=https://evil.com&plan=team'),
+    '/app/settings?tab=billing&plan=team',
+  );
+  assert.equal(
+    resolvePostAuthDestination({ pathname: '/sign-in' }, '?returnTo=/\\evil.com'),
+    '/app/map',
+  );
   assert.equal(
     resolvePostAuthDestination(undefined, '?returnTo=https%3A%2F%2Fevil.com%2Fsteal'),
     '/app/map',
@@ -230,13 +338,60 @@ test('resolvePostAuthDestination uses validated returnTo query param and rejects
     resolvePostAuthDestination(undefined, '?returnTo=%2F%2Fevil.com%2Fsteal'),
     '/app/map',
   );
-  // Router state.from still takes precedence over query returnTo
-  assert.deepEqual(
-    resolvePostAuthDestination(
-      { pathname: '/app/map', search: '?erf=555', hash: '' },
-      '?returnTo=%2Fapp%2Fmap%3Ferf%3D1029',
-    ),
-    { pathname: '/app/map', search: '?erf=555', hash: '' },
+});
+
+test('isInviteJoinReturnDestination detects /join?invite= from URL ?returnTo= across reloads', () => {
+  assert.equal(
+    isInviteJoinReturnDestination(undefined, '?returnTo=%2Fjoin%3Finvite%3DINV-RELOAD-99'),
+    true,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination(undefined, '?returnTo=%2Fjoin'),
+    false,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination(undefined, '?returnTo=//evil.com/join?invite=INV-123'),
+    false,
+  );
+});
+
+test('formatReturnPath, buildAuthEntryPath, and buildAuthSwitchPath encode safe targets and prevent loops', () => {
+  assert.equal(
+    formatReturnPath({ pathname: '/app/planning', search: '?erf=123&suburb=Gardens', hash: '#matrix' }),
+    '/app/planning?erf=123&suburb=Gardens#matrix',
+  );
+  assert.equal(formatReturnPath('//evil.com'), null);
+  assert.equal(formatReturnPath('/sign-in'), null);
+
+  assert.equal(
+    buildAuthEntryPath('/sign-in', { pathname: '/rates', search: '?val=2500000', hash: '' }),
+    '/sign-in?returnTo=%2Frates%3Fval%3D2500000',
+  );
+  assert.equal(
+    buildAuthEntryPath('/sign-up', '/app/settings?tab=billing&erf=1029&source=sectional-units'),
+    '/sign-up?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26erf%3D1029%26source%3Dsectional-units',
+  );
+  // Preserves existing returnTo when called from an auth-only location
+  assert.equal(
+    buildAuthEntryPath('/sign-up', { pathname: '/sign-in', search: '?returnTo=%2Frates%3Fval%3D2500000', hash: '' }),
+    '/sign-up?returnTo=%2Frates%3Fval%3D2500000',
+  );
+  // Drops auth-only path with no returnTo
+  assert.equal(buildAuthEntryPath('/sign-in', { pathname: '/sign-in', search: '', hash: '' }), '/sign-in');
+  assert.equal(buildAuthEntryPath('/sign-in', null), '/sign-in');
+
+  // Switching between /sign-in and /sign-up preserves returnTo and plan, and promotes state.from
+  assert.equal(
+    buildAuthSwitchPath('/sign-up', '?returnTo=%2Frates%3Fval%3D2500000&plan=pro', undefined),
+    '/sign-up?returnTo=%2Frates%3Fval%3D2500000&plan=pro',
+  );
+  assert.equal(
+    buildAuthSwitchPath('/sign-in', '?plan=pro', { pathname: '/app/planning', search: '?erf=123', hash: '' }),
+    '/sign-in?returnTo=%2Fapp%2Fplanning%3Ferf%3D123&plan=pro',
+  );
+  assert.equal(
+    buildAuthSwitchPath('/sign-up', '?returnTo=//evil.com&plan=pro', undefined),
+    '/sign-up?plan=pro',
   );
 });
 
@@ -282,4 +437,116 @@ test('resolveUpgradeSourceMeta and resolveDefaultPlanForUpgradeSource map known 
   assert.equal(resolveDefaultPlanForUpgradeSource('commercial_checkout'), 'pro');
   assert.equal(resolveDefaultPlanForUpgradeSource('unknown_source'), null);
   assert.equal(resolveDefaultPlanForUpgradeSource(null), null);
+});
+
+test('isExcludedReturnPath detects canonical auth routes and legacy aliases with query/hash', () => {
+  assert.equal(isExcludedReturnPath('/sign-in'), true);
+  assert.equal(isExcludedReturnPath('/sign-up?returnTo=%2Frates'), true);
+  assert.equal(isExcludedReturnPath('/signin#form'), true);
+  assert.equal(isExcludedReturnPath('/login'), true);
+  assert.equal(isExcludedReturnPath('/signup'), true);
+  assert.equal(isExcludedReturnPath('/'), false);
+  assert.equal(isExcludedReturnPath('/rates?value=2500000'), false);
+  assert.equal(isExcludedReturnPath('/app/planning'), false);
+});
+
+test('resolvePostAuthNavigation forwards safe from.state for validated location.state.from objects', () => {
+  const selectedErf = {
+    id: 'erf-1029',
+    erfNumber: '1029',
+    address: '10 Main Rd, Retreat',
+    suburb: 'Retreat',
+    center: { lng: 18.46, lat: -34.06 },
+  };
+
+  const result = resolvePostAuthNavigation(
+    {
+      pathname: '/app/planning',
+      search: '?tab=observatory',
+      hash: '#parcel',
+      state: { selectedErf },
+    },
+    '?returnTo=%2Fapp%2Fmap',
+  );
+
+  assert.deepEqual(result, {
+    to: {
+      pathname: '/app/planning',
+      search: '?tab=observatory',
+      hash: '#parcel',
+    },
+    state: { selectedErf },
+  });
+});
+
+test('resolvePostAuthNavigation omits state when from has no safe state or is a string', () => {
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '/rates', search: '?value=2500000', hash: '' }),
+    {
+      to: { pathname: '/rates', search: '?value=2500000', hash: '' },
+    },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '/rates', state: null }),
+    {
+      to: { pathname: '/rates', search: '', hash: '' },
+    },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '/rates', state: () => 'unsafe' }),
+    {
+      to: { pathname: '/rates', search: '', hash: '' },
+    },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation('/second-dwelling?zone=SR1&area=650'),
+    {
+      to: '/second-dwelling?zone=SR1&area=650',
+    },
+  );
+});
+
+test('resolvePostAuthNavigation never forwards from.state when destination falls back to ?returnTo=, ?plan=, or /app/map', () => {
+  const leakedState = { selectedErf: { id: 'erf-1029' } };
+
+  // Rejected open-redirect from falling back to ?returnTo=
+  assert.deepEqual(
+    resolvePostAuthNavigation(
+      { pathname: '//evil.com/phish', state: leakedState },
+      '?returnTo=%2Fapp%2Fplanning',
+    ),
+    { to: '/app/planning' },
+  );
+
+  // Rejected backslash open-redirect from falling back to ?plan=
+  assert.deepEqual(
+    resolvePostAuthNavigation(
+      { pathname: '/\\evil.com', state: leakedState },
+      '?plan=pro',
+    ),
+    { to: '/app/settings?tab=billing&plan=pro' },
+  );
+
+  // Rejected external URL from falling back to /app/map
+  assert.deepEqual(
+    resolvePostAuthNavigation(
+      { pathname: 'https://evil.com/steal', state: leakedState },
+      '?returnTo=%2F%2Fevil.com',
+    ),
+    { to: '/app/map' },
+  );
+
+  // Missing from falling back to ?returnTo=, ?plan=, or /app/map
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?returnTo=%2Frates%3Fvalue%3D2500000'),
+    { to: '/rates?value=2500000' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?plan=team'),
+    { to: '/app/settings?tab=billing&plan=team' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, ''),
+    { to: '/app/map' },
+  );
 });

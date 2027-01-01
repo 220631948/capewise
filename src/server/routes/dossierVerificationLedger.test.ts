@@ -276,6 +276,29 @@ test('case-insensitive shortCode lookup works for both explicit and derived shor
   assert.equal(ledger.findByIdOrShortCode('CW-SPECIAL9')?.dossierId, 'dossier-explicit');
 });
 
+test('findByPdfBinarySha256 resolves in O(1) and cleans index on delete/eviction', () => {
+  let clock = 5_000;
+  const ledger = new DossierVerificationLedger(2, 10_000, () => clock);
+  const d1 = makeDigest('11223344aaaa');
+  const d2 = makeDigest('55667788bbbb');
+  const pdfSha1 = 'a'.repeat(64);
+  const pdfSha2 = 'b'.repeat(64);
+
+  ledger.set(d1, makeRecord(d1, { dossierId: 'dossier-pdf-1', metadata: { pdfBinarySha256: pdfSha1 } }));
+  ledger.set(d2, makeRecord(d2, { dossierId: 'dossier-pdf-2', metadata: { pdfBinarySha256: pdfSha2.toUpperCase() } }));
+
+  assert.equal(ledger.findByPdfBinarySha256(pdfSha1)?.dossierId, 'dossier-pdf-1');
+  assert.equal(ledger.findByPdfBinarySha256(pdfSha2)?.dossierId, 'dossier-pdf-2');
+  assert.equal(ledger.findByPdfBinarySha256('not-valid'), undefined);
+  assert.equal(ledger.findByPdfBinarySha256('c'.repeat(64)), undefined);
+
+  assert.equal(ledger.delete(d1), true);
+  assert.equal(ledger.findByPdfBinarySha256(pdfSha1), undefined);
+
+  clock += 10_001;
+  assert.equal(ledger.findByPdfBinarySha256(pdfSha2), undefined);
+});
+
 test('resolveDossierVerificationRecord hits cache first and falls back to Firestore ReportSealStore', async () => {
   const dFull = makeDigest('cafe0001aaaa1111');
   const dPrefix = makeDigest('cafe0002bbbb2222');
