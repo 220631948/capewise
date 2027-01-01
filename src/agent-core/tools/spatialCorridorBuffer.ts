@@ -39,6 +39,8 @@
  *     wayleave conflict screener.
  *   - 2026-12-31: Enforced vertex count, trench length, and minimum half-width
  *     bounds in both inputSchema and handler before Turf.js math runs.
+ *   - 2026-12-31: Added backward-compatible centerline alias in input contract,
+ *     extractAndValidateLineCoords, and inputSchema.
  *
  * AI AGENT NOTES:
  *   - Buffer width is always half-width in meters; do not assume default Turf km units.
@@ -70,6 +72,13 @@ export interface SpatialCorridorBufferInput {
     type: 'LineString';
     coordinates: LngLat[];
   };
+  /** Backward-compatible alias for lineString or coordinate list. */
+  centerline?:
+    | {
+        type: 'LineString';
+        coordinates: LngLat[];
+      }
+    | LngLat[];
   /** Corridor buffer half-width in meters (positive finite number, <= 5000m). */
   halfWidthMeters: number;
 }
@@ -99,11 +108,17 @@ const WAYLEAVE_ADVISORY_DISCLAIMER =
   'Advisory wayleave corridor buffer only — not an approved City of Cape Town Wayleave Management System permit or Professional Land Surveyor (PLS) certified plan.';
 
 function extractAndValidateLineCoords(input: SpatialCorridorBufferInput): LngLat[] {
+  const centerlineCoords = Array.isArray(input.centerline)
+    ? input.centerline
+    : input.centerline?.type === 'LineString' && Array.isArray(input.centerline.coordinates)
+      ? input.centerline.coordinates
+      : null;
+
   const raw = Array.isArray(input.coordinates)
     ? input.coordinates
     : input.lineString?.type === 'LineString' && Array.isArray(input.lineString.coordinates)
       ? input.lineString.coordinates
-      : null;
+      : centerlineCoords;
 
   if (!raw || raw.length < 2) {
     throw new Error(
@@ -157,6 +172,24 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
         },
       },
       lineString: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['LineString'] },
+          coordinates: {
+            type: 'array',
+            minItems: 2,
+            maxItems: MAX_CORRIDOR_VERTICES,
+            items: {
+              type: 'array',
+              items: { type: 'number' },
+              minItems: 2,
+              maxItems: 2,
+            },
+          },
+        },
+        required: ['type', 'coordinates'],
+      },
+      centerline: {
         type: 'object',
         properties: {
           type: { type: 'string', enum: ['LineString'] },
