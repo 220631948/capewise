@@ -212,10 +212,12 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
         <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 text-center">
           <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Coverage</div>
           <div className="tabular-nums font-mono text-sm font-bold text-fg-primary">
-            {zoningEnvelope.coveragePct}%
+            {zoningEnvelope.coveragePct !== null ? `${zoningEnvelope.coveragePct}%` : 'N/a'}
           </div>
           <div className="tabular-nums font-mono text-[10px] text-surface-500 truncate">
-            {zoningEnvelope.maxFootprintM2} m² base
+            {zoningEnvelope.maxFootprintM2 !== null
+              ? `${zoningEnvelope.maxFootprintM2} m² base`
+              : 'No statutory cap'}
           </div>
         </div>
 

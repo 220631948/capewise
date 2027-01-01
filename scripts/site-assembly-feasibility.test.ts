@@ -84,11 +84,11 @@ describe('Multi-Parcel Site Assembly Feasibility (PBI-009)', () => {
     const result = calculateBlendedAsIsBulk([mockParcel1, mockParcel2]);
 
     assert.equal(result.zoningCode, 'BLENDED');
-    // SR1 (500m² -> CoCT MPBL Item 22 >350-500m² band = 350m²) + GB1 (500m² * 1.5 FAR = 750m²) = 1,100m² total GLA
-    assert.equal(result.permissibleGlaSqm, 1100);
-    // 1100 / 1000 = 1.1 blended FAR
-    assert.equal(result.blendedFar, 1.1);
-    assert.equal(result.far, 1.1);
+    // SR1 (500m² -> CoCT MPBL Item 22 >350-650m² band, FF 1.0 = 500m²) + GB1 (500m² * 1.5 FAR = 750m²) = 1,250m² total GLA
+    assert.equal(result.permissibleGlaSqm, 1250);
+    // 1250 / 1000 = 1.25 blended FAR
+    assert.equal(result.blendedFar, 1.25);
+    assert.equal(result.far, 1.25);
     assert.ok(result.permissibleGlaSqm > 0);
     assert.ok(result.monthlyRatesZar > 0);
   });

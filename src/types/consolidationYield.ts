@@ -40,8 +40,8 @@ export interface BaselineParcelYield {
   zoningResolutionStatus?: 'EXACT' | 'UNMAPPED_FALLBACK' | 'MISSING_INPUT';
   permissibleGfaSqm: number;
   floorFactor: number;
-  maxCoverageSqm: number;
-  coverageRatio: number;
+  maxCoverageSqm: number | null;
+  coverageRatio: number | null;
   maxHeightMeters: number;
   maxDwellingUnits: number;
   estimatedBuiltGfaSqm: number;
@@ -55,7 +55,7 @@ export interface ConsolidatedEnvelopeYield {
   isSplitZoned: boolean;
   permissibleGfaSqm: number;
   effectiveFloorFactor: number;
-  maxCoverageSqm: number;
+  maxCoverageSqm: number | null;
   maxHeightMeters: number;
   maxDwellingUnits: number;
   internalSetbackDissolvedMeters: number;

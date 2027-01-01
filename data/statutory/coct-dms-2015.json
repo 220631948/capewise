@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
-  "version": "DMS-2015+2026-amendment@2026-10-26-provisional",
-  "effectiveDate": "2026-10-26",
+  "version": "DMS-2015+2025-amendment@2025-10-01",
+  "effectiveDate": "2025-10-01",
   "municipality": "City of Cape Town",
   "statutoryDisclaimer": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
   "sr1AreaBands": [
@@ -10,8 +10,9 @@
       "maxAreaSqm": 200,
       "floorFactor": 1,
       "maxFloorSpaceSqm": null,
-      "coveragePct": 80,
+      "coveragePct": null,
       "maxHeightM": 10,
+      "maxHeightRoofM": 10,
       "streetSetbackM": 1,
       "commonSetbackM": 0,
       "rearSetbackM": 0,
@@ -22,8 +23,9 @@
       "maxAreaSqm": 350,
       "floorFactor": 1,
       "maxFloorSpaceSqm": null,
-      "coveragePct": 75,
+      "coveragePct": null,
       "maxHeightM": 10,
+      "maxHeightRoofM": 10,
       "streetSetbackM": 1.5,
       "commonSetbackM": 0,
       "rearSetbackM": 0,
@@ -31,35 +33,25 @@
     },
     {
       "minAreaSqm": 350,
-      "maxAreaSqm": 500,
-      "floorFactor": null,
-      "maxFloorSpaceSqm": 350,
-      "coveragePct": 65,
-      "maxHeightM": 10,
-      "streetSetbackM": 3.5,
-      "commonSetbackM": 1.5,
-      "rearSetbackM": 1.5,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >350-500m²)"
-    },
-    {
-      "minAreaSqm": 500,
       "maxAreaSqm": 650,
-      "floorFactor": null,
-      "maxFloorSpaceSqm": 450,
-      "coveragePct": 60,
+      "floorFactor": 1,
+      "maxFloorSpaceSqm": null,
+      "coveragePct": null,
       "maxHeightM": 10,
+      "maxHeightRoofM": 10,
       "streetSetbackM": 3.5,
       "commonSetbackM": 1.5,
       "rearSetbackM": 1.5,
-      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >500-650m²)"
+      "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >350-650m²)"
     },
     {
       "minAreaSqm": 650,
       "maxAreaSqm": 1000,
       "floorFactor": null,
-      "maxFloorSpaceSqm": 500,
-      "coveragePct": 50,
-      "maxHeightM": 10,
+      "maxFloorSpaceSqm": 1500,
+      "coveragePct": null,
+      "maxHeightM": 11,
+      "maxHeightRoofM": 11,
       "streetSetbackM": 3.5,
       "commonSetbackM": 3,
       "rearSetbackM": 3,
@@ -68,10 +60,11 @@
     {
       "minAreaSqm": 1000,
       "maxAreaSqm": 2000,
-      "floorFactor": 1,
+      "floorFactor": null,
       "maxFloorSpaceSqm": 1500,
-      "coveragePct": 50,
-      "maxHeightM": 10,
+      "coveragePct": null,
+      "maxHeightM": 11,
+      "maxHeightRoofM": 11,
       "streetSetbackM": 4.5,
       "commonSetbackM": 3,
       "rearSetbackM": 3,
@@ -82,9 +75,10 @@
       "maxAreaSqm": null,
       "floorFactor": null,
       "maxFloorSpaceSqm": 1500,
-      "coveragePct": 40,
-      "maxHeightM": 10,
-      "streetSetbackM": 4.5,
+      "coveragePct": null,
+      "maxHeightM": 11,
+      "maxHeightRoofM": 11,
+      "streetSetbackM": 6,
       "commonSetbackM": 3,
       "rearSetbackM": 3,
       "bylawSection": "CoCT MPBL Item 22 (Table of Floor Factor, Height and Building Lines: >2000m²)"
@@ -121,21 +115,31 @@
       "additionalUses": [
         {
           "useName": "Second dwelling",
-          "sectionReference": "CoCT MPBL Item 21(b) / MPBL §35",
+          "sectionReference": "CoCT MPBL Item 21(b)",
           "conditions": [
-            "MPBL §35",
-            "Maximum floor space ceiling 120m²",
-            "Architectural harmony with main dwelling house"
+            "Subject to DMS Item 25A development rules for second dwellings",
+            "Architectural harmony with main dwelling house",
+            "Off-street parking bay required unless located in a PT2 zone"
           ],
-          "scaleConditions": [
-            {
-              "metric": "floor_area_sqm",
-              "max": 120,
-              "policyNote": "Maximum floor space ceiling 120m²",
-              "citation": "CoCT MPBL Item 21(b) / MPBL §35"
-            }
+          "description": "Secondary self-contained residential unit permitted as an additional use right under DMS Item 21(b) and Item 25A."
+        },
+        {
+          "useName": "Third dwelling",
+          "sectionReference": "CoCT MPBL Item 21(b)",
+          "conditions": [
+            "Introduced by CoCT Municipal Planning Amendment By-law, 2019",
+            "Subject to DMS Item 25B development rules and municipal engineering services capacity"
           ],
-          "description": "Secondary self-contained residential unit (\"granny flat\")."
+          "description": "Third self-contained residential dwelling unit permitted as an additional use right on SR1 erven under DMS Item 21(b) and Item 25B."
+        },
+        {
+          "useName": "Small-scale rental units",
+          "sectionReference": "CoCT MPBL Item 21(b)",
+          "conditions": [
+            "Introduced by CoCT Municipal Planning Amendment By-law, 2025 (commenced 1 October 2025)",
+            "Subject to DMS Item 21(b) and applicable SSRU development rules and municipal engineering services capacity"
+          ],
+          "description": "Small-Scale Rental Units (SSRU) permitted as an additional use right on qualifying SR1 erven under the 2025 MPBL amendment."
         },
         {
           "useName": "Bed and breakfast establishment",
@@ -239,7 +243,7 @@
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
       "maxFloorFactor": 1,
-      "maxCoveragePct": 50,
+      "maxCoveragePct": null,
       "maxHeightM": 10,
       "streetSetbackM": 3.5,
       "commonSetbackM": 3,
@@ -484,48 +488,48 @@
       "code": "GR2",
       "name": "General Residential 2: Flats & Group Housing",
       "category": "RESIDENTIAL",
-      "bylawSection": "CoCT MPBL Items 39-40",
+      "bylawSection": "CoCT MPBL Items 40-41",
       "primaryUses": [
         {
           "useName": "Flats",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Dwelling house",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Second dwelling",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Group housing",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Private road",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Open space",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         }
       ],
       "additionalUses": [
         {
           "useName": "Home occupation",
-          "sectionReference": "CoCT MPBL Item 39(b)"
+          "sectionReference": "CoCT MPBL Item 40(b)"
         },
         {
           "useName": "Bed and breakfast establishment",
-          "sectionReference": "CoCT MPBL Item 39(b)"
+          "sectionReference": "CoCT MPBL Item 40(b)"
         }
       ],
       "consentUses": [
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
             "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
@@ -537,7 +541,7 @@
               "min": 7,
               "max": 34,
               "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
-              "citation": "CoCT MPBL Item 39(c)"
+              "citation": "CoCT MPBL Item 40(c)"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -545,22 +549,22 @@
         {
           "useName": "Place of worship",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Institution",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Guest house",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
@@ -570,7 +574,7 @@
         {
           "useName": "Freestanding base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
@@ -580,7 +584,7 @@
         {
           "useName": "EV charging station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
@@ -590,7 +594,7 @@
         {
           "useName": "Clinic",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
             "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
@@ -600,7 +604,7 @@
               "metric": "consulting_rooms",
               "max": 4,
               "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
-              "citation": "CoCT MPBL Item 39(c)"
+              "citation": "CoCT MPBL Item 40(c)"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -608,7 +612,7 @@
         {
           "useName": "Medical consulting rooms",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
             "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
@@ -618,7 +622,7 @@
               "metric": "consulting_rooms",
               "max": 4,
               "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
-              "citation": "CoCT MPBL Item 39(c)"
+              "citation": "CoCT MPBL Item 40(c)"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -642,48 +646,48 @@
       "code": "GR3",
       "name": "General Residential 3: Medium Density Flats",
       "category": "RESIDENTIAL",
-      "bylawSection": "CoCT MPBL Items 39-40",
+      "bylawSection": "CoCT MPBL Items 40-41",
       "primaryUses": [
         {
           "useName": "Flats",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Dwelling house",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Group housing",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Boarding house",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Private road",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         },
         {
           "useName": "Open space",
-          "sectionReference": "CoCT MPBL Item 39(a)"
+          "sectionReference": "CoCT MPBL Item 40(a)"
         }
       ],
       "additionalUses": [
         {
           "useName": "Home occupation",
-          "sectionReference": "CoCT MPBL Item 39(b)"
+          "sectionReference": "CoCT MPBL Item 40(b)"
         },
         {
           "useName": "Bed and breakfast establishment",
-          "sectionReference": "CoCT MPBL Item 39(b)"
+          "sectionReference": "CoCT MPBL Item 40(b)"
         }
       ],
       "consentUses": [
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
             "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
@@ -695,7 +699,7 @@
               "min": 7,
               "max": 34,
               "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
-              "citation": "CoCT MPBL Item 39(c)"
+              "citation": "CoCT MPBL Item 40(c)"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -703,27 +707,27 @@
         {
           "useName": "Place of worship",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Institution",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Guest house",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Hotel",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 40(c)"
         },
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
@@ -733,7 +737,7 @@
         {
           "useName": "Freestanding base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
@@ -743,7 +747,7 @@
         {
           "useName": "EV charging station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
@@ -753,7 +757,7 @@
         {
           "useName": "Clinic",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
             "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
@@ -763,7 +767,7 @@
               "metric": "consulting_rooms",
               "max": 4,
               "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
-              "citation": "CoCT MPBL Item 39(c)"
+              "citation": "CoCT MPBL Item 40(c)"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -771,7 +775,7 @@
         {
           "useName": "Medical consulting rooms",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)",
+          "sectionReference": "CoCT MPBL Item 40(c)",
           "conditions": [
             "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
             "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
@@ -781,7 +785,7 @@
               "metric": "consulting_rooms",
               "max": 4,
               "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
-              "citation": "CoCT MPBL Item 39(c)"
+              "citation": "CoCT MPBL Item 40(c)"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -1243,8 +1247,8 @@
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
-      "maxFloorFactor": 3,
-      "maxCoveragePct": 40,
+      "maxFloorFactor": 5,
+      "maxCoveragePct": 60,
       "maxHeightM": 50,
       "streetSetbackM": 4.5,
       "commonSetbackM": 4.5,
@@ -2895,35 +2899,35 @@
       "code": "GI1",
       "name": "General Industrial 1: General Industry",
       "category": "INDUSTRIAL",
-      "bylawSection": "CoCT MPBL Items 67-78",
+      "bylawSection": "CoCT MPBL Items 67-68",
       "primaryUses": [
         {
           "useName": "Industry",
-          "sectionReference": "CoCT MPBL Item 78(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Warehouse",
-          "sectionReference": "CoCT MPBL Item 78(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Service station",
-          "sectionReference": "CoCT MPBL Item 78(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Motor repair garage",
-          "sectionReference": "CoCT MPBL Item 78(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Factory shop",
-          "sectionReference": "CoCT MPBL Item 78(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Open space",
-          "sectionReference": "CoCT MPBL Item 78(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Freestanding base telecommunication station",
-          "sectionReference": "CoCT MPBL Item 78(a)",
+          "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
@@ -2932,7 +2936,7 @@
         },
         {
           "useName": "EV charging station",
-          "sectionReference": "CoCT MPBL Item 78(a)",
+          "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
             "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
@@ -2941,7 +2945,7 @@
         },
         {
           "useName": "Grid-scale battery energy storage system",
-          "sectionReference": "CoCT MPBL Item 78(a)",
+          "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
@@ -2951,34 +2955,34 @@
       "additionalUses": [
         {
           "useName": "Caretaker's quarters",
-          "sectionReference": "CoCT MPBL Item 78(b)"
+          "sectionReference": "CoCT MPBL Item 67(b)"
         }
       ],
       "consentUses": [
         {
           "useName": "Scrap yard",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 78(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Abattoir",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 78(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Noxious industry",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 78(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Place of worship",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 78(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 78(c)",
+          "sectionReference": "CoCT MPBL Item 67(c)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
@@ -2987,7 +2991,7 @@
         },
         {
           "useName": "Sale of alcoholic beverages",
-          "sectionReference": "CoCT MPBL Item 78(c)",
+          "sectionReference": "CoCT MPBL Item 67(c)",
           "applicationType": "Section 42(i) Consent Use",
           "description": "On-consumption tasting room, micro-manufacturer taproom, or wholesale liquor sale in General Industrial requiring consent use."
         }
@@ -3010,31 +3014,31 @@
       "code": "GI2",
       "name": "General Industrial 2: Heavy Industry",
       "category": "INDUSTRIAL",
-      "bylawSection": "CoCT MPBL Items 68-81",
+      "bylawSection": "CoCT MPBL Items 67-68",
       "primaryUses": [
         {
           "useName": "Industry",
-          "sectionReference": "CoCT MPBL Item 81(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Warehouse",
-          "sectionReference": "CoCT MPBL Item 81(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Factory shop",
-          "sectionReference": "CoCT MPBL Item 81(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Service station",
-          "sectionReference": "CoCT MPBL Item 81(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Motor repair garage",
-          "sectionReference": "CoCT MPBL Item 81(a)"
+          "sectionReference": "CoCT MPBL Item 67(a)"
         },
         {
           "useName": "Freestanding base telecommunication station",
-          "sectionReference": "CoCT MPBL Item 81(a)",
+          "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
@@ -3043,7 +3047,7 @@
         },
         {
           "useName": "EV charging station",
-          "sectionReference": "CoCT MPBL Item 81(a)",
+          "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
             "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
@@ -3052,7 +3056,7 @@
         },
         {
           "useName": "Grid-scale battery energy storage system",
-          "sectionReference": "CoCT MPBL Item 81(a)",
+          "sectionReference": "CoCT MPBL Item 67(a)",
           "conditions": [
             "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
           ],
@@ -3062,40 +3066,40 @@
       "additionalUses": [
         {
           "useName": "Caretaker's quarters",
-          "sectionReference": "CoCT MPBL Item 81(b)"
+          "sectionReference": "CoCT MPBL Item 67(b)"
         }
       ],
       "consentUses": [
         {
           "useName": "Noxious industry",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 81(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Scrap yard",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 81(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Abattoir",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 81(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Refuse site",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 81(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)"
         },
         {
           "useName": "Sale of alcoholic beverages",
-          "sectionReference": "CoCT MPBL Item 81(c)",
+          "sectionReference": "CoCT MPBL Item 67(c)",
           "applicationType": "Section 42(i) Consent Use",
           "description": "On-consumption tasting room, micro-manufacturer taproom, or wholesale liquor sale in General Industrial requiring consent use."
         },
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 81(c)",
+          "sectionReference": "CoCT MPBL Item 67(c)",
           "conditions": [
             "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
@@ -3848,7 +3852,7 @@
       "code": "CO2",
       "name": "Community 2: Regional Community Facility",
       "category": "COMMUNITY",
-      "bylawSection": "CoCT MPBL Items 49-50",
+      "bylawSection": "CoCT MPBL Items 48-49",
       "primaryUses": [
         {
           "useName": "Institution",

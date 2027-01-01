@@ -113,7 +113,9 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     () => propProposedHeightM ?? zoningRules.maxHeightM
   );
   const [proposedFloorFactor, setProposedFloorFactor] = useState<number>(() => zoningRules.maxFloorFactor);
-  const [proposedCoveragePct, setProposedCoveragePct] = useState<number>(() => zoningRules.maxCoveragePct);
+  const [proposedCoveragePct, setProposedCoveragePct] = useState<number>(
+    () => zoningRules.maxCoveragePct ?? 50
+  );
   const [proposedStreetSetbackM, setProposedStreetSetbackM] = useState<number>(
     () => zoningRules.streetSetbackM ?? 3.5
   );
@@ -173,7 +175,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     if (identityChanged) {
       setProposedHeightM(zoningRules.maxHeightM);
       setProposedFloorFactor(zoningRules.maxFloorFactor);
-      setProposedCoveragePct(zoningRules.maxCoveragePct);
+      setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
       setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
       setProposedCommonSetbackM(zoningRules.commonSetbackM ?? 3.0);
       setExpectedUnits(2);
@@ -196,7 +198,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         setProposedFloorFactor(zoningRules.maxFloorFactor);
       }
       if (!dirtyFields.has('coverage')) {
-        setProposedCoveragePct(zoningRules.maxCoveragePct);
+        setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
       }
       if (!dirtyFields.has('streetSetback')) {
         setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
@@ -228,7 +230,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     setProposedHeightM(zoningRules.maxHeightM);
     onProposedHeightChange?.(undefined);
     setProposedFloorFactor(zoningRules.maxFloorFactor);
-    setProposedCoveragePct(zoningRules.maxCoveragePct);
+    setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
     setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
     setProposedCommonSetbackM(zoningRules.commonSetbackM ?? 3.0);
     setExpectedUnits(2);
@@ -585,11 +587,11 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-surface-500 text-[11px]">
-                  Limit: {zoningRules.maxCoveragePct}%
+                  Limit: {zoningRules.maxCoveragePct !== null ? `${zoningRules.maxCoveragePct}%` : 'N/a'}
                 </span>
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
-                    proposedCoveragePct > zoningRules.maxCoveragePct
+                    zoningRules.maxCoveragePct !== null && proposedCoveragePct > zoningRules.maxCoveragePct
                       ? 'bg-state-error-bg text-state-error'
                       : 'bg-state-success-bg text-state-success'
                   }`}
@@ -806,7 +808,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                     {item.label}
                   </h6>
                   <span className="text-[11px] text-fg-secondary block mt-0.5">
-                    Statutory limit: {item.statutoryLimit} {item.unit}
+                    Statutory limit:{' '}
+                    {item.statutoryLimit !== null
+                      ? `${item.statutoryLimit} ${item.unit}`
+                      : 'N/a (no statutory cap)'}
                   </span>
                 </div>
 

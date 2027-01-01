@@ -52,24 +52,23 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     },
   };
 
-  it('1. SR1 DMS Item 21 floor space bands calculate correct statutory caps', () => {
+  it('1. SR1 DMS Item 22 floor space bands calculate correct statutory caps', () => {
     // <= 200m² -> 1.0 floor factor
     assert.equal(resolveSr1Envelope(150).permissibleGfaSqm, 150);
     // >200-<=350 -> 1.0 floor factor
     assert.equal(resolveSr1Envelope(300).permissibleGfaSqm, 300);
-    // >350-<=500 -> 350m² cap
-    assert.equal(resolveSr1Envelope(450).permissibleGfaSqm, 350);
-    // >500-<=650 -> 450m² cap
-    assert.equal(resolveSr1Envelope(600).permissibleGfaSqm, 450);
-    // >650-<=1000 -> 500m² cap
-    assert.equal(resolveSr1Envelope(800).permissibleGfaSqm, 500);
-    // >1000-<=2000 -> 1.0 floor factor (max 1500)
-    assert.equal(resolveSr1Envelope(1200).permissibleGfaSqm, 1200);
+    // >350-<=650 -> 1.0 floor factor
+    assert.equal(resolveSr1Envelope(450).permissibleGfaSqm, 450);
+    assert.equal(resolveSr1Envelope(600).permissibleGfaSqm, 600);
+    // >650-<=1000 -> 1500m² cap
+    assert.equal(resolveSr1Envelope(800).permissibleGfaSqm, 1500);
+    // >1000-<=2000 -> 1500m² cap
+    assert.equal(resolveSr1Envelope(1200).permissibleGfaSqm, 1500);
     // >2000 -> capped at 1500m²
     assert.equal(resolveSr1Envelope(2500).permissibleGfaSqm, 1500);
   });
 
-  it('2. Mathematical bulk uplift: two 600m² SR1 erven gain +300m² (+33.3%) GFA upon consolidation', () => {
+  it('2. Mathematical bulk uplift: two 600m² SR1 erven gain +300m² (+25%) GFA upon consolidation', () => {
     const parcels: CadastralParcelInput[] = [
       {
         sg26: 'C01600010000100100000',
@@ -91,14 +90,14 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
 
     assert.equal(result.ok, true);
     assert.equal(result.totalParcels, 2);
-    // Individual baseline: 450 + 450 = 900 m²
-    assert.equal(result.baseline.totalPermissibleGfaSqm, 900);
-    // Consolidated: 1,200 m² extent lifts cap to 1,200 m²
+    // Individual baseline: 600 + 600 = 1,200 m² (1.0 floor factor in >350-650m² band)
+    assert.equal(result.baseline.totalPermissibleGfaSqm, 1200);
+    // Consolidated: 1,200 m² extent enters >1000-2000m² band with 1,500 m² statutory cap
     assert.equal(result.consolidated.consolidatedAreaSqm, 1200);
-    assert.equal(result.consolidated.permissibleGfaSqm, 1200);
-    // Net lift: 1200 - 900 = +300 m² (+33.33%)
+    assert.equal(result.consolidated.permissibleGfaSqm, 1500);
+    // Net lift: 1500 - 1200 = +300 m² (+25%)
     assert.equal(result.lift.gfaLiftSqm, 300);
-    assert.equal(result.lift.gfaLiftPercent, 33.33);
+    assert.equal(result.lift.gfaLiftPercent, 25);
   });
 
   it('3. Dissolves internal setbacks and computes buildable footprint expansion', () => {
@@ -154,7 +153,7 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     const gr4 = result.rezoningLadder.find((r) => r.zoneCode === 'GR4');
     assert.ok(gr4);
     assert.equal(gr4.potentialGfaSqm, 1800); // 1,200 * 1.5
-    assert.equal(gr4.incrementalGfaSqm, 600); // 1800 - 1200
+    assert.equal(gr4.incrementalGfaSqm, 300); // 1800 - 1500
   });
 
   it('5. Handles split-zoning assemblages with area-weighted envelope and advisory notice', () => {
@@ -221,10 +220,10 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       },
     ];
 
-    // User override of 1,500m² built bulk exceeds consolidated permissible 1,200m²
+    // User override of 1,800m² built bulk exceeds consolidated permissible 1,500m²
     const result = ConsolidationYieldService.evaluateYield({
       parcels,
-      options: { customBuiltFloorSpaceSqm: 1500 },
+      options: { customBuiltFloorSpaceSqm: 1800 },
     });
 
     assert.equal(result.lift.unutilizedHeadroomSqm, 0);

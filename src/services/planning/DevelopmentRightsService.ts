@@ -151,7 +151,7 @@ export interface SecondaryDwellingFeasibility {
   maxHeightWallPlateM: number; // 6.0m
   maxHeightRoofM: number; // 8.0m
   parkingBaysRequired: number; // Standard: 1, PT1: 0.5 (or 1), PT2: 0
-  siteCoverageCeilingPct: number;
+  siteCoverageCeilingPct: number | null;
   policyReference: string;
   conditions: string[];
 }
@@ -161,7 +161,7 @@ export interface CommercialBulkRights {
   maxPermissibleGfaSqm: number; // erfAreaSqm * floorFactor
   maxHeightM: number;
   primaryUses: string[];
-  coverageCeilingPct: number;
+  coverageCeilingPct: number | null;
 }
 
 export type HeavyVehicleTurningStatus = 'adequate' | 'tight' | 'insufficient';
@@ -184,8 +184,8 @@ export interface DevelopmentRightsResult {
   zoningCode: string;
   zoningCategory: 'Residential' | 'Commercial' | 'Industrial' | 'Mixed-Use' | 'Open Space' | 'Other';
   erfAreaSqm: number;
-  maxCoverageSqm: number;
-  coveragePct: number;
+  maxCoverageSqm: number | null;
+  coveragePct: number | null;
   maxGfaSqm: number;
   secondaryDwelling: SecondaryDwellingFeasibility | null;
   commercialBulk: CommercialBulkRights | null;
@@ -343,7 +343,10 @@ export class DevelopmentRightsService {
     existingGfaSqm: number | undefined,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    const maxCoverageSqm =
+      envelope.maxCoverageSqm !== null
+        ? (erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0)
+        : null;
     const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
 
     // Secondary Dwelling Feasibility (MPBL §35)
@@ -411,7 +414,10 @@ export class DevelopmentRightsService {
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
     const maxPermissibleGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    const maxCoverageSqm =
+      envelope.maxCoverageSqm !== null
+        ? (erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0)
+        : null;
 
     const commercialBulk: CommercialBulkRights = {
       floorFactor: envelope.floorFactor,
@@ -456,7 +462,10 @@ export class DevelopmentRightsService {
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
     const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    const maxCoverageSqm =
+      envelope.maxCoverageSqm !== null
+        ? (erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0)
+        : null;
     const dwellingBays = parkingZone === 'PT2' ? 0 : 1;
 
     return {
@@ -495,7 +504,10 @@ export class DevelopmentRightsService {
     envelope: ResolvedZoneEnvelope,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    const maxCoverageSqm =
+      envelope.maxCoverageSqm !== null
+        ? (erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0)
+        : null;
     const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
 
     const isIndustrialZone =
@@ -506,8 +518,12 @@ export class DevelopmentRightsService {
 
     let industrialYard: IndustrialYardRights | null = null;
     if (isIndustrialZone) {
-      const remainingOpenYardSqm = erfAreaSqm > 0 ? Math.max(0, Math.round(erfAreaSqm - maxCoverageSqm)) : 0;
-      const minOpenYardRatio = Math.round(((100 - envelope.coveragePct) / 100) * 1000) / 1000;
+      const resolvedCoverageSqm = maxCoverageSqm ?? 0;
+      const remainingOpenYardSqm = erfAreaSqm > 0 ? Math.max(0, Math.round(erfAreaSqm - resolvedCoverageSqm)) : 0;
+      const minOpenYardRatio =
+        envelope.coveragePct !== null
+          ? Math.round(((100 - envelope.coveragePct) / 100) * 1000) / 1000
+          : 0;
       const openYardAreaRatio =
         erfAreaSqm > 0 ? Math.round((remainingOpenYardSqm / erfAreaSqm) * 1000) / 1000 : 0;
 
@@ -534,7 +550,7 @@ export class DevelopmentRightsService {
       }
 
       industrialYard = {
-        maxFootprintSqm: maxCoverageSqm,
+        maxFootprintSqm: resolvedCoverageSqm,
         remainingOpenYardSqm,
         minOpenYardRatio,
         openYardAreaRatio,
@@ -586,8 +602,11 @@ export class DevelopmentRightsService {
       zoningCategory === 'Open Space' ? 'OS1' : 'SR1',
       erfAreaSqm
     );
-    const coveragePct = baselineEnvelope?.coveragePct ?? 50;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
+    const coveragePct = baselineEnvelope?.coveragePct ?? null;
+    const maxCoverageSqm =
+      coveragePct !== null
+        ? (erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0)
+        : null;
     const maxGfaSqm = erfAreaSqm > 0 ? Math.round(baselineEnvelope?.permissibleGfaSqm ?? 0) : 0;
 
     return {

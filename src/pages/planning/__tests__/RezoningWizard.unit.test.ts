@@ -97,7 +97,7 @@ describe('RezoningWizard validation & statutory accuracy', () => {
     const bullets = buildDepartureBullets(
       {
         proposedHeightMeters: sr1Bulk.maxPermissibleHeightMeters + 2,
-        proposedCoveragePercent: Math.min(sr1Bulk.maxCoveragePercent, 50),
+        proposedCoveragePercent: Math.min(sr1Bulk.maxCoveragePercent ?? 50, 50),
         commonBoundarySetbackMeters: (sr1Bulk.setbacks?.commonBoundaryMeters ?? 3) + 1,
       },
       sr1Bulk,

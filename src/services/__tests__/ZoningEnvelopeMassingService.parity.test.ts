@@ -77,11 +77,19 @@ test('DMS_ZONING_DATABASE matches dmsScheduleRepository on every canonical zone'
       canonical.maxFloorFactor ?? 0,
       `${code} floorFactor`,
     );
-    assertApprox(
-      massing.maxCoveragePercent,
-      canonical.maxCoveragePct ?? 0,
-      `${code} maxCoveragePercent`,
-    );
+    if (canonical.maxCoveragePct === null) {
+      assert.equal(
+        massing.maxCoveragePercent,
+        null,
+        `${code} maxCoveragePercent must be null when DMS imposes no coverage cap`,
+      );
+    } else {
+      assertApprox(
+        massing.maxCoveragePercent ?? -1,
+        canonical.maxCoveragePct,
+        `${code} maxCoveragePercent`,
+      );
+    }
     assertApprox(
       massing.maxPermissibleHeightMeters,
       canonical.maxHeightM ?? 0,
@@ -113,10 +121,10 @@ test('getDmsZoningParams resolves newly synced CO1-CO2 and OS1-OS3 zones', () =>
   }
 });
 
-test('calculateStatutoryBulk resolves SR1 across all 7 Item 22 erf area bands', () => {
-  const sampleAreas = [150, 250, 450, 600, 800, 1500, 2500];
+test('calculateStatutoryBulk resolves SR1 across all 6 Item 22 erf area bands', () => {
+  const sampleAreas = [150, 250, 500, 800, 1500, 2500];
   const sr1Bands = dmsScheduleRepository.getSr1AreaBands();
-  assert.equal(sr1Bands.length, 7, 'Expected 7 SR1 Item 22 area bands');
+  assert.equal(sr1Bands.length, 6, 'Expected 6 official SR1 Item 22 area bands');
 
   for (const areaM2 of sampleAreas) {
     const canonical = dmsScheduleRepository.resolveEnvelope('SR1', areaM2);
@@ -130,15 +138,15 @@ test('calculateStatutoryBulk resolves SR1 across all 7 Item 22 erf area bands', 
       Math.round(canonical.permissibleGfaSqm),
       `SR1 ${areaM2}m² gfaM2`,
     );
-    assertApprox(
+    assert.equal(
       bulk.maxCoveragePercent,
-      canonical.coveragePct,
-      `SR1 ${areaM2}m² maxCoveragePercent`,
+      null,
+      `SR1 ${areaM2}m² maxCoveragePercent must be null (Item 22 has no coverage cap)`,
     );
-    assertApprox(
+    assert.equal(
       bulk.maxCoverageFootprintM2,
-      Math.round(canonical.maxCoverageSqm),
-      `SR1 ${areaM2}m² maxCoverageFootprintM2`,
+      null,
+      `SR1 ${areaM2}m² maxCoverageFootprintM2 must be null`,
     );
     assertApprox(
       bulk.setbacks.streetMeters,
@@ -160,7 +168,25 @@ test('calculateStatutoryBulk resolves SR1 across all 7 Item 22 erf area bands', 
       canonical.maxHeightMeters,
       `SR1 ${areaM2}m² wall-plate height`,
     );
+    assertApprox(
+      bulk.maxPermissibleHeightRoofMeters,
+      canonical.maxHeightRoofMeters,
+      `SR1 ${areaM2}m² roof height`,
+    );
   }
+
+  // Golden statutory assertions (CoCT DMS Schedule 3 Item 22 & Item 41)
+  const sr1_800 = calculateStatutoryBulk({ parcelAreaM2: 800, zoningCode: 'SR1' });
+  assert.equal(sr1_800.gfaM2, 1500, 'SR1 800m² must allow 1,500m² max floor space');
+  assert.equal(sr1_800.maxPermissibleHeightRoofMeters, 11.0, 'SR1 800m² top of roof must be 11.0m');
+  assert.equal(sr1_800.maxCoveragePercent, null);
+
+  const sr1_2500 = calculateStatutoryBulk({ parcelAreaM2: 2500, zoningCode: 'SR1' });
+  assert.equal(sr1_2500.setbacks.streetMeters, 6.0, 'SR1 >2,000m² street setback must be 6.0m');
+
+  const gr6 = getDmsZoningParams('GR6');
+  assert.equal(gr6.floorFactor, 5.0, 'GR6 floor factor must be 5.0');
+  assert.equal(gr6.maxCoveragePercent, 60, 'GR6 coverage must be 60%');
 });
 
 test('resolveZoneEnvelope sets resolutionStatus for EXACT, UNMAPPED_FALLBACK, and MISSING_INPUT', () => {
@@ -170,7 +196,7 @@ test('resolveZoneEnvelope sets resolutionStatus for EXACT, UNMAPPED_FALLBACK, an
 
   const exactSr1 = resolveZoneEnvelope('SR1', 550);
   assert.equal(exactSr1.resolutionStatus, 'EXACT');
-  assertApprox(exactSr1.permissibleGfaSqm, 450, 'SR1 550m² GFA');
+  assertApprox(exactSr1.permissibleGfaSqm, 550, 'SR1 550m² GFA (FF 1.0 in >350-650m² band)');
 
   const unmapped = resolveZoneEnvelope('AG', 1000);
   assert.equal(unmapped.resolutionStatus, 'UNMAPPED_FALLBACK');

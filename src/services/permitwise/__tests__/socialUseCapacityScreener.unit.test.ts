@@ -245,11 +245,11 @@ describe('ZoningEnvelopeMassingService Social Facility Capacity & Spatial Valida
     assert.strictEqual(ECD_MIN_INDOOR_SQM_PER_CHILD, 1.5);
     assert.strictEqual(ECD_MIN_OUTDOOR_SQM_PER_CHILD, 2.0);
 
-    // 100 m² SR1 parcel (Item 22 <=200 m² band: 80% coverage -> 80 m² footprint, 20 m² open yard)
+    // 100 m² SR2 parcel (80% statutory coverage -> 80 m² footprint, 20 m² open yard)
     // Indoor cap = floor(80 / 1.5) = 53; Outdoor cap = floor(20 / 2.0) = 10
     const result = ZoningEnvelopeMassingService.calculateSocialFacilityCapacity({
       parcelAreaM2: 100,
-      zoningCode: 'SR1',
+      zoningCode: 'SR2',
       requestedChildren: 30,
     });
 
@@ -260,6 +260,18 @@ describe('ZoningEnvelopeMassingService Social Facility Capacity & Spatial Valida
     assert.strictEqual(result.exceedsOutdoorCapacity, true);
     assert.strictEqual(result.hasCapacityWarning, true);
     assert.ok(result.warningMessage && result.warningMessage.includes('2.0'));
+
+    // 100 m² SR1 parcel (Item 22 has no statutory coverage cap -> balanced 1.5:2.0 split -> 28 children max)
+    const sr1Small = ZoningEnvelopeMassingService.calculateSocialFacilityCapacity({
+      parcelAreaM2: 100,
+      zoningCode: 'SR1',
+      requestedChildren: 30,
+    });
+    assert.strictEqual(sr1Small.maxIndoorChildren, 28);
+    assert.strictEqual(sr1Small.maxOutdoorChildren, 28);
+    assert.strictEqual(sr1Small.maxRecommendedChildren, 28);
+    assert.strictEqual(sr1Small.hasCapacityWarning, true);
+    assert.ok(sr1Small.warningMessage && sr1Small.warningMessage.includes('2.0'));
 
     // 500 m² SR1 parcel easily fits 15 children
     const largeOk = calculateSocialFacilityCapacity({

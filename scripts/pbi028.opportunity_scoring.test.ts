@@ -85,10 +85,10 @@ function responseCapture() {
 // ------------------------------------------------------------
 test('OpportunityScoringService - calculates statutory building envelopes correctly', () => {
   // Test SR1 (Single Residential 1): site area 500 sqm
-  // Max coverage 50%, FAR 1.0, Max height 10.0m, Storeys 3
+  // No statutory coverage cap (DMS Item 22), FAR 1.0, Max height 10.0m, Storeys 3
   const sr1Envelope = OpportunityScoringService.calculateEnvelope(500, 'SR1');
-  assert.equal(sr1Envelope.maxCoveragePct, 50);
-  assert.equal(sr1Envelope.maxCoverageAreaSqm, 250);
+  assert.equal(sr1Envelope.maxCoveragePct, null);
+  assert.equal(sr1Envelope.maxCoverageAreaSqm, null);
   assert.equal(sr1Envelope.floorFactor, 1.0);
   assert.equal(sr1Envelope.maxPermissibleGfaSqm, 500);
   assert.equal(sr1Envelope.maxHeightM, 10.0);

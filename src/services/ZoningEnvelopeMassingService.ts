@@ -128,7 +128,7 @@ export interface DmsBaseZoneParams {
   maxPermissibleHeightRoofMeters: number; // Top of roof / structure limit
   floorFactor: number; // Permissible floor factor (FAR)
   maxFloorSpaceCapM2: number | null; // Absolute statutory cap (e.g. 1500m² for SR1)
-  maxCoveragePercent: number; // Site coverage limit (%)
+  maxCoveragePercent: number | null; // Site coverage limit (%) or null when DMS imposes no statutory cap (e.g. SR1)
   setbacks: DmsSetbacks;
   typicalStoreyHeightMeters: number;
   estimatedStoreys: number;
@@ -150,8 +150,8 @@ export interface StatutoryBulkEnvelope {
   gfaM2: number; // Statutory Gross Floor Area (clamped by cap if applicable)
   isFloorSpaceCapped: boolean;
   maxFloorSpaceCapM2: number | null;
-  maxCoveragePercent: number;
-  maxCoverageFootprintM2: number;
+  maxCoveragePercent: number | null;
+  maxCoverageFootprintM2: number | null;
   estimatedStoreys: number;
   setbacks: DmsSetbacks;
   statutoryDisclaimer: string;
@@ -168,7 +168,7 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   edgeWidth: number; // Line edge highlight width
   appliedSetbacks?: boolean;
   buildableAreaSqm?: number;
-  coveragePermittedSqm?: number;
+  coveragePermittedSqm?: number | null;
   sterilizedAreaSqm?: number;
   sterilizedPct?: number;
   streetSetbackM?: number;
@@ -182,7 +182,7 @@ export interface BuildableFootprintResult {
   buildablePolygon: GeoJSON.Polygon | null;
   buildableAreaSqm: number;
   setbackMeters: { street: number; common: number };
-  coveragePermittedSqm: number;
+  coveragePermittedSqm: number | null;
   isConstrained: boolean;
   sterilizedAreaSqm: number;
   sterilizedPct: number;
@@ -244,7 +244,7 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     maxPermissibleHeightRoofMeters: 11.0,
     floorFactor: 1.0,
     maxFloorSpaceCapM2: 1500, // Statutory DMS cap: 1500 m² maximum floor space
-    maxCoveragePercent: 50,
+    maxCoveragePercent: null, // DMS Item 22 imposes no statutory coverage cap on SR1
     setbacks: {
       street: '3.5m (garages 5.0m)',
       streetMeters: 3.5,
@@ -417,9 +417,9 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     schemeName: 'City of Cape Town Development Management Scheme (DMS)',
     maxPermissibleHeightMeters: 50.0,
     maxPermissibleHeightRoofMeters: 50.0,
-    floorFactor: 3.0,
+    floorFactor: 5.0,
     maxFloorSpaceCapM2: null,
-    maxCoveragePercent: 40,
+    maxCoveragePercent: 60,
     setbacks: {
       street: '4.5m',
       streetMeters: 4.5,
@@ -1161,9 +1161,10 @@ export function calculateStatutoryBulk(options: {
     const isFloorSpaceCapped = maxFloorSpaceCapM2 !== null && uncappedGfa > maxFloorSpaceCapM2;
     const gfaM2 = resolved.permissibleGfaSqm;
     const maxCoveragePercent = resolved.coveragePct;
-    const maxCoverageFootprintM2 = resolved.maxCoverageSqm;
+    const maxCoverageFootprintM2 =
+      resolved.maxCoverageSqm !== null ? Math.round(resolved.maxCoverageSqm) : null;
     const maxHeightWallPlate = resolved.maxHeightMeters;
-    const maxHeightRoof = Math.max(params.maxPermissibleHeightRoofMeters, maxHeightWallPlate);
+    const maxHeightRoof = resolved.maxHeightRoofMeters;
     const activeHeight = heightOption === 'roof' ? maxHeightRoof : maxHeightWallPlate;
     const estimatedStoreys = Math.max(
       1,
@@ -1193,7 +1194,7 @@ export function calculateStatutoryBulk(options: {
       isFloorSpaceCapped,
       maxFloorSpaceCapM2,
       maxCoveragePercent,
-      maxCoverageFootprintM2: Math.round(maxCoverageFootprintM2),
+      maxCoverageFootprintM2,
       estimatedStoreys,
       setbacks,
       statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
@@ -1208,7 +1209,10 @@ export function calculateStatutoryBulk(options: {
     ? params.maxFloorSpaceCapM2
     : uncappedGfa;
 
-  const maxCoverageFootprintM2 = Number((parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2));
+  const maxCoverageFootprintM2 =
+    params.maxCoveragePercent !== null
+      ? Math.round(Number((parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2)))
+      : null;
   const activeHeight = heightOption === 'roof'
     ? params.maxPermissibleHeightRoofMeters
     : params.maxPermissibleHeightMeters;
@@ -1232,7 +1236,7 @@ export function calculateStatutoryBulk(options: {
     isFloorSpaceCapped,
     maxFloorSpaceCapM2: params.maxFloorSpaceCapM2,
     maxCoveragePercent: params.maxCoveragePercent,
-    maxCoverageFootprintM2: Math.round(maxCoverageFootprintM2),
+    maxCoverageFootprintM2,
     estimatedStoreys,
     setbacks: params.setbacks,
     statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
@@ -1482,7 +1486,7 @@ export class ZoningEnvelopeMassingService {
 
     let streetSetbackM: number;
     let commonSetbackM: number;
-    let coveragePermittedSqm: number;
+    let coveragePermittedSqm: number | null;
 
     try {
       const rights = DevelopmentRightsService.evaluateDevelopmentRights({
@@ -1497,7 +1501,9 @@ export class ZoningEnvelopeMassingService {
       streetSetbackM = dmsParams.setbacks.streetMeters;
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
       coveragePermittedSqm =
-        safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0;
+        dmsParams.maxCoveragePercent !== null
+          ? (safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0)
+          : null;
     }
 
     // Guardrail: Null, undefined, or empty geometry returns safe degradation
@@ -1774,7 +1780,16 @@ export function calculateSocialFacilityCapacity(
     zoningCode: input.zoningCode,
   });
 
-  const permissibleFootprintM2 = Math.min(safeArea, Math.max(0, bulk.maxCoverageFootprintM2));
+  // When a zone has no statutory coverage cap (e.g. SR1 under CoCT DMS Item 22),
+  // allocate site area proportionally between indoor (1.5 m²/child) and outdoor
+  // (2.0 m²/child) play requirements, capped at permissible GFA.
+  const balancedIndoorShare =
+    ECD_MIN_INDOOR_SQM_PER_CHILD /
+    (ECD_MIN_INDOOR_SQM_PER_CHILD + ECD_MIN_OUTDOOR_SQM_PER_CHILD);
+  const permissibleFootprintM2 =
+    bulk.maxCoverageFootprintM2 !== null
+      ? Math.min(safeArea, Math.max(0, bulk.maxCoverageFootprintM2))
+      : Math.min(safeArea, Math.max(0, Math.min(bulk.gfaM2, safeArea * balancedIndoorShare)));
   const openYardAreaM2 = Math.max(0, Math.round((safeArea - permissibleFootprintM2) * 100) / 100);
   const usableIndoorAreaM2 = Math.round(permissibleFootprintM2 * safeIndoorRatio * 100) / 100;
   const usableOutdoorPlayAreaM2 = Math.round(openYardAreaM2 * safeOutdoorRatio * 100) / 100;

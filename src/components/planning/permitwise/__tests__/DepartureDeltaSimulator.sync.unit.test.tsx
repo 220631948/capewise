@@ -134,7 +134,8 @@ describe('DepartureDeltaSimulator — In-Place Parcel Sync & Deterministic Keyin
 
       assert.equal(Number(heightInput.value), sr1Rules.maxHeightM);
       assert.equal(Number(farInput.value), sr1Rules.maxFloorFactor);
-      assert.equal(Number(coverageInput.value), sr1Rules.maxCoveragePct);
+      assert.equal(sr1Rules.maxCoveragePct, null);
+      assert.equal(Number(coverageInput.value), sr1Rules.maxCoveragePct ?? 50);
       assert.equal(heritageCheckbox.getAttribute('aria-checked'), 'false');
 
       // Hydrate zoning to GR4 and isHeritage to true in place on the same parcel

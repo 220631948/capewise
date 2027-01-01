@@ -61,7 +61,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   const [simHeight, setSimHeight] = useState<number>(
     () => proposedHeightM ?? baseBulk.maxPermissibleHeightMeters
   );
-  const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
+  const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent ?? 50);
   const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
   const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
@@ -121,7 +121,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   const handleReset = () => {
     setSimHeight(baseBulk.maxPermissibleHeightMeters);
     onProposedHeightChange?.(undefined);
-    setSimCoverage(baseBulk.maxCoveragePercent);
+    setSimCoverage(baseBulk.maxCoveragePercent ?? 50);
     setStreetSetback(baseParams.setbacks.streetMeters);
     setCommonSetback(baseParams.setbacks.commonBoundaryMeters);
     setSolarHour(12);
@@ -178,7 +178,11 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
             </div>
             <div className="flex justify-between">
               <span>Coverage:</span>
-              <span className="font-bold">{baseBulk.maxCoveragePercent}% ({baseBulk.maxCoverageFootprintM2}m²)</span>
+              <span className="font-bold">
+                {baseBulk.maxCoveragePercent !== null && baseBulk.maxCoverageFootprintM2 !== null
+                  ? `${baseBulk.maxCoveragePercent}% (${baseBulk.maxCoverageFootprintM2}m²)`
+                  : 'N/a (no statutory cap)'}
+              </span>
             </div>
             <div className="flex justify-between">
               <span>Permissible GFA:</span>

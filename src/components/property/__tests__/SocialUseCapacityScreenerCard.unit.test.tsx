@@ -187,36 +187,36 @@ describe('SocialUseCapacityScreenerCard deterministic UI behavior', () => {
 
     const root = createRoot(container);
     try {
-      // 100 m² SR1 parcel (Item 22 <=200 m² band: 80% coverage -> 80 m² footprint / 53 indoor, 20 m² yard / 10 outdoor)
+      // 45 m² SR1 parcel (no statutory coverage cap -> balanced 1.5:2.0 split -> 12-child cap)
       await act(async () => {
         root.render(
           React.createElement(SocialUseCapacityScreenerCard, {
             parcelId: 'C01600070000102900000',
             zoningCode: 'SR1',
-            parcelAreaM2: 100,
+            parcelAreaM2: 45,
           })
         );
       });
 
       const input = container.querySelector('#social-screener-children-input') as HTMLInputElement;
 
-      // Default 15 children exceeds the 10-child outdoor cap -> warning badge shown
+      // Default 15 children exceeds the 12-child balanced cap -> warning badge shown
       const warningBadge15 = container.querySelector(
         '[data-testid="social-use-capacity-warning-badge"]'
       );
       assert.ok(
         warningBadge15,
-        'Capacity warning badge must render when 15 children exceeds 10-child outdoor cap'
+        'Capacity warning badge must render when 15 children exceeds 12-child cap'
       );
       assert.ok(warningBadge15.textContent?.includes('Capacity Warning'));
 
-      // Lowering to 6 children fits within 10 max recommended -> ok badge shown
+      // Lowering to 6 children fits within 12 max recommended -> ok badge shown
       await act(async () => {
         setReactInputValue(input, '6');
       });
       assert.ok(
         container.querySelector('[data-testid="social-use-capacity-ok-badge"]'),
-        '6 children should fit on 100 m² SR1 parcel'
+        '6 children should fit on 45 m² SR1 parcel'
       );
 
       // Raising to 40 children re-triggers warning badge
