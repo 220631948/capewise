@@ -2,11 +2,24 @@
  * ============================================================
  * FILE: src/components/map/__tests__/PropertySpatialContextCard.unit.test.tsx
  * PURPOSE:
- *   Unit tests verifying PropertySpatialContextCard renders nearest fire
- *   station proximity and three-state ('measured' | 'partial' | 'unavailable')
- *   seasonal spectral delta indicators on both primary (/api/context/property-dossier)
- *   and client fallback (/api/context/nearest-fire-station +
- *   /api/context/seasonal-spectral-delta) paths.
+ *   JSDOM unit tests verifying PropertySpatialContextCard renders
+ *   dedicated Nearest Fire Station and Seasonal Spectral Delta cards
+ *   across all three spectral states ('measured' | 'partial' | 'unavailable'),
+ *   explicit absent/unavailable notices, and client fallback hydration
+ *   (/api/context/nearest-fire-station + /api/context/seasonal-spectral-delta).
+ *
+ * RESPONSIBILITIES:
+ *   - Verify fire-station name, distance, and availability badge render.
+ *   - Verify signed NDVI, NDWI, and NBR deltas render when measured.
+ *   - Verify partial coverage and explicit unavailable notices render.
+ *   - Verify client fallback queries lightweight proxy endpoints.
+ *
+ * ARCHITECTURE ROLE:
+ *   Offline JSDOM component test for PropertySpatialContextCard.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, jsdom, react, react-dom/client
+ *   - ../PropertySpatialContextCard.tsx
  * ============================================================
  */
 
@@ -32,11 +45,15 @@ function setupDom(): DomHandle {
     url: 'http://localhost/app/map',
   });
   const g = globalThis as Record<string, unknown>;
+  const prevNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const prev = {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
     Node: g.Node,
+    Element: g.Element,
+    Event: g.Event,
+    MouseEvent: g.MouseEvent,
     SVGElement: g.SVGElement,
     EventTarget: g.EventTarget,
     CustomEvent: g.CustomEvent,
@@ -46,8 +63,15 @@ function setupDom(): DomHandle {
 
   g.window = dom.window;
   g.document = dom.window.document;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: dom.window.navigator,
+    configurable: true,
+  });
   g.HTMLElement = dom.window.HTMLElement;
   g.Node = dom.window.Node;
+  g.Element = dom.window.Element;
+  g.Event = dom.window.Event;
+  g.MouseEvent = dom.window.MouseEvent;
   g.SVGElement = dom.window.SVGElement;
   g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
@@ -68,8 +92,14 @@ function setupDom(): DomHandle {
       dom.window.close();
       g.window = prev.window;
       g.document = prev.document;
+      if (prevNavigatorDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', prevNavigatorDescriptor);
+      }
       g.HTMLElement = prev.HTMLElement;
       g.Node = prev.Node;
+      g.Element = prev.Element;
+      g.Event = prev.Event;
+      g.MouseEvent = prev.MouseEvent;
       g.SVGElement = prev.SVGElement;
       g.EventTarget = prev.EventTarget;
       g.CustomEvent = prev.CustomEvent;
@@ -88,6 +118,15 @@ const SAMPLE_FEATURE: ErfRecord = {
   lastValuation: 3_200_000,
   center: [18.4241, -33.9249],
 } as unknown as ErfRecord;
+
+const SAMPLE_ERF_OBJECT_CENTER: ErfRecord = {
+  id: 'erf-1042',
+  erfNumber: '1042',
+  suburb: 'CLAREMONT',
+  address: '12 Main Rd, Claremont',
+  zoning: 'GB1',
+  center: { lng: 18.465, lat: -33.98 },
+} as ErfRecord;
 
 function makeBaseDossier(
   overrides: Partial<PropertySpatialDossier['environmentalContext']> = {},
@@ -134,8 +173,8 @@ function makeBaseDossier(
         priorNbr: 0.25,
         priorSceneDate: '2026-06-20T08:30:00Z',
         ndviDelta: 0.12,
-        ndwiDelta: 0.04,
-        nbrDelta: 0.10,
+        ndwiDelta: -0.05,
+        nbrDelta: -0.02,
         attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
         unavailableReason: null,
       },
@@ -163,7 +202,7 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
     globalThis.fetch = ORIGINAL_FETCH;
   });
 
-  it('renders nearest fire station proximity and measured seasonal spectral delta on primary dossier load', async () => {
+  it('renders nearest fire station proximity and measured seasonal NDVI/NDWI/NBR deltas on primary dossier load', async () => {
     const env = setupDom();
     try {
       const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
@@ -184,15 +223,50 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
       });
       await flushAsync();
 
-      const fireCard = env.container.querySelector('[data-testid="nearest-fire-station-card"]');
-      const spectralCard = env.container.querySelector('[data-testid="seasonal-spectral-delta-card"]');
+      const fireCard = env.container.querySelector('[data-testid="spatial-card-fire-station"]');
+      const spectralCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
       assert.ok(fireCard, 'Nearest fire station card must render');
       assert.ok(spectralCard, 'Seasonal spectral delta card must render');
       assert.match(fireCard.textContent ?? '', /Roeland Street Fire Station/);
       assert.match(fireCard.textContent ?? '', /420 m/);
       assert.match(fireCard.textContent ?? '', /Available/i);
       assert.match(spectralCard.textContent ?? '', /Measured/i);
-      assert.match(spectralCard.textContent ?? '', /ΔNDVI \+0\.120/);
+      assert.match(spectralCard.textContent ?? '', /\+0\.120/);
+      assert.match(spectralCard.textContent ?? '', /-0\.050/);
+      assert.match(spectralCard.textContent ?? '', /-0\.020/);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('renders explicit unavailable messages when server enrichments are absent', async () => {
+    const env = setupDom();
+    try {
+      const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
+      const dossier = makeBaseDossier({
+        nearestFireStation: null,
+        seasonalSpectralDelta: null,
+      });
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify(dossier), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      await act(async () => {
+        env.root.render(
+          React.createElement(PropertySpatialContextCard, { feature: SAMPLE_ERF_OBJECT_CENTER }),
+        );
+      });
+      await flushAsync();
+
+      const fireCard = env.container.querySelector('[data-testid="spatial-card-fire-station"]');
+      const spectralCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
+      assert.ok(fireCard, 'Fire station card must render');
+      assert.ok(spectralCard, 'Spectral delta card must render');
+      assert.match(fireCard.textContent ?? '', /Nearest fire station unavailable/i);
+      assert.match(spectralCard.textContent ?? '', /Seasonal spectral delta unavailable/i);
     } finally {
       env.cleanup();
     }
@@ -234,7 +308,7 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
       });
       await flushAsync();
 
-      const partialCard = env.container.querySelector('[data-testid="seasonal-spectral-delta-card"]');
+      const partialCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
       assert.match(partialCard?.textContent ?? '', /Partial Coverage/i);
       assert.match(partialCard?.textContent ?? '', /Recent NDVI 0\.49/);
       assert.match(partialCard?.textContent ?? '', /Prior 180-day seasonal window unavailable/);
@@ -274,7 +348,7 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
       });
       await flushAsync();
 
-      const unavailCard = env.container.querySelector('[data-testid="seasonal-spectral-delta-card"]');
+      const unavailCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
       assert.match(unavailCard?.textContent ?? '', /Unavailable/i);
       assert.match(unavailCard?.textContent ?? '', /No clear Sentinel-2 pixels available/);
     } finally {
@@ -341,7 +415,7 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
       while (Date.now() < deadline) {
         await flushAsync(80);
         const text =
-          env.container.querySelector('[data-testid="nearest-fire-station-card"]')?.textContent ?? '';
+          env.container.querySelector('[data-testid="spatial-card-fire-station"]')?.textContent ?? '';
         if (text.includes('Sea Point Fire Station')) {
           break;
         }
@@ -356,8 +430,8 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
         'Fallback must query /api/context/seasonal-spectral-delta',
       );
 
-      const fireCard = env.container.querySelector('[data-testid="nearest-fire-station-card"]');
-      const spectralCard = env.container.querySelector('[data-testid="seasonal-spectral-delta-card"]');
+      const fireCard = env.container.querySelector('[data-testid="spatial-card-fire-station"]');
+      const spectralCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
       assert.match(fireCard?.textContent ?? '', /Sea Point Fire Station/);
       assert.match(fireCard?.textContent ?? '', /1\.25 km/);
       assert.match(spectralCard?.textContent ?? '', /Partial Coverage/i);
