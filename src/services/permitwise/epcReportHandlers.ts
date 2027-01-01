@@ -344,7 +344,7 @@ export function createEpcCompliancePackHandler<
               typeof body.annualGhKwhM2 === 'number' ? body.annualGhKwhM2 : undefined,
           });
         } catch (validationErr: unknown) {
-          if (subscriptionStore && reservationId && !reservationCommitted) {
+          if (subscriptionStore && reservationId) {
             try {
               await subscriptionStore.releaseExportReservation(rawTenantId, reservationId);
             } catch (releaseErr) {
