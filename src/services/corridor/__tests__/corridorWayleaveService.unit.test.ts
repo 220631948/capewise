@@ -22,6 +22,9 @@
  *   - ../../../registry/gisEndpoints (resetCoctFailoverState)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added AABB pruning equivalence tests (intersecting, non-intersecting,
+ *     diagonal, MultiPolygon, 25-marker cap, malformed) and a deterministic 200-polygon
+ *     benchmark regression test verifying exact equivalence and >10x speedup.
  *   - 2026-12-31: Added pagination, fail-closed truncation, CoCT failover, and
  *     polygon boundary distance unit tests.
  * ============================================================
@@ -29,14 +32,36 @@
 
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import turfBooleanIntersects from '@turf/boolean-intersects';
+import turfDistance from '@turf/distance';
+import { lineString as turfLineString, point as turfPoint } from '@turf/helpers';
+import turfPointOnFeature from '@turf/point-on-feature';
+import turfPointToLineDistance from '@turf/point-to-line-distance';
+import turfPointToPolygonDistance from '@turf/point-to-polygon-distance';
+import turfPolygonToLine from '@turf/polygon-to-line';
+import type {
+  Feature,
+  FeatureCollection,
+  Geometry,
+  LineString,
+  MultiLineString,
+  Polygon,
+  Position,
+} from 'geojson';
 import { resetCoctFailoverState } from '../../../registry/gisEndpoints';
+import { NULL_ISLAND_EPSILON_1E4, isValidLngLat } from '../../../utils/coordinateGuards';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
   MAX_ARCGIS_PAGES_PER_LAYER,
+  WAYLEAVE_CONFLICT_LAYER_SPECS,
   computeCorridorGeometry,
   screenCorridorWayleave,
   scrubCorridorSummaryForLlm,
   validateCorridorLineString,
+  type CorridorConflictMarker,
+  type CorridorGeometryResult,
+  type WayleaveConflictLayerKey,
+  type WayleaveLayerStatus,
 } from '../corridorWayleaveService';
 
 // ~1.0 km north-south residential street trench in Rondebosch / Claremont, Cape Town (WGS84 [lng, lat])
@@ -562,6 +587,479 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
         wetlands.nearestDistanceMeters >= 18 &&
         wetlands.nearestDistanceMeters <= 22,
       `Expected nearestDistanceMeters ~20 m, got ${wetlands?.nearestDistanceMeters}`,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unpruned reference oracle for exact AABB-pruning equivalence & speedup tests
+// ---------------------------------------------------------------------------
+
+function refCollectLinePositions(
+  converted:
+    | Feature<LineString | MultiLineString>
+    | FeatureCollection<LineString | MultiLineString>,
+): Position[] {
+  const positions: Position[] = [];
+  const pushGeometry = (geom: LineString | MultiLineString | null | undefined) => {
+    if (!geom) return;
+    if (geom.type === 'LineString') {
+      for (const coord of geom.coordinates) positions.push(coord);
+    } else if (geom.type === 'MultiLineString') {
+      for (const segment of geom.coordinates) {
+        for (const coord of segment) positions.push(coord);
+      }
+    }
+  };
+  if (converted.type === 'FeatureCollection') {
+    for (const item of converted.features) pushGeometry(item.geometry);
+  } else {
+    pushGeometry(converted.geometry);
+  }
+  return positions;
+}
+
+function refComputeLineToLineDistanceMeters(
+  coords: readonly Position[],
+  lineFeature: Feature<LineString>,
+): number | null {
+  let minMeters = Infinity;
+  for (const coord of coords) {
+    const d = turfPointToLineDistance(turfPoint(coord), lineFeature, { units: 'meters' });
+    if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+  }
+  if (coords.length >= 2) {
+    const otherLine = turfLineString(coords as Position[]);
+    for (const vertex of lineFeature.geometry.coordinates) {
+      const d = turfPointToLineDistance(turfPoint(vertex), otherLine, { units: 'meters' });
+      if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+    }
+  }
+  return Number.isFinite(minMeters) ? minMeters : null;
+}
+
+function refComputeGeometryDistanceMeters(
+  geometry: Geometry,
+  lineFeature: Feature<LineString>,
+): number | null {
+  switch (geometry.type) {
+    case 'Point': {
+      const d = turfPointToLineDistance(turfPoint(geometry.coordinates), lineFeature, {
+        units: 'meters',
+      });
+      return Number.isFinite(d) && d >= 0 ? d : null;
+    }
+    case 'MultiPoint': {
+      let minMeters = Infinity;
+      for (const coord of geometry.coordinates) {
+        const d = turfPointToLineDistance(turfPoint(coord), lineFeature, { units: 'meters' });
+        if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    case 'LineString':
+      return refComputeLineToLineDistanceMeters(geometry.coordinates, lineFeature);
+    case 'MultiLineString': {
+      let minMeters = Infinity;
+      for (const segment of geometry.coordinates) {
+        const d = refComputeLineToLineDistanceMeters(segment, lineFeature);
+        if (d !== null && d < minMeters) minMeters = d;
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    case 'Polygon':
+    case 'MultiPolygon': {
+      let minMeters = Infinity;
+      const boundary = turfPolygonToLine(geometry);
+      for (const pos of refCollectLinePositions(boundary)) {
+        const d = turfPointToLineDistance(turfPoint(pos), lineFeature, { units: 'meters' });
+        if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+      }
+      for (const vertex of lineFeature.geometry.coordinates) {
+        const d = turfPointToPolygonDistance(turfPoint(vertex), geometry, { units: 'meters' });
+        if (Number.isFinite(d)) {
+          const clamped = Math.max(0, d);
+          if (clamped < minMeters) minMeters = clamped;
+        }
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    case 'GeometryCollection': {
+      let minMeters = Infinity;
+      for (const child of geometry.geometries) {
+        const d = refComputeGeometryDistanceMeters(child, lineFeature);
+        if (d !== null && d < minMeters) minMeters = d;
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function refComputeDistanceToCenterlineMeters(
+  feature: Feature<Geometry>,
+  lineFeature: Feature<LineString>,
+): number | null {
+  try {
+    if (turfBooleanIntersects(feature, lineFeature)) {
+      return 0;
+    }
+    const exactMeters = refComputeGeometryDistanceMeters(feature.geometry, lineFeature);
+    if (exactMeters !== null && Number.isFinite(exactMeters) && exactMeters >= 0) {
+      return Math.round(exactMeters);
+    }
+    const anchor = turfPointOnFeature(feature).geometry.coordinates;
+    if (!isValidLngLat(anchor[0], anchor[1], NULL_ISLAND_EPSILON_1E4)) return null;
+    const distMeters = turfPointToLineDistance(turfPoint([anchor[0], anchor[1]]), lineFeature, {
+      units: 'meters',
+    });
+    if (Number.isFinite(distMeters) && distMeters >= 0) {
+      return Math.round(distMeters);
+    }
+    let minKm = Infinity;
+    for (const vertex of lineFeature.geometry.coordinates) {
+      const d = turfDistance(turfPoint([anchor[0], anchor[1]]), turfPoint(vertex), {
+        units: 'kilometers',
+      });
+      if (d < minKm) minKm = d;
+    }
+    return Number.isFinite(minKm) ? Math.round(minKm * 1000) : null;
+  } catch {
+    return null;
+  }
+}
+
+function runUnprunedLayerReference(
+  features: Feature<Geometry>[],
+  geometry: CorridorGeometryResult,
+  layerKey: WayleaveConflictLayerKey,
+): {
+  overlapCount: number;
+  nearestDistanceMeters: number | null;
+  status: WayleaveLayerStatus;
+  markers: CorridorConflictMarker[];
+} {
+  const spec = WAYLEAVE_CONFLICT_LAYER_SPECS.find((s) => s.key === layerKey)!;
+  let overlapCount = 0;
+  let nearestDistanceMeters: number | null = null;
+  const markers: CorridorConflictMarker[] = [];
+
+  for (let fIdx = 0; fIdx < features.length; fIdx += 1) {
+    const feature = features[fIdx];
+    let intersects = false;
+    try {
+      intersects = turfBooleanIntersects(geometry.bufferFeature, feature);
+    } catch {
+      intersects = false;
+    }
+
+    const distanceMeters = refComputeDistanceToCenterlineMeters(feature, geometry.lineFeature);
+    if (
+      distanceMeters !== null &&
+      (nearestDistanceMeters === null || distanceMeters < nearestDistanceMeters)
+    ) {
+      nearestDistanceMeters = distanceMeters;
+    }
+
+    if (intersects) {
+      overlapCount += 1;
+      let anchor: [number, number] | null = null;
+      try {
+        const coords = turfPointOnFeature(feature).geometry.coordinates;
+        if (isValidLngLat(coords[0], coords[1], NULL_ISLAND_EPSILON_1E4)) {
+          anchor = [coords[0], coords[1]];
+        }
+      } catch {
+        anchor = null;
+      }
+      if (anchor && markers.length < 25) {
+        const props = (feature.properties ?? {}) as Record<string, unknown>;
+        let label = `${spec.label} #${fIdx + 1}`;
+        for (const field of spec.labelFields) {
+          const raw = props[field];
+          if (raw !== null && raw !== undefined && String(raw).trim().length > 0) {
+            label = String(raw).trim();
+            break;
+          }
+        }
+        markers.push({
+          layerKey: spec.key,
+          layerLabel: spec.label,
+          label,
+          coordinates: anchor,
+          distanceMeters: distanceMeters ?? 0,
+        });
+      }
+    }
+  }
+
+  return {
+    overlapCount,
+    nearestDistanceMeters,
+    status: overlapCount > 0 ? 'conflict' : 'clear',
+    markers,
+  };
+}
+
+function makeRegularPolygon(
+  centerLng: number,
+  centerLat: number,
+  radiusDegLng: number,
+  radiusDegLat: number,
+  sides: number,
+  name: string,
+): Feature<Polygon> {
+  const ring: Position[] = [];
+  for (let i = 0; i < sides; i += 1) {
+    const angle = (2 * Math.PI * i) / sides;
+    ring.push([
+      centerLng + Math.cos(angle) * radiusDegLng,
+      centerLat + Math.sin(angle) * radiusDegLat,
+    ]);
+  }
+  ring.push(ring[0]);
+  return {
+    type: 'Feature',
+    geometry: { type: 'Polygon', coordinates: [ring] },
+    properties: { WETLAND_NAME: name },
+  };
+}
+
+function makeMockFetchForLayer(
+  layerPattern: string,
+  features: Feature<Geometry>[],
+): typeof fetch {
+  return async (input) => {
+    const url = String(input);
+    if (url.includes(layerPattern)) {
+      return makeJsonResponse({ type: 'FeatureCollection', features });
+    }
+    return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+  };
+}
+
+describe('corridorWayleaveService — AABB pruning equivalence & benchmark regression', () => {
+  beforeEach(() => {
+    resetCoctFailoverState();
+  });
+
+  afterEach(() => {
+    resetCoctFailoverState();
+  });
+
+  it('matches unpruned reference exactly across intersecting, buffer-only, non-intersecting, MultiPolygon, and malformed fixtures', async () => {
+    const halfWidthMeters = 30;
+    const geometry = computeCorridorGeometry(CAPE_TOWN_CORRIDOR, halfWidthMeters);
+
+    const features: Feature<Geometry>[] = [
+      // 1. Crosses centerline -> distance 0, sets nearestDistanceMeters = 0
+      makeRegularPolygon(18.4700, -33.9620, 0.00015, 0.00015, 8, 'Centerline Crossing'),
+      // 2. Intersects 30m buffer (~12m east of centerline) but NOT centerline -> marker must still keep exact distance (~12m)
+      makeRegularPolygon(18.47024, -33.9640, 0.00011, 0.00011, 8, 'Buffer-Only Overlap'),
+      // 3. Non-intersecting nearby polygon (~60m east)
+      makeRegularPolygon(18.47080, -33.9650, 0.00015, 0.00015, 12, 'Nearby Non-Intersecting'),
+      // 4. Non-intersecting MultiPolygon (one part far, one part ~120m west)
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'MultiPolygon',
+          coordinates: [
+            makeRegularPolygon(18.4685, -33.9660, 0.00015, 0.00015, 8, 'MP-Near').geometry.coordinates,
+            makeRegularPolygon(18.4900, -33.9750, 0.0002, 0.0002, 8, 'MP-Far').geometry.coordinates,
+          ],
+        },
+        properties: { WETLAND_NAME: 'MultiPolygon Wetland' },
+      },
+      // 5. Malformed geometries that must fall back cleanly without throwing
+      {
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [] } as unknown as Geometry,
+        properties: { WETLAND_NAME: 'Empty Polygon' },
+      },
+      {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [Number.NaN, -33.965] } as unknown as Geometry,
+        properties: { WETLAND_NAME: 'NaN Point' },
+      },
+      // 6. Far disjoint polygon
+      makeRegularPolygon(18.5000, -33.9800, 0.0003, 0.0003, 12, 'Far Disjoint'),
+    ];
+
+    const expected = runUnprunedLayerReference(features, geometry, 'wetlands');
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters },
+      { fetchImpl: makeMockFetchForLayer('Wetlands/FeatureServer/0/query', features), useProxy: false },
+    );
+    const actual = res.conflicts.find((c) => c.key === 'wetlands');
+
+    assert.ok(actual);
+    assert.equal(actual.overlapCount, expected.overlapCount);
+    assert.equal(actual.nearestDistanceMeters, expected.nearestDistanceMeters);
+    assert.equal(actual.status, expected.status);
+    assert.deepStrictEqual(actual.markers, expected.markers);
+    assert.ok(
+      actual.markers[1].distanceMeters > 0,
+      `Expected buffer-only marker to retain exact non-zero distance, got ${actual.markers[1].distanceMeters}`,
+    );
+  });
+
+  it('matches unpruned reference on a diagonal multi-segment corridor with segment-AABB pruning and MultiPolygon features', async () => {
+    // 10-segment diagonal corridor SW -> NE across Cape Town
+    const diagonalCorridor: Array<[number, number]> = [];
+    for (let i = 0; i <= 10; i += 1) {
+      diagonalCorridor.push([18.4500 + i * 0.003, -33.9800 + i * 0.003]);
+    }
+    const halfWidthMeters = 20;
+    const geometry = computeCorridorGeometry(diagonalCorridor, halfWidthMeters);
+
+    const features: Feature<Geometry>[] = [
+      // Inside overall corridor AABB (NW corner) but far from every diagonal segment
+      makeRegularPolygon(18.4520, -33.9520, 0.0003, 0.0003, 16, 'NW Corner Far'),
+      // Inside overall corridor AABB (SE corner) but far from every diagonal segment
+      makeRegularPolygon(18.4780, -33.9780, 0.0003, 0.0003, 16, 'SE Corner Far'),
+      // Close non-intersecting polygon (~50m from segment 5)
+      makeRegularPolygon(18.4658, -33.9650, 0.00012, 0.00012, 16, 'Mid-Corridor Near'),
+      // MultiPolygon with one part closer (~35m from segment 7) and one part far
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'MultiPolygon',
+          coordinates: [
+            makeRegularPolygon(18.4716, -33.9590, 0.0001, 0.0001, 12, 'MP-Close').geometry.coordinates,
+            makeRegularPolygon(18.4510, -33.9510, 0.0002, 0.0002, 12, 'MP-Corner').geometry.coordinates,
+          ],
+        },
+        properties: { WETLAND_NAME: 'Diagonal MultiPolygon' },
+      },
+      // Closer still (~25m from segment 3) after farther ones — verifies lower bound never falsely prunes
+      makeRegularPolygon(18.45945, -33.9710, 0.0001, 0.0001, 12, 'Closest Non-Intersecting'),
+    ];
+
+    const expected = runUnprunedLayerReference(features, geometry, 'wetlands');
+    const res = await screenCorridorWayleave(
+      { coordinates: diagonalCorridor, halfWidthMeters },
+      { fetchImpl: makeMockFetchForLayer('Wetlands/FeatureServer/0/query', features), useProxy: false },
+    );
+    const actual = res.conflicts.find((c) => c.key === 'wetlands');
+
+    assert.ok(actual);
+    assert.equal(actual.overlapCount, expected.overlapCount);
+    assert.equal(actual.nearestDistanceMeters, expected.nearestDistanceMeters);
+    assert.equal(actual.status, expected.status);
+    assert.deepStrictEqual(actual.markers, expected.markers);
+  });
+
+  it('matches unpruned reference under the 25-marker cap with >25 intersecting features', async () => {
+    const halfWidthMeters = 30;
+    const geometry = computeCorridorGeometry(CAPE_TOWN_CORRIDOR, halfWidthMeters);
+
+    const features: Feature<Geometry>[] = [];
+    // 25 features intersecting buffer at ~12m east (NOT centerline)
+    for (let i = 0; i < 25; i += 1) {
+      const lat = -33.9605 - i * 0.00032;
+      features.push(
+        makeRegularPolygon(18.47024, lat, 0.00011, 0.00008, 8, `Buffer Hit #${i + 1}`),
+      );
+    }
+    // Feature #26 (past 25-marker cap) crosses centerline -> must still update nearestDistanceMeters to 0!
+    features.push(
+      makeRegularPolygon(18.4700, -33.9650, 0.00012, 0.00012, 8, 'Post-Cap Centerline Hit'),
+    );
+    // Features #27..#35 (past 25-marker cap, after nearestDistanceMeters === 0) intersect buffer
+    for (let i = 0; i < 9; i += 1) {
+      const lat = -33.9610 - i * 0.0007;
+      features.push(
+        makeRegularPolygon(18.47022, lat, 0.00011, 0.00008, 8, `Post-Cap Buffer Hit #${i + 1}`),
+      );
+    }
+    // 10 non-intersecting polygons
+    for (let i = 0; i < 10; i += 1) {
+      features.push(
+        makeRegularPolygon(18.4730 + i * 0.0005, -33.9650, 0.00015, 0.00015, 8, `Far #${i + 1}`),
+      );
+    }
+
+    const expected = runUnprunedLayerReference(features, geometry, 'wetlands');
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters },
+      { fetchImpl: makeMockFetchForLayer('Wetlands/FeatureServer/0/query', features), useProxy: false },
+    );
+    const actual = res.conflicts.find((c) => c.key === 'wetlands');
+
+    assert.ok(actual);
+    assert.equal(actual.overlapCount, 35);
+    assert.equal(actual.markers.length, 25);
+    assert.equal(actual.nearestDistanceMeters, 0);
+    assert.equal(actual.overlapCount, expected.overlapCount);
+    assert.equal(actual.nearestDistanceMeters, expected.nearestDistanceMeters);
+    assert.equal(actual.status, expected.status);
+    assert.deepStrictEqual(actual.markers, expected.markers);
+  });
+
+  it('achieves >10x speedup with exact distance equivalence on a deterministic 200-polygon fixture', async () => {
+    // 12-vertex corridor in Cape Town
+    const corridor: Array<[number, number]> = [];
+    for (let i = 0; i < 12; i += 1) {
+      corridor.push([18.4650 + i * 0.001, -33.9700 + i * 0.001]);
+    }
+    const halfWidthMeters = 15;
+    const geometry = computeCorridorGeometry(corridor, halfWidthMeters);
+
+    // Deterministic 200-polygon fixture (32 vertices each):
+    // - Polygon 0 is ~30m away (non-intersecting), setting nearestDistanceMeters ~30m
+    // - Polygons 1..199 are distributed 150m..2500m away (all skippable by AABB lower bound)
+    const polygons: Feature<Geometry>[] = [
+      makeRegularPolygon(18.4705, -33.9650, 0.0001, 0.0001, 32, 'Closest Wetland'),
+    ];
+    for (let i = 1; i < 200; i += 1) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const offsetDeg = 0.003 + (i % 25) * 0.0006;
+      const t = (i % 11) / 10;
+      const baseLng = 18.4650 + t * 0.011;
+      const baseLat = -33.9700 + t * 0.011;
+      polygons.push(
+        makeRegularPolygon(
+          baseLng + side * offsetDeg,
+          baseLat - side * offsetDeg,
+          0.00025,
+          0.00025,
+          32,
+          `Wetland #${i}`,
+        ),
+      );
+    }
+
+    const mockFetch = makeMockFetchForLayer('Wetlands/FeatureServer/0/query', polygons);
+
+    // Warm up JIT once on a tiny subset
+    await screenCorridorWayleave(
+      { coordinates: corridor, halfWidthMeters },
+      { fetchImpl: makeMockFetchForLayer('Wetlands/FeatureServer/0/query', polygons.slice(0, 2)), useProxy: false },
+    );
+
+    const unprunedStart = performance.now();
+    const expected = runUnprunedLayerReference(polygons, geometry, 'wetlands');
+    const unprunedMs = performance.now() - unprunedStart;
+
+    const prunedStart = performance.now();
+    const res = await screenCorridorWayleave(
+      { coordinates: corridor, halfWidthMeters },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+    const prunedMs = performance.now() - prunedStart;
+
+    const actual = res.conflicts.find((c) => c.key === 'wetlands');
+    assert.ok(actual);
+    assert.equal(actual.overlapCount, expected.overlapCount);
+    assert.equal(actual.nearestDistanceMeters, expected.nearestDistanceMeters);
+    assert.equal(actual.status, expected.status);
+    assert.deepStrictEqual(actual.markers, expected.markers);
+
+    const speedup = unprunedMs / Math.max(prunedMs, 0.01);
+    assert.ok(
+      speedup > 10,
+      `Expected >10x speedup on 200-polygon fixture, got ${speedup.toFixed(1)}x (unpruned=${unprunedMs.toFixed(1)}ms, pruned=${prunedMs.toFixed(1)}ms)`,
     );
   });
 });
