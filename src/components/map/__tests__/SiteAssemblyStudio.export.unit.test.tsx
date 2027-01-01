@@ -277,8 +277,8 @@ describe('SiteAssemblyStudio Export Flows', () => {
       });
 
       const text = container.textContent || '';
-      assert.ok(text.includes('Blended (FAR 1.25)'), 'Must render blended As-Is FAR for mixed-zone parcels');
-      assert.ok(text.includes('1,250 m² GLA'), 'Must render blended As-Is GLA equal to sum of individual parcel GLAs');
+      assert.ok(text.includes('Blended (FAR 1.10)'), 'Must render canonical blended As-Is FAR (MPBL Item 22 SR1 500m²=350m² + GB1 750m²)');
+      assert.ok(text.includes('1,100 m² GLA'), 'Must render canonical blended As-Is GLA equal to sum of individual parcel GLAs');
 
       const alertBanner = container.querySelector('[role="alert"]');
       assert.ok(alertBanner, 'Must render visible non-contiguous warning banner');
@@ -326,6 +326,59 @@ describe('SiteAssemblyStudio Export Flows', () => {
         text.includes('Sign in to save'),
         'Guest user must see sign-in guidance for saving scenarios',
       );
+
+      // Verify default MU2 canonical DMS envelope & non-zero MPBL Item 139 DC auto-estimation
+      const farSlider = container.querySelector('input[aria-label="Floor Factor (FAR)"]') as HTMLInputElement | null;
+      const heightSlider = container.querySelector('input[aria-label="Max Height Envelope"]') as HTMLInputElement | null;
+      const dcInput = container.querySelector('#proforma-dev-charges') as HTMLInputElement | null;
+      const zoningSelect = container.querySelector('#assembly-proposed-zoning') as HTMLSelectElement | null;
+
+      assert.ok(farSlider && heightSlider && dcInput && zoningSelect, 'Zoning sliders, selector, and DC input must render');
+      assert.strictEqual(farSlider.max, '12.0', 'FAR slider max must support up to 12.0 for GB7');
+      assert.strictEqual(heightSlider.max, '60', 'Height slider max must support up to 60m for GB7');
+      assert.strictEqual(farSlider.value, '4', 'MU2 default FAR must be 4.0');
+      assert.strictEqual(heightSlider.value, '25', 'MU2 default max height must be 25m');
+
+      const mu2AutoDc = Number(dcInput.value);
+      assert.ok(mu2AutoDc > 0, 'Default MU2 proforma must auto-populate non-zero MPBL Item 139 Development Charges');
+
+      // Switch target zoning to GB7 -> FAR 12.0, Height 60m without slider clamping, DC auto-updates
+      const selectSetter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLSelectElement.prototype,
+        'value',
+      )?.set;
+      await act(async () => {
+        selectSetter?.call(zoningSelect, 'GB7');
+        zoningSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+
+      assert.strictEqual(farSlider.value, '12', 'GB7 FAR must reach 12.0 without clamping');
+      assert.strictEqual(heightSlider.value, '60', 'GB7 height must reach 60m without clamping');
+      const gb7AutoDc = Number(dcInput.value);
+      assert.ok(gb7AutoDc > 0 && gb7AutoDc !== mu2AutoDc, 'Switching to GB7 must auto-recalculate Development Charges');
+
+      // Manual DC override must persist across zoning changes until Reset defaults
+      await act(async () => {
+        nativeSetter?.call(dcInput, '999000');
+        dcInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        dcInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+      assert.strictEqual(dcInput.value, '999000');
+
+      await act(async () => {
+        selectSetter?.call(zoningSelect, 'MU2');
+        zoningSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+      assert.strictEqual(dcInput.value, '999000', 'Manual DC override must persist when target zoning changes');
+
+      const resetBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+        (b.textContent || '').includes('Reset defaults'),
+      );
+      assert.ok(resetBtn, 'Reset defaults button must be rendered');
+      await act(async () => {
+        resetBtn.click();
+      });
+      assert.strictEqual(Number(dcInput.value), mu2AutoDc, 'Reset defaults must restore auto-estimated MU2 DC');
     } finally {
       await act(async () => {
         root.unmount();
