@@ -411,7 +411,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 setConsoleLogs(['[SYSTEM] Logs cleared. Matrix initialized.']);
                 appendLog("All spatial system parameters normal.");
               }}
-              className="text-xs bg-muted border border-border-default hover:border-primary-500/40 px-3 py-2 rounded-lg text-fg-primary flex items-center gap-2 hover:bg-canvas active:scale-95 transition-all cursor-pointer"
+              className="text-xs bg-muted border border-border-control hover:border-primary-500/40 px-3 py-2 rounded-lg text-fg-primary flex items-center gap-2 hover:bg-canvas active:scale-95 transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Clear Console
             </button>
@@ -489,7 +489,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] uppercase font-mono tracking-wider bg-current-status px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
+                  <span className="text-[10px] uppercase font-mono tracking-wider px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
                     Active Tenant
                   </span>
                 </div>

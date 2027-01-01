@@ -29,6 +29,13 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Replaced immediate process.exit(0/1) with process.exitCode so
+ *     Node.js drains buffered stdout completely to pipes under parallel test load.
+ *   - 2026-12-31: Added fail-closed AST check rejecting active border-border-default
+ *     on <button>, <Button>, <IconButton>, and role="button" elements (and shared
+ *     Button/IconButton primitive variant maps) while preserving verified WCAG 2.2
+ *     SC 1.4.11 exclusions (directional dividers, disabled-only branches, hover-only
+ *     rules, and high-contrast filled buttons).
  *   - 2026-12-30: Expanded .dark and .public-editorial --link-prose AA (4.5:1) contrast
  *     checks to cover bg-canvas, bg-elevated, and bg-muted; removed dark/editorial
  *     color-only G183 pairs since dark inline links rely on resting underlines for SC 1.4.1.
@@ -76,6 +83,8 @@
  *     reported 112 violations and still passed. neutral-*, raw hex and the
  *     surface-950 ledger added; `token-exempt-file:` marker added for the
  *     printable A4 dossier (decision 6).
+ *   - 2026-12-31: Use `process.exitCode` instead of `process.exit()` so piped
+ *     stdout (>16 KiB) flushes completely before termination under parallel CI load.
  *   - 2026-10-28: Initial authoring.
  * AI AGENT NOTES:
  *   - Never widen an exemption to get a green run; exemptions carry a reason.
@@ -230,6 +239,8 @@ const semanticRolePairs = [
     [`Dark Mode Semantic: Error text (state-error on ${surfaceKey})`, darkTokens['state-error'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Info text (state-info on ${surfaceKey})`, darkTokens['state-info'], darkTokens[surfaceKey], 4.5],
   ]),
+  ['Light Mode Semantic: Inverse text (fg-inverse on bg-inverse)', rootTokens['fg-inverse'], rootTokens['bg-inverse'], 4.5],
+  ['Dark Mode Semantic: Inverse text (fg-inverse on bg-inverse)', darkTokens['fg-inverse'], darkTokens['bg-inverse'], 4.5],
 ];
 
 const primaryTintPairs = [
@@ -350,6 +361,7 @@ const pairs = [
   ['Public Editorial: Placeholder text on elevated (fg-placeholder on bg-elevated)', editorialTokens['fg-placeholder'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Overlay scrim foreground (overlay-fg on overlay-scrim)', editorialTokens['overlay-fg'], editorialTokens['overlay-scrim'], 4.5],
+  ['Public Editorial: Inverse text (fg-inverse on bg-inverse)', editorialTokens['fg-inverse'], editorialTokens['bg-inverse'], 4.5],
   ...semanticRolePairs,
   ...primaryTintPairs,
 ];
@@ -564,10 +576,12 @@ const findings = {
   stateOpacityContrast: [],
   stateTextOpacityDimming: [],
   rawControlContrast: [],
+  buttonBorderContrast: [],
   deprecatedTailwindV3: [],
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  conflictingBgUtilities: [],
   invertedDarkSurfaceLightText: [],
   invertedInlineStyle: [],
   textWhiteOnLightSurface: [],
@@ -661,6 +675,19 @@ const NON_STATE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?:dark|sm|md|lg|xl|2xl):)*text-(?:fg-[a-z-]+|surface-\d{2,3}|primary-\d{2,3}|white|black)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DECORATIVE_CONTROL_BORDER_RE =
   /(?<![a-zA-Z0-9_:-])border-(?:surface-(?:100|200|300)(?:\/\d{1,3})?|border-default)\b/;
+const ACTIVE_DECORATIVE_BUTTON_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:dark:)?border-border-default(?:\/\d{1,3})?\b/;
+const FULL_PERIMETER_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])border(?:-(?:2|4|8|\[\d+[^\]]*\]))?(?![a-zA-Z0-9_-])/;
+const DIRECTIONAL_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])border-[tblrxyse](?:-(?:\d+|\[[^\]]+\]))?(?![a-zA-Z0-9_-])/;
+const HIGH_CONTRAST_FILLED_BUTTON_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:primary-(?:fill|500|600|700)|state-(?:success|warning|error|info)-solid|inverse)(?![a-zA-Z0-9_/-])/;
+const CHROMATIC_SOLID_CONTAINER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:bg-state-(?:success|warning|error|info)-solid|bg-primary-(?:fill|500|600|700)|(?:from|via|to)-state-(?:success|warning|error|info)(?![-a-zA-Z0-9/])|(?:from|via|to)-primary-(?:500|600|700)(?![-a-zA-Z0-9/]))/;
+const OPAQUE_CONTRASTING_FILL_ON_BANNER_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:surface-50|canvas|elevated)(?![a-zA-Z0-9_/-])/;
+const BUTTON_PRIMITIVE_FILE_RE = /(?:^|\/)components\/ui\/(?:Button|IconButton)\.tsx$/;
 const LOW_CONTRAST_PLACEHOLDER_RE =
   /(?<![a-zA-Z0-9_:-])(?:placeholder:text-surface-(?:300|400|500|900\/40)|placeholder-surface-300)\b/;
 const OPAQUE_LIGHT_SURFACE_BG_RE =
@@ -696,6 +723,23 @@ const INLINE_DARK_SURFACE_BG_RE =
   /var\(\s*--(?:color-)?surface-(?:800|900)\s*(?:,[^)]*)?\)/;
 const INLINE_BAD_ON_DARK_SURFACE_FG_RE =
   /(?:var\(\s*--(?:(?:color-)?(?:fg-(?:primary|secondary|inverse|placeholder)|primary-\d{2,3}|surface-(?:300|400|500|600|700|800|900)|state-(?:success|warning|error|info)(?!-on-solid)))\s*(?:,[^)]*)?\)|(?:^|\s)(?:white|#fff(?:fff)?)(?=\s|$))/i;
+const NON_COLOR_BG_UTILITY_RE =
+  /^bg-(?:linear|radial|conic|gradient|none|auto|cover|contain|fixed|local|scroll|clip|origin|blend|repeat|no-repeat|top|bottom|left|right|center)(?:$|-)/;
+const NON_COLOR_ARBITRARY_BG_RE =
+  /^bg-\[(?:url\(|linear-gradient\(|radial-gradient\(|conic-gradient\(|repeating-|length:|position:|size:|image:)/;
+
+function findUnprefixedBgColorUtilities(classString) {
+  return classString
+    .trim()
+    .split(/\s+/)
+    .filter((token) => {
+      if (!token.startsWith('bg-')) return false;
+      if (token.includes(':')) return false;
+      if (NON_COLOR_BG_UTILITY_RE.test(token) || NON_COLOR_ARBITRARY_BG_RE.test(token)) return false;
+      return true;
+    });
+}
+
 const PRIMARY_LIGHT_TINT_BG_RE =
   /(?<![a-zA-Z0-9_:-])((?:(?:[a-z0-9-]+|data-\[[^\]]+\]):)*)bg-primary-(?:50|100)(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/g;
 
@@ -719,21 +763,54 @@ function findUnDarkPrimaryTintTokens(classText) {
   return missing;
 }
 
-function extractClassVariants(node, sourceFile) {
+function unwrapParens(node) {
+  let cur = node;
+  while (cur && ts.isParenthesizedExpression(cur)) cur = cur.expression;
+  return cur;
+}
+
+function getDisabledSpec(openingNode, sourceFile) {
+  const attr = openingNode.attributes.properties.find(
+    (p) => ts.isJsxAttribute(p) && p.name.getText(sourceFile) === 'disabled'
+  );
+  if (!attr || !ts.isJsxAttribute(attr)) return null;
+  if (!attr.initializer) return { alwaysDisabled: true };
+  if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = unwrapParens(attr.initializer.expression);
+    if (expr.kind === ts.SyntaxKind.TrueKeyword) return { alwaysDisabled: true };
+    if (expr.kind === ts.SyntaxKind.FalseKeyword) return null;
+    if (ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.ExclamationToken) {
+      const inner = unwrapParens(expr.operand);
+      return {
+        alwaysDisabled: false,
+        disabledWhenExprText: expr.getText(sourceFile).replace(/\s+/g, ''),
+        enabledWhenExprText: inner.getText(sourceFile).replace(/\s+/g, ''),
+      };
+    }
+    return {
+      alwaysDisabled: false,
+      disabledWhenExprText: expr.getText(sourceFile).replace(/\s+/g, ''),
+      enabledWhenExprText: null,
+    };
+  }
+  return null;
+}
+
+function extractClassVariants(node, sourceFile, disabledSpec = null) {
   if (!node) return [''];
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return [node.text];
   }
   if (ts.isJsxExpression(node)) {
-    return node.expression ? extractClassVariants(node.expression, sourceFile) : [''];
+    return node.expression ? extractClassVariants(node.expression, sourceFile, disabledSpec) : [''];
   }
   if (ts.isParenthesizedExpression(node)) {
-    return extractClassVariants(node.expression, sourceFile);
+    return extractClassVariants(node.expression, sourceFile, disabledSpec);
   }
   if (ts.isTemplateExpression(node)) {
     let variants = [node.head.text];
     for (const span of node.templateSpans) {
-      const exprVariants = extractClassVariants(span.expression, sourceFile);
+      const exprVariants = extractClassVariants(span.expression, sourceFile, disabledSpec);
       const next = [];
       for (const prefix of variants) {
         for (const ev of exprVariants) {
@@ -745,19 +822,34 @@ function extractClassVariants(node, sourceFile) {
     return variants;
   }
   if (ts.isConditionalExpression(node)) {
+    if (disabledSpec && !disabledSpec.alwaysDisabled) {
+      const condText = unwrapParens(node.condition).getText(sourceFile).replace(/\s+/g, '');
+      if (disabledSpec.enabledWhenExprText && condText === disabledSpec.enabledWhenExprText) {
+        return extractClassVariants(node.whenTrue, sourceFile, disabledSpec);
+      }
+      if (disabledSpec.disabledWhenExprText && condText === disabledSpec.disabledWhenExprText) {
+        return extractClassVariants(node.whenFalse, sourceFile, disabledSpec);
+      }
+    }
     return [
-      ...extractClassVariants(node.whenTrue, sourceFile),
-      ...extractClassVariants(node.whenFalse, sourceFile),
+      ...extractClassVariants(node.whenTrue, sourceFile, disabledSpec),
+      ...extractClassVariants(node.whenFalse, sourceFile, disabledSpec),
     ];
   }
   if (ts.isBinaryExpression(node)) {
     if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-      return ['', ...extractClassVariants(node.right, sourceFile)];
+      if (disabledSpec && !disabledSpec.alwaysDisabled) {
+        const leftText = unwrapParens(node.left).getText(sourceFile).replace(/\s+/g, '');
+        if (disabledSpec.disabledWhenExprText && leftText === disabledSpec.disabledWhenExprText) {
+          return [''];
+        }
+      }
+      return ['', ...extractClassVariants(node.right, sourceFile, disabledSpec)];
     }
     if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken || node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
       return [
-        ...extractClassVariants(node.left, sourceFile),
-        ...extractClassVariants(node.right, sourceFile),
+        ...extractClassVariants(node.left, sourceFile, disabledSpec),
+        ...extractClassVariants(node.right, sourceFile, disabledSpec),
       ];
     }
   }
@@ -773,7 +865,7 @@ function extractClassVariants(node, sourceFile) {
   if (ts.isCallExpression(node)) {
     let variants = [''];
     for (const arg of node.arguments) {
-      const argVariants = extractClassVariants(arg, sourceFile);
+      const argVariants = extractClassVariants(arg, sourceFile, disabledSpec);
       const next = [];
       for (const prefix of variants) {
         for (const av of argVariants) {
@@ -857,6 +949,52 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
+  const checkButtonBorderContrast = (openingNode, inheritedState) => {
+    const tag = openingNode.tagName.getText(sourceFile);
+    const hasRoleButton = openingNode.attributes.properties.some((attr) => {
+      if (!ts.isJsxAttribute(attr) || attr.name.getText(sourceFile) !== 'role' || !attr.initializer) return false;
+      if (ts.isStringLiteral(attr.initializer)) return attr.initializer.text === 'button';
+      if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression && ts.isStringLiteral(attr.initializer.expression)) {
+        return attr.initializer.expression.text === 'button';
+      }
+      return false;
+    });
+    const isButtonPrimitive = tag === 'Button' || tag === 'IconButton';
+    if (tag !== 'button' && !isButtonPrimitive && !hasRoleButton) return;
+
+    const disabledSpec = getDisabledSpec(openingNode, sourceFile);
+    if (disabledSpec?.alwaysDisabled) return;
+
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
+
+    const activeVariants = extractClassVariants(classAttr.initializer, sourceFile, disabledSpec);
+    const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+    const inheritedChromaticContainer = Boolean(inheritedState?.chromaticSolidContainer);
+
+    for (const variantText of activeVariants) {
+      const borderMatch = variantText.match(ACTIVE_DECORATIVE_BUTTON_BORDER_RE)?.[0];
+      if (!borderMatch) continue;
+      // Exempt directional-only dividers (e.g. border-b / border-l) on raw buttons without a full-perimeter border.
+      if (!isButtonPrimitive && DIRECTIONAL_BORDER_RE.test(variantText) && !FULL_PERIMETER_BORDER_RE.test(variantText)) {
+        continue;
+      }
+      // Exempt high-contrast filled buttons (WCAG 2.2 SC 1.4.11: contrasting fill identifies boundary).
+      if (HIGH_CONTRAST_FILLED_BUTTON_BG_RE.test(variantText)) {
+        continue;
+      }
+      if (inheritedChromaticContainer && OPAQUE_CONTRASTING_FILL_ON_BANNER_RE.test(variantText)) {
+        continue;
+      }
+      const elementLabel = hasRoleButton && tag !== 'button' && !isButtonPrimitive ? `<${tag} role="button">` : `<${tag}>`;
+      findings.buttonBorderContrast.push(
+        `${rel}:${line} (${elementLabel} uses ${borderMatch}; use border-border-control or inherit from Button/IconButton)`
+      );
+      break;
+    }
+  };
   const checkRawFormControlContrast = (openingNode) => {
     const tag = openingNode.tagName.getText(sourceFile);
     if (tag !== 'input' && tag !== 'select' && tag !== 'textarea') return;
@@ -956,6 +1094,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const inheritedDarkSurf = inheritedState?.darkSurf ?? null;
     const inheritedLightSurf = inheritedState?.lightSurf ?? null;
     const inheritedStateContainer = inheritedState?.stateContainer ?? null;
+    const inheritedChromaticContainer = Boolean(inheritedState?.chromaticSolidContainer);
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
     const attrLabel = isPrimaryClassName ? '' : `${attrName} `;
 
@@ -971,6 +1110,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     let ownDarkSurf = null;
     let ownLightSurf = null;
     let ownStateContainer = null;
+    let ownChromaticContainer = false;
     let allVariantsLeaveStateContainer = true;
     let allVariantsHaveOwnBg = true;
     if (isPrimaryClassName) {
@@ -1002,6 +1142,9 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       const variantStateContainer = variantText.match(STATE_CONTAINER_RE)?.[0] ?? null;
       if (variantStateContainer && !ownStateContainer) {
         ownStateContainer = variantStateContainer;
+      }
+      if (CHROMATIC_SOLID_CONTAINER_RE.test(variantText)) {
+        ownChromaticContainer = true;
       }
       const leavesState =
         !variantStateContainer &&
@@ -1124,6 +1267,10 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const segments = collectClassSegments(classAttr.initializer);
     let flaggedOnElement = false;
     for (const seg of segments) {
+      const unprefixedBgColors = findUnprefixedBgColorUtilities(seg);
+      if (unprefixedBgColors.length >= 2) {
+        findings.conflictingBgUtilities.push(`${rel}:${line} (${unprefixedBgColors.join(' + ')})`);
+      }
       const lightBg = seg.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
       const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
       if (lightBg && lightText) {
@@ -1191,11 +1338,17 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       : allVariantsLeaveStateContainer
         ? null
         : inheritedStateContainer;
+    const nextChromaticContainer = ownChromaticContainer
+      ? true
+      : allVariantsHaveOwnBg
+        ? false
+        : inheritedChromaticContainer;
     return {
       polarityBg: nextPolarityBg,
       darkSurf: nextDarkSurf,
       lightSurf: nextLightSurf,
       stateContainer: nextStateContainer,
+      chromaticSolidContainer: nextChromaticContainer,
     };
   };
 
@@ -1239,6 +1392,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       checkRawFormControlContrast(node.openingElement);
+      checkButtonBorderContrast(node.openingElement, inheritedBg);
       checkInlineStyleContracts(node.openingElement);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
@@ -1258,9 +1412,27 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     } else if (ts.isJsxSelfClosingElement(node)) {
       const nextBg = checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
+      checkButtonBorderContrast(node, inheritedBg);
       checkInlineStyleContracts(node);
       visitAttributes(node, nextBg);
       return;
+    } else if (
+      BUTTON_PRIMITIVE_FILE_RE.test(rel.replace(/\\/g, '/')) &&
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'variants' &&
+      node.initializer
+    ) {
+      for (const seg of collectClassSegments(node.initializer)) {
+        const borderMatch = seg.match(ACTIVE_DECORATIVE_BUTTON_BORDER_RE)?.[0];
+        if (borderMatch) {
+          const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+          findings.buttonBorderContrast.push(
+            `${rel}:${line} (button primitive variants uses ${borderMatch}; use border-border-control)`
+          );
+          break;
+        }
+      }
     } else if (
       isAuthenticatedAppFile &&
       !inClassNameAttr &&
@@ -1409,10 +1581,12 @@ gatesFailed += report('Icon-only button without accessible name', findings.iconA
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Dimmed semantic state text (remove text-state-*/* slash-alpha and opacity-{0..95} on text in semantic state containers; use full-opacity text-state-* or text-fg-secondary)', findings.stateTextOpacityDimming, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
+gatesFailed += report('Active button with decorative border-border-default (use border-border-control or inherit from Button/IconButton)', findings.buttonBorderContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Conflicting unprefixed bg-* color utilities in a single class string or cn() object key', findings.conflictingBgUtilities, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('Inline style var(--color-surface-800/900) paired with non-inverting or low-contrast foreground (authenticated app; use CHART_TOOLTIP_* or semantic --bg-elevated / --fg-primary tokens)', findings.invertedInlineStyle, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
@@ -1457,7 +1631,8 @@ console.log(
 
 if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
-  process.exit(0);
+  process.exitCode = 0;
+} else {
+  console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
+  process.exitCode = 1;
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
-process.exit(1);
