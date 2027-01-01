@@ -64,6 +64,7 @@ import {
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { formatZar } from '@/utils/formatters';
 import { auth } from '@/lib/firebase';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
@@ -103,9 +104,7 @@ function decodeBase64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-function formatZar(value: number): string {
-  return `R ${Math.round(value).toLocaleString()}`;
-}
+const SOLAR_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 
 function formatPayback(years: number | null | undefined): string {
   if (years === null || years === undefined || !Number.isFinite(years)) {
@@ -696,13 +695,13 @@ export const InsightsTab: React.FC = () => {
                       <div className="flex justify-between text-xs text-surface-600">
                         <span>Year-1 Net Savings</span>
                         <span className="font-bold text-surface-900 font-mono">
-                          {formatZar(coctCausal.totalSavingsZar)}
+                          {formatZar(coctCausal.totalSavingsZar, SOLAR_ZAR_OPTIONS)}
                         </span>
                       </div>
                       <div className="flex justify-between text-xs text-surface-600">
-                        <span>20-Year NPV (Est. CapEx {formatZar(assessmentResult.estimatedCapexZar)})</span>
+                        <span>20-Year NPV (Est. CapEx {formatZar(assessmentResult.estimatedCapexZar, SOLAR_ZAR_OPTIONS)})</span>
                         <span className="font-bold text-surface-900 font-mono">
-                          {formatZar(assessmentResult.coctFinancing.baseMetrics.netPresentValueZar)}
+                          {formatZar(assessmentResult.coctFinancing.baseMetrics.netPresentValueZar, SOLAR_ZAR_OPTIONS)}
                         </span>
                       </div>
                     </div>
@@ -760,13 +759,13 @@ export const InsightsTab: React.FC = () => {
                       <div className="flex justify-between text-xs text-surface-600">
                         <span>Year-1 Net Savings</span>
                         <span className="font-bold text-surface-900 font-mono">
-                          {formatZar(eskomCausal.totalSavingsZar)}
+                          {formatZar(eskomCausal.totalSavingsZar, SOLAR_ZAR_OPTIONS)}
                         </span>
                       </div>
                       <div className="flex justify-between text-xs text-surface-600">
-                        <span>20-Year NPV (Est. CapEx {formatZar(assessmentResult.estimatedCapexZar)})</span>
+                        <span>20-Year NPV (Est. CapEx {formatZar(assessmentResult.estimatedCapexZar, SOLAR_ZAR_OPTIONS)})</span>
                         <span className="font-bold text-surface-900 font-mono">
-                          {formatZar(assessmentResult.eskomFinancing.baseMetrics.netPresentValueZar)}
+                          {formatZar(assessmentResult.eskomFinancing.baseMetrics.netPresentValueZar, SOLAR_ZAR_OPTIONS)}
                         </span>
                       </div>
                     </div>
@@ -790,14 +789,14 @@ export const InsightsTab: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 text-xs text-surface-600">
                   <Compass className="h-3.5 w-3.5 text-surface-500" aria-hidden="true" />
                   <span className="font-medium text-surface-700">Perfect-foresight upper bound:</span>
-                  <span className="text-surface-900 font-semibold font-mono">{formatZar(ceilingHighlight)}/yr</span>
+                  <span className="text-surface-900 font-semibold font-mono">{formatZar(ceilingHighlight, SOLAR_ZAR_OPTIONS)}/yr</span>
                   <span>
                     vs causal savings{' '}
                     {showCoct && showEskom
-                      ? `${formatZar(Math.min(coctCausal.totalSavingsZar, eskomCausal.totalSavingsZar))}–${formatZar(Math.max(coctCausal.totalSavingsZar, eskomCausal.totalSavingsZar))}/yr`
+                      ? `${formatZar(Math.min(coctCausal.totalSavingsZar, eskomCausal.totalSavingsZar), SOLAR_ZAR_OPTIONS)}–${formatZar(Math.max(coctCausal.totalSavingsZar, eskomCausal.totalSavingsZar), SOLAR_ZAR_OPTIONS)}/yr`
                       : showCoct
-                        ? `${formatZar(coctCausal.totalSavingsZar)}/yr`
-                        : `${formatZar(eskomCausal.totalSavingsZar)}/yr`}
+                        ? `${formatZar(coctCausal.totalSavingsZar, SOLAR_ZAR_OPTIONS)}/yr`
+                        : `${formatZar(eskomCausal.totalSavingsZar, SOLAR_ZAR_OPTIONS)}/yr`}
                   </span>
                   <span className="ml-auto text-[11px] italic text-surface-500">
                     Upper bound shown as secondary reference only
