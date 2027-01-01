@@ -3,6 +3,9 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-30: Exported resolveBrowserProxyUrl(upstreamUrl) so browser geospatial
+ *     adapters route external requests through /api/proxy on the active API origin
+ *     while Node/server-side callers continue fetching upstream directly.
  *   - 2026-12-28: Exported shared isAbortError(err: unknown) helper so frontend hooks and
  *     workspace components reuse one canonical AbortError check without extra top-level imports.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
@@ -42,7 +45,7 @@ export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
   // Firebase Hosting is static and does NOT proxy /api/* to App Service, so relative /api paths
   // would 404 on web.app. Returning the Azure base lets installApiFetchInterceptor rewrite them.
-  if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
+  if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
     return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || 'https://capewise-fd-dev-api.azurewebsites.net';
   }
   // For local dev or IP access, use the server origin and port that served the client
@@ -68,6 +71,34 @@ export function resolveApiUrl(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
   if (path.startsWith('/')) return `${base}${path}`;
   return `${base}/${path}`;
+}
+
+/**
+ * Routes an external upstream URL through the backend `/api/proxy` endpoint
+ * when executing in a browser context so requests stay within the strict
+ * production Content-Security-Policy `connect-src` contract.
+ *
+ * When executing in Node / server-side contexts (`typeof window === 'undefined'`),
+ * returns `upstreamUrl` unchanged to avoid self-proxy loops.
+ */
+export function resolveBrowserProxyUrl(upstreamUrl: string): string {
+  if (typeof window === 'undefined') {
+    return upstreamUrl;
+  }
+  if (upstreamUrl.startsWith('/')) {
+    return upstreamUrl;
+  }
+  const base =
+    getApiBaseUrl() ||
+    (window.location?.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : '');
+  if (base) {
+    const proxyUrl = new URL('/api/proxy', base);
+    proxyUrl.searchParams.set('url', upstreamUrl);
+    return proxyUrl.toString();
+  }
+  return `/api/proxy?url=${encodeURIComponent(upstreamUrl)}`;
 }
 
 // PERF-035: Hoist base URL and cache for hot path optimization
@@ -109,13 +140,6 @@ async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
-function withAuthHeader(init?: RequestInit): RequestInit {
-  const headers = new Headers(init?.headers);
-  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
-  return { ...init, headers };
 }
 
 // Cache the ID token briefly to avoid repeated getIdToken() calls within a session.
