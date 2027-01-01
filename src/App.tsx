@@ -164,6 +164,9 @@ const StrScreenerPage = lazy(() =>
 const GridCapacityScreenerPage = lazy(() =>
   import('@/pages/GridCapacityScreenerPage').then(m => ({ default: m.GridCapacityScreenerPage }))
 );
+const DevelopersPage = lazy(() =>
+  import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
+);
 const CadPreviewPage = lazy(() =>
   import('@/pages/CadPreviewPage').then(m => ({ default: m.CadPreviewPage }))
 );
@@ -424,6 +427,7 @@ export default function App() {
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
                     <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
+                    <Route path="/developers" element={<DevelopersPage />} />
                     <Route path="/cad-preview" element={<CadPreviewPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
