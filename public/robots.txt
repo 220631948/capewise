@@ -7,6 +7,14 @@ Allow: /sign-in
 Allow: /sign-up
 Allow: /register-tenant
 Allow: /app/map
+Allow: /app/map3d
+Allow: /app/heritage
+Allow: /app/suburbs
+Allow: /app/services/billing
+Allow: /app/services/arrears
+Allow: /app/services/valuations
+Allow: /app/areas/
+Allow: /app/parcel/
 Disallow: /app/
 Disallow: /api/
 
