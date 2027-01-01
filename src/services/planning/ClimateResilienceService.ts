@@ -55,7 +55,7 @@ import {
   type ForestryBiodiversityDeps,
   type ForestryBiodiversityResult,
 } from './forestryBiodiversityAdapter';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtWaterStressGuidance';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
 export { DROUGHT_WATER_STRESS_GUIDANCE };
 
