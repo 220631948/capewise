@@ -327,7 +327,7 @@ describe('singleParcelWebhookFulfillment', () => {
     const blobStore = makeInMemoryBlobStore();
     const gateway = new PaymentGatewayService({
       provider: new MockPaymentProvider(),
-      db: db as any,
+      db: db as unknown as ConstructorParameters<typeof PaymentGatewayService>[0]['db'],
       secretKey: 'unit-test-hmac-secret',
     });
 
@@ -374,7 +374,9 @@ describe('singleParcelWebhookFulfillment', () => {
               address: '100 Main Road, Sea Point',
               coordinates: [18.3892, -33.9178],
             },
-          }) as any,
+          }) as unknown as Awaited<
+            ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
+          >,
         dispatchReceiptEmail: async (params) => {
           dispatchedEmails.push(params);
         },

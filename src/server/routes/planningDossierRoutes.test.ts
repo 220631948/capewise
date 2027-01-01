@@ -1426,9 +1426,25 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore quota tr
   }
 });
 
+interface MockDocRef {
+  _key: string;
+  get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  set: (data: Record<string, unknown>, opts?: { merge?: boolean }) => Promise<void>;
+}
+
+interface MockTransaction {
+  get: (ref: MockDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  set: (ref: MockDocRef, data: Record<string, unknown>, opts?: { merge?: boolean }) => Promise<void>;
+}
+
+type AuthedRequest = express.Request & {
+  auth?: { identity: { uid: string; tenantId: string; role: string } };
+  entitlementSource?: string;
+};
+
 test('liquor_siting_dossier consumes prepaid credit_pack reservation without deducting subscription quota', async () => {
   let subscriptionReadCalled = false;
-  const store = new Map<string, any>([
+  const store = new Map<string, Record<string, unknown>>([
     [
       'credit_balances/tenant_credit',
       {
@@ -1443,30 +1459,31 @@ test('liquor_siting_dossier consumes prepaid credit_pack reservation without ded
 
   const mockDb = {
     collection: (name: string) => ({
-      doc: (id: string) => ({
+      doc: (id: string): MockDocRef => ({
         _key: `${name}/${id}`,
         get: async () => {
           if (name === 'subscriptions') subscriptionReadCalled = true;
           const val = store.get(`${name}/${id}`);
           return { exists: val !== undefined, data: () => val };
         },
-        set: async (data: any, opts?: { merge?: boolean }) => {
+        set: async (data: Record<string, unknown>, opts?: { merge?: boolean }) => {
           const key = `${name}/${id}`;
           store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...data } : data);
         },
       }),
     }),
-    runTransaction: async <T>(fn: (tx: any) => Promise<T>) =>
+    runTransaction: async <T>(fn: (tx: MockTransaction) => Promise<T>) =>
       fn({
-        get: async (ref: any) => ref.get(),
-        set: async (ref: any, data: any, opts?: { merge?: boolean }) => ref.set(data, opts),
+        get: async (ref: MockDocRef) => ref.get(),
+        set: async (ref: MockDocRef, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
+          ref.set(data, opts),
       }),
   };
 
-  const localLedger = new Map<string, any>();
+  const localLedger = new Map<string, unknown>();
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => {
+  app.use((req: AuthedRequest, _res, next) => {
     req.auth = { identity: { uid: 'uid_credit_user', tenantId: 'tenant_credit', role: 'standard_user' } };
     req.entitlementSource = 'credit_pack';
     next();
@@ -1538,20 +1555,20 @@ test('liquor_siting_dossier consumes prepaid credit_pack reservation without ded
     });
 
     assert.equal(res.status, 200);
-    const json: any = await res.json();
+    const json = (await res.json()) as { success?: boolean; code?: string };
     assert.equal(json.success, true);
     assert.equal(subscriptionReadCalled, false, 'subscription quota must not be double-charged');
     const bal = store.get('credit_balances/tenant_credit');
-    assert.equal(bal.balance, 14, '1 prepaid credit must be consumed');
-    assert.equal(bal.reserved, 0, 'reservation must be finalized to 0');
-    assert.equal(bal.lifetimeConsumed, 1, 'lifetimeConsumed must increment by 1');
+    assert.equal(bal?.balance, 14, '1 prepaid credit must be consumed');
+    assert.equal(bal?.reserved, 0, 'reservation must be finalized to 0');
+    assert.equal(bal?.lifetimeConsumed, 1, 'lifetimeConsumed must increment by 1');
   } finally {
     await new Promise<void>((resolve) => localServer.close(() => resolve()));
   }
 });
 
 test('liquor_siting_dossier reverses prepaid credit_pack reservation and returns 503 when seal persistence fails', async () => {
-  const store = new Map<string, any>([
+  const store = new Map<string, Record<string, unknown>>([
     [
       'credit_balances/tenant_credit_fail',
       {
@@ -1566,13 +1583,13 @@ test('liquor_siting_dossier reverses prepaid credit_pack reservation and returns
 
   const mockDb = {
     collection: (name: string) => ({
-      doc: (id: string) => ({
+      doc: (id: string): MockDocRef => ({
         _key: `${name}/${id}`,
         get: async () => {
           const val = store.get(`${name}/${id}`);
           return { exists: val !== undefined, data: () => val };
         },
-        set: async (data: any, opts?: { merge?: boolean }) => {
+        set: async (data: Record<string, unknown>, opts?: { merge?: boolean }) => {
           if (name === 'report_seals') {
             throw new Error('Simulated report_seals write failure');
           }
@@ -1581,16 +1598,17 @@ test('liquor_siting_dossier reverses prepaid credit_pack reservation and returns
         },
       }),
     }),
-    runTransaction: async <T>(fn: (tx: any) => Promise<T>) =>
+    runTransaction: async <T>(fn: (tx: MockTransaction) => Promise<T>) =>
       fn({
-        get: async (ref: any) => ref.get(),
-        set: async (ref: any, data: any, opts?: { merge?: boolean }) => ref.set(data, opts),
+        get: async (ref: MockDocRef) => ref.get(),
+        set: async (ref: MockDocRef, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
+          ref.set(data, opts),
       }),
   };
 
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => {
+  app.use((req: AuthedRequest, _res, next) => {
     req.auth = { identity: { uid: 'uid_credit_user', tenantId: 'tenant_credit_fail', role: 'standard_user' } };
     req.entitlementSource = 'credit_pack';
     next();
@@ -1661,12 +1679,12 @@ test('liquor_siting_dossier reverses prepaid credit_pack reservation and returns
     });
 
     assert.equal(res.status, 503);
-    const json: any = await res.json();
+    const json = (await res.json()) as { success?: boolean; code?: string };
     assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
     const bal = store.get('credit_balances/tenant_credit_fail');
-    assert.equal(bal.balance, 15, 'credit reservation must be fully refunded on seal failure');
-    assert.equal(bal.reserved, 0, 'reserved must return to 0');
-    assert.equal(bal.lifetimeConsumed, 0, 'lifetimeConsumed must remain 0');
+    assert.equal(bal?.balance, 15, 'credit reservation must be fully refunded on seal failure');
+    assert.equal(bal?.reserved, 0, 'reserved must return to 0');
+    assert.equal(bal?.lifetimeConsumed, 0, 'lifetimeConsumed must remain 0');
   } finally {
     await new Promise<void>((resolve) => localServer.close(() => resolve()));
   }
