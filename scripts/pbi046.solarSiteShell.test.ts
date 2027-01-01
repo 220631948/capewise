@@ -22,6 +22,7 @@ import {
   handleCreateSolarSiteRequest,
   handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
+  handleUpdateSolarSiteRequest,
 } from '../src/services/solar/SolarSiteService.ts';
 import {
   isWithinCapeTownBounds,
@@ -341,5 +342,120 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
     );
     assert.equal(missingTenantRes.statusCode, 403);
     assert.equal(missingTenantRes.body.code, 'TENANT_REQUIRED');
+  });
+
+  test('11. Site Creation & PATCH /api/solar/sites/:siteId persist and validate radiation & breaker attributes with tenant isolation', async () => {
+    const mockRes = () => {
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      return res;
+    };
+
+    // 1. Create with valid breaker rating & radiation
+    const createRes = mockRes();
+    await handleCreateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_attr' } },
+        body: {
+          name: 'Attr Site',
+          centerCoordinate: [18.4241, -33.9249],
+          mainCircuitBreakerRatingKva: 13.8,
+          solarRadiationKwhM2Year: 1920,
+          roofCaptures: [{ name: 'Main Roof', coordinates: [validClosedCapeTownRing] }],
+        },
+      } as unknown as Request,
+      createRes as Response,
+      service
+    );
+    assert.equal(createRes.statusCode, 201);
+    assert.equal(createRes.body.site.mainCircuitBreakerRatingKva, 13.8);
+    assert.equal(createRes.body.site.solarRadiationKwhM2Year, 1920);
+    const siteId = createRes.body.site.id;
+
+    // 2. GET /api/solar/sites returns persisted attributes
+    const listRes = mockRes();
+    await handleListSolarSitesRequest(
+      { auth: { identity: { tenantId: 'tenant_attr' } } } as unknown as Request,
+      listRes as Response,
+      service
+    );
+    assert.equal(listRes.statusCode, 200);
+    assert.equal(listRes.body.sites[0].mainCircuitBreakerRatingKva, 13.8);
+    assert.equal(listRes.body.sites[0].solarRadiationKwhM2Year, 1920);
+
+    // 3. Create with out-of-range breaker rating -> 400
+    const badCreateRes = mockRes();
+    await handleCreateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_attr' } },
+        body: {
+          name: 'Bad Breaker Site',
+          centerCoordinate: [18.4241, -33.9249],
+          mainCircuitBreakerRatingKva: 0,
+        },
+      } as unknown as Request,
+      badCreateRes as Response,
+      service
+    );
+    assert.equal(badCreateRes.statusCode, 400);
+    assert.equal(badCreateRes.body.code, 'INVALID_BREAKER_RATING');
+
+    // 4. PATCH owning tenant updates attributes without altering roof geometry
+    const patchRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_attr' } },
+        params: { siteId },
+        body: { mainCircuitBreakerRatingKva: 20, solarRadiationKwhM2Year: 1875 },
+      } as unknown as Request,
+      patchRes as Response,
+      service
+    );
+    assert.equal(patchRes.statusCode, 200);
+    assert.equal(patchRes.body.site.mainCircuitBreakerRatingKva, 20);
+    assert.equal(patchRes.body.site.solarRadiationKwhM2Year, 1875);
+    assert.equal(patchRes.body.site.roofCaptures.length, 1);
+
+    // 5. PATCH out-of-range radiation -> 400
+    const badPatchRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_attr' } },
+        params: { siteId },
+        body: { solarRadiationKwhM2Year: 50 },
+      } as unknown as Request,
+      badPatchRes as Response,
+      service
+    );
+    assert.equal(badPatchRes.statusCode, 400);
+    assert.equal(badPatchRes.body.code, 'INVALID_SOLAR_RADIATION');
+
+    // 6. PATCH cross-tenant -> 404 NOT_FOUND
+    const crossTenantPatchRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_intruder' } },
+        params: { siteId },
+        body: { mainCircuitBreakerRatingKva: 30 },
+      } as unknown as Request,
+      crossTenantPatchRes as Response,
+      service
+    );
+    assert.equal(crossTenantPatchRes.statusCode, 404);
+    assert.equal(crossTenantPatchRes.body.code, 'NOT_FOUND');
+
+    // Confirm original tenant's site was untouched by cross-tenant PATCH
+    const verifySite = await service.getSite('tenant_attr', siteId);
+    assert.equal(verifySite?.mainCircuitBreakerRatingKva, 20);
   });
 });

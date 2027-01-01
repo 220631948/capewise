@@ -69,6 +69,12 @@ import { auth } from '@/lib/firebase';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
 import type { Position2D, SolarSite } from '@/types/solar';
+import {
+  MIN_SOLAR_RADIATION_KWH_M2_YEAR,
+  MAX_SOLAR_RADIATION_KWH_M2_YEAR,
+  MIN_BREAKER_RATING_KVA,
+  MAX_BREAKER_RATING_KVA,
+} from '@/services/solar/solarReportDefaults';
 
 type Distributor = 'coct' | 'eskom' | 'both';
 
@@ -132,6 +138,9 @@ export const InsightsTab: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<'results' | 'reports'>('results');
   const [downloadingFormat, setDownloadingFormat] = useState<'plain' | 'sealed' | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [breakerRatingInput, setBreakerRatingInput] = useState<string>('');
+  const [solarRadiationInput, setSolarRadiationInput] = useState<string>('');
+  const [requireRadiationInput, setRequireRadiationInput] = useState(false);
 
   const buildAuthHeaders = useCallback(async (includeJson = false): Promise<Record<string, string>> => {
     const headers: Record<string, string> = {};
@@ -217,6 +226,25 @@ export const InsightsTab: React.FC = () => {
   }, [buildAuthHeaders]);
 
   const selectedSite = sites.find((s) => s.id === selectedSiteId) ?? null;
+
+  // Prefill electrical breaker rating and solar radiation when switching sites
+  useEffect(() => {
+    setBreakerRatingInput(
+      selectedSite?.mainCircuitBreakerRatingKva !== undefined
+        ? String(selectedSite.mainCircuitBreakerRatingKva)
+        : ''
+    );
+    setSolarRadiationInput(
+      selectedSite?.solarRadiationKwhM2Year !== undefined
+        ? String(selectedSite.solarRadiationKwhM2Year)
+        : ''
+    );
+    setRequireRadiationInput(false);
+    setDownloadError(null);
+    // Intentionally keyed on selectedSite?.id so PATCH updates to the active site
+    // do not clobber in-flight error messages or manual radiation prompts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSite?.id]);
 
   const buildSimulationPayload = useCallback(
     (siteId: string) => ({
@@ -336,6 +364,52 @@ export const InsightsTab: React.FC = () => {
       return;
     }
 
+    const trimmedBreaker = breakerRatingInput.trim();
+    const parsedBreaker = trimmedBreaker === '' ? undefined : Number(trimmedBreaker);
+    const trimmedRadiation = solarRadiationInput.trim();
+    const parsedRadiation = trimmedRadiation === '' ? undefined : Number(trimmedRadiation);
+
+    if (format === 'sealed') {
+      if (parsedBreaker === undefined) {
+        setDownloadError(
+          `Main circuit breaker rating is required for sealed reports (${MIN_BREAKER_RATING_KVA}–${MAX_BREAKER_RATING_KVA.toLocaleString()} kVA). Enter a value below and try again.`
+        );
+        return;
+      }
+      if (
+        !Number.isFinite(parsedBreaker) ||
+        parsedBreaker < MIN_BREAKER_RATING_KVA ||
+        parsedBreaker > MAX_BREAKER_RATING_KVA
+      ) {
+        setDownloadError(
+          `Main circuit breaker rating must be between ${MIN_BREAKER_RATING_KVA} and ${MAX_BREAKER_RATING_KVA.toLocaleString()} kVA.`
+        );
+        return;
+      }
+    } else if (
+      parsedBreaker !== undefined &&
+      (!Number.isFinite(parsedBreaker) ||
+        parsedBreaker < MIN_BREAKER_RATING_KVA ||
+        parsedBreaker > MAX_BREAKER_RATING_KVA)
+    ) {
+      setDownloadError(
+        `Main circuit breaker rating must be between ${MIN_BREAKER_RATING_KVA} and ${MAX_BREAKER_RATING_KVA.toLocaleString()} kVA.`
+      );
+      return;
+    }
+
+    if (
+      parsedRadiation !== undefined &&
+      (!Number.isFinite(parsedRadiation) ||
+        parsedRadiation < MIN_SOLAR_RADIATION_KWH_M2_YEAR ||
+        parsedRadiation > MAX_SOLAR_RADIATION_KWH_M2_YEAR)
+    ) {
+      setDownloadError(
+        `Annual solar radiation must be between ${MIN_SOLAR_RADIATION_KWH_M2_YEAR} and ${MAX_SOLAR_RADIATION_KWH_M2_YEAR.toLocaleString()} kWh/m²/year.`
+      );
+      return;
+    }
+
     setDownloadingFormat(format);
     setDownloadError(null);
     try {
@@ -351,6 +425,35 @@ export const InsightsTab: React.FC = () => {
         estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
       const coordinates = assessmentResult?.coordinates ?? selectedSite?.centerCoordinate ?? null;
 
+      // Persist updated site attributes to the selected site when sealing
+      if (format === 'sealed' && selectedSite && siteId === selectedSite.id) {
+        const patchBody: Record<string, number> = {};
+        if (parsedBreaker !== undefined && parsedBreaker !== selectedSite.mainCircuitBreakerRatingKva) {
+          patchBody.mainCircuitBreakerRatingKva = parsedBreaker;
+        }
+        if (parsedRadiation !== undefined && parsedRadiation !== selectedSite.solarRadiationKwhM2Year) {
+          patchBody.solarRadiationKwhM2Year = parsedRadiation;
+        }
+        if (Object.keys(patchBody).length > 0) {
+          const patchRes = await fetch(
+            resolveApiUrl(`/api/solar/sites/${encodeURIComponent(selectedSite.id)}`),
+            {
+              method: 'PATCH',
+              headers,
+              body: JSON.stringify(patchBody),
+            }
+          );
+          if (patchRes.ok) {
+            const patchPayload = await patchRes.json().catch(() => ({}));
+            if (patchPayload?.site) {
+              setSites((prev) =>
+                prev.map((s) => (s.id === selectedSite.id ? (patchPayload.site as SolarSite) : s))
+              );
+            }
+          }
+        }
+      }
+
       const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
         method: 'POST',
         headers,
@@ -358,6 +461,8 @@ export const InsightsTab: React.FC = () => {
           ...simPayload,
           ...(coordinates ? { coordinates } : {}),
           systemCapexZar: estimatedCapexZar,
+          ...(parsedBreaker !== undefined ? { mainCircuitBreakerRatingKva: parsedBreaker } : {}),
+          ...(parsedRadiation !== undefined ? { solarRadiationKwhM2Year: parsedRadiation } : {}),
           tier: format === 'sealed' ? 'SEALED' : 'PLAIN',
         }),
       });
@@ -372,10 +477,20 @@ export const InsightsTab: React.FC = () => {
         return;
       }
 
+      if (response.status === 400 && payload?.code === 'MISSING_SOLAR_RADIATION') {
+        setRequireRadiationInput(true);
+        setDownloadError(
+          payload?.error ||
+            `PVGIS meteorological data is unavailable for this site. Enter annual solar radiation (${MIN_SOLAR_RADIATION_KWH_M2_YEAR}–${MAX_SOLAR_RADIATION_KWH_M2_YEAR.toLocaleString()} kWh/m²/year) below and retry.`
+        );
+        return;
+      }
+
       if (!response.ok || typeof payload?.pdfBase64 !== 'string' || payload.pdfBase64.length === 0) {
         throw new Error(payload?.error || `Report generation failed (HTTP ${response.status}).`);
       }
 
+      setRequireRadiationInput(false);
       const pdfBytes = decodeBase64ToUint8Array(payload.pdfBase64);
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const blobUrl = URL.createObjectURL(blob);
@@ -519,6 +634,44 @@ export const InsightsTab: React.FC = () => {
                   className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">0 = flat</span>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="insights-breaker-kva" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Main Circuit Breaker (kVA)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="insights-breaker-kva"
+                  type="number"
+                  min={MIN_BREAKER_RATING_KVA}
+                  max={MAX_BREAKER_RATING_KVA}
+                  step="any"
+                  value={breakerRatingInput}
+                  onChange={(e) => setBreakerRatingInput(e.target.value)}
+                  placeholder="e.g. 13.8"
+                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+                <span className="text-xs text-surface-500">kVA</span>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="insights-solar-radiation" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Solar Radiation (kWh/m²/yr)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="insights-solar-radiation"
+                  type="number"
+                  min={MIN_SOLAR_RADIATION_KWH_M2_YEAR}
+                  max={MAX_SOLAR_RADIATION_KWH_M2_YEAR}
+                  step="any"
+                  value={solarRadiationInput}
+                  onChange={(e) => setSolarRadiationInput(e.target.value)}
+                  placeholder="Auto via PVGIS"
+                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+                <span className="text-xs text-surface-500">Optional</span>
               </div>
             </div>
             <div className="space-y-2 flex flex-col justify-end">
@@ -863,12 +1016,57 @@ export const InsightsTab: React.FC = () => {
                     Paid
                   </Badge>
                 </CardHeader>
-                <CardContent>
-                  <p className="text-xs text-surface-600 mb-3">
+                <CardContent className="space-y-3">
+                  <p className="text-xs text-surface-600">
                     Evidence manifest sealed with SHA-256 over source-snapshot bytes for verifiable
                     submissions. Upgrade your workspace plan in self-serve billing to unlock sealed
                     reports.
                   </p>
+
+                  {entitled && (selectedSite?.mainCircuitBreakerRatingKva === undefined || requireRadiationInput) && (
+                    <div className="p-3 rounded-lg bg-surface-50 border border-surface-200 space-y-2">
+                      <p className="text-xs font-semibold text-surface-800">
+                        Required Site Attributes for Sealed Report
+                      </p>
+                      {selectedSite?.mainCircuitBreakerRatingKva === undefined && (
+                        <div className="space-y-1">
+                          <label htmlFor="sealed-preflight-breaker" className="text-xs font-medium text-surface-700">
+                            Main Circuit Breaker Rating ({MIN_BREAKER_RATING_KVA}–{MAX_BREAKER_RATING_KVA.toLocaleString()} kVA) *
+                          </label>
+                          <input
+                            id="sealed-preflight-breaker"
+                            type="number"
+                            min={MIN_BREAKER_RATING_KVA}
+                            max={MAX_BREAKER_RATING_KVA}
+                            step="any"
+                            value={breakerRatingInput}
+                            onChange={(e) => setBreakerRatingInput(e.target.value)}
+                            placeholder="e.g. 13.8 (60A single-phase)"
+                            className="w-full px-3 py-1.5 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          />
+                        </div>
+                      )}
+                      {requireRadiationInput && (
+                        <div className="space-y-1">
+                          <label htmlFor="sealed-preflight-radiation" className="text-xs font-medium text-surface-700">
+                            Annual Solar Radiation ({MIN_SOLAR_RADIATION_KWH_M2_YEAR}–{MAX_SOLAR_RADIATION_KWH_M2_YEAR.toLocaleString()} kWh/m²/yr) *
+                          </label>
+                          <input
+                            id="sealed-preflight-radiation"
+                            type="number"
+                            min={MIN_SOLAR_RADIATION_KWH_M2_YEAR}
+                            max={MAX_SOLAR_RADIATION_KWH_M2_YEAR}
+                            step="any"
+                            value={solarRadiationInput}
+                            onChange={(e) => setSolarRadiationInput(e.target.value)}
+                            placeholder="e.g. 1895"
+                            className="w-full px-3 py-1.5 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <Button
                     type="button"
                     onClick={() => void downloadReport('sealed')}

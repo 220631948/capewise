@@ -96,6 +96,13 @@ export interface CreateSolarSiteInput {
   primaryCrs?: SolarCrs;
   centerCoordinate: Position2D;
   roofCaptures?: CreateRoofCaptureInput[];
+  solarRadiationKwhM2Year?: number;
+  mainCircuitBreakerRatingKva?: number;
+}
+
+export interface UpdateSolarSiteInput {
+  solarRadiationKwhM2Year?: number;
+  mainCircuitBreakerRatingKva?: number;
 }
 
 export const CAPE_TOWN_BOUNDS = {

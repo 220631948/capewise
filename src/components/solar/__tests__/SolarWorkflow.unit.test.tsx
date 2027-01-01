@@ -307,11 +307,19 @@ describe('SitesTab', () => {
 
       const nameInput = dom.window.document.getElementById('solar-site-name') as HTMLInputElement | null;
       assert.ok(nameInput, 'Site Name input must exist in RoofCaptureDialog');
+      const breakerInput = dom.window.document.getElementById('solar-site-breaker') as HTMLInputElement | null;
+      const radiationInput = dom.window.document.getElementById('solar-site-radiation') as HTMLInputElement | null;
+      assert.ok(breakerInput, 'Main Circuit Breaker input must exist in RoofCaptureDialog');
+      assert.ok(radiationInput, 'Annual Solar Radiation input must exist in RoofCaptureDialog');
 
       await act(async () => {
         const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
         setter?.call(nameInput, 'Claremont Solar Warehouse');
         nameInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        setter?.call(breakerInput, '13.8');
+        breakerInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        setter?.call(radiationInput, '1920');
+        radiationInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
       });
 
       const form = nameInput.closest('form');
@@ -326,6 +334,8 @@ describe('SitesTab', () => {
 
       assert.ok(postBody, 'Submitting roof capture form must POST /api/solar/sites');
       assert.equal(postBody.name, 'Claremont Solar Warehouse');
+      assert.equal(postBody.mainCircuitBreakerRatingKva, 13.8);
+      assert.equal(postBody.solarRadiationKwhM2Year, 1920);
       assert.ok(container.textContent?.includes('Claremont Solar Warehouse'), 'Inspector must display newly saved site');
       assert.ok(container.textContent?.includes('615.4 m²'), 'Inspector must display calculated metric area');
     });

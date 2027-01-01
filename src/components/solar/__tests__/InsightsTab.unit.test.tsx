@@ -17,6 +17,69 @@ import { JSDOM } from 'jsdom';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 import { TwoBranchComparisonService } from '@/services/solar/twoBranchComparisonService';
 import { SolarFinancingEngine } from '@/services/solar/solarFinancingEngine';
+import { createSolarDossierHandler } from '@/services/solar/solarReportHandlers';
+import {
+  SolarSiteService,
+  handleListSolarSitesRequest,
+  handleUpdateSolarSiteRequest,
+} from '@/services/solar/SolarSiteService';
+import type { SubscriptionRecord } from '@/services/billing/types';
+import type { Request, Response } from 'express';
+
+function createInProcessSealStore(subscriptions: Record<string, SubscriptionRecord>) {
+  const saved: any[] = [];
+  const db = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        set: async (data: any, opts?: { merge?: boolean }) => {
+          if (name === 'subscriptions') {
+            subscriptions[id] = opts?.merge && subscriptions[id] ? { ...subscriptions[id], ...data } : { ...data };
+            return;
+          }
+          saved.push(data);
+        },
+        get: async () => {
+          if (name === 'subscriptions' && subscriptions[id]) {
+            return { exists: true, data: () => ({ ...subscriptions[id] }) };
+          }
+          return { exists: false, data: () => undefined };
+        },
+        _collection: name,
+        _id: id,
+      }),
+      where: () => ({}),
+    }),
+    runTransaction: async <T,>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      const tx = {
+        get: async (docRef: any) => docRef.get(),
+        set: (docRef: any, data: any, opts?: any) => docRef.set(data, opts),
+        update: (docRef: any, patch: any) => docRef.set(patch, { merge: true }),
+      };
+      return fn(tx);
+    },
+  };
+  return { saved, subscriptions, db };
+}
+
+function invokeExpressHandler(
+  handler: (req: any, res: any) => Promise<void>,
+  req: any
+): Promise<{ status: number; body: any }> {
+  return new Promise((resolve, reject) => {
+    let statusCode = 200;
+    const res = {
+      status(code: number) {
+        statusCode = code;
+        return res;
+      },
+      json(payload: any) {
+        resolve({ status: statusCode, body: payload });
+        return res;
+      },
+    };
+    handler(req, res).catch(reject);
+  });
+}
 
 async function withInsightsDom(
   fetchImpl: typeof fetch,
@@ -264,10 +327,52 @@ describe('InsightsTab', () => {
     });
   });
 
-  it('sends active site coordinates and estimatedCapexZar on sealed download and dispatches COMMERCIAL_CHECKOUT_EVENT on HTTP 402', async () => {
+  it('contract: invokes createSolarDossierHandler directly with PVGIS derivation for saved site and handles real HTTP 402 quota exhaustion', async () => {
     const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 48);
     const dossierPayloads: Array<Record<string, unknown>> = [];
-    let dossierAttempt = 0;
+    const tenantId = 'tenant-pro-1';
+    const reqAuth = {
+      decodedToken: { uid: 'user-pro-1' },
+      identity: { uid: 'user-pro-1', tenantId, role: 'standard_user' },
+    };
+
+    const siteService = new SolarSiteService();
+    const seededSite = await siteService.createSite(tenantId, {
+      name: 'Claremont House',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.4651, -33.9806],
+      mainCircuitBreakerRatingKva: 13.8,
+      // solarRadiationKwhM2Year intentionally omitted to verify PVGIS derivation
+    });
+
+    const sealStore = createInProcessSealStore({
+      [tenantId]: {
+        tenantId,
+        planId: 'pro',
+        status: 'active',
+        exportQuota: 2,
+        exportsUsed: 1,
+        maxUsers: 5,
+        monthlyPriceZar: 1499,
+        currentPeriodStart: '2026-12-01T00:00:00.000Z',
+        currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+        cancelAtPeriodEnd: false,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+
+    const pvgisCalls: Array<{ lat: number; lon: number }> = [];
+    const dossierHandler = createSolarDossierHandler({
+      getSealStoreDb: () => sealStore.db as any,
+      getSite: (tId, sId) => siteService.getSite(tId, sId),
+      fetchPvgisTmy: async (coords) => {
+        pvgisCalls.push(coords);
+        return { annualGhKwhM2: 1895 };
+      },
+      errorHandler: (res, err) => {
+        res.status(err?.status || 500).json({ error: err?.message || 'Error', code: err?.code || 'ERROR' });
+      },
+    });
 
     const { auth } = await import('@/lib/firebase');
     const origCurrentUserDescriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
@@ -280,41 +385,25 @@ describe('InsightsTab', () => {
 
     const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method || 'GET').toUpperCase();
       const body = init?.body ? JSON.parse(String(init.body)) : {};
 
       if (url.includes('/api/billing/subscription')) {
         return new Response(
-          JSON.stringify({
-            subscription: {
-              planId: 'pro',
-              status: 'active',
-              exportsUsed: 1,
-              exportQuota: 25,
-            },
-          }),
+          JSON.stringify({ subscription: sealStore.subscriptions[tenantId] }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
 
-      if (url.includes('/api/solar/sites')) {
-        return new Response(
-          JSON.stringify({
-            sites: [
-              {
-                id: 'solar_site_claremont',
-                tenantId: 'tenant-pro-1',
-                name: 'Claremont House',
-                primaryCrs: 'EPSG:32734',
-                centerCoordinate: [18.4651, -33.9806],
-                roofCaptures: [],
-                totalRoofAreaM2: 72,
-                createdAt: '2026-12-01T00:00:00.000Z',
-                updatedAt: '2026-12-01T00:00:00.000Z',
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+      if (url.includes('/api/solar/sites') && method === 'GET') {
+        const result = await invokeExpressHandler(
+          (req, res) => handleListSolarSitesRequest(req as Request, res as Response, siteService),
+          { auth: reqAuth }
         );
+        return new Response(JSON.stringify(result.body), {
+          status: result.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
 
       if (url.includes('/api/solar/dispatch/compare')) {
@@ -340,26 +429,15 @@ describe('InsightsTab', () => {
 
       if (url.includes('/api/solar/reports/dossier')) {
         dossierPayloads.push(body);
-        dossierAttempt += 1;
-        if (dossierAttempt === 1) {
-          const fakePdfBase64 = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n').toString('base64');
-          return new Response(
-            JSON.stringify({
-              status: 'ok',
-              tier: 'SEALED',
-              dossierId: `dossier-${body.siteId}`,
-              pdfBase64: fakePdfBase64,
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-        return new Response(
-          JSON.stringify({
-            error: "Monthly quota of 25 for 'solar-sealed-dossier' has been exhausted",
-            code: 'QUOTA_EXHAUSTED',
-          }),
-          { status: 402, headers: { 'Content-Type': 'application/json' } }
-        );
+        const result = await invokeExpressHandler(dossierHandler, {
+          body: { ...body, intervals: sampleIntervals },
+          query: {},
+          auth: reqAuth,
+        });
+        return new Response(JSON.stringify(result.body), {
+          status: result.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
 
       return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
@@ -373,7 +451,11 @@ describe('InsightsTab', () => {
 
         const siteSelect = container.querySelector('#insights-site-select') as HTMLSelectElement | null;
         assert.ok(siteSelect, 'Captured site selector must render when sites are returned');
-        assert.equal(siteSelect.value, 'solar_site_claremont');
+        assert.equal(siteSelect.value, seededSite.id);
+
+        const breakerInput = container.querySelector('#insights-breaker-kva') as HTMLInputElement | null;
+        assert.ok(breakerInput, 'Main circuit breaker input must render');
+        assert.equal(breakerInput.value, '13.8', 'Breaker rating must be prefilled from selectedSite');
 
         const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Run Assessment')
@@ -404,22 +486,26 @@ describe('InsightsTab', () => {
         );
         assert.ok(sealedBtn, 'Entitled user must see Download Sealed Report button');
 
-        // 1st click: succeeds and propagates real coordinates + estimatedCapexZar (5*15000 + 10*6500 = 140000)
+        // 1st click: invokes real createSolarDossierHandler -> derives irradiance via PVGIS -> HTTP 200 sealed PDF
         await act(async () => {
           sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
         });
         await act(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 30));
+          await new Promise((resolve) => setTimeout(resolve, 80));
         });
 
         assert.equal(dossierPayloads.length, 1);
         assert.equal(dossierPayloads[0].tier, 'SEALED');
-        assert.equal(dossierPayloads[0].siteId, 'solar_site_claremont');
+        assert.equal(dossierPayloads[0].siteId, seededSite.id);
         assert.deepEqual(dossierPayloads[0].coordinates, [18.4651, -33.9806]);
         assert.equal(dossierPayloads[0].systemCapexZar, 140_000);
+        assert.equal(dossierPayloads[0].mainCircuitBreakerRatingKva, 13.8);
+        assert.deepEqual(pvgisCalls, [{ lat: -33.9806, lon: 18.4651 }]);
+        assert.equal(sealStore.saved.length, 1, 'Real handler must persist one seal record');
         assert.equal(downloads.length, 1);
+        assert.ok(downloads[0].size > 1000, 'Real sealed PDF must be non-empty');
 
-        // 2nd click: server returns HTTP 402 -> dispatches COMMERCIAL_CHECKOUT_EVENT and surfaces alert
+        // 2nd click: real handler returns HTTP 402 QUOTA_EXHAUSTED -> dispatches COMMERCIAL_CHECKOUT_EVENT
         const dispatchedEvents: unknown[] = [];
         const listener = (event: Event) => {
           dispatchedEvents.push((event as CustomEvent<unknown>).detail);
@@ -431,7 +517,7 @@ describe('InsightsTab', () => {
             sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
           });
           await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await new Promise((resolve) => setTimeout(resolve, 50));
           });
         } finally {
           dom.window.removeEventListener(COMMERCIAL_CHECKOUT_EVENT, listener);
@@ -446,6 +532,230 @@ describe('InsightsTab', () => {
           (container.textContent ?? '').includes('exhausted'),
           'HTTP 402 error message must be surfaced in the Reports tab'
         );
+      });
+    } finally {
+      if (origCurrentUserDescriptor) {
+        Object.defineProperty(auth, 'currentUser', origCurrentUserDescriptor);
+      }
+    }
+  });
+
+  it('contract: prompts for missing breaker rating on legacy site, PATCHes site, handles PVGIS unavailable 400, and succeeds after manual radiation entry', async () => {
+    const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 48);
+    const tenantId = 'tenant-legacy-1';
+    const reqAuth = {
+      decodedToken: { uid: 'user-legacy-1' },
+      identity: { uid: 'user-legacy-1', tenantId, role: 'standard_user' },
+    };
+
+    const siteService = new SolarSiteService();
+    const legacySite = await siteService.createSite(tenantId, {
+      name: 'Legacy Newlands Roof',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.4612, -33.9774],
+      // Neither breaker rating nor solar radiation saved
+    });
+
+    const sealStore = createInProcessSealStore({
+      [tenantId]: {
+        tenantId,
+        planId: 'pro',
+        status: 'active',
+        exportQuota: 10,
+        exportsUsed: 0,
+        maxUsers: 5,
+        monthlyPriceZar: 1499,
+        currentPeriodStart: '2026-12-01T00:00:00.000Z',
+        currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+        cancelAtPeriodEnd: false,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+
+    const patchBodies: Array<Record<string, unknown>> = [];
+    const dossierHandler = createSolarDossierHandler({
+      getSealStoreDb: () => sealStore.db as any,
+      getSite: (tId, sId) => siteService.getSite(tId, sId),
+      fetchPvgisTmy: async () => {
+        throw new Error('NO_METEOROLOGICAL_DATA: PVGIS unreachable');
+      },
+      errorHandler: (res, err) => {
+        res.status(err?.status || 500).json({ error: err?.message || 'Error', code: err?.code || 'ERROR' });
+      },
+    });
+
+    const { auth } = await import('@/lib/firebase');
+    const origCurrentUserDescriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+    Object.defineProperty(auth, 'currentUser', {
+      configurable: true,
+      value: {
+        getIdToken: async () => 'mock-session-credential',
+      },
+    });
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method || 'GET').toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({ subscription: sealStore.subscriptions[tenantId] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/solar/sites') && method === 'GET') {
+        const result = await invokeExpressHandler(
+          (req, res) => handleListSolarSitesRequest(req as Request, res as Response, siteService),
+          { auth: reqAuth }
+        );
+        return new Response(JSON.stringify(result.body), {
+          status: result.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/sites/') && method === 'PATCH') {
+        patchBodies.push(body);
+        const siteIdParam = decodeURIComponent(url.split('/api/solar/sites/')[1]);
+        const result = await invokeExpressHandler(
+          (req, res) => handleUpdateSolarSiteRequest(req as Request, res as Response, siteService),
+          { auth: reqAuth, params: { siteId: siteIdParam }, body }
+        );
+        return new Response(JSON.stringify(result.body), {
+          status: result.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/dispatch/compare')) {
+        const result = TwoBranchComparisonService.compareBranches({
+          siteId: body.siteId,
+          intervals: sampleIntervals,
+          pv: body.pv,
+          battery: body.battery,
+        });
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/financing/calculate')) {
+        const result = SolarFinancingEngine.runSensitivityAnalysis(body);
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/reports/dossier')) {
+        const result = await invokeExpressHandler(dossierHandler, {
+          body: { ...body, intervals: sampleIntervals },
+          query: {},
+          auth: reqAuth,
+        });
+        return new Response(JSON.stringify(result.body), {
+          status: result.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withInsightsDom(mockFetch, async ({ dom, container, downloads }) => {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+
+        const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Run Assessment')
+        );
+        assert.ok(runButton);
+
+        await act(async () => {
+          runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+
+        const reportsTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+          b.textContent?.includes('Reports')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(reportsTab);
+
+        await act(async () => {
+          reportsTab.click();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+
+        const sealedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download Sealed Report')
+        );
+        assert.ok(sealedBtn);
+
+        // Attempt 1: missing breaker rating -> preflight blocks before calling backend
+        await act(async () => {
+          sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        assert.ok(
+          (container.textContent ?? '').includes('Main circuit breaker rating is required'),
+          'Must prompt for missing breaker rating'
+        );
+        assert.equal(downloads.length, 0);
+
+        // Enter breaker rating in preflight input
+        const preflightBreaker = container.querySelector('#sealed-preflight-breaker') as HTMLInputElement | null;
+        assert.ok(preflightBreaker, 'Preflight breaker input must render for legacy site');
+        const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
+        await act(async () => {
+          setter?.call(preflightBreaker, '15');
+          preflightBreaker.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+
+        // Attempt 2: PATCH persists breaker rating, then PVGIS unavailable -> 400 MISSING_SOLAR_RADIATION
+        await act(async () => {
+          sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+
+        assert.equal(patchBodies.length, 1);
+        assert.deepEqual(patchBodies[0], { mainCircuitBreakerRatingKva: 15 });
+        const persistedAfterFirst = await siteService.getSite(tenantId, legacySite.id);
+        assert.equal(persistedAfterFirst?.mainCircuitBreakerRatingKva, 15);
+        assert.equal(sealStore.saved.length, 0, 'Must fail closed without sealing demo defaults');
+        assert.equal(downloads.length, 0);
+
+        const preflightRadiation = container.querySelector('#sealed-preflight-radiation') as HTMLInputElement | null;
+        assert.ok(preflightRadiation, 'Must render actionable manual radiation input after MISSING_SOLAR_RADIATION');
+
+        // Enter manual radiation and retry
+        await act(async () => {
+          setter?.call(preflightRadiation, '1910');
+          preflightRadiation.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+
+        await act(async () => {
+          sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        });
+
+        assert.equal(patchBodies.length, 2);
+        assert.deepEqual(patchBodies[1], { solarRadiationKwhM2Year: 1910 });
+        const persistedAfterSecond = await siteService.getSite(tenantId, legacySite.id);
+        assert.equal(persistedAfterSecond?.solarRadiationKwhM2Year, 1910);
+        assert.equal(sealStore.saved.length, 1);
+        assert.equal(downloads.length, 1);
       });
     } finally {
       if (origCurrentUserDescriptor) {

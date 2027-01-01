@@ -40,9 +40,46 @@ import {
   SolarSite,
   CreateRoofCaptureInput,
   CreateSolarSiteInput,
+  UpdateSolarSiteInput,
   SOLAR_GEOMETRY_CONSTRAINTS,
   isWithinCapeTownBounds,
 } from '../../types/solar.ts';
+import {
+  MIN_SOLAR_RADIATION_KWH_M2_YEAR,
+  MAX_SOLAR_RADIATION_KWH_M2_YEAR,
+  MIN_BREAKER_RATING_KVA,
+  MAX_BREAKER_RATING_KVA,
+} from './solarReportDefaults.ts';
+
+function validateSolarRadiationAttribute(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < MIN_SOLAR_RADIATION_KWH_M2_YEAR ||
+    value > MAX_SOLAR_RADIATION_KWH_M2_YEAR
+  ) {
+    throw new SolarValidationError(
+      `Annual solar radiation must be a finite number between ${MIN_SOLAR_RADIATION_KWH_M2_YEAR} and ${MAX_SOLAR_RADIATION_KWH_M2_YEAR} kWh/m²/year`,
+      'INVALID_SOLAR_RADIATION'
+    );
+  }
+  return value;
+}
+
+function validateBreakerRatingAttribute(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < MIN_BREAKER_RATING_KVA ||
+    value > MAX_BREAKER_RATING_KVA
+  ) {
+    throw new SolarValidationError(
+      `Main circuit breaker rating must be a finite number between ${MIN_BREAKER_RATING_KVA} and ${MAX_BREAKER_RATING_KVA} kVA`,
+      'INVALID_BREAKER_RATING'
+    );
+  }
+  return value;
+}
 
 export { projectWgs84ToUtm34S, calculateUtm34SPlanarArea, calculateRoofAreaM2 };
 
@@ -183,6 +220,15 @@ export class SolarSiteService {
       }
     }
 
+    const validatedRadiation =
+      input.solarRadiationKwhM2Year !== undefined && input.solarRadiationKwhM2Year !== null
+        ? validateSolarRadiationAttribute(input.solarRadiationKwhM2Year)
+        : undefined;
+    const validatedBreaker =
+      input.mainCircuitBreakerRatingKva !== undefined && input.mainCircuitBreakerRatingKva !== null
+        ? validateBreakerRatingAttribute(input.mainCircuitBreakerRatingKva)
+        : undefined;
+
     const totalRoofAreaM2 = Math.round(
       validatedCaptures.reduce((sum, r) => sum + r.estimatedAreaM2, 0) * 100
     ) / 100;
@@ -201,12 +247,56 @@ export class SolarSiteService {
       centerCoordinate: input.centerCoordinate,
       roofCaptures: validatedCaptures,
       totalRoofAreaM2,
+      ...(validatedRadiation !== undefined ? { solarRadiationKwhM2Year: validatedRadiation } : {}),
+      ...(validatedBreaker !== undefined ? { mainCircuitBreakerRatingKva: validatedBreaker } : {}),
       createdAt: now,
       updatedAt: now,
     };
 
     this.sites.set(siteId, site);
     return site;
+  }
+
+  /**
+   * Updates optional solar attributes on a tenant-owned site without recreating roof geometry.
+   * Enforces the same cross-tenant isolation as getSite.
+   */
+  public async updateSite(
+    tenantId: string,
+    siteId: string,
+    input: UpdateSolarSiteInput
+  ): Promise<SolarSite | null> {
+    if (!tenantId || !siteId) return null;
+    const existing = this.sites.get(siteId);
+    if (!existing || existing.tenantId !== tenantId) {
+      return null;
+    }
+
+    const hasRadiation = input.solarRadiationKwhM2Year !== undefined;
+    const hasBreaker = input.mainCircuitBreakerRatingKva !== undefined;
+    if (!hasRadiation && !hasBreaker) {
+      throw new SolarValidationError(
+        'At least one updatable site attribute (solarRadiationKwhM2Year or mainCircuitBreakerRatingKva) is required',
+        'INVALID_UPDATE_PAYLOAD'
+      );
+    }
+
+    const validatedRadiation = hasRadiation
+      ? validateSolarRadiationAttribute(input.solarRadiationKwhM2Year)
+      : undefined;
+    const validatedBreaker = hasBreaker
+      ? validateBreakerRatingAttribute(input.mainCircuitBreakerRatingKva)
+      : undefined;
+
+    const updated: SolarSite = {
+      ...existing,
+      ...(validatedRadiation !== undefined ? { solarRadiationKwhM2Year: validatedRadiation } : {}),
+      ...(validatedBreaker !== undefined ? { mainCircuitBreakerRatingKva: validatedBreaker } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.sites.set(siteId, updated);
+    return updated;
   }
 
   /**
@@ -253,7 +343,17 @@ export async function handleCreateSolarSiteRequest(
     return;
   }
 
-  const { name, description, erfNumber, address, primaryCrs, centerCoordinate, roofCaptures } = req.body || {};
+  const {
+    name,
+    description,
+    erfNumber,
+    address,
+    primaryCrs,
+    centerCoordinate,
+    roofCaptures,
+    solarRadiationKwhM2Year,
+    mainCircuitBreakerRatingKva,
+  } = req.body || {};
   if (!name || typeof name !== 'string' || name.trim() === '') {
     res.status(400).json({ error: 'Site name is required', code: 'INVALID_SITE_NAME' });
     return;
@@ -272,6 +372,8 @@ export async function handleCreateSolarSiteRequest(
       primaryCrs,
       centerCoordinate: [Number(centerCoordinate[0]), Number(centerCoordinate[1])] as Position2D,
       roofCaptures,
+      solarRadiationKwhM2Year,
+      mainCircuitBreakerRatingKva,
     });
     res.status(201).json({ site });
   } catch (err: any) {
@@ -336,5 +438,50 @@ export async function handleGetSolarSiteRequest(
     res.status(200).json({ site });
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_GET_ERROR' });
+  }
+}
+
+/**
+ * Express handler adapter for PATCH /api/solar/sites/:siteId
+ */
+export async function handleUpdateSolarSiteRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const auth = (req as any).auth;
+  const tenantId = auth?.identity?.tenantId;
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  const siteId = String(req.params.siteId || '');
+  if (!siteId) {
+    res.status(400).json({ error: 'siteId parameter is required', code: 'MISSING_PARAM' });
+    return;
+  }
+
+  const { solarRadiationKwhM2Year, mainCircuitBreakerRatingKva } = req.body || {};
+
+  try {
+    const site = await service.updateSite(tenantId, siteId, {
+      solarRadiationKwhM2Year,
+      mainCircuitBreakerRatingKva,
+    });
+    if (!site) {
+      res.status(404).json({ error: `Solar site '${siteId}' not found`, code: 'NOT_FOUND' });
+      return;
+    }
+    res.status(200).json({ site });
+  } catch (err: any) {
+    if (err instanceof SolarValidationError) {
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400 }), code: err.code, details: err.details });
+      return;
+    }
+    res.status(500).json({
+      error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }),
+      code: 'SOLAR_SITE_UPDATE_ERROR',
+    });
   }
 }
