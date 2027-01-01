@@ -435,6 +435,8 @@ describe('liveLayerExport Unit Tests', () => {
   });
 
   test('7. Drawings export skips Null Island and geometry-less entries', () => {
+    type DrawingArg = Parameters<typeof buildDrawingsExportCollection>[0][number];
+    type AnnotationArg = Parameters<typeof buildDrawingsExportCollection>[1][number];
     const built = buildDrawingsExportCollection(
       [
         {
@@ -442,20 +444,20 @@ describe('liveLayerExport Unit Tests', () => {
           title: 'Site Footprint',
           geometryType: 'polygon',
           geometry: { type: 'Polygon', coordinates: [RING_A] },
-        } as any,
+        } as unknown as DrawingArg,
         {
           id: 'd-bad',
           title: 'Broken',
           geometryType: 'point',
           geometry: { type: 'Point', coordinates: [0, 0] },
-        } as any,
+        } as unknown as DrawingArg,
       ],
       [
         {
           id: 'a-empty',
           title: 'No geom',
           body: 'Missing coordinates',
-        } as any,
+        } as unknown as AnnotationArg,
       ],
     );
     assert.strictEqual(built.featureCount, 1);
