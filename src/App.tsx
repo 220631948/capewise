@@ -170,6 +170,9 @@ const MicroDeveloperScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const GridCapacityScreenerPage = lazy(() =>
+  import('@/pages/GridCapacityScreenerPage').then(m => ({ default: m.GridCapacityScreenerPage }))
+);
 const DevelopersPage = lazy(() =>
   import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
 );
@@ -181,6 +184,9 @@ const SellReadyPage = lazy(() =>
 );
 const HospitalityScreenerPage = lazy(() =>
   import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
+const LiquorScreenerPage = lazy(() =>
+  import('@/pages/LiquorScreenerPage').then(m => ({ default: m.LiquorScreenerPage }))
 );
 const WaterResilienceScreenerPage = lazy(() =>
   import('@/pages/WaterResilienceScreenerPage').then(m => ({
@@ -445,6 +451,7 @@ export default function App() {
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
                     <Route path="/developers" element={<DevelopersPage />} />
                     <Route path="/cad-preview" element={<CadPreviewPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
@@ -471,6 +478,7 @@ export default function App() {
                     <Route path="/micro-developer" element={<MicroDeveloperScreenerPage />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
+                    <Route path="/liquor-screener" element={<LiquorScreenerPage />} />
                     <Route path="/water-resilience" element={<WaterResilienceScreenerPage />} />
                     <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
                     <Route path="/wayleave-screener" element={<WayleaveScreenerPage />} />
