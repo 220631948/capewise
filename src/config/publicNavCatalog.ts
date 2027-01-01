@@ -179,6 +179,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
   },
   {
+    path: '/liquor-screener',
+    fullPath: '/liquor-screener',
+    canonicalTarget: '/liquor-screener',
+    label: 'WCLA Liquor Screener',
+    shortLabel: 'Liquor Screener',
+    description: 'Screen Cape Town liquor-licence zoning rights, CoCT 2013 trading hours, and 500m sensitive-site counts',
+    keywords: ['liquor', 'liquor-screener', 'wcla', 'trading hours', '500m', 'sensitive sites', 'bar', 'restaurant', 'bottle store'],
+  },
+  {
     path: '/semigration-screener',
     fullPath: '/semigration-screener',
     canonicalTarget: '/semigration-screener',
@@ -195,6 +204,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Wayleave',
     description: 'Screen linear fibre and civil trench corridors for trench length, homes passed, and wayleave conflicts',
     keywords: ['wayleave', 'wayleave-screener', 'corridor', 'fibre', 'trench', 'homes passed', 'civil', 'ducting'],
+  },
+  {
+    path: '/inclusionary-housing',
+    fullPath: '/inclusionary-housing',
+    canonicalTarget: '/inclusionary-housing',
+    label: 'Inclusionary Housing',
+    shortLabel: 'Inclusionary',
+    description: 'Screen Cape Town inclusionary bonus bulk, SHRZ & UDZ overlap, parking relief, DC rebates, and Section 13quat tax NPV',
+    keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
   },
   {
     path: '/verify',
