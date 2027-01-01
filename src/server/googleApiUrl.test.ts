@@ -44,6 +44,7 @@ import {
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
   OPEN_STAC_HOST_ADAPTER_MAP,
   validateSingleSegmentId,
+  validateOpenStacSearchId,
   validateTileCoords,
   validateCoordinates,
   validatePhotoMaxWidth,
@@ -344,7 +345,7 @@ test('resolveEarthEngineMapId and adapter tile URL builders construct verified P
   const landsatUrl = new URL(
     buildPlanetaryComputerMosaicTileUrl({
       mapId: resolveEarthEngineMapId('2021'),
-      searchId: 'abc123def456',
+      searchId: 'pc1.1798724021.abc123def456',
       z: '12',
       x: '2000',
       y: '1300',
@@ -353,9 +354,9 @@ test('resolveEarthEngineMapId and adapter tile URL builders construct verified P
   assert.equal(landsatUrl.origin, 'https://planetarycomputer.microsoft.com');
   assert.equal(
     landsatUrl.pathname,
-    '/api/data/v1/mosaic/tiles/abc123def456/WebMercatorQuad/12/2000/1300@1x.png',
+    '/api/data/v1/mosaic/pc1.1798724021.abc123def456/tiles/WebMercatorQuad/12/2000/1300@1x.png',
   );
-  assert.equal(landsatUrl.searchParams.get('collection'), 'landsat-c2-l2');
+  assert.equal(landsatUrl.searchParams.get('collection'), null);
   assert.deepEqual(landsatUrl.searchParams.getAll('assets'), ['red', 'green', 'blue']);
 
   const pcNdviUrl = new URL(
@@ -369,11 +370,20 @@ test('resolveEarthEngineMapId and adapter tile URL builders construct verified P
   );
   assert.equal(
     pcNdviUrl.pathname,
-    '/api/data/v1/mosaic/tiles/ndvi_search_42/WebMercatorQuad/14/3/4@1x.png',
+    '/api/data/v1/mosaic/ndvi_search_42/tiles/WebMercatorQuad/14/3/4@1x.png',
   );
-  assert.equal(pcNdviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
+  assert.equal(pcNdviUrl.searchParams.get('collection'), null);
   assert.equal(pcNdviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
   assert.equal(pcNdviUrl.searchParams.get('asset_as_band'), 'true');
+
+  // validateOpenStacSearchId accepts dotted Planetary Computer search IDs and rejects traversal
+  assert.equal(
+    validateOpenStacSearchId('pc1.1798868537.0fec44196947438fa8738d1a4e2d5129'),
+    'pc1.1798868537.0fec44196947438fa8738d1a4e2d5129',
+  );
+  for (const badSearchId of ['', '..', '../secret', 'a..b', '.leading', 'trailing.', 'a/b', 'a?b=1']) {
+    assert.throws(() => validateOpenStacSearchId(badSearchId), GoogleApiValidationError);
+  }
 
   // Rejects unregistered Planetary Computer mosaic call without searchId
   assert.throws(
