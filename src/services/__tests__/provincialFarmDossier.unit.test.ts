@@ -345,42 +345,71 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(sealed.model.jurisdictionMode, 'provincial_farm');
     assert.equal(sealed.model.omitUrbanSections, true);
 
-    // Direct PDF builder without server seal stamps UNSEALED DRAFT and omits CW- / verify URL
-    const unsealedRecords: Array<{ text: string }> = [];
+    // Direct PDF builder without server seal renders UNVERIFIED DRAFT and omits CW- / verify URL
+    const draftDrawTexts: string[] = [];
     const directBytes = await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        ndviScore: 0.64,
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+      },
+      wildfire: null,
       onLayoutAudit: (records) => {
-        for (const r of records) unsealedRecords.push({ text: r.text });
+        for (const rec of records) {
+          if (typeof rec.text === 'string') draftDrawTexts.push(rec.text);
+        }
       },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
-    const allUnsealedText = unsealedRecords.map((r) => r.text).join('\n');
-    assert.ok(allUnsealedText.includes('UNSEALED DRAFT'), 'Expected UNSEALED DRAFT notice when seal is absent');
-    assert.ok(!allUnsealedText.includes('SEAL CODE:'), 'Unsealed PDF must omit SEAL CODE');
-    assert.ok(!/CW-[A-F0-9]{8}/.test(allUnsealedText), 'Unsealed farm PDF must never print a CW- seal code');
-    const unsealedUrls = allUnsealedText.match(/https?:\/\/\S+/gi) ?? [];
-    const hasVerificationUrl = unsealedUrls.some((rawUrl) => {
-      try {
-        const parsed = new URL(rawUrl);
-        return (
-          parsed.protocol === 'https:' &&
-          parsed.hostname === 'capewise.io' &&
-          parsed.pathname.startsWith('/verify/')
-        );
-      } catch {
-        return false;
+    const extractParsedUrls = (text: string): URL[] => {
+      const urls: URL[] = [];
+      for (const token of text.split(/\s+/)) {
+        if (!token.startsWith('https://') && !token.startsWith('http://')) continue;
+        try {
+          urls.push(new URL(token));
+        } catch {
+          // Ignore non-URL tokens
+        }
       }
-    });
-    assert.equal(
-      hasVerificationUrl,
-      false,
-      'Unsealed farm PDF must never print a verification URL',
+      return urls;
+    };
+
+    const combinedDraftText = draftDrawTexts.join('\n');
+    assert.ok(
+      combinedDraftText.includes('UNVERIFIED DRAFT'),
+      'Unsealed draft PDF must label itself UNVERIFIED DRAFT'
+    );
+    assert.ok(
+      !combinedDraftText.includes('VERIFY: https://capewise.io/verify/'),
+      'Unsealed draft PDF must never print a VERIFY URL'
+    );
+    assert.ok(
+      !combinedDraftText.includes('SEAL CODE:'),
+      'Unsealed draft PDF must never print a SEAL CODE'
+    );
+    assert.ok(
+      !/CW-[A-F0-9]{8}/.test(combinedDraftText),
+      'Unsealed farm PDF must never print a CW- seal code'
+    );
+    const unsealedVerifyUrls = extractParsedUrls(combinedDraftText).filter(
+      (u) => u.hostname === 'capewise.io' && u.pathname.startsWith('/verify/'),
+    );
+    assert.equal(unsealedVerifyUrls.length, 0, 'Unsealed PDF must omit verify URL');
+    assert.ok(
+      combinedDraftText.includes('2026-09-14') && combinedDraftText.includes('0.64'),
+      'Draft PDF must include prefetched NDVI telemetry when available'
+    );
+    assert.ok(
+      combinedDraftText.includes('NASA FIRMS thermal telemetry not retrieved at export time') &&
+        combinedDraftText.includes('Unavailable'),
+      'Draft PDF must mark only the missing wildfire telemetry row as unavailable'
     );
 
-    // Direct PDF builder with server seal inputs includes SEAL CODE and verify link
-    const sealedRecords: Array<{ text: string }> = [];
+    // Sealed PDF explicitly includes SEAL CODE and VERIFY URL
+    const sealedDrawTexts: string[] = [];
     await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
@@ -388,25 +417,31 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       sealShortCode: sealed.sealRecord.shortCode,
       sealDigestHex: sealed.sealRecord.id,
       onLayoutAudit: (records) => {
-        for (const rec of records) sealedRecords.push({ text: rec.text });
+        for (const rec of records) {
+          if (typeof rec.text === 'string') sealedDrawTexts.push(rec.text);
+        }
       },
     });
-    const allSealedText = sealedRecords.map((r) => r.text).join('\n');
-    assert.ok(allSealedText.includes('SEAL CODE:'));
-    const sealedUrls = allSealedText.match(/https?:\/\/\S+/gi) ?? [];
-    const hasExactVerifyUrl = sealedUrls.some((rawUrl) => {
-      try {
-        const parsed = new URL(rawUrl);
-        return (
-          parsed.protocol === 'https:' &&
-          parsed.hostname === 'capewise.io' &&
-          parsed.pathname === `/verify/${sealed.sealRecord.shortCode}`
-        );
-      } catch {
-        return false;
-      }
-    });
-    assert.equal(hasExactVerifyUrl, true, 'Sealed PDF must include exact verify URL');
+    const combinedSealedText = sealedDrawTexts.join('\n');
+    assert.ok(
+      combinedSealedText.includes('SEAL CODE:'),
+      'Sealed PDF must render SEAL CODE in header'
+    );
+    assert.ok(
+      combinedSealedText.includes(`VERIFY: https://capewise.io/verify/${sealed.sealRecord.shortCode}`),
+      'Sealed PDF must render VERIFY URL in footer'
+    );
+    assert.ok(
+      !combinedSealedText.includes('UNVERIFIED DRAFT'),
+      'Sealed PDF must not render UNVERIFIED DRAFT'
+    );
+    const sealedVerifyUrls = extractParsedUrls(combinedSealedText).filter(
+      (u) =>
+        u.protocol === 'https:' &&
+        u.hostname === 'capewise.io' &&
+        u.pathname === `/verify/${sealed.sealRecord.shortCode}`,
+    );
+    assert.ok(sealedVerifyUrls.length >= 1, 'Sealed PDF must include exact verify URL');
   });
 
   it('produces a different canonical SHA-256 digest and short code when NDVI, wildfire, SALA, or DWS WARMS fields change', async () => {

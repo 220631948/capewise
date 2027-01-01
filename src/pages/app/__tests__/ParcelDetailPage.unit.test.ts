@@ -442,9 +442,11 @@ async function runTests() {
       parcelDetailSrc.includes("fetchWithAuthRetry('/api/planning/dossier/generate'"),
       'Provincial farm downloads in ParcelDetailPage must call POST /api/planning/dossier/generate'
     );
+    const downloadFeasibilityBlock =
+      parcelDetailSrc.split('const handleDownloadFeasibilityDossier')[1]?.split('const handlePrintReport')[0] || '';
     assert.ok(
-      !parcelDetailSrc.includes('buildProvincialFarmDossierPdf'),
-      'ParcelDetailPage must not invoke buildProvincialFarmDossierPdf locally in the browser'
+      !downloadFeasibilityBlock.includes('buildProvincialFarmDossierPdf'),
+      'handleDownloadFeasibilityDossier must not invoke buildProvincialFarmDossierPdf locally in the browser'
     );
     assert.ok(
       !parcelDetailSrc.includes('provincialFarmDossierSeal') && !parcelDetailSrc.includes('node:crypto'),

@@ -41,8 +41,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Routed provincial farm dossier downloads through
- *     POST /api/planning/dossier/generate with auth credentials and clean
- *     HTTP 401/402 handling instead of local unsealed PDF generation.
+ *     POST /api/planning/dossier/generate via fetchWithAuthRetry with auth
+ *     credentials, offering guests or HTTP 402 callers an explicit choice
+ *     between sign-in/upgrade and an UNVERIFIED DRAFT client preview using
+ *     prefetched EO telemetry.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -93,6 +95,14 @@ import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/Dialog';
+import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -116,6 +126,7 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
+import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -125,6 +136,10 @@ import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { isProvincialFarmProperties } from '@/services/provincialFarmService';
+import {
+  prefetchProvincialFarmTelemetry,
+  type PrefetchedProvincialFarmTelemetry,
+} from '@/services/provincialFarmTelemetryPrefetch';
 
 const ProvincialFarmComplianceCard = lazy(() =>
   import('@/components/property/ProvincialFarmComplianceCard').then((m) => ({
@@ -239,6 +254,16 @@ class PrintReportErrorBoundary extends React.Component<
   }
 }
 
+interface FarmExportChoiceState {
+  reason: 'unauthenticated' | 'payment_required';
+  message?: string;
+  upgradeUrl?: string;
+  coordinates: [number, number];
+  erfNumber: string;
+  suburb: string;
+  telemetry: PrefetchedProvincialFarmTelemetry;
+}
+
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
 }
@@ -303,6 +328,8 @@ const ParcelDetailPageContent = () => {
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [isDownloadingDraft, setIsDownloadingDraft] = useState(false);
+  const [farmExportChoice, setFarmExportChoice] = useState<FarmExportChoiceState | null>(null);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
   const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
@@ -340,9 +367,10 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print state when navigating to a different parcel
+    // Reset any pending print or farm export dialog state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
+    setFarmExportChoice(null);
   }, [parcelId]);
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby (authenticated only)
@@ -446,6 +474,58 @@ const ParcelDetailPageContent = () => {
     [parcelData]
   );
 
+  const handleDownloadDraftProvincialFarmDossier = async () => {
+    if (!farmExportChoice || !parcelData || isDownloadingDraft) return;
+    setIsDownloadingDraft(true);
+    try {
+      const { coordinates, erfNumber, suburb, telemetry } = farmExportChoice;
+      const [resolvedBranding, dossierPdfModule] = await Promise.all([
+        fetchActiveTenantBranding(),
+        import('@/services/dossierPdfService'),
+      ]);
+
+      const pdfBytes = await dossierPdfModule.buildProvincialFarmDossierPdf({
+        properties: {
+          ...(parcelData.properties ?? {}),
+          erfNumber,
+          allotmentArea: suburb,
+          municipality: parcelData.municipality,
+          zoning: parcelData.zoning,
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+        },
+        coordinates,
+        ndvi: telemetry.ndvi,
+        wildfire: telemetry.wildfire,
+        branding: resolvedBranding,
+      });
+
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const baseSlug = `provincial-farm-dossier-${safeErf}-unverified-draft.pdf`;
+      const filename = buildBrandedFilename(resolvedBranding, baseSlug, {
+        defaultFilename: `capewise-${baseSlug}`,
+        lowercase: true,
+      });
+      downloadBlob(blob, filename);
+      setFarmExportChoice(null);
+
+      toast({
+        title: 'Unverified Draft PDF Downloaded',
+        description: `Downloaded unverified draft preview for ${String(parcelData.properties?.FARM_NAME ?? erfNumber)}.`,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to generate draft PDF dossier.';
+      toast({
+        title: 'Draft Download Failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDownloadingDraft(false);
+    }
+  };
+
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
@@ -461,8 +541,29 @@ const ParcelDetailPageContent = () => {
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
 
       if (isProvincialFarm) {
+        const props = (parcelData?.properties ?? {}) as Record<string, unknown>;
+        const parcelKey = String(
+          props.PRCL_KEY ?? parcelData?.prclKey ?? parcelData?.id ?? parcelId ?? erfNumber
+        );
+        const telemetry = await prefetchProvincialFarmTelemetry({
+          coordinates,
+          parcelKey,
+          isAuthenticated,
+        });
+
+        if (!isAuthenticated) {
+          setFarmExportChoice({
+            reason: 'unauthenticated',
+            coordinates,
+            erfNumber,
+            suburb,
+            telemetry,
+          });
+          return;
+        }
+
         const farmProperties: Record<string, unknown> = {
-          ...(parcelData?.properties ?? {}),
+          ...props,
           erfNumber,
           allotmentArea: suburb,
           municipality: parcelData?.municipality,
@@ -470,23 +571,29 @@ const ParcelDetailPageContent = () => {
           jurisdictionMode: 'provincial_farm',
           isProvincialFarm: true,
         };
-        if (parcelData?.prclKey && !farmProperties.PRCL_KEY) {
-          farmProperties.PRCL_KEY = parcelData.prclKey;
+        if ((props.PRCL_KEY ?? parcelData?.prclKey) && !farmProperties.PRCL_KEY) {
+          farmProperties.PRCL_KEY = props.PRCL_KEY ?? parcelData?.prclKey;
         }
-        if (parcelData?.farmName && !farmProperties.FARM_NAME) {
-          farmProperties.FARM_NAME = parcelData.farmName;
+        if ((props.FARM_NAME ?? parcelData?.farmName) && !farmProperties.FARM_NAME) {
+          farmProperties.FARM_NAME = props.FARM_NAME ?? parcelData?.farmName;
         }
-        if (parcelData?.portionNo && !farmProperties.PORTION_NO) {
-          farmProperties.PORTION_NO = parcelData.portionNo;
+        if ((props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber) && !farmProperties.PORTION_NO) {
+          farmProperties.PORTION_NO = props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber;
         }
-        if (parcelData?.rdName && !farmProperties.RD_name) {
-          farmProperties.RD_name = parcelData.rdName;
+        if ((props.RD_name ?? parcelData?.rdName) && !farmProperties.RD_name) {
+          farmProperties.RD_name = props.RD_name ?? parcelData?.rdName;
         }
-        if (parcelData?.district && !farmProperties.DISTRICT) {
-          farmProperties.DISTRICT = parcelData.district;
+        if ((props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district) && !farmProperties.DISTRICT) {
+          farmProperties.DISTRICT = props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district;
         }
-        if (parcelData?.csgLink && !farmProperties.CSG_link) {
-          farmProperties.CSG_link = parcelData.csgLink;
+        if ((props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb) && !farmProperties.MUNICNAME) {
+          farmProperties.MUNICNAME = props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb;
+        }
+        if ((props.CSG_link ?? parcelData?.csgLink) && !farmProperties.CSG_link) {
+          farmProperties.CSG_link = props.CSG_link ?? parcelData?.csgLink;
+        }
+        if ((props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm) != null && farmProperties.AREA_M2 == null) {
+          farmProperties.AREA_M2 = props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm;
         }
 
         const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
@@ -496,12 +603,22 @@ const ParcelDetailPageContent = () => {
           },
           credentials: 'include',
           body: JSON.stringify({
-            parcelId: parcelId || erfNumber,
+            parcelId: String(parcelData?.prclKey || parcelData?.id || parcelId || erfNumber),
             erfNumber,
             suburb,
             zoningCode: parcelData?.zoning || 'Agricultural',
-            extentM2: parcelData?.properties?.AREA_M2 ?? parcelData?.properties?.SHAPE_Area ?? undefined,
-            valuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? undefined,
+            extentM2:
+              typeof parcelData?.areaSqm === 'number'
+                ? parcelData.areaSqm
+                : typeof props.AREA_M2 === 'number'
+                  ? props.AREA_M2
+                  : typeof props.SHAPE_Area === 'number'
+                    ? props.SHAPE_Area
+                    : undefined,
+            valuationZar:
+              typeof props.OFFICIAL_VALUE === 'number'
+                ? props.OFFICIAL_VALUE
+                : undefined,
             coordinates,
             jurisdictionMode: 'provincial_farm',
             isProvincialFarm: true,
@@ -511,6 +628,13 @@ const ParcelDetailPageContent = () => {
 
         if (response.status === 401) {
           setGuestAuthPrompt('Sign in to generate and download a certified provincial farm dossier.');
+          setFarmExportChoice({
+            reason: 'unauthenticated',
+            coordinates,
+            erfNumber,
+            suburb,
+            telemetry,
+          });
           toast({
             title: 'Sign In Required',
             description: 'Please sign in to generate a certified Western Cape provincial farm dossier.',
@@ -522,14 +646,27 @@ const ParcelDetailPageContent = () => {
         if (response.status === 402) {
           let quotaErrorMessage =
             'Your monthly dossier export quota has been exhausted. Upgrade your workspace plan in Billing & Plans to continue.';
+          let upgradeUrl = '/app/settings?tab=billing';
           try {
-            const quotaPayload = (await response.json()) as { error?: string };
+            const quotaPayload = (await response.json()) as { error?: string; upgradeUrl?: string };
             if (quotaPayload?.error) {
               quotaErrorMessage = quotaPayload.error;
+            }
+            if (quotaPayload?.upgradeUrl) {
+              upgradeUrl = quotaPayload.upgradeUrl;
             }
           } catch {
             // Keep default upgrade prompt when body is not JSON
           }
+          setFarmExportChoice({
+            reason: 'payment_required',
+            message: quotaErrorMessage,
+            upgradeUrl,
+            coordinates,
+            erfNumber,
+            suburb,
+            telemetry,
+          });
           toast({
             title: 'Monthly Export Quota Reached',
             description: quotaErrorMessage,
@@ -572,7 +709,7 @@ const ParcelDetailPageContent = () => {
         downloadBlob(blob, filename);
 
         toast({
-          title: 'Provincial Farm Dossier Downloaded',
+          title: 'Certified Provincial Farm Dossier Downloaded',
           description: payload.shortCode
             ? `Certified Western Cape agricultural dossier for ${String(farmProperties.FARM_NAME ?? erfNumber)} (Seal ${payload.shortCode}).`
             : `Generated Western Cape agricultural due-diligence PDF for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`,
@@ -1212,6 +1349,9 @@ const ParcelDetailPageContent = () => {
                 </div>
               </div>
             </div>
+            {isAuthenticated && parcelData && (
+              <GridCapacitySection feature={parcelData} />
+            )}
           </TabsContent>
           <TabsContent value="zoning" className="mt-0 space-y-6">
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
@@ -1749,6 +1889,76 @@ const ParcelDetailPageContent = () => {
           />
         </Suspense>
       )}
+
+      <Dialog
+        open={Boolean(farmExportChoice)}
+        onOpenChange={(open) => {
+          if (!open && !isDownloadingDraft) {
+            setFarmExportChoice(null);
+          }
+        }}
+      >
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle>
+              {farmExportChoice?.reason === 'payment_required'
+                ? 'Upgrade Required for Certified Dossier'
+                : 'Sign In for a Certified Farm Dossier'}
+            </DialogTitle>
+            <DialogDescription>
+              {farmExportChoice?.reason === 'payment_required'
+                ? farmExportChoice.message ||
+                  'An active workspace plan or export credit is required to issue a sealed, verifiable provincial farm dossier. You can upgrade now or download an unverified draft PDF for preview.'
+                : 'Sign in to issue a sealed provincial farm dossier registered on the verification ledger, or download an unverified draft PDF for preview.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning space-y-1">
+            <p className="font-semibold">Unverified Draft Notice</p>
+            <p>
+              Draft PDFs include available Sentinel-2 vegetation and wildfire snapshots, are clearly
+              marked as UNVERIFIED DRAFT, and do not carry a verification link.
+            </p>
+          </div>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDownloadingDraft}
+              onClick={() => {
+                void handleDownloadDraftProvincialFarmDossier();
+              }}
+              className="min-h-[44px]"
+            >
+              {isDownloadingDraft ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+              )}
+              {isDownloadingDraft ? 'Generating Draft...' : 'Download Unverified Draft PDF'}
+            </Button>
+            {farmExportChoice?.reason === 'payment_required' ? (
+              <Link
+                to={farmExportChoice.upgradeUrl || '/app/settings?tab=billing'}
+                onClick={() => setFarmExportChoice(null)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                Upgrade for Certified Copy
+              </Link>
+            ) : (
+              <Link
+                to="/sign-in"
+                state={signInState}
+                onClick={() => setFarmExportChoice(null)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <LogIn className="w-4 h-4" aria-hidden="true" />
+                Sign in for Certified Copy
+              </Link>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {parcelData && printRequestId > 0 && (
         <PrintReportErrorBoundary key={printRequestId} onError={handlePrintError}>

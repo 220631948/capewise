@@ -1246,7 +1246,7 @@ export async function buildProvincialFarmDossierPdf(
     sanitizePdfText(
       isCertifiedSealed
         ? `Provincial Farm Due Diligence [${sealShortCode}] - ${prclKey}`
-        : `Provincial Farm Due Diligence [UNSEALED DRAFT] - ${prclKey}`
+        : `Provincial Farm Due Diligence [UNVERIFIED DRAFT] - ${prclKey}`
     )
   );
   pdfDoc.setCreationDate(new Date(generatedAt));
@@ -1283,7 +1283,7 @@ export async function buildProvincialFarmDossierPdf(
     metaLines: [
       isCertifiedSealed
         ? { text: `SEAL CODE: ${sealShortCode}`, bold: true, size: 8.5 }
-        : { text: 'STATUS: UNSEALED DRAFT', bold: true, size: 8.5 },
+        : { text: 'STATUS: UNVERIFIED DRAFT', bold: true, size: 8.5 },
       { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
     ],
   });
@@ -1395,7 +1395,11 @@ export async function buildProvincialFarmDossierPdf(
   });
 
   const ndviSummary = input.ndvi?.acquisitionDate
-    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (Cloud cover: ${
+    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (${
+        typeof input.ndvi.ndviScore === 'number' && Number.isFinite(input.ndvi.ndviScore)
+          ? `NDVI: ${input.ndvi.ndviScore.toFixed(2)}, `
+          : ''
+      }Cloud cover: ${
         typeof input.ndvi.cloudCoverPercent === 'number'
           ? `${input.ndvi.cloudCoverPercent.toFixed(1)}%`
           : 'Unverified'
@@ -1529,7 +1533,7 @@ export async function buildProvincialFarmDossierPdf(
     noticeColor: palette.textMuted,
     verificationText: isCertifiedSealed
       ? `VERIFY: https://capewise.io/verify/${sealShortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${sealDigestHex}`
-      : `UNSEALED DRAFT — NOT REGISTERED IN TRUST LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
+      : `UNVERIFIED DRAFT — NOT REGISTERED IN TRUST LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
