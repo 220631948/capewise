@@ -19,19 +19,25 @@
  *   src/config/appRouteTable.ts.
  *
  * KEY ELEMENTS:
+ *   - PublicNavReadinessGate
+ *   - PublicNavReadinessFlags
  *   - PublicNavCatalogEntry
  *   - PUBLIC_EXPLORER_ROUTES
  *   - PUBLIC_TOOL_ROUTES
+ *   - getReadyPublicExplorerRoutes
  *
  * DEPENDENCIES:
  *   - None (pure TypeScript data and types; zero runtime imports)
  *
  * DATA FLOW:
- *   Input: Static cross-shell public route metadata
+ *   Input: Static cross-shell public route metadata and readiness flags
  *   Output: Consumed by src/layouts/PublicLayout.tsx and
  *     src/config/routeManifest.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added optional readinessGate on PublicNavCatalogEntry, gated
+ *     services/arrears behind 'municipal_arrears', and exported pure
+ *     getReadyPublicExplorerRoutes() filter helper.
  *   - 2026-12-30: Created zero-dependency shared public navigation catalog
  *     exposing all five public /app/* explorers and four public tool routes.
  *
@@ -39,6 +45,13 @@
  *   - Never add React, Lucide, Radix, or UI imports to this file.
  * ============================================================
  */
+
+export type PublicNavReadinessGate = 'municipal_arrears';
+
+export interface PublicNavReadinessFlags {
+  /** Whether at least one municipal arrears or prepaid electricity dataset is live and approved. */
+  municipalArrearsReady?: boolean;
+}
 
 export interface PublicNavCatalogEntry {
   /** Route identifier (relative to /app for explorers, or leading-slash path for public tools). */
@@ -55,6 +68,8 @@ export interface PublicNavCatalogEntry {
   description: string;
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
+  /** Optional dataset readiness gate hiding unreleased explorers from public navigation. */
+  readinessGate?: PublicNavReadinessGate;
 }
 
 /**
@@ -96,6 +111,7 @@ export const PUBLIC_EXPLORER_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Arrears & Prepaid',
     description: 'Suburb-level municipal arrears ageing and prepaid electricity sales',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'ageing', 'tariff'],
+    readinessGate: 'municipal_arrears',
   },
   {
     path: 'services/valuations',
@@ -107,6 +123,20 @@ export const PUBLIC_EXPLORER_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['valuations', 'gv2025', 'valuation roll', 'building plans', 'approvals'],
   },
 ] as const;
+
+/**
+ * Pure filter returning only public explorer routes whose readiness gates are satisfied.
+ */
+export function getReadyPublicExplorerRoutes(
+  readiness: PublicNavReadinessFlags,
+): readonly PublicNavCatalogEntry[] {
+  return PUBLIC_EXPLORER_ROUTES.filter((entry) => {
+    if (entry.readinessGate === 'municipal_arrears') {
+      return Boolean(readiness.municipalArrearsReady);
+    }
+    return true;
+  });
+}
 
 /**
  * The four public screener and verification tools mounted under PublicLayout.
