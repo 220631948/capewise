@@ -321,6 +321,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import {
+  createGlobalJsonParser,
+  createArtifactVerifyBodyParsers,
+} from './src/server/http/artifactVerifyBodyParsers.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -511,6 +515,7 @@ import { CommunityMappingService } from './src/services/planning/CommunityMappin
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
+import { validateParcelSuitabilityInput } from './src/services/planning/parcelInputValidation.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
@@ -1388,7 +1393,7 @@ async function startServer() {
       res.status(204).end();
     },
   );
-  app.use(express.json());
+  app.use(createGlobalJsonParser());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
@@ -7261,25 +7266,32 @@ async function startServer() {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
+
+      const validation = validateParcelSuitabilityInput(raw, {
+        sanitizeSuburb: sanitizeAgentText,
+      });
+      if (validation.ok === false) {
+        return res.status(400).json({
+          success: false,
+          error: validation.error,
+          code: validation.code,
+          missingFields: validation.missingFields,
+        });
       }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
-      }
+      const {
+        parcelId,
+        erfNumber,
+        suburb,
+        zoningCode,
+        extentM2,
+        valuationZar,
+        coordinates,
+        provenance,
+        overriddenFields,
+        hasUserOverrides,
+      } = validation.value;
+      const [coordLng, coordLat] = coordinates;
 
       const mergedWeights = {
         ...DEFAULT_HOUSING_WEIGHTS,
@@ -7287,7 +7299,7 @@ async function startServer() {
       };
 
       const parcelRecord = {
-        id: raw.parcelId || `erf-${erfNumber}`,
+        id: parcelId,
         erfNumber,
         suburb,
         allotmentArea: suburb,
@@ -7319,6 +7331,9 @@ async function startServer() {
           suitabilityScore: score.compositeScore,
           suitabilityTier: score.tier,
           coordinates: [coordLng, coordLat],
+          provenance,
+          hasUserOverrides,
+          overriddenFields,
           tenantId
         }
       });
@@ -7536,13 +7551,15 @@ async function startServer() {
     await handleReportVerification(req, res, reportSealVerificationDeps);
   });
 
+  const artifactVerifyBodyParsers = createArtifactVerifyBodyParsers();
+
   // 13A. Public Direct PDF Digest Lookup API
-  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+  app.post("/api/reports/verify/artifact", planningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
     await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
-  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, async (req, res) => {
+  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
     await handleArtifactVerification(req, res, reportSealVerificationDeps);
   });
 
@@ -7571,13 +7588,23 @@ async function startServer() {
         });
       }
 
+      const matchMeta = match.metadata as Record<string, any> | undefined;
+      const hasUserOverrides = Boolean(matchMeta?.hasUserOverrides);
+      const overriddenFields = Array.isArray(matchMeta?.overriddenFields)
+        ? matchMeta.overriddenFields
+        : [];
+      const attestationText = hasUserOverrides
+        ? `Cryptographically verified against immutable ledger (contains user-supplied assumptions: ${overriddenFields.join(', ')})`
+        : 'Cryptographically verified against immutable ledger';
+
       res.json({
         status: 'valid',
         sha256Digest: match.sha256Digest,
         dossierId: match.dossierId,
         verifiedAt: new Date().toISOString(),
         payloadFingerprint: match.sha256Digest.slice(0, 16),
-        attestationText: 'Cryptographically verified against immutable ledger',
+        attestationText,
+        ...(hasUserOverrides ? { hasUserOverrides: true, overriddenFields, provenance: matchMeta?.provenance } : {}),
         metadata: match.metadata
       });
     } catch (err) {
