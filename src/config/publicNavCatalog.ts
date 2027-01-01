@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Export the five public /app/* municipal and suburb explorer routes
- *   - Export the single declarative PUBLIC_TOOL_CATALOG covering all eleven
+ *   - Export the single declarative PUBLIC_TOOL_CATALOG covering all thirteen
  *     public interactive tools plus /verify/:sealId
  *   - Derive PUBLIC_TOOL_ROUTES directly from PUBLIC_TOOL_CATALOG
  *   - Stay strictly dependency-free so importing this module from
@@ -72,6 +72,8 @@ export type PublicToolIconName =
   | 'DraftingCompass'
   | 'ClipboardCheck'
   | 'Terminal'
+  | 'Route'
+  | 'Building'
   | 'FileCheck2';
 
 export interface PublicNavCatalogEntry {
@@ -185,7 +187,7 @@ export function getReadyPublicExplorerRoutes(
 }
 
 /**
- * Single declarative catalog for all eleven interactive public tools plus the
+ * Single declarative catalog for all thirteen interactive public tools plus the
  * /verify/:sealId seal detail subroute. Drives PUBLIC_TOOL_ROUTES,
  * PUBLIC_TOOL_ROUTE_TABLE, PUBLIC_TOOL_MANIFEST, App.tsx mounting,
  * PublicLayout menus, CollapsibleSidebar, and OmniSearchPalette.
@@ -310,6 +312,30 @@ export const PUBLIC_TOOL_CATALOG: readonly PublicToolCatalogEntry[] = [
     keywords: ['developers', 'mcp', 'api', 'sandbox', 'claude', 'cursor', 'sdk', 'geospatial', 'integration'],
     iconName: 'Terminal',
     publicNavPlacement: 'top-nav',
+  },
+  {
+    path: 'wayleave-screener',
+    fullPath: '/wayleave-screener',
+    canonicalTarget: '/wayleave-screener',
+    disposition: 'nav',
+    label: 'Wayleave Screener',
+    shortLabel: 'Wayleave',
+    description: 'Screen linear fibre and civil trench corridors for trench length, homes passed, and CoCT wayleave conflicts',
+    keywords: ['wayleave', 'wayleave-screener', 'corridor', 'fibre', 'trench', 'homes passed', 'civil', 'ducting'],
+    iconName: 'Route',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'inclusionary-housing',
+    fullPath: '/inclusionary-housing',
+    canonicalTarget: '/inclusionary-housing',
+    disposition: 'nav',
+    label: 'Inclusionary Housing',
+    shortLabel: 'Inclusionary',
+    description: 'Screen Cape Town inclusionary housing bonus bulk, SHRZ & UDZ overlap, PT1/PT2 parking savings, DC rebates, and Section 13quat tax NPV',
+    keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
+    iconName: 'Building',
+    publicNavPlacement: 'tools-menu',
   },
   {
     path: 'verify',

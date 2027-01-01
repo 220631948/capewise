@@ -453,10 +453,9 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
       for (const entry of PUBLIC_EXPLORER_ROUTES) {
         footerTargets.add(entry.canonicalTarget);
       }
-    }
-    if (
-      publicLayoutSrc.includes('getReadyPublicExplorerRoutes') &&
-      footerSection.includes('readyExplorerRoutes.map')
+    } else if (
+      footerSection.includes('readyExplorerRoutes.map') &&
+      publicLayoutSrc.includes('getReadyPublicExplorerRoutes(')
     ) {
       for (const entry of getReadyPublicExplorerRoutes({})) {
         footerTargets.add(entry.canonicalTarget);

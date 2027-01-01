@@ -22,7 +22,7 @@ const FIVE_PUBLIC_EXPLORERS = [
   '/app/services/valuations',
 ] as const;
 
-const ELEVEN_PUBLIC_TOOLS = [
+const PUBLIC_TOOL_PATHS = [
   '/rates',
   '/second-dwelling',
   '/micro-developer',
@@ -33,11 +33,13 @@ const ELEVEN_PUBLIC_TOOLS = [
   '/cad-preview',
   '/sell-ready',
   '/developers',
+  '/wayleave-screener',
+  '/inclusionary-housing',
   '/verify',
 ] as const;
 
 describe('Unified interactive tools shell and public navigation contracts', () => {
-  it('mounts all eleven public interactive tools under AppRouteShell without forcing auth hydration', () => {
+  it('mounts all thirteen public interactive tools under AppRouteShell without forcing auth hydration', () => {
     const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
     const publicNavCatalogSource = fs.readFileSync(
       path.join(REPO_ROOT, 'src/config/publicNavCatalog.ts'),
@@ -60,7 +62,7 @@ describe('Unified interactive tools shell and public navigation contracts', () =
     );
     assert.ok(publicComponentsBlock, 'src/App.tsx must define PUBLIC_TOOL_COMPONENTS');
 
-    for (const routePath of [...ELEVEN_PUBLIC_TOOLS, '/verify/:sealId']) {
+    for (const routePath of [...PUBLIC_TOOL_PATHS, '/verify/:sealId']) {
       const routeKey = routePath.replace(/^\//, '');
       assert.ok(
         publicNavCatalogSource.includes(`'${routePath}'`),
@@ -103,7 +105,7 @@ describe('Unified interactive tools shell and public navigation contracts', () =
       );
     }
 
-    for (const toolPath of ELEVEN_PUBLIC_TOOLS) {
+    for (const toolPath of PUBLIC_TOOL_PATHS) {
       assert.ok(
         publicLayoutSource.includes(`'${toolPath}'`) || publicNavCatalogSource.includes(`'${toolPath}'`),
         `PublicLayout (or publicNavCatalog) must expose public tool ${toolPath}`,

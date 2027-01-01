@@ -67,12 +67,11 @@ import { PropertyRiskResult, RiskBand, RiskSubScore, ConfidenceBand } from '../t
 import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService';
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
-  evaluateCatchmentAndWaterTableRisk,
   isCapeFlatsLowLyingCatchment,
-  isProvincialCatchmentOptions,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './catchmentRiskCore';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -229,7 +228,10 @@ export function evaluateFloodAndWaterTableRisk(
 ): FloodAndWaterTableRiskResult {
   const municipality = (options?.municipality ?? '').trim();
   const district = (options?.district ?? '').trim();
-  const isProvincial = isProvincialCatchmentOptions(options);
+  const isNonCoctMunicipality =
+    (municipality.length > 0 && !/city of cape town|cape town metro/i.test(municipality)) ||
+    (district.length > 0 && !/city of cape town|cape town metro/i.test(district));
+  const isProvincial = Boolean(options?.isProvincialFarm || isNonCoctMunicipality);
   const precomputedHazard = options?.hazardAssessment ?? null;
 
   const coordKey =
@@ -248,19 +250,18 @@ export function evaluateFloodAndWaterTableRisk(
     }
   }
 
-  const resolvedOptions: FloodAndWaterTableRiskOptions | undefined = isProvincial
-    ? options
-    : {
-        ...options,
-        hazardAssessment:
-          precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates),
-      };
+  const resolvedHazardAssessment = isProvincial
+    ? precomputedHazard
+    : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  const result = evaluateCatchmentAndWaterTableRisk(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
-    resolvedOptions
+    {
+      ...options,
+      hazardAssessment: resolvedHazardAssessment,
+    }
   );
 
   if (!precomputedHazard) {
@@ -270,6 +271,9 @@ export function evaluateFloodAndWaterTableRisk(
     floodRiskEvalCache.set(key, result);
   }
 
-  return result;
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 
