@@ -41,6 +41,12 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Patched provincial farm branch in createPlanningDossierHandler
+ *     to resolve Enterprise branding, use buildBrandedFilename, enforce atomic
+ *     export quota (with isSuperAdmin check) ahead of seal persistence, and fail
+ *     closed with HTTP 503 on Firestore quota/seal errors.
+ *   - 2026-12-30: Validated and bounded client-supplied ndvi and wildfire
+ *     telemetry fields on provincial farm dossier generation requests.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -106,6 +112,75 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+
+const SANITIZED_WILDFIRE_RISK_TIERS = new Set(['LOW', 'MODERATE', 'HIGH', 'EXTREME']);
+
+function sanitizeBoundedString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== 'string') return null;
+  let cleaned = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    cleaned += code < 0x20 || code === 0x7f ? ' ' : value[i];
+  }
+  const trimmed = cleaned.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+function sanitizeFiniteRange(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value < min || value > max) return null;
+  return value;
+}
+
+function sanitizeNonNegativeInt(value: unknown, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < 0 || rounded > max) return null;
+  return rounded;
+}
+
+export function sanitizeProvincialFarmNdviInput(raw: unknown): ProvincialFarmNdviSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const sceneId = sanitizeBoundedString(obj.sceneId, 120);
+  const acquisitionDate = sanitizeBoundedString(obj.acquisitionDate, 40);
+  if (!acquisitionDate && !sceneId) {
+    return null;
+  }
+
+  return {
+    sceneId,
+    acquisitionDate,
+    cloudCoverPercent: sanitizeFiniteRange(obj.cloudCoverPercent, 0, 100),
+    ndviScore: sanitizeFiniteRange(obj.ndviScore, -1, 1),
+    sceneCount: sanitizeNonNegativeInt(obj.sceneCount, 10_000),
+    previousAcquisitionDate: sanitizeBoundedString(obj.previousAcquisitionDate, 40),
+    retrievedAt: sanitizeBoundedString(obj.retrievedAt, 40),
+  };
+}
+
+export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFarmWildfireSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawTier = sanitizeBoundedString(obj.riskTier, 24)?.toUpperCase() ?? null;
+  if (!rawTier || !SANITIZED_WILDFIRE_RISK_TIERS.has(rawTier)) {
+    return null;
+  }
+
+  return {
+    riskTier: rawTier,
+    activeFiresWithin10km: sanitizeNonNegativeInt(obj.activeFiresWithin10km, 100_000),
+    historicalFiresWithin5km: sanitizeNonNegativeInt(obj.historicalFiresWithin5km, 100_000),
+    nearestFireDistanceMeters: sanitizeFiniteRange(obj.nearestFireDistanceMeters, 0, 5_000_000),
+    wuiDistanceMeters: sanitizeFiniteRange(obj.wuiDistanceMeters, 0, 5_000_000),
+    queriedAt: sanitizeBoundedString(obj.queriedAt, 40),
+  };
+}
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -498,49 +573,100 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         );
 
         // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
-        if (db && !isSuperAdminRequester && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-          if (!activeCreditReservation) {
-            const subStore = new SubscriptionStore({ db });
-            const usage = await subStore.recordExportUsage(tenantId);
+        if (db) {
+          if (!isSuperAdminRequester && !(req as any).isTokenEntitled && !activeCreditReservation) {
+            let usage: Awaited<ReturnType<SubscriptionStore['recordExportUsage']>>;
+            try {
+              const subStore = new SubscriptionStore({ db });
+              usage = await subStore.recordExportUsage(tenantId);
+            } catch (quotaErr) {
+              console.error('[QUOTA] Failed to deduct provincial farm export quota in Firestore:', quotaErr);
+              return res.status(503).json({
+                success: false,
+                error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                code: 'QUOTA_STORE_UNAVAILABLE',
+              });
+            }
             if (!usage.allowed) {
               // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
-              const creditStore = new CreditBalanceStore({ db });
-              const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-              const reserveRes = await creditStore.reserveCredit({
-                tenantId,
-                operationId: fallbackOpId,
-                units: 1,
-                actorId,
-                correlationId: fallbackOpId,
-              });
-              if (!reserveRes.reserved) {
+              if (typeof db.runTransaction === 'function') {
+                const creditStore = new CreditBalanceStore({ db });
+                const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+                let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+                try {
+                  reserveRes = await creditStore.reserveCredit({
+                    tenantId,
+                    operationId: fallbackOpId,
+                    units: 1,
+                    actorId,
+                    correlationId: fallbackOpId,
+                  });
+                } catch (creditErr) {
+                  console.error('[QUOTA] Failed to verify prepaid credit balance for provincial farm export:', creditErr);
+                  return res.status(503).json({
+                    success: false,
+                    error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                    code: 'QUOTA_STORE_UNAVAILABLE',
+                  });
+                }
+                if (reserveRes.reserved) {
+                  activeCreditReservation = {
+                    db,
+                    tenantId,
+                    operationId: fallbackOpId,
+                    actorId,
+                  };
+                } else {
+                  return res.status(402).json({
+                    error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                    code: 'QUOTA_EXHAUSTED',
+                    planId: usage.planId,
+                    exportsUsed: usage.exportsUsed,
+                    exportQuota: usage.exportQuota,
+                    creditBalance: reserveRes.remainingBalance,
+                    currentPeriodEnd: usage.currentPeriodEnd,
+                    upgradeUrl: '/app/settings?tab=billing',
+                  });
+                }
+              } else {
                 return res.status(402).json({
                   error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
                   code: 'QUOTA_EXHAUSTED',
                   planId: usage.planId,
                   exportsUsed: usage.exportsUsed,
                   exportQuota: usage.exportQuota,
-                  creditBalance: reserveRes.remainingBalance,
                   currentPeriodEnd: usage.currentPeriodEnd,
                   upgradeUrl: '/app/settings?tab=billing',
                 });
               }
-              activeCreditReservation = {
-                db,
-                tenantId,
-                operationId: fallbackOpId,
-                actorId,
-              };
             }
           }
-        }
 
-        if (db) {
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
           } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            if (activeCreditReservation) {
+              try {
+                const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+                await creditStore.reverseReservation({
+                  tenantId: activeCreditReservation.tenantId,
+                  operationId: activeCreditReservation.operationId,
+                  reason: 'SEAL_PERSISTENCE_UNAVAILABLE',
+                  actorId: activeCreditReservation.actorId,
+                  correlationId: activeCreditReservation.operationId,
+                });
+                activeCreditReservation = null;
+              } catch (revErr) {
+                console.error('[Billing] Failed to reverse reserved credit after provincial farm seal error:', revErr);
+              }
+            }
+            console.error('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+              code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+            });
           }
         }
 
@@ -549,10 +675,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           .replace(/[^a-zA-Z0-9_-]/g, '_');
         const filename = buildBrandedFilename(
           resolvedBranding,
-          `provincial-farm-dossier-${safeFarmSlug}.pdf`,
+          `Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
           {
             defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
-            lowercase: resolvedBranding.isWhiteLabeled,
           }
         );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
