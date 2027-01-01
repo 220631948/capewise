@@ -6387,7 +6387,8 @@ async function startServer() {
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
-  app.use(createGridCapacityRouter(requireAuth()));
+  app.use('/api/public/infrastructure/grid-capacity', mapsLimiter);
+  app.use(createGridCapacityRouter(requireAuth(), {}, mapsLimiter));
   app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
