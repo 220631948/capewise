@@ -44,6 +44,7 @@
  *   - 2026-12-30: Passed responsive sidebarOffset ('expanded' | 'collapsed' | 'none')
  *     to CompareTray so guests and signed-in users see a centered tray regardless
  *     of sidebar visibility or collapse state.
+ *   - 2026-12-30: Migrated workspace navigation drawer from hand-rolled motion.div overlay to shared Radix Sheet primitive (Sheet, SheetContent, SheetTitle, SheetDescription, SheetClose) to restore fixed z-drawer backdrop dimming, click-outside dismissal, focus trapping, aria-modal="true", and native Escape handling; replaced md:hidden CSS hiding with a matchMedia('(min-width: 768px)') auto-close guard on non-map routes.
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
@@ -152,13 +153,14 @@ import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
-import { motion, AnimatePresence } from 'motion/react';
 import { MotionConfigBridge } from '@/components/MotionConfigBridge';
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/Sheet';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
@@ -267,21 +269,32 @@ export const AppLayout = () => {
     };
   }, []);
 
+  const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
+
   // Auto-close the slide-out workspace navigation drawer after route transitions.
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
+  // Close the mobile navigation drawer when crossing into desktop width on non-map routes
+  // so Radix releases its portaled backdrop, focus trap, and scroll lock.
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+    if (!mobileMenuOpen || isMapRoute || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(min-width: 768px)');
+    if (mediaQuery.matches) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
         setMobileMenuOpen(false);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileMenuOpen]);
+    mediaQuery.addEventListener('change', handleBreakpointChange);
+    return () => mediaQuery.removeEventListener('change', handleBreakpointChange);
+  }, [mobileMenuOpen, isMapRoute]);
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
   // to self-serve billing for billing admins, toast for non-admins, and /sign-up for guests.
   useCommercialCheckoutRouting(navigate, {
@@ -307,7 +320,6 @@ export const AppLayout = () => {
     }
   }
 
-  const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
   const showDesktopSidebar = !showFullscreenElements && !isMapRoute;
   const activeOperationalBanner = selectOperationalBanner({
@@ -350,58 +362,40 @@ export const AppLayout = () => {
       )}
 
       {/* Mobile & Map-Route Workspace Navigation Drawer (Progressive Disclosure) */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <>
-            {/* Dark opaque backdrop overlay */}
-            <motion.div
-              aria-hidden="true"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.5 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileMenuOpen(false)}
-              className={cn(
-                "inset-0 bg-surface-900/70 z-40 backdrop-blur-sm",
-                !isMapRoute && "md:hidden"
-              )}
+      <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+        <SheetContent
+          side="left"
+          hideCloseButton
+          aria-modal="true"
+          className="w-72 max-w-[85vw] sm:max-w-none p-0 sm:p-0 gap-0 flex flex-col"
+        >
+          <div className="flex items-center justify-between h-16 px-4 border-b border-border-default shrink-0">
+            <SheetTitle className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">
+              CAPEWISE PORTAL
+            </SheetTitle>
+            <SheetDescription className="sr-only">
+              Workspace navigation links and module switcher.
+            </SheetDescription>
+            <SheetClose asChild>
+              <button
+                type="button"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-fg-secondary hover:text-fg-primary rounded-lg border border-border-control bg-muted hover:bg-muted/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Close workspace navigation"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </SheetClose>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <CollapsibleSidebar
+              isCollapsed={false}
+              onToggle={() => {}}
+              onNavigate={() => setMobileMenuOpen(false)}
+              className="border-none w-full"
             />
-
-            {/* Slide-out navigation drawer panel */}
-            <motion.div
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              role="dialog"
-              aria-label="Workspace Navigation Drawer"
-              className={cn(
-                "fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300 shadow-2xl",
-                !isMapRoute && "md:hidden"
-              )}
-            >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
-                <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
-                <button 
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 rounded-lg border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  aria-label="Close workspace navigation"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto">
-                <CollapsibleSidebar 
-                  isCollapsed={false}
-                  onToggle={() => {}}
-                  onNavigate={() => setMobileMenuOpen(false)}
-                  className="border-none w-full"
-                />
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* 2. Primary Portal Frame Body */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
@@ -647,17 +641,14 @@ export const AppLayout = () => {
               fallbackRouteLabel="Return to Map"
             >
               <Suspense fallback={
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="absolute inset-0 flex items-center justify-center bg-surface-50"
-                >
-                  <h1 className="sr-only">Loading spatial workspace</h1>
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
-                  </div>
-                </div>
+                <PageLoadingState
+                  heading="Loading spatial workspace"
+                  message="Retrieving spatial workspace..."
+                  className="absolute inset-0 bg-surface-50"
+                  contentClassName="gap-3"
+                  spinnerClassName="border-2 border-primary-500 border-t-transparent"
+                  messageClassName="text-xs font-mono text-surface-500 mt-0"
+                />
               }>
                 <Outlet />
               </Suspense>

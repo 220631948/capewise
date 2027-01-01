@@ -6,15 +6,24 @@
  *   - Live valuation roll snapshot caching (HTTP 200, Cache-Control: public, max-age=300)
  *   - Upstream unavailability (HTTP 502, Cache-Control: no-store, UPSTREAM_UNAVAILABLE)
  *   - Upstream timeout (HTTP 504, Cache-Control: no-store, UPSTREAM_TIMEOUT)
+ *   - Rate-limit middleware rejection (HTTP 429 without invoking service)
  *   - Unexpected exceptions (HTTP 500, Cache-Control: no-store, sendSafeError logging/redaction)
  *   - Express router wiring with optional rate limiter and dependency injection
+ *
+ * ARCHITECTURE ROLE:
+ *   Sibling HTTP router test for src/server/routes/suburbStressRoutes.ts.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:http, express
+ *   - ./suburbStressRoutes.ts
+ *   - ../../services/suburbStressService.ts
  * ============================================================
  */
 
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { describe, it } from 'node:test';
-import express, { type Request, type Response } from 'express';
+import express, { type Request, type RequestHandler, type Response } from 'express';
 import {
   createSuburbStressRouter,
   handleSuburbStressRequest,
@@ -38,7 +47,7 @@ function makeSnapshot(overrides: Partial<SuburbStressSnapshot> = {}): SuburbStre
         waterUsageIndex: null,
         arrearsSharePct: null,
         stressScore: null,
-        stressTier: 'ELEVATED',
+        stressTier: 'UNSCORED',
         suppressed: false,
         suppressionReason: null,
         industrialQuarantined: false,
@@ -52,6 +61,12 @@ function makeSnapshot(overrides: Partial<SuburbStressSnapshot> = {}): SuburbStre
     minSampleFloor: 200,
     suppressionThreshold: 5,
     provenance: 'live-arcgis-valuation-roll',
+    dimensionProvenance: {
+      valuations: { datasetId: 'DATA-033', status: 'live', reason: null },
+      c3ServiceRequests: { datasetId: 'DATA-038', status: 'unavailable', reason: 'http_503' },
+      waterBilling: { datasetId: 'DATA-034', status: 'unavailable', reason: 'http_503' },
+      arrears: { datasetId: 'DATA-037', status: 'unavailable', reason: 'not_joined' },
+    },
     unavailableReason: null,
     retrievedAt: '2026-12-31T00:00:00.000Z',
     attribution: 'City of Cape Town Open Data Portal',
@@ -79,6 +94,27 @@ function makeMockRes() {
     },
   };
   return { res: res as unknown as Response, state };
+}
+
+async function withTestServer(
+  router: express.Router,
+  fn: (baseUrl: string) => Promise<void>,
+): Promise<void> {
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    await fn(baseUrl);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 }
 
 describe('suburbStressRoutes', () => {
@@ -210,26 +246,18 @@ describe('suburbStressRoutes', () => {
     let limiterHits = 0;
     let nextSnapshot: SuburbStressSnapshot = makeSnapshot();
 
-    const app = express();
-    app.use(
-      createSuburbStressRouter(
-        (_req, _res, next) => {
-          limiterHits += 1;
-          next();
-        },
-        {
-          getSnapshot: async () => nextSnapshot,
-        },
-      ),
+    const router = createSuburbStressRouter(
+      (_req, _res, next) => {
+        limiterHits += 1;
+        next();
+      },
+      {
+        getSnapshot: async () => nextSnapshot,
+      },
     );
 
-    const srv = http.createServer(app);
-    srv.listen(0);
-    await new Promise<void>((resolve) => srv.once('listening', resolve));
-    const port = (srv.address() as { port: number }).port;
-
-    try {
-      const liveRes = await fetch(`http://127.0.0.1:${port}/api/suburbs/stress`);
+    await withTestServer(router, async (baseUrl) => {
+      const liveRes = await fetch(`${baseUrl}/api/suburbs/stress`);
       assert.equal(liveRes.status, 200);
       assert.equal(liveRes.headers.get('cache-control'), 'public, max-age=300');
       const liveJson = (await liveRes.json()) as { data: SuburbStressSnapshot };
@@ -242,7 +270,7 @@ describe('suburbStressRoutes', () => {
         provenance: 'upstream-unavailable',
         unavailableReason: 'timeout',
       });
-      const timeoutRes = await fetch(`http://127.0.0.1:${port}/api/suburbs/stress`);
+      const timeoutRes = await fetch(`${baseUrl}/api/suburbs/stress`);
       assert.equal(timeoutRes.status, 504);
       assert.equal(timeoutRes.headers.get('cache-control'), 'no-store');
       const timeoutJson = (await timeoutRes.json()) as {
@@ -253,8 +281,61 @@ describe('suburbStressRoutes', () => {
       assert.equal(timeoutJson.data.unavailableReason, 'timeout');
 
       assert.equal(limiterHits, 2);
-    } finally {
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
-    }
+    });
+  });
+
+  it('enforces rate-limit middleware and returns 429 without invoking the service', async () => {
+    let serviceCalls = 0;
+    const rejectingLimiter: RequestHandler = (_req, res) => {
+      res.status(429).json({ code: 'RATE_LIMITED', message: 'Too many requests.' });
+    };
+
+    const router = createSuburbStressRouter(rejectingLimiter, {
+      getSuburbStressSnapshot: async () => {
+        serviceCalls += 1;
+        return makeSnapshot();
+      },
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/suburbs/stress`);
+      assert.equal(res.status, 429);
+      const body = (await res.json()) as { code: string };
+      assert.equal(body.code, 'RATE_LIMITED');
+    });
+
+    assert.equal(serviceCalls, 0);
+  });
+
+  it('forwards parsed query parameters over HTTP using getSuburbStressSnapshot DI alias', async () => {
+    const receivedOpts: SuburbStressQueryOptions[] = [];
+    const liveSnapshot = makeSnapshot();
+
+    const router = createSuburbStressRouter(undefined, {
+      getSuburbStressSnapshot: async (opts = {}) => {
+        receivedOpts.push(opts);
+        return liveSnapshot;
+      },
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const res = await fetch(
+        `${baseUrl}/api/suburbs/stress?search=woodstock&minSample=50&limit=10&includeIndustrial=true&includeSuppressed=true`,
+      );
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+      const body = (await res.json()) as { data: SuburbStressSnapshot };
+      assert.equal(body.data.rows[0].suburb, 'WOODSTOCK');
+    });
+
+    assert.deepEqual(receivedOpts, [
+      {
+        search: 'woodstock',
+        minSample: 50,
+        includeIndustrial: true,
+        includeSuppressed: true,
+        limit: 10,
+      },
+    ]);
   });
 });

@@ -360,7 +360,8 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
     }
   });
 
-  test('W7: responsive matrix at 7 viewports', { timeout: 120000 }, async ({ page }) => {
+  test('W7: responsive matrix at 7 viewports', async ({ page }) => {
+    test.setTimeout(120000);
     const c = setupCollectors(page);
     const rows: any[] = [];
     for (const v of viewports7) {

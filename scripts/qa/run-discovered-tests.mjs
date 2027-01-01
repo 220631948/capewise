@@ -71,6 +71,10 @@
  *   - 2026-12-31: Added `src/services/__tests__/selectionQuery.test.ts` to
  *     `ISOLATED_TIMING_TESTS` because its `<150ms` 5x2000 spatial-index
  *     microbenchmark flakes under parallel CI shard CPU contention.
+ *   - 2027-01-01: Added `scripts/accessibility.routing.test.ts` (`<250ms`
+ *     isochrone latency budget) and `src/hooks/__tests__/useErfSearch.coordinatePin.unit.test.tsx`
+ *     (`<200ms` local coordinate-pin latency budget) to `ISOLATED_TIMING_TESTS`
+ *     to prevent parallel CI shard 1/4 CPU contention flakes.
  *
  * AI AGENT NOTES:
  *   - Never add a test to `ENV_EXCLUDED_TESTS` or `QUARANTINED_TESTS` without
@@ -214,6 +218,8 @@ export const EXCLUDED_TESTS = new Map([
  * Vite builds do not cause OS scheduler preemption flakes.
  */
 export const ISOLATED_TIMING_TESTS = new Set([
+  'scripts/accessibility.routing.test.ts',
+  'src/hooks/__tests__/useErfSearch.coordinatePin.unit.test.tsx',
   'src/services/__tests__/offlineCadastreService.test.ts',
   'src/services/__tests__/selectionQuery.test.ts',
 ]);
