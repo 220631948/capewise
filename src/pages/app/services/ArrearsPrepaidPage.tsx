@@ -58,6 +58,9 @@
  * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
  *   flattened ArrearsBucketSeries rows for Recharts stacked bars, fixed
  *   tabular-nums typos, compact inline badges, and plain provenance copy.
+ * - 2026-12-31: Added accessible recovery links (>=44px targets) inside
+ *   RightsWithheldPanel pointing to Municipal Billing, Valuation Services,
+ *   and Data Catalog for direct visitors while datasets remain withheld.
  * - 2027-01-01: Wrapped arrears and prepaid dataset panels in shared
  *   TabsContent primitives inside Tabs so active and inactive TabsTrigger
  *   aria-controls IDs resolve to matching role="tabpanel" elements.
