@@ -57,8 +57,13 @@ import {
   getMapRailQuickJumps,
   getSidebarGroups,
   isArrearsDatasetReady,
+  isMunicipalArrearsServiceReady,
   searchManifestRoutes,
 } from '../routeManifest';
+import { getReadyPublicExplorerRoutes } from '../publicNavCatalog';
+import { getPublicNavReadiness, isPublicMunicipalArrearsReady } from '../publicNavReadiness';
+import { CCT_OPEN_DATA_CONFIG } from '../cctOpenDataConfig';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 
 const REPO_ROOT = path.resolve(process.cwd());
 
@@ -344,6 +349,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
           '/str-screener',
           '/hospitality-screener',
           '/semigration-screener',
+          '/wayleave-screener',
           '/inclusionary-housing',
           '/verify',
         ],
@@ -354,6 +360,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
+      assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
@@ -411,6 +418,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/semigration-screener',
         '/str-screener',
         '/verify',
+        '/wayleave-screener',
       ],
       'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
     );
@@ -578,6 +586,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/str-screener',
         '/hospitality-screener',
         '/semigration-screener',
+        '/wayleave-screener',
         '/inclusionary-housing',
         '/verify',
       ],
@@ -625,6 +634,55 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       [...inventoryAppPaths].sort(),
       [...manifestPaths].sort(),
       'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
+    );
+  });
+
+  it('keeps lightweight public readiness helper in parity with isMunicipalArrearsServiceReady()', () => {
+    assert.strictEqual(
+      isPublicMunicipalArrearsReady(),
+      isMunicipalArrearsServiceReady(),
+      'isPublicMunicipalArrearsReady() must agree with isMunicipalArrearsServiceReady() so public and workspace gates cannot drift',
+    );
+
+    const arrearsDatasets = [
+      CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+      CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+    ];
+    for (const dataset of arrearsDatasets) {
+      assert.strictEqual(
+        dataset.rights,
+        layerDataRights(dataset.rightsLayerId),
+        `CCT_OPEN_DATA_CONFIG rights for ${dataset.rightsLayerId} must match mapLayerRegistry`,
+      );
+    }
+
+    const defaultReadyPaths = getReadyPublicExplorerRoutes(getPublicNavReadiness()).map(
+      (entry) => entry.fullPath,
+    );
+    assert.deepStrictEqual(defaultReadyPaths, [
+      '/app/suburbs',
+      '/app/heritage',
+      '/app/services/billing',
+      '/app/services/valuations',
+    ]);
+
+    const overriddenReadyPaths = getReadyPublicExplorerRoutes(
+      getPublicNavReadiness({ municipalArrearsReady: true }),
+    ).map((entry) => entry.fullPath);
+    assert.ok(
+      overriddenReadyPaths.includes('/app/services/arrears'),
+      'getReadyPublicExplorerRoutes must expose /app/services/arrears when municipalArrearsReady is true',
+    );
+
+    const readinessSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/config/publicNavReadiness.ts'),
+      'utf8',
+    );
+    assert.ok(
+      !/from\s+['"][^'"]*(?:lucide-react|@radix-ui|mapLayerRegistry|routeManifest)['"]/.test(
+        readinessSource,
+      ),
+      'src/config/publicNavReadiness.ts must not import Lucide, Radix, mapLayerRegistry, or routeManifest',
     );
   });
 });

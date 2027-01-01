@@ -187,6 +187,9 @@ const WaterResilienceScreenerPage = lazy(() =>
 const SemigrationScreenerPage = lazy(() =>
   import('@/pages/SemigrationScreenerPage').then(m => ({ default: m.SemigrationScreenerPage }))
 );
+const WayleaveScreenerPage = lazy(() =>
+  import('@/pages/WayleaveScreenerPage').then(m => ({ default: m.WayleaveScreenerPage }))
+);
 const InclusionaryScreenerPage = lazy(() =>
   import('@/pages/InclusionaryScreenerPage').then(m => ({ default: m.InclusionaryScreenerPage }))
 );
@@ -463,6 +466,7 @@ export default function App() {
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                     <Route path="/water-resilience" element={<WaterResilienceScreenerPage />} />
                     <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
+                    <Route path="/wayleave-screener" element={<WayleaveScreenerPage />} />
                     <Route path="/inclusionary-housing" element={<InclusionaryScreenerPage />} />
                   </Route>
 
