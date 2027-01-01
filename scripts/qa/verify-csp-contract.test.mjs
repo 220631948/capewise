@@ -45,7 +45,9 @@
  *     and a client src/ fetch host scanner to reject future CSP drift; excluded
  *     strictly server-only Cycle 3 services (gridCapacityService.ts,
  *     developmentPipelineService.ts, sentinelCogSampler.ts) from the client scan.
- *   - 2026-12-31: Excluded server-only outboundEmailTransport.ts and the
+ *   - 2026-12-31: Excluded server-only outboundEmailTransport.ts,
+ *     nominatimGateway.ts, energyWheelingService.ts (client callers use
+ *     energyWheelingClient.ts and only import pure calculators), and the
  *     proxy-routed gisEndpoints.ts registry (whose fetch helpers are server/MCP-only)
  *     after syncing with master.
  * ============================================================
@@ -218,6 +220,10 @@ const SERVER_ONLY_SRC_FILES = new Set([
   'src/services/commercial/PaymentGatewayService.ts',
   'src/services/earthObservation/sentinelCogSampler.ts',
   'src/services/email/outboundEmailTransport.ts',
+  'src/services/geocoding/nominatimGateway.ts',
+  // Client callers route live wheeling queries through energyWheelingClient.ts
+  // (/api/infrastructure/energy-wheeling) and only import pure tariff calculators.
+  'src/services/infrastructure/energyWheelingService.ts',
   'src/services/infrastructure/gridCapacityService.ts',
   'src/services/planning/developmentPipelineService.ts',
   'src/services/tenancy/InviteEmailService.ts',
