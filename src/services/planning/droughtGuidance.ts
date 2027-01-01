@@ -2,31 +2,32 @@
  * ============================================================
  * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Pure, Turf-free static drought water-stress advisory constant shared
- *   by ClimateResilienceService and public water resilience screeners.
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
  *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
- *     without statically importing EnvironmentalHazardService or @turf/*.
  *
  * ARCHITECTURE ROLE:
- *   Leaf domain constant module re-exported by ClimateResilienceService.ts
- *   and consumed directly by waterResilienceScreenerService.ts to keep
- *   WaterResilienceScreenerPage decoupled from vendor-turf.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
  *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only: HazardRiskFactor)
- *
- * DATA FLOW:
- *   Output: Readonly<HazardRiskFactor>
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted from src/services/planning/ClimateResilienceService.ts
- *     so WaterResilienceScreenerPage does not statically pull EnvironmentalHazardService
- *     and vendor-turf through ClimateResilienceService.
+ *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
+ *
+ * AI AGENT NOTES:
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 

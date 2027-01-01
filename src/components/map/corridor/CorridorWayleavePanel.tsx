@@ -37,6 +37,8 @@
  *   Output: draw/rescreen/clear callbacks and projected DXF file download
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added CorridorB2BUpgradeCard showing Team, Enterprise, and
+ *     prepaid credit packs from planCatalog.ts linking to /pilot and /pricing.
  *   - 2026-12-31: Added 'truncated' warning badge, partial-coverage conflict indicator,
  *     and minimum-count Homes Passed truncation warning.
  *   - 2026-12-30: Initial implementation using semantic theme tokens from src/index.css.
@@ -71,6 +73,7 @@ import {
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
 import type { DxfCoordinateMode } from '@/services/cad/dxfEnvelopeExporter';
+import { CorridorB2BUpgradeCard } from './CorridorB2BUpgradeCard';
 
 export interface CorridorWayleavePanelProps {
   coordinates: readonly CorridorLngLat[] | null;
@@ -493,6 +496,17 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
             </div>
           </div>
         )}
+
+        {/* B2B Workspace & Credit Pack Upgrade Card */}
+        <CorridorB2BUpgradeCard
+          source="map-corridor-panel"
+          corridorName={result?.corridorName ?? null}
+          trenchLengthMeters={result?.geometry.trenchLengthMeters ?? null}
+          conflictCount={
+            result ? result.conflicts.filter((c) => c.status === 'conflict').length : null
+          }
+          variant="compact"
+        />
 
         {/* Fail-Closed Advisory Disclaimer */}
         <p className="rounded-xl border border-border-default bg-muted/50 px-3 py-2 text-[11px] leading-snug text-fg-secondary">
