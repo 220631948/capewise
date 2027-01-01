@@ -46,26 +46,34 @@ import type {
 
 const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
 export const DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS = 2500;
-const DEFAULT_TIMEOUT_MS = DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS;
+export const DEFAULT_TIMEOUT_MS = DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS;
 const DEFAULT_NETWORK_VERSION = DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
 
-export class UpstreamRoutingError extends Error {
+export class UpstreamContourError extends Error {
   public readonly code: string;
-  public readonly cause?: unknown;
 
-  public constructor(message: string, code = 'upstream-routing-error', cause?: unknown) {
-    super(message);
-    this.name = 'UpstreamRoutingError';
+  public constructor(message: string, code = 'invalid-contour', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'UpstreamContourError';
     this.code = code;
-    this.cause = cause;
   }
+}
+
+export { UpstreamContourError as UpstreamRoutingError };
+
+export interface RoutingTimeoutEvent {
+  timeoutMs: number;
+  networkVersion: string;
+  reason: string;
+  timestampMs: number;
 }
 
 export class DeterministicNetworkProviderAdapter implements AccessibilityNetworkProvider {
   public constructor(
     private readonly provider?: AccessibilityNetworkProvider,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
-    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION
+    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION,
+    private readonly onRoutingTimeout?: (event: RoutingTimeoutEvent) => void
   ) {}
 
   public async getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult> {
@@ -97,6 +105,18 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
           }, boundedRequest.timeoutMs);
         })
       ]);
+      if (result.status === 'timeout') {
+        try {
+          this.onRoutingTimeout?.({
+            timeoutMs: boundedRequest.timeoutMs,
+            networkVersion: result.networkVersion ?? this.networkVersion,
+            reason: result.reason,
+            timestampMs: Date.now()
+          });
+        } catch {
+          // Telemetry callbacks must never break routing responses.
+        }
+      }
       return result;
     } finally {
       if (timer) clearTimeout(timer);
@@ -110,6 +130,7 @@ export interface AccessibilityScorecardOptions {
   transportProvider?: OsmTransportProvider;
   amenityCatalog?: LocalAmenityCatalog;
   networkVersion?: string;
+  onRoutingTimeout?: (event: RoutingTimeoutEvent) => void;
 }
 
 export type AccessibilityScorecardRunner = Pick<AccessibilityScorecardService, 'computeScorecard'>;
@@ -126,7 +147,8 @@ export class AccessibilityScorecardService {
     this.networkProvider = new DeterministicNetworkProviderAdapter(
       options.networkProvider,
       this.timeoutMs,
-      this.networkVersion
+      this.networkVersion,
+      options.onRoutingTimeout
     );
     this.amenityCatalog =
       options.amenityCatalog ??
@@ -298,26 +320,17 @@ function validateContourSet(contours: NetworkContourSet): NetworkContourSet {
   for (const field of fields) {
     const feature = contours[field];
     if (!feature || feature.type !== 'Feature' || feature.geometry?.type !== 'Polygon') {
-      throw new UpstreamRoutingError(
-        `${field} must be a GeoJSON Polygon Feature.`,
-        'invalid-upstream-contour'
-      );
+      throw new UpstreamContourError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
     }
     try {
       validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
     } catch (error) {
-      throw new UpstreamRoutingError(
-        error instanceof Error ? error.message : `${field} contour failed geometry validation.`,
-        'invalid-upstream-contour',
-        error
-      );
+      const detail = error instanceof Error ? error.message : `${field} contains invalid GeoJSON.`;
+      throw new UpstreamContourError(detail, 'invalid-contour', { cause: error });
     }
   }
   if (!contours.networkVersion) {
-    throw new UpstreamRoutingError(
-      'networkVersion is required.',
-      'invalid-upstream-network-version'
-    );
+    throw new UpstreamContourError('networkVersion is required.', 'invalid-network-version');
   }
   return contours;
 }

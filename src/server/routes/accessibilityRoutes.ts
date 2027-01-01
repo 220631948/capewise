@@ -25,7 +25,7 @@ import { Router, type Request, type Response } from 'express';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
 import {
   AccessibilityScorecardService,
-  UpstreamRoutingError,
+  UpstreamContourError,
   type AccessibilityScorecardRunner,
 } from '../../services/urban/AccessibilityScorecardService';
 import { ValidationError } from '../../services/spatial-validation.service';
@@ -83,6 +83,32 @@ export function toPublicAccessibilitySummary(
   return summary;
 }
 
+function sendAccessibilityError(
+  res: Response,
+  error: unknown,
+  options: AccessibilityRouterOptions
+): void {
+  if (error instanceof ValidationError) {
+    res.status(400).json({ code: 'invalid-accessibility-request', message: error.message });
+    return;
+  }
+  if (error instanceof UpstreamContourError) {
+    sendSafeError(res, error, {
+      status: 502,
+      code: 'upstream-contour-error',
+      message: 'Upstream routing provider returned invalid contour geometry.',
+      captureException: options.captureException,
+    });
+    return;
+  }
+  sendSafeError(res, error, {
+    status: 500,
+    code: 'accessibility-scorecard-error',
+    message: 'Unable to compute accessibility scorecard.',
+    captureException: options.captureException,
+  });
+}
+
 export function createAccessibilityRouter(
   service: AccessibilityScorecardRunner = new AccessibilityScorecardService(),
   requireAuthMiddleware?: (req: Request, res: Response, next: () => void) => unknown,
@@ -103,28 +129,7 @@ export function createAccessibilityRouter(
       );
       res.status(200).json(scorecard);
     } catch (error) {
-      if (error instanceof ValidationError) {
-        res.status(400).json({
-          code: error.code || 'invalid-accessibility-request',
-          message: error.message
-        });
-        return;
-      }
-      if (error instanceof UpstreamRoutingError) {
-        sendSafeError(res, error, {
-          status: 502,
-          code: error.code || 'upstream-routing-error',
-          message: 'Pedestrian routing service returned invalid contour data.',
-          captureException: options.captureException
-        });
-        return;
-      }
-      sendSafeError(res, error, {
-        status: 500,
-        code: 'accessibility-scorecard-error',
-        message: 'Failed to compute accessibility scorecard.',
-        captureException: options.captureException
-      });
+      sendAccessibilityError(res, error, options);
     }
   };
 
@@ -165,28 +170,7 @@ export function createAccessibilityRouter(
       );
       res.status(200).json(toPublicAccessibilitySummary(scorecard));
     } catch (error) {
-      if (error instanceof ValidationError) {
-        res.status(400).json({
-          code: 'invalid-accessibility-request',
-          message: error.message,
-        });
-        return;
-      }
-      if (error instanceof UpstreamRoutingError) {
-        sendSafeError(res, error, {
-          status: 502,
-          code: error.code || 'upstream-routing-error',
-          message: 'Pedestrian routing service returned invalid contour data.',
-          captureException: options.captureException,
-        });
-        return;
-      }
-      sendSafeError(res, error, {
-        status: 500,
-        code: 'accessibility-scorecard-error',
-        message: 'Failed to compute accessibility scorecard.',
-        captureException: options.captureException,
-      });
+      sendAccessibilityError(res, error, options);
     }
   };
 

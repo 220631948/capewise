@@ -60,6 +60,10 @@ import {
   type LocalAmenityCatalogSnapshot
 } from '../services/urban/LocalAmenityCatalog';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider';
+import {
+  AccessibilityHealthMonitor,
+  type AccessibilityHealthMonitorOptions
+} from './accessibilityHealthMonitor';
 
 export interface AccessibilityStartupMetadata {
   routingConfigured: boolean;
@@ -77,44 +81,38 @@ export interface ConfiguredAccessibilityServices {
   routingProvider: ValhallaNetworkProvider | null;
   amenityCatalog: LocalAmenityCatalog;
   metadata: AccessibilityStartupMetadata;
+  healthMonitor: AccessibilityHealthMonitor;
 }
 
 export interface AccessibilityServiceFactoryOptions {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   logger?: Pick<Console, 'warn' | 'error'>;
+  healthMonitorOptions?: Partial<
+    Omit<
+      AccessibilityHealthMonitorOptions,
+      'routingProvider' | 'amenityCatalog' | 'routingConfigError' | 'catalogConfigError'
+    >
+  >;
   cacheMaxEntries?: number;
   cacheTtlMs?: number;
   now?: () => number;
 }
 
-interface CatalogSnapshotLoadResult {
-  snapshot: LocalAmenityCatalogSnapshot | null;
-  error: string | null;
+interface CatalogLoadResult {
+  snapshot?: LocalAmenityCatalogSnapshot;
+  error?: string;
 }
 
-function loadCatalogSnapshotFromDisk(
-  catalogPath: string,
-  logger: Pick<Console, 'warn' | 'error'>
-): CatalogSnapshotLoadResult {
+function loadCatalogSnapshotFromDisk(catalogPath: string): CatalogLoadResult {
+  const resolved = path.resolve(catalogPath);
   try {
-    const resolved = path.resolve(catalogPath);
     if (!fs.existsSync(resolved)) {
-      const reason = 'Catalog snapshot file does not exist.';
-      logger.warn(
-        '[ACCESSIBILITY_STARTUP] Amenity catalog snapshot not found; falling back to live municipal catalog refresh.',
-        { setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH', reason }
-      );
-      return { snapshot: null, error: reason };
+      return { error: `Amenity catalog snapshot not found at ${resolved}.` };
     }
     const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as Partial<LocalAmenityCatalogSnapshot>;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.amenities)) {
-      const reason = 'Catalog snapshot JSON must contain an amenities array.';
-      logger.warn(
-        '[ACCESSIBILITY_STARTUP] Invalid amenity catalog snapshot schema; falling back to live municipal catalog refresh.',
-        { setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH', reason }
-      );
-      return { snapshot: null, error: reason };
+      return { error: `Amenity catalog snapshot at ${resolved} is missing a valid amenities array.` };
     }
     return {
       snapshot: {
@@ -125,16 +123,11 @@ function loadCatalogSnapshotFromDisk(
             ? parsed.sourceAttribution
             : '© OpenStreetMap contributors (ODbL 1.0); City of Cape Town Open Data',
         amenities: parsed.amenities
-      },
-      error: null
+      }
     };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'Failed to read or parse catalog snapshot.';
-    logger.warn(
-      '[ACCESSIBILITY_STARTUP] Failed to load amenity catalog snapshot; falling back to live municipal catalog refresh.',
-      { setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH', reason }
-    );
-    return { snapshot: null, error: reason };
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return { error: `Failed to read or parse amenity catalog snapshot at ${resolved}: ${detail}` };
   }
 }
 
@@ -143,6 +136,7 @@ export function createConfiguredAccessibilityScorecardService(
 ): ConfiguredAccessibilityServices {
   const env = options.env ?? process.env;
   const logger = options.logger ?? console;
+  const strictStartup = env.ACCESSIBILITY_STRICT_STARTUP?.trim().toLowerCase() === 'true';
   const routingUrl = env.VALHALLA_ROUTING_URL?.trim();
   const networkVersion = env.VALHALLA_NETWORK_VERSION?.trim() || DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
   const parsedTimeout = Number(env.ACCESSIBILITY_ROUTING_TIMEOUT_MS);
@@ -161,27 +155,74 @@ export function createConfiguredAccessibilityScorecardService(
         networkVersion,
         fetchImpl: options.fetchImpl
       });
-    } catch (error) {
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Invalid VALHALLA_ROUTING_URL configuration.';
+      routingConfigError = reason;
+      if (strictStartup) {
+        logger.error('[ACCESSIBILITY_STARTUP]', {
+          event: 'invalid_routing_url',
+          setting: 'VALHALLA_ROUTING_URL',
+          strictStartup: true,
+          reason
+        });
+        throw new Error(`Accessibility strict startup failed: ${reason}`, { cause: err });
+      }
       // Fail closed: leave routingProvider null so scorecard returns status: 'unavailable'.
-      routingConfigError =
-        error instanceof Error ? error.message : 'Invalid VALHALLA_ROUTING_URL configuration.';
-      logger.error(
-        '[ACCESSIBILITY_STARTUP] Invalid VALHALLA_ROUTING_URL; pedestrian routing disabled (fail-closed).',
-        { setting: 'VALHALLA_ROUTING_URL', reason: routingConfigError }
-      );
+      logger.warn('[ACCESSIBILITY_STARTUP]', {
+        event: 'invalid_routing_url',
+        setting: 'VALHALLA_ROUTING_URL',
+        strictStartup: false,
+        reason,
+        fallback: 'routingProvider=null'
+      });
       routingProvider = null;
     }
   }
 
   const catalogPath = env.ACCESSIBILITY_AMENITY_CATALOG_PATH?.trim();
   const catalogSnapshotConfigured = Boolean(catalogPath);
-  const catalogLoad = catalogPath
-    ? loadCatalogSnapshotFromDisk(catalogPath, logger)
-    : { snapshot: null, error: null };
+  let snapshot: LocalAmenityCatalogSnapshot | undefined;
+  let catalogConfigError: string | null = null;
+  if (catalogPath) {
+    const loadResult = loadCatalogSnapshotFromDisk(catalogPath);
+    if (loadResult.error) {
+      catalogConfigError = loadResult.error;
+      if (strictStartup) {
+        logger.error('[ACCESSIBILITY_STARTUP]', {
+          event: 'invalid_catalog_snapshot',
+          setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH',
+          strictStartup: true,
+          catalogPath: path.resolve(catalogPath),
+          reason: loadResult.error
+        });
+        throw new Error(`Accessibility strict startup failed: ${loadResult.error}`);
+      }
+      logger.warn('[ACCESSIBILITY_STARTUP]', {
+        event: 'invalid_catalog_snapshot',
+        setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH',
+        strictStartup: false,
+        catalogPath: path.resolve(catalogPath),
+        reason: loadResult.error,
+        fallback: 'lazy_catalog_refresh'
+      });
+    } else {
+      snapshot = loadResult.snapshot;
+    }
+  }
+
   const transportProvider = new OsmTransportProvider();
   const amenityCatalog = new LocalAmenityCatalog({
-    ...(catalogLoad.snapshot ? { snapshot: catalogLoad.snapshot } : {}),
+    ...(snapshot ? { snapshot } : {}),
     transportProvider
+  });
+
+  const healthMonitor = new AccessibilityHealthMonitor({
+    routingProvider,
+    amenityCatalog,
+    routingConfigError,
+    catalogConfigError,
+    logger,
+    ...options.healthMonitorOptions
   });
 
   const rawService = new AccessibilityScorecardService({
@@ -189,7 +230,8 @@ export function createConfiguredAccessibilityScorecardService(
     timeoutMs,
     transportProvider,
     amenityCatalog,
-    networkVersion
+    networkVersion,
+    onRoutingTimeout: (event) => healthMonitor.recordTimeout(event)
   });
 
   const parsedMaxEntries = Number(env.ACCESSIBILITY_CACHE_MAX_ENTRIES);
@@ -224,8 +266,9 @@ export function createConfiguredAccessibilityScorecardService(
       networkVersion,
       timeoutMs,
       catalogSnapshotConfigured,
-      catalogSnapshotLoaded: Boolean(catalogLoad.snapshot),
-      catalogLoadError: catalogLoad.error
-    }
+      catalogSnapshotLoaded: Boolean(snapshot),
+      catalogLoadError: catalogConfigError
+    },
+    healthMonitor
   };
 }

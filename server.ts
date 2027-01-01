@@ -800,6 +800,7 @@ import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createAccessibilityHealthHandler } from './src/server/routes/accessibilityHealthRoute.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import type { AccessibilityHealthMonitor } from './src/server/accessibilityHealthMonitor.ts';
 import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
@@ -1478,9 +1479,13 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
-  // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // Health Check & Readiness — registered unconditionally before the dev/prod branch so
+  // /api/health and /api/health/ready answer in production (dist) as well as dev (Vite middleware).
+  let accessibilityHealthMonitor: AccessibilityHealthMonitor | null = null;
+  registerHealthRoute(app, {
+    getAdminApp,
+    getAccessibilityHealthMonitor: () => accessibilityHealthMonitor,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -3228,10 +3233,12 @@ async function startServer() {
 
   const {
     service: accessibilityScorecardService,
+    healthMonitor: configuredAccessibilityHealthMonitor,
     routingProvider: valhallaRoutingProvider,
     amenityCatalog: accessibilityAmenityCatalog,
     metadata: accessibilityStartupMetadata,
   } = createConfiguredAccessibilityScorecardService();
+  accessibilityHealthMonitor = configuredAccessibilityHealthMonitor;
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({
     getDb,
@@ -7888,12 +7895,12 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
-  // authenticated session or verified commercial entitlement token unlocks full
-  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
+  // Server-side feasibility dossier compilation (authenticated, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
+    requireAuth({ structuredErrors: true }),
     createPermitwiseDossierCompileHandler({
       planningError,
       verifyAuthToken: async (idToken) => {
