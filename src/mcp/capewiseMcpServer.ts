@@ -52,6 +52,9 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Wired shared server dossier enrichment hooks (nearestFireStation + parallel
+ *     Sentinel-2 COG seasonalSpectralDelta) across get_property_dossier, gemini_area_summary,
+ *     and property_dossier resource via CapewiseMcpServerDeps.dossierHooks.
  *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
  *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *
@@ -317,6 +320,7 @@ export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
   dossierEnrichmentHooks?: DossierEnrichmentHooks;
+  dossierHooks?: DossierEnrichmentHooks;
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -627,7 +631,9 @@ export function createCapewiseMcpServerWithDeps(
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
   const dossierEnrichmentHooks =
-    deps?.dossierEnrichmentHooks ?? createServerDossierEnrichmentHooks();
+    deps?.dossierEnrichmentHooks ??
+    deps?.dossierHooks ??
+    createServerDossierEnrichmentHooks();
   const server = new McpServer(
     {
       name: 'capewise-mcp',
