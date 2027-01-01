@@ -43,6 +43,7 @@
 import type { Express, RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
 import type { ValhallaHealthStatus } from '../../services/urban/ValhallaNetworkProvider';
+import type { AccessibilityHealthMonitor } from '../accessibilityHealthMonitor';
 
 export const DEFAULT_ROUTING_HEALTH_TIMEOUT_MS = 500;
 
@@ -57,6 +58,7 @@ export interface RoutingHealthSummary {
 
 export interface HealthRouteDependencies {
   getAdminApp: () => App | null;
+  getAccessibilityHealthMonitor?: () => AccessibilityHealthMonitor | null;
   checkRoutingHealth?: () => Promise<ValhallaHealthStatus | null>;
   routingHealthTimeoutMs?: number;
 }
@@ -153,6 +155,28 @@ export function createHealthHandler(deps: HealthRouteDependencies): RequestHandl
   };
 }
 
+export function createReadinessHandler(deps: HealthRouteDependencies): RequestHandler {
+  return async (_req, res) => {
+    const hasAdmin = !!deps.getAdminApp();
+    const monitor = deps.getAccessibilityHealthMonitor?.() ?? null;
+    const accessibility = monitor ? await monitor.getReadiness() : null;
+    const ready = accessibility ? accessibility.ready : true;
+    const degraded = accessibility ? accessibility.degraded : false;
+    const status = !ready ? 'unhealthy' : degraded ? 'degraded' : 'ok';
+
+    res.status(ready ? 200 : 503).json({
+      status,
+      ready,
+      degraded,
+      timestamp: new Date().toISOString(),
+      mode: process.env.NODE_ENV,
+      hasAdmin,
+      accessibility,
+    });
+  };
+}
+
 export function registerHealthRoute(app: Express, deps: HealthRouteDependencies): void {
   app.get('/api/health', createHealthHandler(deps));
+  app.get('/api/health/ready', createReadinessHandler(deps));
 }
