@@ -55,6 +55,9 @@
  *   - 2026-12-30: Hardened MCP egress by injecting resolveHost into engineDeps, guarding
  *     c3_service_velocity with createToolEgressFetch, making enforceMcpResponseBudget UTF-8
  *     byte-exact via binary search, and applying it across all MCP tool responses.
+ *   - 2026-12-30: Wired shared server dossier enrichment hooks (nearestFireStation + parallel
+ *     Sentinel-2 COG seasonalSpectralDelta) across get_property_dossier, gemini_area_summary,
+ *     and property_dossier resource via CapewiseMcpServerDeps.dossierHooks.
  *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
  *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *
@@ -91,7 +94,11 @@ import {
   searchCCTParcels,
   type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import {
+  PropertySpatialContextService,
+  type DossierEnrichmentHooks,
+} from '../services/PropertySpatialContextService.ts';
+import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -374,6 +381,30 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
   return [lon, lat];
 }
 
+/**
+ * Decodes and trims an MCP resource template parameter, rejecting malformed
+ * percent-encoding (URIError) or empty values with ErrorCode.InvalidParams (-32602).
+ */
+export function decodeResourceParam(raw: unknown, paramName: string): string {
+  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(String(candidate ?? '')).trim();
+  } catch (err: unknown) {
+    if (err instanceof URIError) {
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Invalid percent-encoding in ${paramName} resource parameter.`
+      );
+    }
+    throw err;
+  }
+  if (!decoded) {
+    throw new McpError(ErrorCode.InvalidParams, `${paramName} resource parameter is required.`);
+  }
+  return decoded;
+}
+
 export const DEFAULT_MCP_BUDGET_CAP_CENT = 200;
 
 const HERITAGE_STATUTORY_DISCLAIMER =
@@ -398,6 +429,7 @@ export interface CapewiseMcpServerDeps {
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
   fetch?: typeof fetch;
   resolveHost?: HostResolver;
+  dossierHooks?: DossierEnrichmentHooks;
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -707,6 +739,7 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const dossierHooks = deps?.dossierHooks ?? createServerDossierEnrichmentHooks();
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -973,14 +1006,17 @@ export function createCapewiseMcpServerWithDeps(
         null;
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: erf,
+            coordinates: coords,
+            address: addr,
+            suburb,
+            zoningCode: zoning,
+            marketValuationZar: valuation,
+          },
+          dossierHooks,
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1361,14 +1397,17 @@ export function createCapewiseMcpServerWithDeps(
 
             let dossierSummary: unknown = null;
             try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
-                coordinates: [lon, lat],
-                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
-                suburb: localParcel?.suburb || 'Cape Town',
-                zoningCode: localParcel?.zoningCode || 'SR1',
-                marketValuationZar: localParcel?.valuationZar || 1450000,
-              });
+              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+                {
+                  erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
+                  coordinates: [lon, lat],
+                  address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
+                  suburb: localParcel?.suburb || 'Cape Town',
+                  zoningCode: localParcel?.zoningCode || 'SR1',
+                  marketValuationZar: localParcel?.valuationZar || 1450000,
+                },
+                dossierHooks,
+              );
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
               dossierSummary = null;
@@ -1627,13 +1666,7 @@ export function createCapewiseMcpServerWithDeps(
       mimeType: 'application/json',
     },
     async (uri, variables) => {
-      const rawErf = Array.isArray(variables.erfNumber)
-        ? variables.erfNumber[0]
-        : variables.erfNumber;
-      const erfNumber = decodeURIComponent(String(rawErf ?? '')).trim();
-      if (!erfNumber) {
-        throw new McpError(ErrorCode.InvalidParams, 'erfNumber resource parameter is required.');
-      }
+      const erfNumber = decodeResourceParam(variables.erfNumber, 'erfNumber');
 
       const localParcel = findLocalParcelByErf(erfNumber);
       if (localParcel) {
@@ -1748,13 +1781,7 @@ export function createCapewiseMcpServerWithDeps(
       mimeType: 'application/json',
     },
     async (uri, variables) => {
-      const rawErf = Array.isArray(variables.erfNumber)
-        ? variables.erfNumber[0]
-        : variables.erfNumber;
-      const erfNumber = decodeURIComponent(String(rawErf ?? '')).trim();
-      if (!erfNumber) {
-        throw new McpError(ErrorCode.InvalidParams, 'erfNumber resource parameter is required.');
-      }
+      const erfNumber = decodeResourceParam(variables.erfNumber, 'erfNumber');
 
       const localParcel = findLocalParcelByErf(erfNumber);
       if (!localParcel) {
@@ -1766,14 +1793,17 @@ export function createCapewiseMcpServerWithDeps(
 
       const coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: localParcel.erfNumber,
-          coordinates: coords,
-          address: localParcel.address,
-          suburb: localParcel.suburb,
-          zoningCode: localParcel.zoningCode,
-          marketValuationZar: localParcel.valuationZar,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: localParcel.erfNumber,
+            coordinates: coords,
+            address: localParcel.address,
+            suburb: localParcel.suburb,
+            zoningCode: localParcel.zoningCode,
+            marketValuationZar: localParcel.valuationZar,
+          },
+          dossierHooks,
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1836,11 +1866,7 @@ export function createCapewiseMcpServerWithDeps(
       mimeType: 'application/json',
     },
     async (uri, variables) => {
-      const rawSuburb = Array.isArray(variables.suburb) ? variables.suburb[0] : variables.suburb;
-      const requested = decodeURIComponent(String(rawSuburb ?? '')).trim();
-      if (!requested) {
-        throw new McpError(ErrorCode.InvalidParams, 'suburb resource parameter is required.');
-      }
+      const requested = decodeResourceParam(variables.suburb, 'suburb');
 
       const norm = requested.toLowerCase();
 
