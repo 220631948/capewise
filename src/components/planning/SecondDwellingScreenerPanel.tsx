@@ -48,6 +48,8 @@
  *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added GR1–GR6 cross-link in non-SR warning panel to /micro-developer
+ *     carrying active parcel query parameters forward.
  *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
  *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
  *   - 2026-12-30: Replaced SG26-only lookup with unified PublicParcelLookupCard
@@ -106,6 +108,10 @@ import {
   isSingleResidentialZone,
   type ScreenerParkingZone,
 } from '@/utils/secondDwellingScreenerUrl';
+import {
+  buildMicroDeveloperPath,
+  isGeneralResidentialZone,
+} from '@/utils/microDeveloperScreenerUrl';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -240,6 +246,21 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
   const hasValidZone = zoningCode.trim().length > 0 && !lookupMissingZoning;
   const isEligibleSingleResidential = hasValidZone && isSingleResidentialZone(zoningCode);
+  const isGeneralResidential = hasValidZone && isGeneralResidentialZone(zoningCode);
+
+  const microDeveloperHref = useMemo(
+    () =>
+      buildMicroDeveloperPath({
+        zone: zoningCode,
+        area: parsedErfArea > 0 ? parsedErfArea : undefined,
+        gfa: parsedExistingGfa ?? null,
+        parking: parkingZone,
+        sg26: activeSg26,
+        erf: activeErf,
+        suburb: activeSuburb,
+      }),
+    [zoningCode, parsedErfArea, parsedExistingGfa, parkingZone, activeSg26, activeErf, activeSuburb]
+  );
 
   const evaluation = useMemo(() => {
     if (!hasValidZone || parsedErfArea <= 0) return null;
@@ -678,9 +699,23 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            {isGeneralResidential && (
+              <Link
+                to={microDeveloperHref}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-4 py-2 text-sm font-semibold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Open Micro-Developer SSRU &amp; Yield Screener
+                <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
             <Link
               to={mapPlanningHref}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className={
+                isGeneralResidential
+                  ? 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+                  : 'inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+              }
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
               Inspect parcel on Live Map
