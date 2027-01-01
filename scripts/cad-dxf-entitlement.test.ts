@@ -285,7 +285,9 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       const dxf = await res.text();
       assert.ok(dxf.includes(DXF_LAYER_MASSING));
       assert.ok(dxf.includes('3DFACE'));
-      assert.ok(dxf.includes('Planning Profession Act Section 41'));
+      assert.ok(dxf.includes('Planning Profession Act 36 of 2002 Section 16'));
+      assert.ok(dxf.includes('Consumer Protection Act 68 of 2008 Section 41'));
+      assert.ok(!dxf.includes('Planning Profession Act Section 41'));
       assert.deepEqual(recordedTenants, ['t-pro']);
     });
   });
