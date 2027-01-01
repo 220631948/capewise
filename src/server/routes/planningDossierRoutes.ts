@@ -41,6 +41,10 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Patched provincial farm branch in createPlanningDossierHandler
+ *     to resolve Enterprise branding, use buildBrandedFilename, enforce atomic
+ *     export quota (with isSuperAdmin check) ahead of seal persistence, and fail
+ *     closed with HTTP 503 on Firestore quota/seal errors.
  *   - 2026-12-30: Validated and bounded client-supplied ndvi and wildfire
  *     telemetry fields on provincial farm dossier generation requests.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
@@ -506,13 +510,23 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         if ((req as any).entitlementSource === 'credit_pack') {
           const creditStore = new CreditBalanceStore({ db });
           const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-          const reserveRes = await creditStore.reserveCredit({
-            tenantId,
-            operationId,
-            units: 1,
-            actorId,
-            correlationId: operationId,
-          });
+          let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+          try {
+            reserveRes = await creditStore.reserveCredit({
+              tenantId,
+              operationId,
+              units: 1,
+              actorId,
+              correlationId: operationId,
+            });
+          } catch (creditErr) {
+            console.error('[QUOTA] Failed to reserve prepaid credit for dossier export in Firestore:', creditErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+              code: 'QUOTA_STORE_UNAVAILABLE',
+            });
+          }
           if (!reserveRes.reserved) {
             return res.status(402).json({
               error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
@@ -528,19 +542,39 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             actorId,
           };
         } else {
-          const subStore = new SubscriptionStore({ db });
-          const usage = await subStore.recordExportUsage(tenantId);
+          let usage: Awaited<ReturnType<SubscriptionStore['recordExportUsage']>>;
+          try {
+            const subStore = new SubscriptionStore({ db });
+            usage = await subStore.recordExportUsage(tenantId);
+          } catch (quotaErr) {
+            console.error('[QUOTA] Failed to deduct dossier export quota in Firestore:', quotaErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+              code: 'QUOTA_STORE_UNAVAILABLE',
+            });
+          }
           if (!usage.allowed) {
             // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
             const creditStore = new CreditBalanceStore({ db });
             const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-            const reserveRes = await creditStore.reserveCredit({
-              tenantId,
-              operationId: fallbackOpId,
-              units: 1,
-              actorId,
-              correlationId: fallbackOpId,
-            });
+            let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+            try {
+              reserveRes = await creditStore.reserveCredit({
+                tenantId,
+                operationId: fallbackOpId,
+                units: 1,
+                actorId,
+                correlationId: fallbackOpId,
+              });
+            } catch (creditErr) {
+              console.error('[QUOTA] Failed to verify prepaid credit balance for dossier export:', creditErr);
+              return res.status(503).json({
+                success: false,
+                error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                code: 'QUOTA_STORE_UNAVAILABLE',
+              });
+            }
             if (!reserveRes.reserved) {
               return res.status(402).json({
                 error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
@@ -602,7 +636,27 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
           } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            if (activeCreditReservation) {
+              try {
+                const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+                await creditStore.reverseReservation({
+                  tenantId: activeCreditReservation.tenantId,
+                  operationId: activeCreditReservation.operationId,
+                  reason: 'SEAL_PERSISTENCE_UNAVAILABLE',
+                  actorId: activeCreditReservation.actorId,
+                  correlationId: activeCreditReservation.operationId,
+                });
+                activeCreditReservation = null;
+              } catch (revErr) {
+                console.error('[Billing] Failed to reverse reserved credit after provincial farm seal error:', revErr);
+              }
+            }
+            console.error('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+              code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+            });
           }
         }
 
@@ -611,10 +665,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           .replace(/[^a-zA-Z0-9_-]/g, '_');
         const filename = buildBrandedFilename(
           resolvedBranding,
-          `provincial-farm-dossier-${safeFarmSlug}.pdf`,
+          `Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
           {
             defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
-            lowercase: resolvedBranding.isWhiteLabeled,
           }
         );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');

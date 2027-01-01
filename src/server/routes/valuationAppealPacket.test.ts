@@ -447,7 +447,7 @@ test('generate-packet reserves quota atomically before rendering, returns 402 wh
         exists: store.has(key),
         data: () => (store.has(key) ? { ...store.get(key) } : undefined),
       }),
-      set: async (data: Record<string, any>, options?: { merge?: boolean }) => {
+      set: async (data: Record<string, unknown>, options?: { merge?: boolean }) => {
         if (options?.merge && store.has(key)) {
           store.set(key, { ...store.get(key), ...data });
         } else {
@@ -462,11 +462,18 @@ test('generate-packet reserves quota atomically before rendering, returns 402 wh
     };
   };
 
+  type MockDocRef = ReturnType<typeof makeDocRef>;
+  type MockTx = {
+    get: (ref: MockDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (ref: MockDocRef, data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: Record<string, unknown>) => Promise<void>;
+  };
+
   const transactionalDb = {
     collection: (col: string) => ({
       doc: (id: string) => makeDocRef(col, id),
     }),
-    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
       if (failTransaction) {
         throw new Error('SUBSCRIPTION_STORE_FAILURE');
       }
@@ -477,10 +484,10 @@ test('generate-packet reserves quota atomically before rendering, returns 402 wh
       });
       await prev;
       try {
-        const tx = {
-          get: async (ref: any) => ref.get(),
-          set: (ref: any, data: any, options?: any) => ref.set(data, options),
-          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        const tx: MockTx = {
+          get: async (ref) => ref.get(),
+          set: (ref, data, options) => ref.set(data, options),
+          update: (ref, data) => ref.set(data, { merge: true }),
         };
         return await updateFn(tx);
       } finally {
@@ -492,7 +499,7 @@ test('generate-packet reserves quota atomically before rendering, returns 402 wh
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as any).auth = {
+    (req as unknown as Record<string, unknown>).auth = {
       identity: {
         uid: 'val-u1',
         tenantId: 'val-quota-tenant',
@@ -534,7 +541,7 @@ test('generate-packet reserves quota atomically before rendering, returns 402 wh
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ erfNumber: String(5000 + idx), suburb: 'Claremont' }),
-        }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as { code?: string } }))
       )
     );
     assert.equal(responses.filter((r) => r.status === 200).length, 2);
