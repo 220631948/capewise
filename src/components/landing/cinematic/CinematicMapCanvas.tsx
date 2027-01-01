@@ -22,6 +22,10 @@
  *   - Single WebGL canvas budget: no secondary map instances
  *   - EPSG:4326 [longitude, latitude] coordinates only
  *   - Raster-DEM uses genuine tile PNG template (zero decode errors)
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Replaced deprecated React.MutableRefObject with React.RefObject
+ *     in CinematicMapViewportProps for React 19 ESLint compliance.
  * ============================================================
  */
 
