@@ -22,13 +22,117 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { SuburbTable } from '@/components/suburb/SuburbTable';
 import { Table, TableHeader, TableBody, TableRow, TableCell, SortableTableHead } from '@/components/ui/Table';
-import { PlacesAutocompleteInput } from '@/components/places/PlacesAutocompleteInput';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { ProvenanceCard } from '@/components/ui/ProvenanceCard';
-import type { SuburbStat } from '@/services/SuburbValuationService';
-import type { DataSourceMeta } from '@/data/sourcesRegistry';
+import type { SuburbListItem } from '@/types/suburb';
+import type { SourceRecord } from '@/hooks/useSourceCatalog';
 
-const MOCK_SUBURBS: SuburbStat[] = [
+interface PlaceSuggestion {
+  placeId: string;
+  mainText: string;
+  secondaryText: string;
+}
+
+interface SelectedPlace {
+  displayName: string;
+  formattedAddress: string;
+}
+
+/**
+ * Local semantic autocomplete harness replacing the removed
+ * `@/components/places/PlacesAutocompleteInput` module while preserving the
+ * keyboard and native `<button>` inside `<li>` contract exercised by
+ * `e2e-verification/a11y-keyboard-controls.spec.ts`.
+ */
+function PlacesAutocompleteFixture({
+  placeholder,
+  onSelect,
+}: {
+  placeholder: string;
+  onSelect: (place: SelectedPlace) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+
+  const handleChange = async (value: string) => {
+    setQuery(value);
+    if (!value.trim()) {
+      setSuggestions([]);
+      return;
+    }
+    try {
+      const res = await fetch('/api/maps/autocomplete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: value }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const items: PlaceSuggestion[] = (data.suggestions ?? [])
+        .map((s: any) => ({
+          placeId: s.placePrediction?.placeId ?? '',
+          mainText: s.placePrediction?.structuredFormat?.mainText?.text ?? s.placePrediction?.text?.text ?? '',
+          secondaryText: s.placePrediction?.structuredFormat?.secondaryText?.text ?? '',
+        }))
+        .filter((s: PlaceSuggestion) => Boolean(s.placeId));
+      setSuggestions(items);
+    } catch {
+      setSuggestions([]);
+    }
+  };
+
+  const handleSelect = async (suggestion: PlaceSuggestion) => {
+    try {
+      const res = await fetch(`/api/maps/places/${encodeURIComponent(suggestion.placeId)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      onSelect({
+        displayName: data.displayName?.text ?? suggestion.mainText,
+        formattedAddress: data.formattedAddress ?? suggestion.mainText,
+      });
+      setSuggestions([]);
+    } catch {
+      // Ignore network errors in fixture harness
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <input
+        type="text"
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={query}
+        onChange={(e) => {
+          void handleChange(e.target.value);
+        }}
+        className="w-full rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-sm text-surface-900"
+      />
+      {suggestions.length > 0 && (
+        <ul className="divide-y divide-surface-200 rounded-lg border border-surface-200 bg-surface-50">
+          {suggestions.map((item) => (
+            <li key={item.placeId}>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleSelect(item);
+                }}
+                className="w-full px-3 py-2 text-left text-sm text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <span className="font-medium">{item.mainText}</span>
+                {item.secondaryText && (
+                  <span className="ml-2 text-xs text-surface-600">{item.secondaryText}</span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const MOCK_SUBURBS: SuburbListItem[] = [
   {
     suburb: 'Camps Bay',
     medianValueZar: 15000000,
@@ -55,23 +159,25 @@ const MOCK_SUBURBS: SuburbStat[] = [
   },
 ];
 
-const MOCK_SOURCE: DataSourceMeta = {
+const MOCK_SOURCE: SourceRecord = {
   id: 'cct-valuation-roll',
+  sourceId: 'cct-valuation-roll',
   name: 'City of Cape Town Valuation Roll',
-  category: 'cadastral',
-  organization: 'City of Cape Town',
-  updateFrequency: 'General Valuation (GV2025)',
+  category: 'cadastre',
+  websiteUrl: 'https://odp-cctegis.opendata.arcgis.com/',
+  licenseNote: 'Open Data License',
   coverage: 'Cape Town Metro',
-  license: 'Open Data License',
-  status: 'live',
-  description: 'Official municipal property valuation roll records.',
-  url: 'https://odp-cctegis.opendata.arcgis.com/',
-  lastUpdated: '2026-01-01',
+  qualityBadge: 'General Valuation (GV2025)',
+  isPublic: true,
+  purposeDesc: 'Official municipal property valuation roll records.',
+  verificationStatus: 'verified-integration',
 };
 
 function A11yFixtureApp() {
-  const [sortBy, setSortBy] = useState<'suburb' | 'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'>('medianValueZar');
+  const [sortBy, setSortBy] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount'>('medianValueZar');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [dealSortBy, setDealSortBy] = useState<'suburb' | 'medianValueZar'>('medianValueZar');
+  const [dealSortDir, setDealSortDir] = useState<'asc' | 'desc'>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDeal, setSelectedDeal] = useState<string>('none');
   const [selectedPlace, setSelectedPlace] = useState<string>('none');
@@ -83,6 +189,15 @@ function A11yFixtureApp() {
     } else {
       setSortBy(col);
       setSortDir('desc');
+    }
+  };
+
+  const handleDealSort = (col: typeof dealSortBy) => {
+    if (dealSortBy === col) {
+      setDealSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setDealSortBy(col);
+      setDealSortDir('desc');
     }
   };
 
@@ -124,14 +239,14 @@ function A11yFixtureApp() {
             <TableHeader>
               <TableRow>
                 <SortableTableHead
-                  sortDirection={sortBy === 'suburb' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  onSort={() => handleSort('suburb')}
+                  sortDirection={dealSortBy === 'suburb' ? (dealSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  onSort={() => handleDealSort('suburb')}
                 >
                   Deal Project
                 </SortableTableHead>
                 <SortableTableHead
-                  sortDirection={sortBy === 'medianValueZar' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  onSort={() => handleSort('medianValueZar')}
+                  sortDirection={dealSortBy === 'medianValueZar' ? (dealSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  onSort={() => handleDealSort('medianValueZar')}
                 >
                   Offer Value
                 </SortableTableHead>
@@ -161,7 +276,7 @@ function A11yFixtureApp() {
           <h2 id="places-section-heading" className="text-lg font-semibold">
             3. PlacesAutocompleteInput
           </h2>
-          <PlacesAutocompleteInput
+          <PlacesAutocompleteFixture
             placeholder="Search Cape Town address..."
             onSelect={(place) => setSelectedPlace(place.formattedAddress || place.displayName)}
           />

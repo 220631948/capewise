@@ -78,8 +78,8 @@ import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { filterFeatures } from '@/services/attributeTableService';
 
 export interface SelectionWorkbenchProps {
-  /** Returns the current vector feature snapshot (seam-collected). */
-  getFeatures: () => GeoJSON.Feature[];
+  /** Returns the current vector feature snapshot (seam-collected), sync or async. */
+  getFeatures: () => GeoJSON.Feature[] | Promise<GeoJSON.Feature[]>;
   /** Geometries already selected — source for select-by-location. */
   sourceFeatures: GeoJSON.Feature[];
   selectedCount: number;
@@ -332,6 +332,8 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   const locationClientRef = useRef<LocationQueryClient | null>(null);
   const snapshotIdRef = useRef<number>(0);
   const requestSeqRef = useRef<number>(0);
+  const refreshSeqRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
   const cachedLocationPreviewRef = useRef<CachedLocationPreview | null>(null);
   const previewCacheRef = useRef<{ key: SelectionPreviewCacheKey; outcome: QueryOutcome } | null>(null);
 
@@ -355,7 +357,10 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
   // Terminate the dedicated location query worker cleanly on unmount.
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      refreshSeqRef.current += 1;
       requestSeqRef.current += 1;
       cachedLocationPreviewRef.current = null;
       locationClientRef.current?.terminate();
@@ -377,18 +382,34 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
   const refresh = useCallback(() => {
     invalidateLocationQuery();
-    const snapshot = getFeatures().filter((feature) => Boolean(feature?.geometry));
-    const descriptors = describeFields(snapshot);
-    setFeatures(snapshot);
-    setFields(descriptors);
-    setConditions((prev) => {
-      if (prev.length > 0) return prev;
-      const firstField = descriptors[0];
-      if (!firstField) return prev;
-      const firstOperator = operatorsForFieldType(firstField.type)[0] ?? 'equals';
-      return [newCondition(firstField.name, firstOperator)];
-    });
-    clearOutcome();
+    const refreshId = ++refreshSeqRef.current;
+    const applySnapshot = (rawFeatures: GeoJSON.Feature[]) => {
+      if (!isMountedRef.current || refreshId !== refreshSeqRef.current) return;
+      const snapshot = rawFeatures.filter((feature) => Boolean(feature?.geometry));
+      const descriptors = describeFields(snapshot);
+      setFeatures(snapshot);
+      setFields(descriptors);
+      setConditions((prev) => {
+        if (prev.length > 0) return prev;
+        const firstField = descriptors[0];
+        if (!firstField) return prev;
+        const firstOperator = operatorsForFieldType(firstField.type)[0] ?? 'equals';
+        return [newCondition(firstField.name, firstOperator)];
+      });
+      clearOutcome();
+    };
+
+    const result = getFeatures();
+    if (Array.isArray(result)) {
+      applySnapshot(result);
+      return;
+    }
+
+    void Promise.resolve(result)
+      .then(applySnapshot)
+      .catch((err) => {
+        console.warn('[SelectionWorkbench] Failed to load selectable features:', err);
+      });
   }, [clearOutcome, getFeatures, invalidateLocationQuery]);
 
   useEffect(() => {

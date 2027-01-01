@@ -56,6 +56,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageRoles, normalizeRole } from '@/lib/roles';
@@ -140,7 +142,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   }, [profile?.tenantId, uid, canEditMemberRole, loadUsers]);
 
   useEffect(() => {
-    loadUserData();
+    void loadUserData();
   }, [loadUserData]);
 
   const roleTenantId = user?.tenantId || profile?.tenantId || '';
@@ -176,7 +178,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
 
   useEffect(() => {
     if (user && roleTenantId) {
-      loadWorkspaceRoles();
+      void loadWorkspaceRoles();
     }
   }, [user, roleTenantId, loadWorkspaceRoles]);
 
@@ -242,24 +244,26 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
 
   if (loading) {
     return (
-      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20">
-        <h1 className="sr-only">Loading team member permissions</h1>
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-      </div>
+      <PageLoadingState
+        heading="Loading team member role"
+        className="p-8 max-w-4xl mx-auto py-20"
+      />
     );
   }
 
   if (error && !user) {
     return (
-      <div className="p-8 max-w-4xl mx-auto">
-        <InlineAlert variant="error" className="p-6 text-sm">
-          <h1 className="font-semibold text-base">Failed to load team member</h1>
-          <p>{error}</p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Button type="button" onClick={loadUserData}>Retry</Button>
-            <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>Return to Team</Button>
-          </div>
-        </InlineAlert>
+      <div className="p-8 max-w-4xl mx-auto flex flex-col items-center">
+        <ErrorState
+          headingLevel={1}
+          title="Failed to load team member"
+          description={error}
+          onRetry={() => { void loadUserData(); }}
+          className="w-full"
+        />
+        <Button type="button" variant="outline" className="mt-4" onClick={() => navigate('/app/team')}>
+          Return to Team
+        </Button>
       </div>
     );
   }
