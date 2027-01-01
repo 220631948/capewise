@@ -1132,22 +1132,44 @@ export class PaymentGatewayService {
     // Persist server-side checkout intent keyed by both order reference and session ID
     // before returning the redirect URL so PayFast, Stripe, and mock webhooks can
     // reliably enforce privacyMode without consuming PayFast custom_str1..5 slots.
-    const intentRecord: CommercialCheckoutIntent = {
-      orderReference: reference,
-      sessionId: session.sessionId,
-      provider: this.provider.name,
-      privacyMode,
-      profile: params.profile,
-      erfNumber: params.erfNumber,
-      suburb: params.suburb,
-      sg26: params.sg26 ?? null,
-      uid: params.uid ?? null,
-      createdAt: new Date().toISOString(),
-    };
-    const intentsCol = this.db.collection(COMMERCIAL_CHECKOUT_INTENTS_COLLECTION);
-    await intentsCol.doc(reference).set(intentRecord);
-    if (session.sessionId && session.sessionId !== reference) {
-      await intentsCol.doc(session.sessionId).set(intentRecord);
+    // Bounded with a short timeout and non-fatal catch so unreachable Firestore
+    // never blocks checkout (webhook fulfillment still fails closed to 'no_pi').
+    if (this.db && typeof this.db.collection === 'function') {
+      const intentRecord: CommercialCheckoutIntent = {
+        orderReference: reference,
+        sessionId: session.sessionId,
+        provider: this.provider.name,
+        privacyMode,
+        profile: params.profile,
+        erfNumber: params.erfNumber,
+        suburb: params.suburb,
+        sg26: params.sg26 ?? null,
+        uid: params.uid ?? null,
+        createdAt: new Date().toISOString(),
+      };
+      const intentsCol = this.db.collection(COMMERCIAL_CHECKOUT_INTENTS_COLLECTION);
+      const writes: Promise<unknown>[] = [intentsCol.doc(reference).set(intentRecord)];
+      if (session.sessionId && session.sessionId !== reference) {
+        writes.push(intentsCol.doc(session.sessionId).set(intentRecord));
+      }
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          Promise.all(writes),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(() => reject(new Error('CHECKOUT_INTENT_PERSIST_TIMEOUT')), 2000);
+            if (typeof timeoutHandle.unref === 'function') {
+              timeoutHandle.unref();
+            }
+          }),
+        ]);
+      } catch (err) {
+        console.warn('[PaymentGatewayService] Failed to persist checkout intent (webhook will fail closed to no_pi):', err);
+      } finally {
+        if (timeoutHandle !== undefined) {
+          clearTimeout(timeoutHandle);
+        }
+      }
     }
 
     return {

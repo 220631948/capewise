@@ -296,7 +296,7 @@ export async function fulfillSingleParcelWebhookPayment(
         timeoutMs
       );
     } catch {
-      resolvedPrivacyMode = 'no_pi';
+      // Fail closed to default 'no_pi' on lookup or timeout errors.
     }
 
     const sealStore = new ReportSealStore({ db: deps.db });
