@@ -5007,8 +5007,39 @@ export const MapPage = () => {
     }
   }, [setActiveLayers, setDrawEpoch, setIsBufferPanelOpen]);
 
+  const [drawEngineMode, setDrawEngineMode] = useState<'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle' | null>(null);
+
+  const handleDrawModeChangeEvent = useCallback(
+    (evt: { mode: 'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle' }) => {
+      if (evt?.mode) {
+        setDrawEngineMode(evt.mode);
+      }
+    },
+    [],
+  );
+
+  const handleEnterDirectSelect = useCallback((featureId: string) => {
+    const draw = drawRef.current;
+    if (!draw) return;
+    try {
+      const feature = draw.get(featureId);
+      if (feature && feature.geometry?.type !== 'Point') {
+        draw.changeMode('direct_select' as any, { featureId });
+        setDrawEngineMode('direct_select');
+      }
+    } catch (err) {
+      console.warn('Failed to enter direct_select mode:', err);
+    }
+  }, []);
+
+  const activeMapboxDrawMode =
+    drawEngineMode === 'direct_select'
+      ? 'direct_select'
+      : (toMapboxDrawMode(drawMode) ?? 'simple_select');
+
   const handleModeChange = useCallback((mode: DrawMode) => {
     setDrawMode(mode);
+    setDrawEngineMode(toMapboxDrawMode(mode) ?? 'simple_select');
     if (mode === "radius") {
       // Radius needs no draw control — open the panel even before first mount
       // (previously this sat behind the drawRef guard and never fired pre-mount).
@@ -6578,6 +6609,19 @@ export const MapPage = () => {
                   }
                 }}
                 onClearCorridor={handleClearCorridor}
+                drawRef={drawRef as unknown as React.RefObject<import("@/components/map/drawReticleAdapter").DrawControlLike | null>}
+                activeMapboxDrawMode={activeMapboxDrawMode}
+                selectedDrawingId={selectedDrawingId}
+                mapCenter={[viewState.longitude, viewState.latitude]}
+                bearing={viewState.bearing ?? 0}
+                pitch={viewState.pitch ?? 0}
+                onPanBy={handlePanBy}
+                onRotateBy={handleRotateBy}
+                onPitchBy={handlePitchBy}
+                onResetNorth={handleResetNorth}
+                onEnterDirectSelect={handleEnterDirectSelect}
+                onDrawFallbackCreate={onDrawCreate}
+                onDrawFallbackUpdate={onDrawUpdate}
                 topLeftHudSlot={
                   <MapTopLeftHud
                     viewState={viewState}
@@ -7844,6 +7888,7 @@ export const MapPage = () => {
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
                     onSelectionChange={onSelectionChange}
+                    onModeChange={handleDrawModeChangeEvent}
                   />
                 </Suspense>
               )}

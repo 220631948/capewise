@@ -60,6 +60,7 @@ interface DrawControlProps {
   onUpdate?: (evt: any) => void;
   onDelete?: (evt: any) => void;
   onSelectionChange?: (evt: any) => void;
+  onModeChange?: (evt: { mode: 'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle' }) => void;
   mode?: 'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle';
   controls?: {
     point?: boolean;
@@ -253,6 +254,7 @@ export const DrawControl = (props: DrawControlProps) => {
     const onUpdate = (e: any) => propsRef.current.onUpdate?.(e);
     const onDelete = (e: any) => propsRef.current.onDelete?.(e);
     const onSelectionChange = (e: any) => propsRef.current.onSelectionChange?.(e);
+    const onModeChange = (e: any) => propsRef.current.onModeChange?.(e);
 
     // @ts-expect-error - Mapbox Draw emits custom events (draw.create etc.) not part of MapEventType
     map.on('draw.create', onCreate);
@@ -262,6 +264,8 @@ export const DrawControl = (props: DrawControlProps) => {
     map.on('draw.delete', onDelete);
     // @ts-expect-error - Mapbox Draw emits custom events (draw.selectionchange etc.) not part of MapEventType
     map.on('draw.selectionchange', onSelectionChange);
+    // @ts-expect-error - Mapbox Draw emits custom events (draw.modechange) not part of MapEventType
+    map.on('draw.modechange', onModeChange);
 
     return () => {
       if (map && drawRef.current) {
@@ -273,6 +277,8 @@ export const DrawControl = (props: DrawControlProps) => {
         map.off('draw.delete', onDelete);
         // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.selectionchange', onSelectionChange);
+        // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
+        map.off('draw.modechange', onModeChange);
         
         // Remove the control from the map
         const mapboxMap = map.getMap();

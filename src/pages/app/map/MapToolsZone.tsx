@@ -93,6 +93,15 @@ import type { StatutoryParcelProvenance } from "@/source_connectors/cctOpenDataC
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { DrawMode } from "@/components/map/DrawToolbar";
+import type { MapboxDrawControlMode } from "./mapDrawModeControl";
+import type { MapRefBridge } from "@/components/map/mapRefBridge";
+import { MapCenterReticle } from "@/components/map/controls/MapCenterReticle";
+import { MapDrawAssistBar } from "@/components/map/controls/MapDrawAssistBar";
+import {
+  isReticleActiveMode,
+  type DrawControlLike,
+  type LngLatTuple,
+} from "@/components/map/drawReticleAdapter";
 
 export interface MapToolsZoneProps {
   spatialSelection: any;
@@ -156,6 +165,20 @@ export interface MapToolsZoneProps {
   corridorResult?: CorridorWayleaveScreeningResult | null;
   onRescreenCorridor?: () => void;
   onClearCorridor?: () => void;
+  /** Shared center-reticle vertex placement & single-pointer nudging props */
+  drawRef?: RefObject<DrawControlLike | null>;
+  activeMapboxDrawMode?: MapboxDrawControlMode;
+  selectedDrawingId?: string | null;
+  mapCenter?: LngLatTuple;
+  bearing?: number;
+  pitch?: number;
+  onPanBy?: (offset: [number, number]) => void;
+  onRotateBy?: (deltaDegrees: number) => void;
+  onPitchBy?: (deltaDegrees: number) => void;
+  onResetNorth?: () => void;
+  onEnterDirectSelect?: (featureId: string) => void;
+  onDrawFallbackCreate?: (evt: { features: GeoJSON.Feature[] }) => void;
+  onDrawFallbackUpdate?: (evt: { features: GeoJSON.Feature[]; action?: string }) => void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -214,6 +237,19 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   corridorResult = null,
   onRescreenCorridor,
   onClearCorridor,
+  drawRef,
+  activeMapboxDrawMode = 'simple_select',
+  selectedDrawingId = null,
+  mapCenter = [18.4241, -33.9249],
+  bearing = 0,
+  pitch = 0,
+  onPanBy,
+  onRotateBy,
+  onPitchBy,
+  onResetNorth,
+  onEnterDirectSelect,
+  onDrawFallbackCreate,
+  onDrawFallbackUpdate,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
@@ -221,6 +257,23 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
   const isSpatialBuilderOpen = useOverlayRegistry((s) => s.showSpatialBuilder);
+  const getDrawControl = React.useCallback(
+    () => drawRef?.current ?? null,
+    [drawRef],
+  );
+  const showReticle = isReticleActiveMode(activeMapboxDrawMode);
+  const reticleModeLabel =
+    activeMapboxDrawMode === 'draw_point'
+      ? 'Point'
+      : activeMapboxDrawMode === 'draw_line_string'
+        ? 'Line'
+        : activeMapboxDrawMode === 'draw_polygon'
+          ? 'Polygon'
+          : activeMapboxDrawMode === 'draw_rectangle'
+            ? 'Rectangle'
+            : activeMapboxDrawMode === 'direct_select'
+              ? 'Edit'
+              : undefined;
 
   if (isMobileSheetOpen) {
     return null;
@@ -596,6 +649,36 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Non-interactive center reticle for keyboard/single-pointer vertex placement */}
+      <MapCenterReticle
+        active={showReticle}
+        center={mapCenter}
+        modeLabel={reticleModeLabel}
+      />
+
+      {/* Shared keyboard & single-pointer draw/vertex assist bar */}
+      {(showReticle || Boolean(selectedDrawingId)) && (
+        <div className="pointer-events-none absolute bottom-[calc(var(--hud-bottom-inset)+4.5rem)] left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] flex justify-center max-w-full px-2">
+          <MapDrawAssistBar
+            activeDrawMode={activeMapboxDrawMode}
+            mapCenter={mapCenter}
+            mapRefBridge={mapRef.current as unknown as Pick<MapRefBridge, 'getCenter' | 'getMap'> | null}
+            getDrawControl={getDrawControl}
+            onFallbackCreate={onDrawFallbackCreate}
+            onFallbackUpdate={onDrawFallbackUpdate}
+            selectedFeatureId={selectedDrawingId}
+            onExitDrawMode={() => setDrawMode('select')}
+            onEnterDirectSelect={onEnterDirectSelect}
+            bearing={bearing}
+            pitch={pitch}
+            onPanBy={onPanBy}
+            onRotateBy={onRotateBy}
+            onPitchBy={onPitchBy}
+            onResetNorth={onResetNorth}
+          />
         </div>
       )}
 

@@ -314,7 +314,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       ) : (
         <div className="bg-muted/50 rounded-xl p-4 text-center border border-border-default/80 border-dashed">
           <p className="text-xs text-fg-secondary leading-relaxed">
-            Click on the map to start plotting vertices. Real-time site perimeter and land area metrics will compute automatically.
+            Click on the map—or pan the center reticle and activate Drop vertex (Space), then Finish shape (Enter)—to plot vertices and compute real-time perimeter and land area metrics.
           </p>
         </div>
       )}
