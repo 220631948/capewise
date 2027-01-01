@@ -703,7 +703,11 @@ describe('Stripe formatted-JSON webhook HTTP regression suite', () => {
       assert.equal(stripeSubBody.alreadyProcessed, false);
       assert.equal(stripeSubBody.subscription?.tenantId, 'tenant_stripe_pro');
       assert.equal(stripeSubBody.subscription?.planId, 'pro');
-      assert.equal(stripeSubBody.subscription?.gatewaySubscriptionToken, 'sub_stripe_tok_001');
+      assert.equal(stripeSubBody.subscription?.gatewaySubscriptionToken, undefined);
+      const storedStripeSub = (firestoreMock.docs.subscriptions || []).find(
+        (d) => d.id === 'tenant_stripe_pro'
+      );
+      assert.equal(storedStripeSub?.data?.gatewaySubscriptionToken, 'sub_stripe_tok_001');
 
       // 3. Formatted JSON Stripe single-parcel webhook on POST /api/commercial/webhook/payment
       const commercialEvent = {

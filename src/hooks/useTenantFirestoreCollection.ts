@@ -67,6 +67,7 @@ import {
   type Query,
   type QueryConstraint,
   type DocumentData,
+  type OrderByDirection,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -86,7 +87,7 @@ export interface TenantFilterClause {
 
 export interface TenantCollectionOrderBy {
   field: string;
-  direction?: 'asc' | 'desc';
+  direction?: OrderByDirection;
 }
 
 export interface TenantCollectionQueryOptions {
@@ -259,10 +260,16 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     [enabled, user, tenantId, collectionName, stableFilters, queryOptions],
   );
 
-  const scopeSegments = useMemo(
-    () => stableFilters.map((filter) => filter.value),
-    [stableFilters],
-  );
+  const scopeSegments = useMemo(() => {
+    const baseSegments = stableFilters.map((filter) => filter.value);
+    if (orderByField) {
+      baseSegments.push(`${orderByField}:${orderByDirection ?? 'asc'}`);
+    }
+    if (normalizedLimit !== null) {
+      baseSegments.push(`limit:${normalizedLimit}`);
+    }
+    return baseSegments;
+  }, [stableFilters, orderByField, orderByDirection, normalizedLimit]);
 
   const listenerId = enabled ? formatTenantListenerId(listenerPrefix, tenantId, scopeSegments) : '';
 
