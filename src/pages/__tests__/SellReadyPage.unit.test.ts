@@ -36,7 +36,6 @@ function setupJsdom(url: string) {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
-    HTMLInputElement: g.HTMLInputElement,
     HTMLFormElement: g.HTMLFormElement,
     HTMLInputElement: g.HTMLInputElement,
     HTMLButtonElement: g.HTMLButtonElement,
@@ -59,7 +58,6 @@ function setupJsdom(url: string) {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
-  g.HTMLInputElement = dom.window.HTMLInputElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
   g.HTMLInputElement = dom.window.HTMLInputElement;
   g.HTMLButtonElement = dom.window.HTMLButtonElement;
