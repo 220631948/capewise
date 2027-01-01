@@ -191,7 +191,9 @@ export class StatutoryHardBlockerService {
         (context?.isStructureAge60Plus ||
           (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
           screenerAge60 === true ||
-          (screenerStructureAge !== undefined && screenerStructureAge >= 60))
+          (screenerStructureAge !== undefined &&
+            screenerStructureAge !== null &&
+            screenerStructureAge >= 60))
     );
 
     findings.push({
@@ -434,6 +436,8 @@ export class StatutoryHardBlockerService {
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
       hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+    const hasVerifiedCoreLayerEvidence =
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' && hasCoreLayerEvidence;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -446,7 +450,7 @@ export class StatutoryHardBlockerService {
         approvalPathway =
           'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
       }
-    } else if (!hasCoreLayerEvidence) {
+    } else if (!hasVerifiedCoreLayerEvidence) {
       verdict = 'INSUFFICIENT_EVIDENCE';
       approvalPathway =
         'Specialized Statutory Investigation Required — Core Layers Unverified (Conveyancing Search Required)';

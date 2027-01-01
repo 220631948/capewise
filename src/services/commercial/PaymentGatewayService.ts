@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (unified single-parcel fulfillment): mapped buyer uid to PayFast
+ *     custom_str5 in createCheckoutSession and PayFastPaymentProvider.createSession,
+ *     and removed the silent dummySealId SHA-256 fallback in processWebhookPayment so
+ *     single-parcel payment writes fail fast when no verified sealId is supplied.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -68,7 +72,15 @@
  */
 
 import crypto from 'node:crypto';
-import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import {
+  CREDIT_PACK_CATALOG,
+  PLAN_CATALOG,
+  getPlanPriceZar,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '../billing/planCatalog.js';
+import type { BillingCycle, CreditPackId } from '../billing/types.js';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -88,6 +100,7 @@ export interface CreateCheckoutParams {
   notifyUrl?: string;
   uid?: string;
   sg26?: string;
+  privacyMode?: 'no_pi' | 'standard';
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
@@ -160,6 +173,7 @@ export interface TokenVerificationResult {
 
 export interface CreateSubscriptionCheckoutParams {
   planId: PaidPlanTier;
+  billingCycle?: BillingCycle;
   tenantId: string;
   userId: string;
   buyerEmail: string;
@@ -176,7 +190,27 @@ export interface SubscriptionCheckoutSessionResult {
   planId: PaidPlanTier;
   maxUsers: number;
   exportQuota: number;
-  billingCycle: 'monthly';
+  billingCycle: BillingCycle;
+  isMock?: boolean;
+}
+
+export interface CreateCreditPackCheckoutParams {
+  packId: CreditPackId;
+  tenantId: string;
+  userId: string;
+  buyerEmail: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+}
+
+export interface CreditPackCheckoutSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  amountZar: number;
+  currency: 'ZAR';
+  packId: CreditPackId;
+  credits: number;
   isMock?: boolean;
 }
 
@@ -184,7 +218,7 @@ export interface PaymentSessionSubscriptionOptions {
   subscriptionType: 1;
   billingDate: string;
   recurringAmountZar: number;
-  frequency: 3; // 3 = Monthly in PayFast recurring billing
+  frequency: 3 | 6; // 3 = Monthly, 6 = Annual in PayFast recurring billing
   cycles: 0; // 0 = Indefinite until cancelled
 }
 
@@ -200,11 +234,14 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
+    privacyMode?: 'no_pi' | 'standard';
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -619,11 +656,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.uid;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -1008,6 +1047,8 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
+        privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
       },
     });
 
@@ -1023,7 +1064,7 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Create a recurring monthly ZAR subscription checkout session for a workspace tier.
+   * Create a recurring monthly or annual ZAR subscription checkout session for a workspace tier.
    * Server computes all pricing, seat limits, and export quotas from PLAN_CATALOG.
    */
   async createSubscriptionCheckoutSession(
@@ -1037,12 +1078,16 @@ export class PaymentGatewayService {
     }
 
     const plan = PLAN_CATALOG[params.planId];
+    const billingCycle: BillingCycle = params.billingCycle === 'annual' ? 'annual' : 'monthly';
+    const amountZar = getPlanPriceZar(params.planId, billingCycle);
+    const frequency: 3 | 6 = billingCycle === 'annual' ? 6 : 3;
     const reference = `sub_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
     const billingDate = new Date().toISOString().slice(0, 10);
-    const itemName = `CapeWise ${plan.name} Plan (Monthly)`;
+    const cycleLabel = billingCycle === 'annual' ? 'Annual' : 'Monthly';
+    const itemName = `CapeWise ${plan.name} Plan (${cycleLabel})`;
 
     const session = await this.provider.createSession({
-      amountZar: plan.monthlyPriceZar,
+      amountZar,
       reference,
       buyerEmail: params.buyerEmail,
       itemName,
@@ -1052,11 +1097,12 @@ export class PaymentGatewayService {
       customStr1: params.tenantId,
       customStr2: plan.id,
       customStr3: 'subscription',
+      customStr4: billingCycle,
       subscription: {
         subscriptionType: 1,
         billingDate,
-        recurringAmountZar: plan.monthlyPriceZar,
-        frequency: 3,
+        recurringAmountZar: amountZar,
+        frequency,
         cycles: 0,
       },
     });
@@ -1064,12 +1110,55 @@ export class PaymentGatewayService {
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
-      amountZar: plan.monthlyPriceZar,
+      amountZar,
       currency: 'ZAR',
       planId: params.planId,
       maxUsers: plan.maxUsers,
       exportQuota: plan.exportQuota,
-      billingCycle: 'monthly',
+      billingCycle,
+      isMock: this.provider.name === 'mock',
+    };
+  }
+
+  /**
+   * Create a one-off prepaid dossier credit-pack checkout session.
+   * Server computes all pricing and credit quantities strictly from CREDIT_PACK_CATALOG.
+   */
+  async createCreditPackCheckoutSession(
+    params: CreateCreditPackCheckoutParams
+  ): Promise<CreditPackCheckoutSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!isCreditPackId(params.packId)) {
+      throw new Error('INVALID_CREDIT_PACK');
+    }
+
+    const pack = CREDIT_PACK_CATALOG[params.packId];
+    const reference = `cpk_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
+    const itemName = `CapeWise ${pack.name} (${pack.credits} Dossier Credits)`;
+
+    const session = await this.provider.createSession({
+      amountZar: pack.priceZar,
+      reference,
+      buyerEmail: params.buyerEmail,
+      itemName,
+      returnUrl: params.returnUrl,
+      cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customStr1: params.tenantId,
+      customStr2: pack.id,
+      customStr3: 'credit_pack',
+      customStr4: String(pack.credits),
+    });
+
+    return {
+      sessionId: session.sessionId,
+      checkoutUrl: session.checkoutUrl,
+      amountZar: pack.priceZar,
+      currency: 'ZAR',
+      packId: pack.id,
+      credits: pack.credits,
       isMock: this.provider.name === 'mock',
     };
   }
@@ -1085,6 +1174,12 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const verifiedSealId = typeof payload.sealId === 'string' ? payload.sealId.trim() : '';
+    if (!verifiedSealId) {
+      throw new Error('VERIFIED_SEAL_ID_REQUIRED');
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {
@@ -1103,9 +1198,8 @@ export class PaymentGatewayService {
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
@@ -1125,7 +1219,7 @@ export class PaymentGatewayService {
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
@@ -1137,7 +1231,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
       };
     });
   }

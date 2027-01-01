@@ -72,8 +72,6 @@ async function withFullDom(
       matches: false,
       media: '',
       onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
       addEventListener: () => {},
       removeEventListener: () => {},
       dispatchEvent: () => false,
