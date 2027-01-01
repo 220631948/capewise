@@ -40,6 +40,9 @@
  *     separated missing/failed/cancelled states from confirmed and transient error states, and
  *     wired failed/cancelled actions to lazy-loaded CommercialSnapshotCheckoutModal with parcel-preserving
  *     Return to Map links.
+ *   - 2026-12-30: Read profile, sg26, and amountZar from order status, added inline
+ *     R251 Upgrade to Tier 2 checkout modal trigger for TIER_1_FACTUAL orders, and
+ *     linked signed-in buyers to /app/library?tab=dossiers.
  *   - 2026-12-28: Forwarded orderRef query parameter into /support/report-recovery links on
  *     timeout and error states so fallback recovery pre-fills automatically.
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
@@ -62,11 +65,13 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  FileCheck2,
   FileSearch,
   FileText,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   AlertCircle,
   Clock,
   XCircle,
@@ -102,6 +107,8 @@ interface OrderEntitlement {
   vatZar?: number;
   erfNumber?: string;
   suburb?: string;
+  sg26?: string;
+  profile?: DossierProfile;
 }
 
 interface OrderCheckoutContext {
@@ -295,6 +302,7 @@ export const CommercialSuccessPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const isSignedIn = Boolean(user);
 
   const queryErfNumber = (searchParams.get('erfNumber') || '').trim();
   const querySuburb = (searchParams.get('suburb') || '').trim();
@@ -313,6 +321,7 @@ export const CommercialSuccessPage: React.FC = () => {
   const [invoiceError, setInvoiceError] = useState<string>('');
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const [isExpired, setIsExpired] = useState(false);
+  const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
 
@@ -360,7 +369,6 @@ export const CommercialSuccessPage: React.FC = () => {
         setStatus('missing');
         return;
       }
-
       try {
         const res = await fetch(resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`));
         if (!res.ok) {
@@ -387,6 +395,11 @@ export const CommercialSuccessPage: React.FC = () => {
             vatZar: typeof data.vatZar === 'number' ? data.vatZar : undefined,
             erfNumber: data.erfNumber,
             suburb: data.suburb,
+            sg26: typeof data.sg26 === 'string' ? data.sg26 : undefined,
+            profile:
+              data.profile === 'TIER_1_FACTUAL' || data.profile === 'TIER_2_FEASIBILITY'
+                ? data.profile
+                : undefined,
           });
           setStatus('ready');
         } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
@@ -880,12 +893,50 @@ export const CommercialSuccessPage: React.FC = () => {
 
               <Link
                 to={`/verify/${encodeURIComponent(entitlement.sealId)}`}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-control bg-muted px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-elevated transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <ShieldCheck className="w-4 h-4 text-primary-400" aria-hidden="true" />
                 Verify seal publicly
               </Link>
+
+              {isSignedIn && (
+                <Link
+                  to="/app/library?tab=dossiers"
+                  data-testid="success-library-dossiers-link"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-control bg-muted px-5 py-3 text-sm font-semibold text-fg-primary hover:bg-elevated transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <FileCheck2 className="w-4 h-4 text-primary-400" aria-hidden="true" />
+                  View in Purchased Dossiers
+                </Link>
+              )}
             </div>
+
+            {entitlement.profile === 'TIER_1_FACTUAL' && (
+              <div
+                data-testid="success-tier2-upgrade-card"
+                className="rounded-xl border border-primary-500/40 bg-primary-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+              >
+                <div className="space-y-1 min-w-0">
+                  <p className="text-sm font-bold text-fg-primary flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                    Need full buildable envelope &amp; Section 42 departure screening?
+                  </p>
+                  <p className="text-xs text-fg-secondary leading-relaxed">
+                    Your R199 Tier 1 purchase is credited automatically — upgrade this parcel to a
+                    sealed Tier 2 Feasibility Dossier for only R251 instead of R450.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="success-upgrade-tier2-button"
+                  onClick={() => setIsUpgradeModalOpen(true)}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-fill px-5 py-2.5 text-sm font-bold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  Upgrade to Tier 2 (R251)
+                </button>
+              </div>
+            )}
           </section>
         )}
 
@@ -899,6 +950,17 @@ export const CommercialSuccessPage: React.FC = () => {
               download window has expired, you can request a fresh link at any time.
             </p>
             <div className="flex flex-wrap gap-3">
+              {isSignedIn && (
+                <Link
+                  to="/app/library?tab=dossiers"
+                  data-testid="success-library-dossiers-link"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-fill px-5 py-2.5 text-sm font-bold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <FileCheck2 className="w-4 h-4" aria-hidden="true" />
+                  Open Purchased Dossiers
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+              )}
               <Link
                 to="/support/report-recovery"
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -916,6 +978,23 @@ export const CommercialSuccessPage: React.FC = () => {
           </section>
         )}
       </div>
+
+      {isUpgradeModalOpen && entitlement && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isUpgradeModalOpen}
+            onClose={() => setIsUpgradeModalOpen(false)}
+            erfNumber={entitlement.erfNumber || ''}
+            suburb={entitlement.suburb || ''}
+            sg26={entitlement.sg26}
+            initialProfile="TIER_2_FEASIBILITY"
+            upgradeCreditZar={
+              entitlement.amountZar && entitlement.amountZar > 0 ? entitlement.amountZar : 199
+            }
+            user={user}
+          />
+        </Suspense>
+      )}
 
       {checkoutOpen && (
         <Suspense fallback={null}>
