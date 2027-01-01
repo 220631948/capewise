@@ -215,6 +215,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   // Potential Profile State
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
   const [potentialError, setPotentialError] = useState<string | null>(null);
@@ -248,6 +249,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       return;
     }
 
+    if (authLoading) {
+      setIsLoadingPotential(true);
+      return;
+    }
+
     let cancelled = false;
     const controller = new AbortController();
     setIsLoadingPotential(true);
@@ -259,12 +265,18 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         const token = authUser?.getIdToken
           ? await authUser.getIdToken().catch(() => null)
           : ((await auth?.currentUser?.getIdToken?.().catch(() => null)) ?? null);
+        if (!token) {
+          if (!cancelled) {
+            setPotentialProfile(null);
+            setPotentialError(null);
+            setIsLoadingPotential(false);
+          }
+          return;
+        }
         const headers: Record<string, string> = {
           Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
         };
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
 
         const response = await fetch(
           `/api/planning/parcel/${encodeURIComponent(parcelPotentialId)}/potential`,
@@ -317,7 +329,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       cancelled = true;
       controller.abort();
     };
-  }, [parcelPotentialId, potentialRetryCount, authUser]);
+  }, [parcelPotentialId, potentialRetryCount, authUser, authLoading]);
 
   const handleRetryPotential = () => {
     setPotentialRetryCount((count) => count + 1);

@@ -167,6 +167,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   const { toast } = useToast();
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   const featAny = feature as unknown as Record<string, unknown>;
   const resolvedAreaSqm = resolveParcelAreaSqm(feature);
@@ -197,6 +198,11 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       return;
     }
 
+    if (authLoading) {
+      setIsLoadingScorecard(true);
+      return;
+    }
+
     let cancelled = false;
     const controller = new AbortController();
     setIsLoadingScorecard(true);
@@ -208,13 +214,21 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         const token = authUser?.getIdToken
           ? await authUser.getIdToken().catch(() => null)
           : ((await auth?.currentUser?.getIdToken?.().catch(() => null)) ?? null);
+        if (!token) {
+          if (!cancelled) {
+            setScorecard(null);
+            setScorecardError(
+              'Sign in to load routed 15-minute accessibility scores for this parcel.',
+            );
+            setIsLoadingScorecard(false);
+          }
+          return;
+        }
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
         };
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
 
         const response = await fetch('/api/accessibility/scorecard', {
           method: 'POST',
@@ -263,7 +277,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       cancelled = true;
       controller.abort();
     };
-  }, [feature.id, parcelSg26, coordLng, coordLat, authUser]);
+  }, [feature.id, parcelSg26, coordLng, coordLat, authUser, authLoading]);
   return (
     <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}

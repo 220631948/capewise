@@ -477,4 +477,69 @@ describe('Accessibility backend & frontend wiring', () => {
       assert.equal(latestHookState!.planningIsochronesGeoJSON.features.length, 3);
     });
   });
+
+  test('PropertyTab and ParcelPlanningTab skip authenticated scorecard and potential requests for unauthenticated guests', async () => {
+    await withDom(async ({ container, render }) => {
+      const authenticatedUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (
+          url.includes('/api/accessibility/scorecard') ||
+          (url.includes('/api/planning/parcel/') && url.endsWith('/potential'))
+        ) {
+          authenticatedUrls.push(url);
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+        }
+        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+      }) as typeof fetch;
+
+      const { PropertyTab } = await import('@/components/map/drawer/PropertyTab');
+      const { ParcelPlanningTab } = await import('@/components/planning/ParcelPlanningTab');
+      const guestAuth = makeAuthValue(null);
+
+      await render(
+        React.createElement(
+          MemoryRouter,
+          null,
+          React.createElement(
+            AuthContext.Provider,
+            { value: guestAuth },
+            React.createElement(
+              WorkspaceProvider,
+              null,
+              React.createElement(
+                React.Fragment,
+                null,
+                React.createElement(PropertyTab, {
+                  feature: SAMPLE_PARCEL as any,
+                  elevation: 42.5,
+                  featureAnnotations: [],
+                  setIsAddDealOpen: () => {},
+                  setIsEditingNote: () => {},
+                  setActiveTab: () => {},
+                  handleCompareClick: () => {},
+                  isComparing: () => false,
+                  coctRatesResult: null,
+                  onOpenCommercialCheckout: () => {},
+                } as any),
+                React.createElement(ParcelPlanningTab, {
+                  feature: SAMPLE_PARCEL,
+                  blockerClientDeps: { getToken: async () => null },
+                  blockerDebounceMs: 0,
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        authenticatedUrls,
+        [],
+        'Guests must not trigger unauthenticated requests to scorecard or parcel potential routes',
+      );
+      const card = container.querySelector('[data-testid="accessibility-scorecard-card"]');
+      assert.ok(card?.textContent?.includes('Sign in to load routed 15-minute accessibility scores'));
+    });
+  });
 });
