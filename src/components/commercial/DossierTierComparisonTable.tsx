@@ -183,6 +183,8 @@ export interface DossierTierComparisonTableProps {
   privacyMode?: DossierPrivacyMode;
   onSelectPrivacyMode?: (mode: DossierPrivacyMode) => void;
   variant?: 'full' | 'compact';
+  /** Prior Tier 1 paid credit in ZAR (display-only; server re-verifies on checkout). */
+  upgradeCreditZar?: number;
   className?: string;
 }
 
@@ -212,10 +214,13 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   privacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   onSelectPrivacyMode,
   variant = 'full',
+  upgradeCreditZar = 0,
   className,
 }) => {
   const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
   const isCompact = variant === 'compact';
+  const effectiveCredit = upgradeCreditZar > 0 ? Math.min(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, upgradeCreditZar) : 0;
+  const tier2DisplayPrice = Math.max(0, DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar - effectiveCredit);
   const [internalPrivacyMode, setInternalPrivacyMode] = React.useState<DossierPrivacyMode>(privacyMode);
 
   React.useEffect(() => {
@@ -251,6 +256,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               : 'border-border-default bg-elevated hover:border-primary-500/60'
           );
 
+          const isUpgradeTier = tier.id === 'TIER_2_FEASIBILITY' && effectiveCredit > 0;
           const inner = (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -260,9 +266,22 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
                   {tier.statutoryBasis}
                 </p>
               </div>
-              <span className="shrink-0 text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
-                R{tier.priceZar}
-              </span>
+              <div className="shrink-0 text-right">
+                {isUpgradeTier ? (
+                  <>
+                    <span className="block text-[11px] font-mono text-fg-secondary line-through">
+                      R{tier.priceZar}
+                    </span>
+                    <span className="block text-sm font-mono font-bold text-state-success">
+                      R{tier2DisplayPrice}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
+                    R{tier.priceZar}
+                  </span>
+                )}
+              </div>
             </div>
           );
 
