@@ -14,14 +14,16 @@
  *
  * ARCHITECTURE ROLE:
  *   Consumed by server.ts for POST /api/impersonate, POST /api/auth/impersonate,
- *   and POST /api/admin/force-password-reset. Pure dependency injection allows
- *   HTTP regression tests in scripts/security-regression.test.ts to exercise the
- *   exact production handlers without live Firebase credentials.
+ *   POST /api/admin/force-password-reset, POST /api/admin/create-user, and
+ *   POST /api/admin/invite. Pure dependency injection allows HTTP regression
+ *   tests in scripts/security-regression.test.ts to exercise the exact
+ *   production handlers without live Firebase credentials.
  *
  * KEY ELEMENTS:
  *   - createImpersonateHandler(deps)
  *   - createStopImpersonationHandler(deps)
  *   - createForcePasswordResetHandler(deps)
+ *   - createAdminCreateUserHandler(deps)
  *   - createAdminInviteHandler(deps)
  *
  * DEPENDENCIES:
@@ -36,6 +38,9 @@
  *           delivery status (never exposing raw resetLink or inviteLink)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Enforced non-empty tenant binding on createAdminInviteHandler
+ *     and extracted createAdminCreateUserHandler so unbound tenant_admin/owner
+ *     callers (tenantId: null/empty) fail closed with HTTP 403 (CWE-863).
  *   - 2026-12-30: Removed inline resetLink/inviteLink responses, added justification
  *     validation, out-of-band email dispatch, and AuditLogService callbacks for
  *     POST /api/admin/force-password-reset and POST /api/admin/invite.
@@ -199,6 +204,42 @@ export interface AdminInviteHandlerDeps {
     displayName?: string;
   }) => Promise<PasswordResetDispatchResult>;
   logAuditEvent?: (entry: AdminInviteAuditEntry) => Promise<void>;
+}
+
+export interface AdminCreateUserHandlerDeps {
+  isInitialized: () => boolean;
+  createUser: (input: {
+    email: string;
+    password: string;
+    displayName?: string;
+    emailVerified: true;
+  }) => Promise<{ uid: string }>;
+  setCustomUserClaims: (
+    uid: string,
+    claims: { role: string; tenantId: string | null }
+  ) => Promise<void>;
+  recordUserProfile: (
+    uid: string,
+    record: {
+      email: string;
+      fullName: string | null;
+      role: string;
+      tenantId: string | null;
+    }
+  ) => Promise<void>;
+  recordLegacyUser: (
+    uid: string,
+    record: {
+      email: string;
+      name: string | null;
+      role: string;
+      tenantId: string | null;
+    }
+  ) => Promise<void>;
+}
+
+function normalizeTenantId(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 const MAX_JUSTIFICATION_LENGTH = 500;
@@ -648,6 +689,88 @@ export function createForcePasswordResetHandler(
 
 const ADMIN_INVITE_ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'] as const;
 
+export function createAdminCreateUserHandler(
+  deps: AdminCreateUserHandlerDeps
+): RequestHandler {
+  return async (req: Request, res: Response) => {
+    if (!deps.isInitialized()) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = normalizeTenantId(identity.tenantId);
+
+    const {
+      email,
+      password,
+      displayName: rawDisplayName,
+      role,
+      tenantId: rawTenantId,
+    } = (req.body ?? {}) as {
+      email?: string;
+      password?: string;
+      displayName?: unknown;
+      role?: string;
+      tenantId?: unknown;
+    };
+
+    const normalizedTenantId = normalizeTenantId(rawTenantId);
+    const displayName =
+      typeof rawDisplayName === 'string' && rawDisplayName.trim()
+        ? rawDisplayName.trim()
+        : undefined;
+
+    try {
+      if (!isSuper && (!callerTenantId || !normalizedTenantId || callerTenantId !== normalizedTenantId)) {
+        return res.status(403).json({ error: 'Forbidden: Cannot create user for a different tenant' });
+      }
+
+      if (!role || !(ADMIN_INVITE_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+        return res.status(400).json({
+          error: 'Invalid role: must be standard_user, tenant_admin, or super_admin',
+        });
+      }
+      if (!isSuper && role === 'super_admin') {
+        return res.status(403).json({ error: 'Forbidden: Only super_admin can assign super_admin' });
+      }
+
+      // 1. Create user with password
+      const user = await deps.createUser({
+        email: email as string,
+        password: password as string,
+        displayName,
+        emailVerified: true, // Auto verify since admin is creating
+      });
+
+      // 2. Set custom claims for tenant isolation using normalized tenantId
+      await deps.setCustomUserClaims(user.uid, { role, tenantId: normalizedTenantId });
+
+      // 3. Create user profile in firestore
+      await deps.recordUserProfile(user.uid, {
+        email: email as string,
+        fullName: displayName ?? null,
+        role,
+        tenantId: normalizedTenantId,
+      });
+
+      // Keep legacy users collection synced just in case
+      await deps.recordLegacyUser(user.uid, {
+        email: email as string,
+        name: displayName ?? null,
+        role,
+        tenantId: normalizedTenantId,
+      });
+
+      res.json({ success: true, uid: user.uid, message: 'User created and initialized successfully' });
+    } catch (err: unknown) {
+      const safeErrName = err instanceof Error ? err.name : 'Error';
+      console.error('Create User Error', safeErrName);
+      sendSafeError(res, err);
+    }
+  };
+}
+
 export function createAdminInviteHandler(
   deps: AdminInviteHandlerDeps
 ): RequestHandler {
@@ -658,7 +781,7 @@ export function createAdminInviteHandler(
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
+    const callerTenantId = normalizeTenantId(identity.tenantId);
     const adminUid = decodedToken.uid;
     const adminEmail = identity.email ?? decodedToken.email ?? null;
     const adminRole = identity.role ?? null;
@@ -683,10 +806,7 @@ export function createAdminInviteHandler(
         ? rawDisplayName.trim()
         : undefined;
     const role = typeof rawRole === 'string' ? rawRole.trim() : '';
-    const tenantId =
-      typeof rawTenantId === 'string' && rawTenantId.trim()
-        ? rawTenantId.trim()
-        : null;
+    const tenantId = normalizeTenantId(rawTenantId);
 
     const recordAudit = async (entry: AdminInviteAuditEntry): Promise<void> => {
       if (!deps.logAuditEvent) return;
@@ -701,7 +821,7 @@ export function createAdminInviteHandler(
     let createdUid: string | null = null;
 
     try {
-      if (!isSuper && callerTenantId !== tenantId) {
+      if (!isSuper && (!callerTenantId || !tenantId || callerTenantId !== tenantId)) {
         await recordAudit({
           action: 'admin.user.invited',
           outcome: 'denied',
