@@ -25,7 +25,10 @@ export type ReportType =
   | 'site_assembly_memo'
   | 'feasibility_dossier'
   | 'solar_insights_report'
+  | 'epc_energy_compliance_pack'
   | 'liquor_siting_dossier';
+
+export type ReportSealType = ReportType;
 
 export interface CanonicalSolarSealMetrics {
   manifestSha256Digest: string;
@@ -91,6 +94,21 @@ export interface CanonicalSealPayload {
   solarMetrics?: CanonicalSolarSealMetrics;
   /** Optional urban planning dossier domain metrics (omitted for non-planning dossiers). */
   planningMetrics?: CanonicalPlanningSealMetrics;
+  /** Optional advisory EPC & SANS 10400-XA screening metadata (indicative only, not a SANAS EPC). */
+  epcAdvisoryIncluded?: boolean;
+  epcOccupancyClass?: 'A1' | 'A2' | 'A3' | 'G1';
+  epcOwnershipType?: 'public' | 'private';
+  epcIndicativeBand?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  epcMandatoryTriggered?: boolean;
+  epcEnergyIntensityKwhM2Yr?: number;
+  /** Optional Solar Screening Dossier canonical fields (omitted for non-solar seals). */
+  solarManifestSha256?: string;
+  solarSimulationHash?: string;
+  solarPvCapacityKwp?: number;
+  solarSystemCapexZar?: number;
+  solarYear1SavingsZar?: number;
+  solarRadiationKwhM2Year?: number;
+  solarMainCircuitBreakerRatingKva?: number;
   /** Optional EO provenance marker for provincial farm dossiers (omitted on urban dossiers). */
   eoSource?: 'client_submitted';
   /** Optional validated Sentinel-2 NDVI snapshot summary for provincial farm dossiers. */
