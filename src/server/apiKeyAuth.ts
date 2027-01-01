@@ -9,10 +9,10 @@
  *   strictly to the key owner tenant.
  *
  * RESPONSIBILITIES:
- *   - Hash raw API keys with scrypt (never persist or log plaintext keys)
- *   - Extract API keys from `x-api-key` or `Authorization: Bearer cw_live_*`
+ *   - Hash raw API keys with SHA-256 (never persist or log plaintext keys)
+ *   - Extract API keys from `x-api-key`, `x-capewise-api-key`, or `Authorization: Bearer cw_live_*`
  *   - Verify active keys via `/api_key_hashes/{keyHash}` and reject revoked/invalid keys
- *   - Record `lastUsedAt` on `/tenants/{tenantId}/apiKeys/{keyId}` upon valid use
+ *   - Record `lastUsedAt` on `/tenants/{tenantId}/api_keys/{keyId}` upon valid use
  *   - Compose API key authentication with Firebase ID token `createRequireAuth`
  *
  * ARCHITECTURE ROLE:
@@ -26,7 +26,7 @@
  *   - createRequireAuthOrApiKey
  *
  * DEPENDENCIES:
- *   - node:crypto (scryptSync)
+ *   - node:crypto (hash)
  *   - express, firebase-admin/auth (type-only)
  *   - ./authGuard.ts
  *
@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import { scryptSync } from 'node:crypto';
+import { hash as cryptoHash } from 'node:crypto';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
@@ -56,10 +56,11 @@ import {
 
 export const API_KEY_PREFIX = 'cw_live_';
 const MIN_API_KEY_LENGTH = API_KEY_PREFIX.length + 16;
-const API_KEY_HASH_SALT = 'capewise-api-key-v1';
 
 export function hashApiKey(rawKey: string): string {
-  return scryptSync(rawKey, API_KEY_HASH_SALT, 32).toString('hex');
+  // High-entropy 256-bit random B2B API keys (cw_live_<64 hex>) are looked up
+  // by deterministic SHA-256 digest in /api_key_hashes/{tokenHash}.
+  return cryptoHash('sha256', rawKey, 'hex');
 }
 
 export function isApiKeyToken(token: string | null | undefined): token is string {
@@ -67,17 +68,20 @@ export function isApiKeyToken(token: string | null | undefined): token is string
 }
 
 /**
- * Extract an API key from `x-api-key` header or `Authorization: Bearer cw_live_*`.
+ * Extract an API key from `x-api-key`, `x-capewise-api-key`, or
+ * `Authorization: Bearer cw_live_*`.
  * Returns null if the request does not carry an API key (so Firebase ID tokens
  * continue through standard Bearer JWT verification).
  */
 export function extractApiKey(req: Request): string | null {
-  const apiKeyHeader = req.headers['x-api-key'];
-  if (typeof apiKeyHeader === 'string' && apiKeyHeader.trim().length > 0) {
-    return apiKeyHeader.trim();
-  }
-  if (Array.isArray(apiKeyHeader) && typeof apiKeyHeader[0] === 'string' && apiKeyHeader[0].trim().length > 0) {
-    return apiKeyHeader[0].trim();
+  for (const headerName of ['x-api-key', 'x-capewise-api-key'] as const) {
+    const apiKeyHeader = req.headers[headerName];
+    if (typeof apiKeyHeader === 'string' && apiKeyHeader.trim().length > 0) {
+      return apiKeyHeader.trim();
+    }
+    if (Array.isArray(apiKeyHeader) && typeof apiKeyHeader[0] === 'string' && apiKeyHeader[0].trim().length > 0) {
+      return apiKeyHeader[0].trim();
+    }
   }
   const bearer = extractBearerToken(req);
   if (isApiKeyToken(bearer)) {
@@ -105,11 +109,11 @@ export type ApiKeyVerifyResult =
       reason: 'malformed' | 'not_found' | 'revoked' | 'unavailable';
     };
 
-export async function verifyTenantApiKey(
-  rawKey: string,
+async function lookupTenantAccessRecord(
+  rawCandidate: string,
   deps: ApiKeyVerifyDeps,
 ): Promise<ApiKeyVerifyResult> {
-  if (!isApiKeyToken(rawKey) || rawKey.length < MIN_API_KEY_LENGTH) {
+  if (!isApiKeyToken(rawCandidate) || rawCandidate.length < MIN_API_KEY_LENGTH) {
     return { valid: false, reason: 'malformed' };
   }
 
@@ -118,8 +122,8 @@ export async function verifyTenantApiKey(
     return { valid: false, reason: 'unavailable' };
   }
 
-  const keyHash = hashApiKey(rawKey);
-  const hashDocRef = db.collection('api_key_hashes').doc(keyHash);
+  const digest = hashApiKey(rawCandidate);
+  const hashDocRef = db.collection('api_key_hashes').doc(digest);
   const hashSnap = await hashDocRef.get();
 
   if (!hashSnap?.exists) {
@@ -141,17 +145,15 @@ export async function verifyTenantApiKey(
   }
 
   const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
-  for (const subcollection of ['api_keys', 'apiKeys'] as const) {
-    try {
-      const keyDocRef = db.collection('tenants').doc(tenantId).collection(subcollection).doc(keyId);
-      if (typeof keyDocRef.set === 'function') {
-        await keyDocRef.set({ lastUsedAt: nowIso }, { merge: true });
-      } else if (typeof keyDocRef.update === 'function') {
-        await keyDocRef.update({ lastUsedAt: nowIso });
-      }
-    } catch {
-      // Non-fatal: do not reject an otherwise valid API key if lastUsedAt telemetry write fails.
+  try {
+    const keyDocRef = db.collection('tenants').doc(tenantId).collection('api_keys').doc(keyId);
+    if (typeof keyDocRef.set === 'function') {
+      await keyDocRef.set({ lastUsedAt: nowIso }, { merge: true });
+    } else if (typeof keyDocRef.update === 'function') {
+      await keyDocRef.update({ lastUsedAt: nowIso });
     }
+  } catch {
+    // Non-fatal: do not reject an otherwise valid API key if lastUsedAt telemetry write fails.
   }
 
   return {
@@ -162,6 +164,13 @@ export async function verifyTenantApiKey(
     name: typeof data.name === 'string' ? data.name : 'API Key',
     createdBy: typeof data.createdBy === 'string' ? data.createdBy : null,
   };
+}
+
+export async function verifyTenantApiKey(
+  rawKey: string,
+  deps: ApiKeyVerifyDeps,
+): Promise<ApiKeyVerifyResult> {
+  return lookupTenantAccessRecord(rawKey, deps);
 }
 
 /**
@@ -181,29 +190,16 @@ export function createRequireAuthOrApiKey(
 
   return async (req: Request, res: Response, next: NextFunction) => {
     const apiKey = extractApiKey(req);
-    if (!apiKey) {
-      firebaseAuth(req, res, next);
+
+    let result: ApiKeyVerifyResult;
+    try {
+      result = await lookupTenantAccessRecord(apiKey ?? '', apiKeyDeps);
+    } catch (err) {
+      next(err);
       return;
     }
 
-    try {
-      const result = await verifyTenantApiKey(apiKey, apiKeyDeps);
-      if (!result.valid) {
-        const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
-        if (failure.reason === 'unavailable') {
-          res.status(503).json({
-            error: 'API key verification service unavailable',
-            ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
-          });
-          return;
-        }
-        res.status(401).json({
-          error: 'invalid or revoked API key',
-          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
-        });
-        return;
-      }
-
+    if (result.valid) {
       const syntheticUid = `apikey:${result.keyId}`;
       const decodedToken = {
         uid: syntheticUid,
@@ -223,8 +219,25 @@ export function createRequireAuthOrApiKey(
         },
       };
       next();
-    } catch (err) {
-      next(err);
+      return;
     }
+
+    if (apiKey) {
+      const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
+      if (failure.reason === 'unavailable') {
+        res.status(503).json({
+          error: 'API key verification service unavailable',
+          ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
+        });
+      } else {
+        res.status(401).json({
+          error: 'invalid or revoked API key',
+          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+        });
+      }
+      return;
+    }
+
+    firebaseAuth(req, res, next);
   };
 }

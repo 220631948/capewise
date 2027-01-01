@@ -213,12 +213,26 @@ describe('Tenant cw_live_* API key verification & session isolation', () => {
   });
 
   test('isMcpSessionOwner isolates tenant-bound API key sessions across tenants', () => {
-    const sessionA = extractMcpCallerPrincipal(undefined, 'tenant-alpha');
-    const callerA = extractMcpCallerPrincipal(undefined, 'tenant-alpha');
-    const callerB = extractMcpCallerPrincipal(undefined, 'tenant-beta');
+    const sessionA = extractMcpCallerPrincipal(
+      { uid: 'apikey:key-alpha-1', tenantId: 'tenant-alpha', role: 'api_key' },
+      'tenant-alpha',
+    );
+    const callerA = extractMcpCallerPrincipal(
+      { uid: 'apikey:key-alpha-1', tenantId: 'tenant-alpha', role: 'api_key' },
+      'tenant-alpha',
+    );
+    const callerOtherKeySameTenant = extractMcpCallerPrincipal(
+      { uid: 'apikey:key-alpha-2', tenantId: 'tenant-alpha', role: 'api_key' },
+      'tenant-alpha',
+    );
+    const callerB = extractMcpCallerPrincipal(
+      { uid: 'apikey:key-beta-1', tenantId: 'tenant-beta', role: 'api_key' },
+      'tenant-beta',
+    );
     const staticKeyCaller = extractMcpCallerPrincipal(undefined, null);
 
     assert.equal(isMcpSessionOwner(sessionA, callerA), true);
+    assert.equal(isMcpSessionOwner(sessionA, callerOtherKeySameTenant), false);
     assert.equal(isMcpSessionOwner(sessionA, callerB), false);
     assert.equal(isMcpSessionOwner(sessionA, staticKeyCaller), false);
   });
