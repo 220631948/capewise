@@ -11,8 +11,8 @@
  *   capex payback.
  *
  * RESPONSIBILITIES:
- *   - Compose evaluateFloodAndWaterTableRisk (src/services/riskService.ts)
- *   - Compose DROUGHT_WATER_STRESS_GUIDANCE (src/services/planning/ClimateResilienceService.ts)
+ *   - Compose evaluateCatchmentAndWaterTableRisk (src/services/catchmentRiskCore.ts)
+ *   - Compose DROUGHT_WATER_STRESS_GUIDANCE (src/services/catchmentRiskCore.ts)
  *   - Compose evaluateTransferCocChecklist water CoC rules (src/services/permitwise/sellerComplianceScreener.ts)
  *   - Compose buildDwsWarmsChecklist (src/services/agriculturalComplianceService.ts)
  *   - Compute stepped FY2024/25 volumetric water and 70% volumetric sanitation bills
@@ -68,10 +68,10 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  DROUGHT_WATER_STRESS_GUIDANCE,
+  evaluateCatchmentAndWaterTableRisk,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
+} from '@/services/catchmentRiskCore';
 import {
   evaluateTransferCocChecklist,
   type SellerWaterSupplyType,
@@ -403,11 +403,10 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateCatchmentAndWaterTableRisk(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,
-    null,
     isProvincial
       ? {
           isProvincialFarm: true,
