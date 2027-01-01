@@ -415,7 +415,7 @@ import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
 import { MapQueryResolutionBanner } from "./map/MapQueryResolutionBanner";
 import {
-  resolveMapSearchQuery,
+  resolveMapSearchQuery as resolveAddressAndSuburbQuery,
   type MapSearchAddressCandidate,
   type MapSearchQueryResolution,
   type MapSearchSuburbCandidate,
@@ -2033,6 +2033,7 @@ export const MapPage = () => {
     source: string;
   } | null>(null);
   const lastHandledSearchQueryRef = useRef<string | null>(null);
+  const [queryResolution, setQueryResolution] = useState<MapSearchQueryResolution | null>(null);
   const pendingQueryCameraRef = useRef<{
     center: [number, number];
     zoom: number;
@@ -2259,6 +2260,7 @@ export const MapPage = () => {
     if (!qParam) {
       lastHandledSearchQueryRef.current = null;
       pendingQueryCameraRef.current = null;
+      setQueryResolution(null);
     } else if (!erfParam && !addressParam) {
       const authStateKey = optionalAuth?.user
         ? 'auth'
@@ -2267,99 +2269,141 @@ export const MapPage = () => {
           : 'guest';
       const queryKey = `${qParam}::${authStateKey}`;
       if (lastHandledSearchQueryRef.current !== queryKey) {
-        resolveMapSearchQuery(qParam, {
-          isAuthenticated: Boolean(optionalAuth?.user),
-          isAuthLoading: Boolean(optionalAuth?.loading),
+        resolveAddressAndSuburbQuery(qParam, {
           signal: abortController.signal,
-        }).then((resolution) => {
-          if (
-            cancelled ||
-            resolution.status === 'aborted' ||
-            resolution.status === 'empty'
-          ) {
-            return;
-          }
-          if (resolution.status === 'deferred_auth') {
-            return;
-          }
-          lastHandledSearchQueryRef.current = queryKey;
-
-          if (resolution.status === 'resolved') {
-            const [lng, lat] = resolution.center;
-            if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        })
+          .then((addressResolution) => {
+            if (cancelled) return;
+            if (addressResolution.status === 'single_parcel') {
+              lastHandledSearchQueryRef.current = queryKey;
+              setQueryResolution(null);
+              const nextParams = new URLSearchParams(searchParamsSyncRef.current);
+              nextParams.delete('q');
+              nextParams.set('erf', addressResolution.erfNumber);
+              setSearchParams(nextParams, { replace: true });
               return;
             }
-            setQuerySearchPin({
-              lng,
-              lat,
-              label: resolution.label,
-              source: resolution.source,
-            });
-            setViewState((vs) => ({
-              ...vs,
-              longitude: lng,
-              latitude: lat,
-              zoom: resolution.zoom,
-            }));
-            if (mapRef.current) {
-              pendingQueryCameraRef.current = null;
-              if (resolution.bbox) {
-                mapRef.current.fitBounds(
-                  [
-                    [resolution.bbox[0], resolution.bbox[1]],
-                    [resolution.bbox[2], resolution.bbox[3]],
-                  ],
-                  {
-                    padding: 50,
-                    maxZoom: resolution.zoom,
-                    duration: isMotionReduced ? 0 : 1200,
-                  },
-                );
-              } else {
-                mapRef.current.flyTo({
-                  center: [lng, lat],
-                  zoom: resolution.zoom,
-                  duration: isMotionReduced ? 0 : 1200,
-                  essential: true,
-                });
-              }
-            } else {
-              initialViewStateRef.current = {
-                ...initialViewStateRef.current,
-                longitude: lng,
-                latitude: lat,
-                zoom: resolution.zoom,
-              };
-              pendingQueryCameraRef.current = {
-                center: [lng, lat],
-                zoom: resolution.zoom,
-                bbox: resolution.bbox,
-              };
+            if (addressResolution.status === 'suburb_match') {
+              lastHandledSearchQueryRef.current = queryKey;
+              setQueryResolution(null);
+              navigate(addressResolution.areaPath, { replace: true });
+              return;
             }
-          } else if (resolution.status === 'auth_required') {
-            setQuerySearchPin(null);
-            window.dispatchEvent(
-              new CustomEvent('omni:open', {
-                detail: {
-                  query: resolution.query,
-                  notice: resolution.notice,
-                  requiresAuth: true,
-                },
-              }),
-            );
-          } else if (resolution.status === 'not_found') {
-            setQuerySearchPin(null);
-            window.dispatchEvent(
-              new CustomEvent('omni:open', {
-                detail: {
-                  query: resolution.query,
-                  notice: resolution.message,
-                  requiresAuth: false,
-                },
-              }),
-            );
-          }
-        });
+            if (
+              addressResolution.status === 'candidates' ||
+              addressResolution.status === 'unavailable'
+            ) {
+              lastHandledSearchQueryRef.current = queryKey;
+              setQueryResolution(addressResolution);
+              return;
+            }
+
+            // Fall back to multi-tier camera/pin resolver (municipal areas, offline cadastre, geocoding)
+            return resolveMapSearchQuery(qParam, {
+              isAuthenticated: Boolean(optionalAuth?.user),
+              isAuthLoading: Boolean(optionalAuth?.loading),
+              signal: abortController.signal,
+            }).then((resolution) => {
+              if (
+                cancelled ||
+                resolution.status === 'aborted' ||
+                resolution.status === 'empty'
+              ) {
+                return;
+              }
+              if (resolution.status === 'deferred_auth') {
+                return;
+              }
+              lastHandledSearchQueryRef.current = queryKey;
+
+              if (resolution.status === 'resolved') {
+                setQueryResolution(null);
+                const [lng, lat] = resolution.center;
+                if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+                  return;
+                }
+                setQuerySearchPin({
+                  lng,
+                  lat,
+                  label: resolution.label,
+                  source: resolution.source,
+                });
+                setViewState((vs) => ({
+                  ...vs,
+                  longitude: lng,
+                  latitude: lat,
+                  zoom: resolution.zoom,
+                }));
+                if (mapRef.current) {
+                  pendingQueryCameraRef.current = null;
+                  if (resolution.bbox) {
+                    mapRef.current.fitBounds(
+                      [
+                        [resolution.bbox[0], resolution.bbox[1]],
+                        [resolution.bbox[2], resolution.bbox[3]],
+                      ],
+                      {
+                        padding: 50,
+                        maxZoom: resolution.zoom,
+                        duration: isMotionReduced ? 0 : 1200,
+                      },
+                    );
+                  } else {
+                    mapRef.current.flyTo({
+                      center: [lng, lat],
+                      zoom: resolution.zoom,
+                      duration: isMotionReduced ? 0 : 1200,
+                      essential: true,
+                    });
+                  }
+                } else {
+                  initialViewStateRef.current = {
+                    ...initialViewStateRef.current,
+                    longitude: lng,
+                    latitude: lat,
+                    zoom: resolution.zoom,
+                  };
+                  pendingQueryCameraRef.current = {
+                    center: [lng, lat],
+                    zoom: resolution.zoom,
+                    bbox: resolution.bbox,
+                  };
+                }
+              } else if (resolution.status === 'auth_required') {
+                setQuerySearchPin(null);
+                window.dispatchEvent(
+                  new CustomEvent('omni:open', {
+                    detail: {
+                      query: resolution.query,
+                      notice: resolution.notice,
+                      requiresAuth: true,
+                    },
+                  }),
+                );
+              } else if (resolution.status === 'not_found') {
+                setQuerySearchPin(null);
+                window.dispatchEvent(
+                  new CustomEvent('omni:open', {
+                    detail: {
+                      query: resolution.query,
+                      notice: resolution.message,
+                      requiresAuth: false,
+                    },
+                  }),
+                );
+              }
+            });
+          })
+          .catch((err) => {
+            if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+            lastHandledSearchQueryRef.current = queryKey;
+            setQueryResolution({
+              status: 'unavailable',
+              query: qParam,
+              message:
+                'City of Cape Town address lookup is temporarily unavailable. All parcels remain visible on the map.',
+            });
+          });
       }
     }
 
@@ -2380,71 +2424,12 @@ export const MapPage = () => {
         lastResolvedAddressRef.current = null;
       }
     };
-  }, [searchParams, isMotionReduced, optionalAuth?.user, optionalAuth?.loading, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
-
-  // Resolve free-text `?q=` search queries from the landing hero against
-  // GET /api/commercial/lookup/address (with /api/suburbs fallback) without
-  // activating an empty municipality filter in mapFilters.locations.
-  const [queryResolution, setQueryResolution] = useState<MapSearchQueryResolution | null>(null);
-  const lastResolvedQueryRef = useRef<string | null>(null);
-  const qParam = searchParams.get('q')?.trim() ?? '';
-
-  useEffect(() => {
-    if (!qParam) {
-      lastResolvedQueryRef.current = null;
-      setQueryResolution(null);
-      return;
-    }
-    if (lastResolvedQueryRef.current === qParam) {
-      return;
-    }
-
-    const abortController = new AbortController();
-    let cancelled = false;
-    lastResolvedQueryRef.current = qParam;
-
-    resolveMapSearchQuery(qParam, { signal: abortController.signal })
-      .then((resolution) => {
-        if (cancelled) return;
-        if (resolution.status === 'single_parcel') {
-          setQueryResolution(null);
-          const nextParams = new URLSearchParams(searchParamsSyncRef.current);
-          nextParams.delete('q');
-          nextParams.set('erf', resolution.erfNumber);
-          setSearchParams(nextParams, { replace: true });
-          return;
-        }
-        if (resolution.status === 'suburb_match') {
-          setQueryResolution(null);
-          navigate(resolution.areaPath, { replace: true });
-          return;
-        }
-        if (resolution.status === 'empty') {
-          setQueryResolution(null);
-          return;
-        }
-        setQueryResolution(resolution);
-      })
-      .catch((err) => {
-        if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
-        setQueryResolution({
-          status: 'unavailable',
-          query: qParam,
-          message:
-            'City of Cape Town address lookup is temporarily unavailable. All parcels remain visible on the map.',
-        });
-      });
-
-    return () => {
-      cancelled = true;
-      abortController.abort();
-    };
-  }, [qParam, navigate, setSearchParams]);
+  }, [searchParams, isMotionReduced, navigate, optionalAuth?.user, optionalAuth?.loading, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
   const handleSelectQueryAddress = useCallback(
     (candidate: MapSearchAddressCandidate) => {
       setQueryResolution(null);
-      lastResolvedQueryRef.current = null;
+      lastHandledSearchQueryRef.current = null;
       const nextParams = new URLSearchParams(searchParamsSyncRef.current);
       nextParams.delete('q');
       nextParams.set('erf', candidate.erfNumber);
@@ -2456,7 +2441,7 @@ export const MapPage = () => {
   const handleSelectQuerySuburb = useCallback(
     (candidate: MapSearchSuburbCandidate) => {
       setQueryResolution(null);
-      lastResolvedQueryRef.current = null;
+      lastHandledSearchQueryRef.current = null;
       navigate(`/app/areas/${toAreaSlug(candidate.suburb)}`);
     },
     [navigate],
@@ -2464,7 +2449,7 @@ export const MapPage = () => {
 
   const handleDismissQueryResolution = useCallback(() => {
     setQueryResolution(null);
-    lastResolvedQueryRef.current = null;
+    lastHandledSearchQueryRef.current = null;
     if (searchParamsSyncRef.current.has('q')) {
       const nextParams = new URLSearchParams(searchParamsSyncRef.current);
       nextParams.delete('q');
