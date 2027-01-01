@@ -64,6 +64,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (Nominatim gateway): removed nominatim.openstreetmap.org from /api/proxy
+ *     allowedDomains and wired Firestore persistent cache backing into the shared Nominatim gateway.
  *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
  *     GET /api/account/export and DELETE /api/account behind accountLimiter and
  *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
@@ -713,14 +715,13 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
-import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { createServerDossierEnrichmentHooks } from './src/server/services/dossierEnrichmentHooks.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
-import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
-import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -730,6 +731,11 @@ import { createConfiguredAccessibilityScorecardService } from './src/server/acce
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
+import {
+  configureDefaultNominatimPersistentCache,
+  createFirestoreNominatimCache,
+  type FirestoreLike,
+} from './src/services/geocoding/nominatimGateway.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
   createWeatherHandler,
@@ -1912,6 +1918,9 @@ async function startServer() {
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
   });
+  configureDefaultNominatimPersistentCache(
+    createFirestoreNominatimCache(() => getDb() as unknown as FirestoreLike | null),
+  );
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
@@ -4251,56 +4260,7 @@ async function startServer() {
           zoningCode: zoningCode ?? null,
           marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
         },
-        {
-          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-            const dLat = 40 / 111_320;
-            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-            const bbox: [number, number, number, number] = [
-              coords[0] - dLng,
-              coords[1] - dLat,
-              coords[0] + dLng,
-              coords[1] + dLat,
-            ];
-            const now = new Date();
-            const recent = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => now },
-            );
-            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-            const prior = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => priorDate },
-            );
-            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-            const delta = (a: number | null, b: number | null): number | null =>
-              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-            return {
-              status: anyMeasured ? 'measured' : 'unavailable',
-              recentNdvi,
-              recentNdwi,
-              recentNbr,
-              recentSceneDate: recent.acquisitionDate ?? null,
-              priorNdvi,
-              priorNdwi,
-              priorNbr,
-              priorSceneDate: prior.acquisitionDate ?? null,
-              ndviDelta: delta(recentNdvi, priorNdvi),
-              ndwiDelta: delta(recentNdwi, priorNdwi),
-              nbrDelta: delta(recentNbr, priorNbr),
-              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-              unavailableReason: anyMeasured
-                ? null
-                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-            };
-          },
-        },
+        createServerDossierEnrichmentHooks(),
       );
 
       res.setHeader('content-type', 'application/json');
@@ -5995,7 +5955,55 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
-  app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(
+    createCadDxfRouter(requireAuth(), mapsLimiter, {
+      massingLimiter: mapsLimiter,
+      getSubscription: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.getSubscription(tenantId);
+      },
+      recordExportUsage: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.recordExportUsage(tenantId);
+      },
+      verifyEntitlementToken: (token: string) => {
+        const db = getDb();
+        const paymentService = buildPaymentGatewayService(db as any);
+        if (!paymentService) return null;
+        return paymentService.verifyEntitlementToken(token);
+      },
+      resolveOptionalAuth: async (req) => {
+        const authMiddleware = requireAuth();
+        await new Promise<void>((resolve) => {
+          const noopRes = {
+            status: () => noopRes,
+            json: () => {
+              resolve();
+              return noopRes;
+            },
+            send: () => {
+              resolve();
+              return noopRes;
+            },
+            headersSent: false,
+            writableEnded: false,
+          } as unknown as express.Response;
+          Promise.resolve(authMiddleware(req, noopRes, () => resolve())).then(
+            () => resolve(),
+            () => resolve(),
+          );
+        });
+      },
+    }),
+  );
   app.use(createSuburbStressRouter(mapsLimiter));
   app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
@@ -6915,6 +6923,12 @@ async function startServer() {
   const DOSSIER_VERIFICATION_LEDGER = new DossierVerificationLedger(
     DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
     DEFAULT_DOSSIER_LEDGER_TTL_MS
+  );
+  app.use('/api/infrastructure/energy-wheeling', mapsLimiter);
+  app.use(
+    createEnergyWheelingRouter(requireAuth(), {
+      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    }),
   );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
@@ -8037,6 +8051,7 @@ async function startServer() {
         zoning: parcel.zoning,
         address: parcel.address,
         coordinates: parcel.coordinates,
+        ring: parcel.ring ?? null,
         source: parcel.source,
       });
     } catch (err) {

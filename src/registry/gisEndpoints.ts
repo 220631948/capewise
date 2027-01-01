@@ -644,6 +644,7 @@ export const COCT_ODP_SPLIT_SERVERS = Object.freeze({
 /** Canonical CoCT /agsext/ Theme_Based layer endpoints. */
 export const COCT_ODP_LAYERS = Object.freeze({
   electricitySubstations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 0),
+  electricitySupplyAuthority: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 3),
   libraries: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 15),
   sportsGrounds: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split2, 1),
   parks: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split2, 3),
@@ -672,5 +673,11 @@ export const WCG_SERVICES = Object.freeze({
   planningCadastre: makeLayerEndpoint(
     wcgMapServer('SpatialDataWarehouse/SG_PlanningCadastre'),
     2,
+  ),
+  adminBoundariesMapServer: wcgMapServer(
+    'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+  ),
+  provincialSpatialDevelopmentFrameworksMapServer: wcgMapServer(
+    'DEADP/WC_Provincial_Spatial_Development_Frameworks',
   ),
 });
