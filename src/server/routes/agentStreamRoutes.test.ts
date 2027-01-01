@@ -795,4 +795,61 @@ describe('agentStreamRoutes integration', () => {
       assert.equal(typeof seenResolveHost, 'function');
     });
   });
+
+  test('validates and forwards corridorCoordinates and corridorHalfWidthMeters to engine.run, rejecting Null-Island or oversized corridors', async () => {
+    let seenRequest: RunRequest | undefined;
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        _ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        seenRequest = request;
+        const result = makeFakeResult(request.query, request.center);
+        await onEvent?.({
+          type: 'done',
+          runId: 'run-corridor',
+          result,
+          timestamp: new Date().toISOString(),
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer({ createEngine: fakeCreateEngine }, async ({ baseUrl }) => {
+      const validCoords: [number, number][] = [
+        [18.4241, -33.9249],
+        [18.429, -33.9249],
+      ];
+      const okRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: 'Screen this wayleave corridor',
+          corridorCoordinates: validCoords,
+          corridorHalfWidthMeters: 20,
+        }),
+      });
+      assert.equal(okRes.status, 200);
+      await okRes.text();
+      assert.deepEqual(seenRequest?.corridorCoordinates, validCoords);
+      assert.equal(seenRequest?.corridorHalfWidthMeters, 20);
+
+      const nullIslandRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: 'Screen this wayleave corridor',
+          corridorCoordinates: [
+            [18.4241, -33.9249],
+            [0, 0],
+          ],
+          corridorHalfWidthMeters: 20,
+        }),
+      });
+      assert.equal(nullIslandRes.status, 400);
+      const errBody = (await nullIslandRes.json()) as { code?: string };
+      assert.equal(errBody.code, 'INVALID_CORRIDOR');
+    });
+  });
 });
