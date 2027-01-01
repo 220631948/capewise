@@ -80,7 +80,7 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     assert.equal(shape.radiusMeters.safeParse(999).success, false);
   });
 
-  it('jsonSchemaToZodShape rejects non-finite numbers and preserves unrecognized keys on nested objects', () => {
+  it('jsonSchemaToZodShape rejects non-finite numbers and preserves unrecognized keys on nested objects with additionalProperties', () => {
     const shape = jsonSchemaToZodShape({
       type: 'object',
       properties: {
@@ -91,6 +91,7 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
             suburb: { type: 'string' },
           },
           required: ['suburb'],
+          additionalProperties: true,
         },
       },
       required: ['elevation', 'filters'],
