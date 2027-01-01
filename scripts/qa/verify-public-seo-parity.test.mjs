@@ -43,8 +43,8 @@
  *   Output: Pass/fail drift-guard assertions
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Updated PublicLayout footer check to resolve readiness-gated
- *     readyExplorerRoutes via getReadyPublicExplorerRoutes(getPublicNavReadiness()).
+ *   - 2027-01-01: Support getReadyPublicExplorerRoutes()-backed readyExplorerRoutes.map
+ *     in PublicLayout footer parity check (following PR #2131 readiness gating).
  *   - 2026-12-31: Updated PublicLayout footer check to resolve catalog-backed
  *     PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from src/config/publicNavCatalog.ts.
  *   - 2026-12-30: Created to prevent sitemap, robots.txt, Firebase Hosting
@@ -61,11 +61,10 @@ import { XMLParser } from 'fast-xml-parser';
 import ts from 'typescript';
 import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
 import {
+  getReadyPublicExplorerRoutes,
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
-  getReadyPublicExplorerRoutes,
 } from '../../src/config/publicNavCatalog.ts';
-import { getPublicNavReadiness } from '../../src/config/publicNavReadiness.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -455,9 +454,9 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
       }
     } else if (
       footerSection.includes('readyExplorerRoutes.map') &&
-      publicLayoutSrc.includes('getReadyPublicExplorerRoutes')
+      publicLayoutSrc.includes('getReadyPublicExplorerRoutes(')
     ) {
-      for (const entry of getReadyPublicExplorerRoutes(getPublicNavReadiness())) {
+      for (const entry of getReadyPublicExplorerRoutes({})) {
         footerTargets.add(entry.canonicalTarget);
       }
     }

@@ -28,7 +28,6 @@ import { db } from '@/lib/firebase';
 import { AuthContext } from '@/contexts/AuthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
-import { ProvincialFarmComplianceCard } from '@/components/property/ProvincialFarmComplianceCard';
 import {
   setProvincialFarmSeedLoaderForTest,
   type ProvincialFarmFeatureProperties,
@@ -225,6 +224,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     };
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -287,6 +287,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     });
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -345,6 +346,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     setProvincialFarmSeedLoaderForTest(async () => SAMPLE_COLLECTION);
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
