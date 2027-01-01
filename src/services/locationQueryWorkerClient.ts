@@ -22,8 +22,8 @@
  *   - createLocationQueryWorkerClient() factory
  *
  * DEPENDENCIES:
- *   - @/services/locationQueryService (fallback index + evaluator)
- *   - ../workers/locationQueryWorker (ES module Web Worker)
+ *   - @/services/locationQueryService (dynamically imported fallback index + evaluator)
+ *   - ../workers/locationQueryWorker (ES module Web Worker; emitted in main Vite graph in prod)
  *
  * DATA FLOW:
  *   Input:  setSnapshot(features[]) once per refresh; query(params) per Preview/Apply
@@ -31,11 +31,9 @@
  * ============================================================
  */
 
-import {
-  buildSpatialFeatureIndex,
-  evaluateIndexedLocationQuery,
-  type SpatialFeatureIndex,
-  type SpatialRelation,
+import type {
+  SpatialFeatureIndex,
+  SpatialRelation,
 } from '@/services/locationQueryService';
 import type {
   IncomingLocationWorkerMessage,
@@ -254,14 +252,42 @@ export class LocationQueryWorkerClient implements LocationQueryClient {
       });
     }
 
-    // Synchronous / in-process fallback when Web Worker is unavailable (Node tests, SSR).
+    // In-process fallback when Web Worker is unavailable (Node tests, SSR).
+    return this.queryInProcessFallback(params);
+  }
+
+  private async queryInProcessFallback(
+    params: LocationQueryWorkerRequest
+  ): Promise<LocationQueryWorkerResult> {
     if (params.snapshotId !== this.snapshotId) {
-      return Promise.resolve({
+      return {
         features: [],
         totalCount: this.snapshotFeatures.length,
         relation: params.relation,
         error: 'Feature snapshot is out of date. Reload features and try again.',
-      });
+      };
+    }
+
+    const { buildSpatialFeatureIndex, evaluateIndexedLocationQuery } = await import(
+      '@/services/locationQueryService'
+    );
+
+    if (this.terminated) {
+      return {
+        features: [],
+        totalCount: this.snapshotFeatures.length,
+        relation: params.relation,
+        error: null,
+      };
+    }
+
+    if (params.snapshotId !== this.snapshotId) {
+      return {
+        features: [],
+        totalCount: this.snapshotFeatures.length,
+        relation: params.relation,
+        error: 'Feature snapshot is out of date. Reload features and try again.',
+      };
     }
 
     if (!this.fallbackIndex || this.fallbackSnapshotId !== this.snapshotId) {
@@ -285,12 +311,12 @@ export class LocationQueryWorkerClient implements LocationQueryClient {
       if (feature) matchedFeatures.push(feature);
     }
 
-    return Promise.resolve({
+    return {
       features: matchedFeatures,
       totalCount: indexed.totalCount,
       relation: indexed.relation,
       error: indexed.error ?? null,
-    });
+    };
   }
 
   terminate(): void {

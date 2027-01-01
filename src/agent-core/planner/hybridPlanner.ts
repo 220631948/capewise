@@ -36,6 +36,8 @@
  *   - 2026-09-07: Dual-Mode Hybrid Planner implementation per Decision D17
  *     and approved architectural interview specification.
  *   - 2026-12-25: Forward optional AbortSignal to planWithLlm and check before planning.
+ *   - 2026-12-31: Surface typed PlannerFallbackInfo on the returned fallback
+ *     AgentPlan when planWithLlm declines or fails.
  *
  * AI AGENT NOTES:
  *   - Fast-path executes synchronously in <5ms with 0 inference cost.
@@ -44,17 +46,22 @@
  */
 
 import { classifyIntent, plan as planDeterministic } from './deterministicPlanner';
-import { planWithLlm } from './llmPlanner';
-import type { AgentPlan, RunRequest } from '../types';
+import { planWithLlm, type PlanWithLlmOptions } from './llmPlanner';
+import type { AgentPlan, PlannerFallbackInfo, RunRequest } from '../types';
 
 export function planSync(request: RunRequest): AgentPlan {
   return planDeterministic(request);
 }
 
+export interface PlanHybridOptions {
+  llmOptions?: PlanWithLlmOptions;
+}
+
 export async function planHybrid(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: PlanHybridOptions
 ): Promise<AgentPlan> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -68,10 +75,24 @@ export async function planHybrid(
     return planDeterministic(request);
   }
 
-  const llmPlan = await planWithLlm(request, apiKey, signal);
+  let fallbackInfo: PlannerFallbackInfo | undefined;
+  const llmPlan = await planWithLlm(request, apiKey, signal, {
+    ...options?.llmOptions,
+    onFallback: (info) => {
+      fallbackInfo = info;
+      options?.llmOptions?.onFallback?.(info);
+    },
+  });
   if (llmPlan && llmPlan.steps.length > 0) {
     return llmPlan;
   }
 
-  return planDeterministic(request);
+  const fallbackPlan = planDeterministic(request);
+  return {
+    ...fallbackPlan,
+    plannerFallback: fallbackInfo ?? {
+      code: 'EMPTY_RESPONSE',
+      reason: 'LLM planner returned no executable steps',
+    },
+  };
 }
