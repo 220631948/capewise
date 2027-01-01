@@ -530,6 +530,7 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
 
     const first = await generateDossierPdf(dossier, {
       tier: 'SEALED',
+      tenantId: 'tenant-telemetry-1',
       assumptionsNotice: 'Demo site fixture → defaults applied ≥ 1 assumption 🏗️',
       branding: lightWhiteLabelSlate,
       onDrawRecords: (recs) => {
@@ -538,14 +539,15 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
     });
     const second = await generateDossierPdf(dossier, {
       tier: 'SEALED',
+      tenantId: 'tenant-telemetry-1',
       assumptionsNotice: 'Demo site fixture → defaults applied ≥ 1 assumption 🏗️',
       branding: lightWhiteLabelSlate,
     });
 
     assert.ok(first.pdfBytes.length > 1000);
     assert.equal(
-      first.sealRecord.artifactSha256,
-      second.sealRecord.artifactSha256,
+      first.sealRecord?.pdfBinarySha256,
+      second.sealRecord?.pdfBinarySha256,
       'SEALED solar dossier SHA-256 digest must be deterministic across identical runs'
     );
 

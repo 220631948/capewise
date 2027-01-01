@@ -43,6 +43,10 @@
  *           throws GoogleApiValidationError (safe for HTTP 400) on bad input
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced single hardcoded Planetary Computer mosaic URL
+ *     template with host-to-adapter allowlist mapping (OPEN_STAC_HOST_ADAPTER_MAP),
+ *     STAC asset URL SSRF validation, Planetary Computer registered mosaic URL
+ *     builder, and standard TiTiler COG URL builder with asset_as_band=true.
  *   - 2026-12-26: Added buildPlacesNearbyCacheKey using SHA-256 hex digest over
  *     canonical { latitude, longitude, radius } fields to prevent Firestore
  *     document path injection from standard base64 '/' characters.
@@ -77,25 +81,67 @@ export const DEFAULT_LANDSAT_ANNUAL_YEAR = 2024;
 
 export const DEFAULT_OPEN_STAC_TILE_BASE_URL =
   'https://planetarycomputer.microsoft.com/api/data/v1';
+export const DEFAULT_STAC_CATALOG_API_URL =
+  'https://earth-search.aws.element84.com/v1';
+export const DEFAULT_TITILER_COG_BASE_URL =
+  'https://titiler.xyz';
+
+export type StacTileAdapterKind = 'planetary-computer-pgstac' | 'stac-cog-titiler';
+
+export interface OpenStacHostAdapterConfig {
+  host: string;
+  adapter: StacTileAdapterKind;
+  stacApiUrl: string;
+  tileRendererUrl: string;
+  supportsMosaicRegister: boolean;
+}
+
+/**
+ * Explicit allowlist mapping each public open STAC / COG hostname to its
+ * supported tile provider adapter and default catalog/renderer endpoints.
+ * Exact hostname matching only to prevent SSRF via suffix tricks.
+ */
+export const OPEN_STAC_HOST_ADAPTER_MAP: Readonly<Record<string, OpenStacHostAdapterConfig>> = {
+  'planetarycomputer.microsoft.com': {
+    host: 'planetarycomputer.microsoft.com',
+    adapter: 'planetary-computer-pgstac',
+    stacApiUrl: 'https://planetarycomputer.microsoft.com/api/stac/v1',
+    tileRendererUrl: 'https://planetarycomputer.microsoft.com/api/data/v1',
+    supportsMosaicRegister: true,
+  },
+  'titiler.xyz': {
+    host: 'titiler.xyz',
+    adapter: 'stac-cog-titiler',
+    stacApiUrl: DEFAULT_STAC_CATALOG_API_URL,
+    tileRendererUrl: DEFAULT_TITILER_COG_BASE_URL,
+    supportsMosaicRegister: false,
+  },
+  'earth-search.aws.element84.com': {
+    host: 'earth-search.aws.element84.com',
+    adapter: 'stac-cog-titiler',
+    stacApiUrl: DEFAULT_STAC_CATALOG_API_URL,
+    tileRendererUrl: DEFAULT_TITILER_COG_BASE_URL,
+    supportsMosaicRegister: false,
+  },
+};
 
 /**
  * Explicit allowlist of public open STAC / COG tile renderer hostnames.
- * Exact hostname matching only to prevent SSRF via suffix tricks.
+ * Derived from OPEN_STAC_HOST_ADAPTER_MAP so every allowlisted host has a
+ * verified adapter contract.
  */
-export const OPEN_STAC_TILE_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
-  'planetarycomputer.microsoft.com',
-  'titiler.xyz',
-  'earth-search.aws.element84.com',
-  'services.terrascope.be',
-  'elevation-tiles-prod.s3.amazonaws.com',
-  'gibs.earthdata.nasa.gov',
-]);
+export const OPEN_STAC_TILE_HOST_ALLOWLIST: ReadonlySet<string> = new Set(
+  Object.keys(OPEN_STAC_HOST_ADAPTER_MAP),
+);
 
 export interface OpenStacTileSpec {
   mapId: string;
   collection: string;
   assets: string[];
+  assetAliases?: Record<string, string[]>;
   expression?: string;
+  assetAsBand?: boolean;
+  cloudCoverMax?: number;
   colormapName?: string;
   rescale?: string;
   datetime?: string;
@@ -288,6 +334,73 @@ export function validateOpenStacTileBaseUrl(rawUrl: unknown): string {
 }
 
 /**
+ * Resolve the host-specific adapter configuration for a validated STAC or
+ * TiTiler base URL.
+ */
+export function resolveOpenStacHostConfig(rawUrl: unknown): OpenStacHostAdapterConfig {
+  const validated = validateOpenStacTileBaseUrl(rawUrl);
+  const host = new URL(validated).hostname.toLowerCase();
+  const config = OPEN_STAC_HOST_ADAPTER_MAP[host];
+  if (!config) {
+    throw new GoogleApiValidationError(
+      `Invalid STAC tile provider URL: host "${host}" has no supported adapter configuration.`,
+    );
+  }
+  return config;
+}
+
+const PRIVATE_OR_LOCAL_HOST_PATTERNS = [
+  /^localhost$/i,
+  /\.local$/i,
+  /\.internal$/i,
+  /^127\./,
+  /^10\./,
+  /^0\./,
+  /^169\.254\./,
+  /^192\.168\./,
+  /^172\.(?:1[6-9]|2\d|3[01])\./,
+  /^\[?::1\]?$/i,
+  /^\[?fe80:/i,
+  /^\[?fc00:/i,
+  /^\[?fd/i,
+];
+
+/**
+ * Validate a STAC item Cloud-Optimized GeoTIFF asset href returned from a STAC
+ * catalog search before passing it to a TiTiler COG renderer.
+ * Enforces HTTPS-only, standard port, no embedded credentials, and rejects
+ * loopback/private/link-local targets.
+ */
+export function validateStacAssetUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+    throw new GoogleApiValidationError('Invalid STAC asset URL: must be a non-empty HTTPS URL.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new GoogleApiValidationError('Invalid STAC asset URL: malformed URL.');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new GoogleApiValidationError('Invalid STAC asset URL: only HTTPS is permitted.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new GoogleApiValidationError('Invalid STAC asset URL: embedded credentials are not permitted.');
+  }
+  if (parsed.port && parsed.port !== '443') {
+    throw new GoogleApiValidationError('Invalid STAC asset URL: non-standard ports are not permitted.');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (PRIVATE_OR_LOCAL_HOST_PATTERNS.some((pattern) => pattern.test(hostname))) {
+    throw new GoogleApiValidationError('Invalid STAC asset URL: private or local hosts are not permitted.');
+  }
+
+  return parsed.toString();
+}
+
+/**
  * Validate and resolve a layerOrYear route parameter to its canonical open
  * STAC layer identifier. Fails closed on unsupported layers or out-of-range
  * years.
@@ -347,7 +460,13 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       mapId,
       collection: 'sentinel-2-l2a',
       assets: ['B08', 'B04'],
+      assetAliases: {
+        B08: ['B08', 'nir'],
+        B04: ['B04', 'red'],
+      },
       expression: '(B08-B04)/(B08+B04)',
+      assetAsBand: true,
+      cloudCoverMax: 20,
       colormapName: 'rdylgn',
       rescale: '-0.2,0.8',
       attribution: 'European Space Agency (Copernicus Sentinel-2 L2A) via Open STAC',
@@ -359,6 +478,9 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       mapId,
       collection: 'esa-worldcover',
       assets: ['map'],
+      assetAliases: {
+        map: ['map', 'data'],
+      },
       attribution: 'European Space Agency (ESA WorldCover 10m) via Open STAC',
     };
   }
@@ -368,6 +490,9 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       mapId,
       collection: 'cop-dem-glo-30',
       assets: ['data'],
+      assetAliases: {
+        data: ['data', 'dem'],
+      },
       colormapName: 'terrain',
       rescale: '0,1200',
       attribution: 'European Space Agency (Copernicus DEM GLO-30) via Open STAC',
@@ -380,6 +505,12 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
     mapId,
     collection: 'landsat-c2-l2',
     assets: ['red', 'green', 'blue'],
+    assetAliases: {
+      red: ['red', 'SR_B4'],
+      green: ['green', 'SR_B3'],
+      blue: ['blue', 'SR_B2'],
+    },
+    cloudCoverMax: 20,
     datetime: `${year}-01-01T00:00:00Z/${year}-12-31T23:59:59Z`,
     rescale: '7000,18000',
     attribution: `USGS / NASA Landsat Collection 2 (${year}) via Open STAC`,
@@ -436,21 +567,35 @@ export function buildPlacePhotoUrl(params: {
   return assertUrlContract(url, 'https://maps.googleapis.com', '/maps/api/place/photo', true);
 }
 
-export function buildOpenStacTileUrl(params: {
+/**
+ * Build a verified Planetary Computer titiler-pgstac registered mosaic tile URL.
+ * Requires a registered `searchId` from POST /mosaic/register and appends
+ * `asset_as_band=true` whenever a multi-asset band expression is present.
+ */
+export function buildPlanetaryComputerMosaicTileUrl(params: {
   mapId: unknown;
+  searchId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;
   baseUrl?: string;
 }): string {
   const spec = resolveOpenStacTileSpec(params.mapId);
+  const searchId = validateSingleSegmentId(params.searchId, 'searchId', 128);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
   const validatedBase = validateOpenStacTileBaseUrl(
     params.baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
   );
+  const hostConfig = resolveOpenStacHostConfig(validatedBase);
+  if (hostConfig.adapter !== 'planetary-computer-pgstac') {
+    throw new GoogleApiValidationError(
+      `Host "${hostConfig.host}" does not support Planetary Computer titiler-pgstac mosaic URLs.`,
+    );
+  }
+
   const baseParsed = new URL(validatedBase);
   const basePath = baseParsed.pathname.replace(/\/+$/, '');
-  const expectedPrefix = `${basePath}/mosaic/tiles/WebMercatorQuad/`;
+  const expectedPrefix = `${basePath}/mosaic/tiles/${encodeURIComponent(searchId)}/WebMercatorQuad/`;
 
   const url = new URL(
     `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
@@ -464,17 +609,130 @@ export function buildOpenStacTileUrl(params: {
   if (spec.expression) {
     url.searchParams.set('expression', spec.expression);
   }
+  if (spec.assetAsBand || spec.expression) {
+    url.searchParams.set('asset_as_band', 'true');
+  }
   if (spec.colormapName) {
     url.searchParams.set('colormap_name', spec.colormapName);
   }
   if (spec.rescale) {
     url.searchParams.set('rescale', spec.rescale);
   }
-  if (spec.datetime) {
-    url.searchParams.set('datetime', spec.datetime);
+
+  return assertUrlContract(url, baseParsed.origin, expectedPrefix);
+}
+
+/**
+ * Build a verified standard TiTiler COG tile URL:
+ *   {baseUrl}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.png
+ * Validates both the TiTiler host allowlist and the resolved STAC asset URL(s),
+ * and appends `asset_as_band=true` for multi-asset band expressions.
+ */
+export function buildStacCogTileUrl(params: {
+  mapId: unknown;
+  assetUrls: string[];
+  resolvedAssetKeys?: string[];
+  expression?: string;
+  z: unknown;
+  x: unknown;
+  y: unknown;
+  baseUrl?: string;
+}): string {
+  const spec = resolveOpenStacTileSpec(params.mapId);
+  const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
+  const validatedBase = validateOpenStacTileBaseUrl(
+    params.baseUrl ?? DEFAULT_TITILER_COG_BASE_URL,
+  );
+  if (!Array.isArray(params.assetUrls) || params.assetUrls.length === 0) {
+    throw new GoogleApiValidationError(
+      'Invalid STAC COG tile parameters: at least one validated asset URL is required.',
+    );
+  }
+  const validatedAssets = params.assetUrls.map((href) => validateStacAssetUrl(href));
+
+  const baseParsed = new URL(validatedBase);
+  const basePath = baseParsed.pathname.replace(/\/+$/, '');
+  const expectedPrefix = `${basePath}/cog/tiles/WebMercatorQuad/`;
+
+  const url = new URL(
+    `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
+    baseParsed.origin,
+  );
+
+  url.searchParams.set('url', validatedAssets[0]);
+  const assetKeys = params.resolvedAssetKeys ?? spec.assets;
+  if (validatedAssets.length > 1 || spec.expression) {
+    for (const assetKey of assetKeys) {
+      url.searchParams.append('assets', assetKey);
+    }
+  }
+  const expression = params.expression ?? spec.expression;
+  if (expression) {
+    url.searchParams.set('expression', expression);
+  }
+  if (spec.assetAsBand || expression) {
+    url.searchParams.set('asset_as_band', 'true');
+  }
+  if (spec.colormapName) {
+    url.searchParams.set('colormap_name', spec.colormapName);
+  }
+  if (spec.rescale) {
+    url.searchParams.set('rescale', spec.rescale);
   }
 
   return assertUrlContract(url, baseParsed.origin, expectedPrefix);
+}
+
+/**
+ * Adapter-dispatched tile URL builder for open STAC / COG providers.
+ * Routes Planetary Computer hosts to registered titiler-pgstac mosaic URLs
+ * and standard TiTiler hosts to /cog/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.png.
+ */
+export function buildOpenStacTileUrl(params: {
+  mapId: unknown;
+  z: unknown;
+  x: unknown;
+  y: unknown;
+  baseUrl?: string;
+  searchId?: string;
+  assetUrls?: string[];
+  resolvedAssetKeys?: string[];
+  expression?: string;
+}): string {
+  const validatedBase = validateOpenStacTileBaseUrl(
+    params.baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
+  );
+  const hostConfig = resolveOpenStacHostConfig(validatedBase);
+
+  if (hostConfig.adapter === 'planetary-computer-pgstac') {
+    if (!params.searchId) {
+      throw new GoogleApiValidationError(
+        'Planetary Computer mosaic tile URLs require a registered searchId.',
+      );
+    }
+    return buildPlanetaryComputerMosaicTileUrl({
+      mapId: params.mapId,
+      searchId: params.searchId,
+      z: params.z,
+      x: params.x,
+      y: params.y,
+      baseUrl: validatedBase,
+    });
+  }
+
+  return buildStacCogTileUrl({
+    mapId: params.mapId,
+    assetUrls: params.assetUrls ?? [],
+    resolvedAssetKeys: params.resolvedAssetKeys,
+    expression: params.expression,
+    z: params.z,
+    x: params.x,
+    y: params.y,
+    baseUrl:
+      hostConfig.host === 'earth-search.aws.element84.com'
+        ? hostConfig.tileRendererUrl
+        : validatedBase,
+  });
 }
 
 /**
@@ -486,6 +744,10 @@ export function buildEarthEngineTileUrl(params: {
   x: unknown;
   y: unknown;
   baseUrl?: string;
+  searchId?: string;
+  assetUrls?: string[];
+  resolvedAssetKeys?: string[];
+  expression?: string;
 }): string {
   return buildOpenStacTileUrl(params);
 }
