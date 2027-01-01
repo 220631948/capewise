@@ -74,6 +74,9 @@
  *     redundant consumer re-renders.
  *   - 2026-12-28: Removed automatic sectional-title demo seeding on sign-in;
  *     sectional title data is now read from PostgreSQL via authenticated API routes.
+ *   - 2026-12-31: Enforced local tenant state/cache purge on authenticated UID switch
+ *     in onIdTokenChanged, verified active UID match in requestGoogleMeetAccess before
+ *     updating Zustand auth state, and restored try/finally cleanup in logout().
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -109,6 +112,11 @@ import {
   CLAIMS_REFRESH_INTERVAL_MS,
 } from '@/contexts/authRefreshController';
 import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
+import {
+  isAuthenticatedUidSwitch,
+  purgeLocalSessionState,
+  runScopedMeetAccessRequest,
+} from '@/contexts/authSessionLifecycle';
 
 function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   try {
@@ -323,7 +331,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       .then(([firebaseMod, authMod, firestoreMod]) => {
         if (!isMountedRef.current || unsubscribeRef.current) return;
 
-        const { auth, db, getCachedGoogleAccessToken } = firebaseMod;
+        const { auth, db, getCachedGoogleAccessToken, clearCachedGoogleAccessToken } = firebaseMod;
         const { onIdTokenChanged } = authMod;
         const { doc, getDoc } = firestoreMod;
 
@@ -332,6 +340,28 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           authInitialized = true;
           let currentToken: string | null = null;
           let tokenClaims: Record<string, any> | null = null;
+
+          const initialUidSwitched = isAuthenticatedUidSwitch(
+            userRef.current?.uid ?? null,
+            currentUser?.uid ?? null
+          );
+          if (initialUidSwitched) {
+            purgeLocalSessionState({
+              clearAllMapLocalState,
+              clearPersistedCompareItems,
+              invalidateTenantBrandingCache,
+              purgeCapewiseStorage,
+            });
+            clearCachedGoogleAccessToken();
+            claimsRef.current = null;
+            googleAccessTokenRef.current = null;
+            inFlightRefreshRef.current = null;
+            lastClaimsRefreshAtRef.current = 0;
+            if (isMountedRef.current) {
+              setClaims(null);
+              setGoogleAccessToken(null);
+            }
+          }
 
           if (currentUser) {
             let attempts = 0;
@@ -440,6 +470,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           }
 
           if (!isMountedRef.current) return;
+
+          if (
+            !initialUidSwitched &&
+            isAuthenticatedUidSwitch(userRef.current?.uid ?? null, currentUser?.uid ?? null)
+          ) {
+            purgeLocalSessionState({
+              clearAllMapLocalState,
+              clearPersistedCompareItems,
+              invalidateTenantBrandingCache,
+              purgeCapewiseStorage,
+            });
+            clearCachedGoogleAccessToken();
+            currentToken = null;
+            googleAccessTokenRef.current = null;
+            setGoogleAccessToken(null);
+            claimsRef.current = null;
+            inFlightRefreshRef.current = null;
+            lastClaimsRefreshAtRef.current = 0;
+          }
+
           const userChanged = userRef.current !== currentUser;
           const claimsChanged = !areAuthClaimsEqual(claimsRef.current, tokenClaims);
           const wasAuthReady = isAuthReadyRef.current;
@@ -747,14 +797,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const requestGoogleMeetAccess = useCallback(async (): Promise<string | null> => {
     await initializeAuthListener();
-    const { requestGoogleMeetAccess: firebaseRequestGoogleMeetAccess } = await loadFirebaseModule();
-    const token = await firebaseRequestGoogleMeetAccess();
-    googleAccessTokenRef.current = token;
-    setGoogleAccessToken(token);
-    if (userRef.current) {
-      useAppStore.getState().setAuth(userRef.current, token);
-    }
-    return token;
+    const { auth, requestGoogleMeetAccess: firebaseRequestGoogleMeetAccess } = await loadFirebaseModule();
+    return runScopedMeetAccessRequest({
+      getRefUid: () => userRef.current?.uid ?? null,
+      getAuthUid: () => auth.currentUser?.uid ?? null,
+      requestMeetToken: () => firebaseRequestGoogleMeetAccess(),
+      applyToken: (token) => {
+        googleAccessTokenRef.current = token;
+        setGoogleAccessToken(token);
+        if (userRef.current && userRef.current.uid === auth.currentUser?.uid) {
+          useAppStore.getState().setAuth(userRef.current, token);
+        }
+      },
+    });
   }, [initializeAuthListener]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
@@ -802,55 +857,30 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, [initializeAuthListener]);
 
   const logout = useCallback(async () => {
-    // Harmless no-op on current builds; retained to destroy any legacy key that
-    // predates the purge-on-mount in the provider above.
-    try {
-      localStorage.removeItem(LEGACY_DEV_SESSION_KEY);
-      // S2-005 (2026-10-18 QA): drop the claims cache on sign-out as well as on sign-in,
-      // so a later identity never reads a predecessor's tenant_admin claims.
-      localStorage.removeItem('capewise_cached_claims');
-      localStorage.removeItem('capewise_last_token_refresh');
-    } catch {
-      // Storage unavailable; never fatal on sign-out.
-    }
-    // Decision A (2026-09-28): Server-side restore only. Clear all local map
-    // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
-    clearAllMapLocalState();
-    clearPersistedCompareItems();
-    invalidateTenantBrandingCache();
-    // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
-    // (claims, prefs, activity, workspace snaps) from both storages. Theme
-    // lives under `vite-ui-theme` and intentionally survives.
-    // Acquire each storage inside its own exception boundary so a
-    // SecurityError on one storage getter cannot short-circuit logout()
-    // before Firebase sign-out runs.
-    if (typeof window !== 'undefined') {
-      const storages: Storage[] = [];
-      try {
-        storages.push(window.localStorage);
-      } catch {
-        // Storage restricted (private/sandboxed mode): skip this storage.
-      }
-      try {
-        storages.push(window.sessionStorage);
-      } catch {
-        // Storage restricted (private/sandboxed mode): skip this storage.
-      }
-      purgeCapewiseStorage(storages);
-    }
+    // Purge legacy dev key, cached claims, map local state, persisted compare items,
+    // tenant branding cache, and CapeWise browser storage while preserving `vite-ui-theme`.
+    purgeLocalSessionState({
+      clearAllMapLocalState,
+      clearPersistedCompareItems,
+      invalidateTenantBrandingCache,
+      purgeCapewiseStorage,
+    });
     const activeGoogleToken = googleAccessTokenRef.current;
-    const { signOutUser } = await loadFirebaseModule();
-    await signOutUser(activeGoogleToken);
-    invalidateTenantBrandingCache();
-    userRef.current = null;
-    claimsRef.current = null;
-    googleAccessTokenRef.current = null;
-    inFlightRefreshRef.current = null;
-    lastClaimsRefreshAtRef.current = 0;
-    setUser(null);
-    setClaims(null);
-    setGoogleAccessToken(null);
-    useAppStore.getState().logout();
+    try {
+      const { signOutUser } = await loadFirebaseModule();
+      await signOutUser(activeGoogleToken);
+    } finally {
+      invalidateTenantBrandingCache();
+      userRef.current = null;
+      claimsRef.current = null;
+      googleAccessTokenRef.current = null;
+      inFlightRefreshRef.current = null;
+      lastClaimsRefreshAtRef.current = 0;
+      setUser(null);
+      setClaims(null);
+      setGoogleAccessToken(null);
+      useAppStore.getState().logout();
+    }
   }, []);
 
   const role = useMemo(() => {

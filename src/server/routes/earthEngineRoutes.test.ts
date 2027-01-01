@@ -17,7 +17,11 @@
  *     and asset_as_band=true) and standard TiTiler COG (/cog/tiles/WebMercatorQuad)
  *     work end-to-end across all four layers and historical years
  *   - Assert image/png content type, caching headers, and exact byte passthrough
- *   - Assert upstream failures map to 502/503 with Cache-Control: no-store
+ *   - Assert warm LRU cache hits, concurrent single-flight coalescing, partial
+ *     waiter abort survival, byte-bounded LRU eviction, oversized tile bypass,
+ *     no negative caching on upstream errors, and immediate 503 when disabled
+ *   - Assert upstream failures map to 502/503 with Cache-Control: no-store and
+ *     network/timeout errors map cleanly without negative caching
  *   - Assert invalid/unsupported/traversal parameters fail closed with 400 and
  *     0 outbound fetches
  *   - Assert EarthEngineProvider.checkHealth() and discoverLayers() expose
@@ -30,13 +34,24 @@
  *   - node:test, node:assert/strict
  *   - express + node:http (real test server on an ephemeral port)
  *   - ./earthEngineRoutes.ts
+ *   - ../http/proxyCoordinator.ts
  *   - ../../services/geospatialProviders/EarthEngineProvider.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Integrated cache/coalescing test coverage with the
+ *     provider-agnostic STAC adapter chain and failover contract.
+ *   - 2026-12-30: Added offline unit and regression tests for byte-bounded
+ *     ProxyLruCache hits/eviction, SingleFlightProxyCoordinator coalescing,
+ *     partial waiter abort survival, non-caching of errors, disabled-flag
+ *     precedence, and 24-request burst coalescing/cache behavior.
  *   - 2026-12-30: Updated for live per-layer status probes, provider failover,
  *     Planetary Computer registered mosaic + asset_as_band=true, and standard
  *     TiTiler COG end-to-end contract tests.
  *   - 2026-12-29: Initial open STAC/COG route tests.
+ *
+ * AI AGENT NOTES:
+ *   - These routes are public by contract: never add an auth guard.
+ *   - Keep tests deterministic and offline (no live network requests).
  * ============================================================
  */
 
@@ -46,12 +61,17 @@ import express from 'express';
 import http from 'node:http';
 import {
   OPEN_STAC_TILE_CACHE_CONTROL,
+  OPEN_STAC_TILE_CACHE_MAX_ENTRIES,
+  OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES,
+  OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES,
+  OPEN_STAC_TILE_CACHE_TTL_MS,
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
   createEarthEngineTileHandler,
   type EarthEngineStatusHandlerOptions,
   type EarthEngineTileHandlerOptions,
 } from './earthEngineRoutes.ts';
+import { ProxyLruCache } from '../http/proxyCoordinator.ts';
 import { EarthEngineProvider } from '../../services/geospatialProviders/EarthEngineProvider.ts';
 
 // Captured BEFORE any test replaces globalThis.fetch.
@@ -302,6 +322,14 @@ test('status and tiles switch cleanly to fallback TiTiler COG provider when Plan
   assert.equal(tileRes.status, 200);
   assert.equal(tileRes.headers.get('x-tile-provider'), 'titiler.xyz');
   assert.equal(tileRes.headers.get('x-tile-adapter'), 'stac-cog-titiler');
+  assert.equal(tileRes.headers.get('x-capewise-cache'), 'MISS');
+
+  // Repeated request serves cached failover tile with preserved provider/adapter headers
+  const cachedTileRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2256/2460');
+  assert.equal(cachedTileRes.status, 200);
+  assert.equal(cachedTileRes.headers.get('x-tile-provider'), 'titiler.xyz');
+  assert.equal(cachedTileRes.headers.get('x-tile-adapter'), 'stac-cog-titiler');
+  assert.equal(cachedTileRes.headers.get('x-capewise-cache'), 'HIT');
 });
 
 test('configuring OPEN_STAC_TILE_PROVIDER_URL=https://titiler.xyz works end-to-end across all four layers', async () => {
@@ -617,5 +645,394 @@ test('EarthEngineProvider exposes per-layer live readiness and matching tile URL
   assert.equal(
     provider.getTileUrlTemplate('dynamic-world'),
     '/api/earth-engine/tiles/dynamic-world-landcover/{z}/{x}/{y}',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Byte-Bounded LRU Cache & Single-Flight Request Coalescing
+// ---------------------------------------------------------------------------
+
+test('exports expected byte-bounded tile cache defaults', () => {
+  assert.equal(OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES, 64 * 1024 * 1024);
+  assert.equal(OPEN_STAC_TILE_CACHE_MAX_ENTRIES, 1000);
+  assert.equal(OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES, 2 * 1024 * 1024);
+  assert.equal(OPEN_STAC_TILE_CACHE_TTL_MS, 60 * 60 * 1000);
+});
+
+/**
+ * Helper for cache/coalescing tests: handles Planetary Computer /mosaic/register
+ * automatically and delegates actual tile fetches to `onTileFetch`.
+ */
+function createMosaicTileFetchImpl(
+  onTileFetch: (url: string, init?: RequestInit) => Promise<{
+    ok: boolean;
+    status: number;
+    arrayBuffer: () => Promise<ArrayBuffer>;
+  }>,
+): typeof fetch {
+  return (async (url: string | URL | Request, init?: RequestInit) => {
+    const urlStr = String(url);
+    if (urlStr.endsWith('/mosaic/register')) {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+      const coll = String(body.collections?.[0] ?? 'default').replace(/[^A-Za-z0-9_-]/g, '_');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ searchid: `reg_${coll}` }),
+        arrayBuffer: async () => new Uint8Array().buffer,
+      };
+    }
+    return onTileFetch(urlStr, init);
+  }) as unknown as typeof fetch;
+}
+
+test('tiles serves warm cache hits from memory with only 1 upstream fetch', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  const png = [137, 80, 78, 71, 13, 10, 26, 10];
+  let tileFetchCalls = 0;
+  const fetchImpl = createMosaicTileFetchImpl(async () => {
+    tileFetchCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  });
+
+  await start({ fetchImpl });
+
+  const first = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('content-type'), 'image/png');
+  assert.equal(first.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+  assert.equal(first.headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(first.headers.get('x-tile-provider'), 'planetarycomputer.microsoft.com');
+  assert.equal(first.headers.get('x-tile-adapter'), 'planetary-computer-pgstac');
+  assert.deepEqual([...new Uint8Array(await first.arrayBuffer())], png);
+
+  const second = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get('content-type'), 'image/png');
+  assert.equal(second.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+  assert.equal(second.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(second.headers.get('x-tile-provider'), 'planetarycomputer.microsoft.com');
+  assert.equal(second.headers.get('x-tile-adapter'), 'planetary-computer-pgstac');
+  assert.deepEqual([...new Uint8Array(await second.arrayBuffer())], png);
+
+  assert.equal(tileFetchCalls, 1, 'repeated tile requests must hit memory cache without refetching');
+});
+
+test('tiles coalesces concurrent misses for the same tile into 1 upstream fetch', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  const png = [137, 80, 78, 71, 1, 2, 3, 4];
+  let tileFetchCalls = 0;
+  let releaseFetch!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseFetch = resolve;
+  });
+
+  const fetchImpl = createMosaicTileFetchImpl(async () => {
+    tileFetchCalls += 1;
+    await gate;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  });
+
+  await start({ fetchImpl });
+
+  const pending = Array.from({ length: 5 }, () =>
+    client('/api/earth-engine/tiles/2021/12/2000/1300'),
+  );
+  await new Promise((r) => setTimeout(r, 25));
+  releaseFetch();
+
+  const responses = await Promise.all(pending);
+  for (const res of responses) {
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.equal(res.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+    assert.equal(res.headers.get('x-capewise-cache'), 'MISS');
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], png);
+  }
+  assert.equal(tileFetchCalls, 1, 'concurrent misses must share a single upstream fetch');
+
+  const warm = await client('/api/earth-engine/tiles/2021/12/2000/1300');
+  assert.equal(warm.status, 200);
+  assert.equal(warm.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(tileFetchCalls, 1);
+});
+
+test('tiles survives partial waiter abort and still serves surviving concurrent callers', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  const png = [137, 80, 78, 71, 9, 8, 7, 6];
+  let tileFetchCalls = 0;
+  let upstreamAborted = false;
+  let releaseFetch!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseFetch = resolve;
+  });
+
+  const fetchImpl = createMosaicTileFetchImpl(async (_url, init) => {
+    tileFetchCalls += 1;
+    init?.signal?.addEventListener('abort', () => {
+      upstreamAborted = true;
+    });
+    await gate;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  });
+
+  await start({ fetchImpl });
+
+  const abortController = new AbortController();
+  const abortedReq = client('/api/earth-engine/tiles/srtm-elevation/10/50/60', {
+    signal: abortController.signal,
+  }).catch((err: unknown) => err);
+  const survivingReq = client('/api/earth-engine/tiles/srtm-elevation/10/50/60');
+
+  // Allow both callers to register with the coordinator, then abort the first caller.
+  await new Promise((r) => setTimeout(r, 25));
+  abortController.abort();
+  await abortedReq;
+
+  // Give the server close event a tick to propagate before releasing upstream.
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(
+    upstreamAborted,
+    false,
+    'upstream fetch must remain active while another waiter is still connected',
+  );
+
+  releaseFetch();
+  const survivingRes = await survivingReq;
+  assert.equal(survivingRes.status, 200);
+  assert.equal(survivingRes.headers.get('content-type'), 'image/png');
+  assert.deepEqual([...new Uint8Array(await survivingRes.arrayBuffer())], png);
+  assert.equal(tileFetchCalls, 1);
+
+  const cachedRes = await client('/api/earth-engine/tiles/srtm-elevation/10/50/60');
+  assert.equal(cachedRes.status, 200);
+  assert.equal(cachedRes.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(tileFetchCalls, 1);
+});
+
+test('tiles never caches upstream 404, 503, timeout, or network errors', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  let mode: '404' | '503' | 'timeout' | 'network' | 'ok' = '404';
+  let tileFetchCalls = 0;
+  const png = [137, 80, 78, 71, 42, 42];
+  const fetchImpl = createMosaicTileFetchImpl(async () => {
+    tileFetchCalls += 1;
+    if (mode === '404') {
+      return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    if (mode === '503') {
+      return { ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    if (mode === 'timeout') {
+      const timeoutErr = new Error('Simulated timeout');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
+    if (mode === 'network') {
+      throw new Error('ECONNRESET');
+    }
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  });
+
+  const cache = new ProxyLruCache();
+  await start({ fetchImpl, cache });
+
+  const path = '/api/earth-engine/tiles/sentinel2-ndvi/12/300/400';
+
+  mode = '404';
+  const r1 = await client(path);
+  assert.equal(r1.status, 502);
+  assert.equal(r1.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  mode = '503';
+  const r2 = await client(path);
+  assert.equal(r2.status, 503);
+  assert.equal(r2.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  mode = 'timeout';
+  const r3 = await client(path);
+  assert.equal(r3.status, 503);
+  assert.equal(r3.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  mode = 'network';
+  const r4 = await client(path);
+  assert.equal(r4.status, 502);
+  assert.equal(r4.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  mode = 'ok';
+  const r5 = await client(path);
+  assert.equal(r5.status, 200);
+  assert.equal(r5.headers.get('x-capewise-cache'), 'MISS');
+  assert.deepEqual([...new Uint8Array(await r5.arrayBuffer())], png);
+  assert.equal(cache.size, 1);
+
+  const callsAfterWarm = tileFetchCalls;
+  const r6 = await client(path);
+  assert.equal(r6.status, 200);
+  assert.equal(r6.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(tileFetchCalls, callsAfterWarm);
+});
+
+test('tiles evicts least-recently-used entries when byte cap is exceeded and skips oversized tiles', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  const tileBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]); // 8 bytes
+  const oversizedBytes = new Uint8Array(24).fill(7); // 24 bytes > maxEntryBytes (16)
+  let tileFetchCalls = 0;
+
+  const fetchImpl = createMosaicTileFetchImpl(async (url) => {
+    tileFetchCalls += 1;
+    const isOversized = url.includes('/12/99/99');
+    const payload = isOversized ? oversizedBytes : tileBytes;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => payload.slice().buffer,
+    };
+  });
+
+  const cache = new ProxyLruCache({
+    maxTotalBytes: 16,
+    maxEntries: 10,
+    maxEntryBytes: 16,
+    ttlMs: 60_000,
+  });
+  await start({ fetchImpl, cache });
+
+  const tileA = '/api/earth-engine/tiles/sentinel2-ndvi/12/1/1';
+  const tileB = '/api/earth-engine/tiles/sentinel2-ndvi/12/1/2';
+  const tileC = '/api/earth-engine/tiles/sentinel2-ndvi/12/1/3';
+  const tileOversized = '/api/earth-engine/tiles/sentinel2-ndvi/12/99/99';
+
+  assert.equal((await client(tileA)).headers.get('x-capewise-cache'), 'MISS');
+  assert.equal((await client(tileB)).headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(cache.bytes, 16);
+
+  // Touch tileA so tileB becomes least-recently-used.
+  assert.equal((await client(tileA)).headers.get('x-capewise-cache'), 'HIT');
+
+  // Loading tileC (8 bytes) must evict tileB to stay within the 16-byte cap.
+  assert.equal((await client(tileC)).headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(cache.bytes, 16);
+  assert.equal(cache.size, 2);
+
+  // tileA is still warm; tileB was evicted and must refetch.
+  assert.equal((await client(tileA)).headers.get('x-capewise-cache'), 'HIT');
+  assert.equal((await client(tileB)).headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(tileFetchCalls, 4);
+
+  // Oversized tile (> maxEntryBytes) is served without throwing and skipped by cache.
+  const bigRes = await client(tileOversized);
+  assert.equal(bigRes.status, 200);
+  assert.equal(bigRes.headers.get('x-capewise-cache'), 'MISS');
+  assert.deepEqual([...new Uint8Array(await bigRes.arrayBuffer())], [...oversizedBytes]);
+  assert.equal(tileFetchCalls, 5);
+  assert.ok(cache.bytes <= 16);
+});
+
+test('tiles immediately enforces 503 when OPEN_STAC_TILES_DISABLED=true even for warmed tiles', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  let tileFetchCalls = 0;
+  const fetchImpl = createMosaicTileFetchImpl(async () => {
+    tileFetchCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array([137, 80, 78, 71]).buffer,
+    };
+  });
+
+  await start({ fetchImpl });
+
+  const path = '/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300';
+  const warm = await client(path);
+  assert.equal(warm.status, 200);
+  assert.equal(warm.headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(tileFetchCalls, 1);
+
+  const hit = await client(path);
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(tileFetchCalls, 1);
+
+  process.env.OPEN_STAC_TILES_DISABLED = 'true';
+  const disabled = await client(path);
+  assert.equal(disabled.status, 503);
+  assert.equal(disabled.headers.get('cache-control'), 'no-store');
+  const body = (await disabled.json()) as { configured: boolean; status: string };
+  assert.equal(body.configured, false);
+  assert.equal(body.status, 'disabled');
+  assert.equal(tileFetchCalls, 1, 'disabling tiles must short-circuit before cache or upstream');
+});
+
+test('tiles coalesces and caches a burst of 24 repeated and concurrent requests into 1 fetch per distinct tile', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  const png = [137, 80, 78, 71, 13, 10, 26, 10];
+  let tileFetchCalls = 0;
+  const fetchImpl = createMosaicTileFetchImpl(async () => {
+    tileFetchCalls += 1;
+    await new Promise((r) => setTimeout(r, 20));
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  });
+
+  await start({ fetchImpl });
+
+  const distinctTiles = [
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2001/1300',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1301',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2001/1301',
+  ];
+
+  // Wave 1: 8 concurrent requests (2x each distinct tile) -> coalesced to 4 upstream fetches.
+  const wave1 = await Promise.all([...distinctTiles, ...distinctTiles].map((p) => client(p)));
+  // Waves 2 & 3: 16 repeated requests -> all served from LRU cache.
+  const wave2 = await Promise.all([...distinctTiles, ...distinctTiles].map((p) => client(p)));
+  const wave3 = await Promise.all([...distinctTiles, ...distinctTiles].map((p) => client(p)));
+
+  const allResponses = [...wave1, ...wave2, ...wave3];
+  assert.equal(allResponses.length, 24);
+  for (const res of allResponses) {
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], png);
+  }
+  for (const res of [...wave2, ...wave3]) {
+    assert.equal(res.headers.get('x-capewise-cache'), 'HIT');
+  }
+  assert.equal(
+    tileFetchCalls,
+    distinctTiles.length,
+    '24 concurrent and repeated requests across 4 tiles must trigger only 4 upstream fetches',
   );
 });

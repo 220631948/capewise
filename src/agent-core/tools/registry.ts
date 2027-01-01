@@ -67,6 +67,9 @@
  *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
  *   - 2026-12-30: Removed unused legacy hostname-only egress wrapper helper
  *     superseded by createToolEgressFetch.
+ *   - 2027-01-01: Added missing static inputSchema entry for
+ *     infrastructure_siting_screen in TOOL_INPUT_SCHEMAS to resolve registry
+ *     schema drift after PR #1984 / PR #2001 merge.
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -405,6 +408,36 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
     },
     required: ['center'],
   },
+  infrastructure_siting_screen: {
+    type: 'object',
+    properties: {
+      center: {
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 2,
+        maxItems: 2,
+        description: '[lng, lat] in EPSG:4326',
+      },
+      profile: {
+        type: 'string',
+        enum: ['5g_mast', 'ev_charging_hub', 'grid_scale_bess'],
+        description: 'Infrastructure asset profile to screen',
+      },
+      zoningCode: {
+        type: 'string',
+        description: 'Optional CoCT DMS 2015 zoning code (e.g. GB4, GI1, MU2, SR1)',
+      },
+      parcelSg26: {
+        type: 'string',
+        description: 'Optional 26-char SG code for provenance',
+      },
+      erfAreaSqm: {
+        type: 'number',
+        description: 'Optional parcel extent in square metres',
+      },
+    },
+    required: ['center', 'profile'],
+  },
   coct_municipal_rates: {
     type: 'object',
     properties: {
@@ -416,9 +449,9 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
       },
       category: {
         type: 'string',
-        enum: ['residential', 'commercial', 'industrial'],
+        enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
         description:
-          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
+          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
       },
       zoningCode: {
         type: 'string',

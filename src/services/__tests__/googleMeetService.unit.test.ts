@@ -43,6 +43,7 @@ import {
   GoogleMeetSpaceError,
   buildSpatialReviewInviteText,
   createGoogleMeetSpace,
+  formatGoogleMeetAuthError,
 } from '../googleMeetService';
 
 function jsonResponse(body: unknown, status = 200, statusText = 'OK'): Response {
@@ -256,5 +257,33 @@ describe('googleMeetService', () => {
       'Spatial Review Meeting',
       `Google Meet: ${meetUrl}`,
     ]);
+  });
+
+  it('maps auth/user-mismatch and auth/credential-already-in-use to actionable account guidance', () => {
+    const mismatchErr = Object.assign(new Error('Firebase: Error (auth/user-mismatch).'), {
+      code: 'auth/user-mismatch',
+    });
+    const mismatchWithEmail = formatGoogleMeetAuthError(
+      mismatchErr,
+      'Fallback error',
+      'planner@capewise.test'
+    );
+    assert.match(mismatchWithEmail, /planner@capewise\.test/);
+    assert.match(mismatchWithEmail, /signed-in Google account/i);
+
+    const collisionErr = Object.assign(
+      new Error('Firebase: Error (auth/credential-already-in-use).'),
+      { code: 'auth/credential-already-in-use' }
+    );
+    const collisionWithEmail = formatGoogleMeetAuthError(
+      collisionErr,
+      'Fallback error',
+      'planner@capewise.test'
+    );
+    assert.match(collisionWithEmail, /already linked to another CapeWise account/i);
+    assert.match(collisionWithEmail, /planner@capewise\.test/);
+
+    const fallbackMsg = formatGoogleMeetAuthError(null, 'Could not connect Google Meet.');
+    assert.equal(fallbackMsg, 'Could not connect Google Meet.');
   });
 });
