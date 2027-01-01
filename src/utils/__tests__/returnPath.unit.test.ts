@@ -27,6 +27,9 @@
  *   Output: TAP assertions on resolved navigation targets
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added unit tests for parseRequestedCreditPack, parseRequestedBillingCycle,
+ *     and pack/cycle preservation across resolveBillingPlanReturnPath,
+ *     resolvePostAuthDestination, and resolvePostAuthNavigation.
  *   - 2026-12-31: Added unit tests for resolvePostAuthNavigation (from.state forwarding,
  *     omission on fallback/rejected targets, open-redirect guards) and isExcludedReturnPath.
  *   - 2026-12-21: Created unit tests for return-path helper.
@@ -47,6 +50,8 @@ import {
   isExcludedReturnPath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
+  parseRequestedBillingCycle,
+  parseRequestedCreditPack,
   parseRequestedPaidPlan,
   parseReturnToParam,
   resolveBillingPlanReturnPath,
@@ -162,13 +167,88 @@ test('parseRequestedPaidPlan validates paid tiers and rejects free or unknown va
   assert.equal(parseRequestedPaidPlan(undefined), null);
 });
 
-test('resolveBillingPlanReturnPath builds billing destination only for valid paid tiers', () => {
+test('parseRequestedCreditPack validates credit pack IDs and rejects unknown or injected values', () => {
+  assert.equal(parseRequestedCreditPack('?pack=pack_5'), 'pack_5');
+  assert.equal(parseRequestedCreditPack('?pack=pack_15'), 'pack_15');
+  assert.equal(parseRequestedCreditPack('?pack=pack_50'), 'pack_50');
+  assert.equal(parseRequestedCreditPack('?pack=PACK_15'), 'pack_15');
+  assert.equal(parseRequestedCreditPack('?pack=%20pack_50%20'), 'pack_50');
+  assert.equal(parseRequestedCreditPack('?pack=pack_99'), null);
+  assert.equal(parseRequestedCreditPack('?pack=pro'), null);
+  assert.equal(parseRequestedCreditPack('?pack=//evil.com'), null);
+  assert.equal(parseRequestedCreditPack('?other=pack_5'), null);
+  assert.equal(parseRequestedCreditPack(''), null);
+  assert.equal(parseRequestedCreditPack(null), null);
+  assert.equal(parseRequestedCreditPack(undefined), null);
+});
+
+test('parseRequestedBillingCycle validates monthly/annual cycles and rejects unknown or injected values', () => {
+  assert.equal(parseRequestedBillingCycle('?cycle=monthly'), 'monthly');
+  assert.equal(parseRequestedBillingCycle('?cycle=annual'), 'annual');
+  assert.equal(parseRequestedBillingCycle('?cycle=ANNUAL'), 'annual');
+  assert.equal(parseRequestedBillingCycle('?cycle=%20Monthly%20'), 'monthly');
+  assert.equal(parseRequestedBillingCycle('?cycle=weekly'), null);
+  assert.equal(parseRequestedBillingCycle('?cycle=//evil.com'), null);
+  assert.equal(parseRequestedBillingCycle('?other=annual'), null);
+  assert.equal(parseRequestedBillingCycle(''), null);
+  assert.equal(parseRequestedBillingCycle(null), null);
+  assert.equal(parseRequestedBillingCycle(undefined), null);
+});
+
+test('resolveBillingPlanReturnPath builds billing destination only for valid paid tiers, packs, and cycles', () => {
   assert.equal(resolveBillingPlanReturnPath('?plan=pro'), '/app/settings?tab=billing&plan=pro');
   assert.equal(resolveBillingPlanReturnPath('?plan=team'), '/app/settings?tab=billing&plan=team');
   assert.equal(
     resolveBillingPlanReturnPath('?plan=enterprise'),
     '/app/settings?tab=billing&plan=enterprise',
   );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=pro&cycle=annual'),
+    '/app/settings?tab=billing&plan=pro&cycle=annual',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=TEAM&cycle=ANNUAL'),
+    '/app/settings?tab=billing&plan=team&cycle=annual',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=pro&cycle=monthly'),
+    '/app/settings?tab=billing&plan=pro&cycle=monthly',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=pro&cycle=weekly'),
+    '/app/settings?tab=billing&plan=pro',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?pack=pack_5'),
+    '/app/settings?tab=billing&pack=pack_5',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?pack=PACK_15'),
+    '/app/settings?tab=billing&pack=pack_15',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?pack=pack_50&cycle=annual'),
+    '/app/settings?tab=billing&pack=pack_50',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=pro&pack=pack_15&cycle=annual'),
+    '/app/settings?tab=billing&plan=pro&cycle=annual&pack=pack_15',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=free&pack=pack_15&cycle=annual'),
+    '/app/settings?tab=billing&pack=pack_15',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?pack=pack_15&erf=1029&source=pricing'),
+    '/app/settings?tab=billing&pack=pack_15&erf=1029&source=pricing',
+  );
+  assert.equal(
+    resolveBillingPlanReturnPath('?plan=pro&cycle=annual&erf=1029&source=sectional-units'),
+    '/app/settings?tab=billing&plan=pro&cycle=annual&erf=1029&source=sectional-units',
+  );
+  assert.equal(resolveBillingPlanReturnPath('?cycle=annual'), null);
+  assert.equal(resolveBillingPlanReturnPath('?pack=//evil.com'), null);
+  assert.equal(resolveBillingPlanReturnPath('?pack=invalid&cycle=annual'), null);
   assert.equal(resolveBillingPlanReturnPath('?plan=free'), null);
   assert.equal(resolveBillingPlanReturnPath('?plan=unknown'), null);
 });
@@ -187,19 +267,33 @@ test('resolvePostAuthDestination prioritizes safe location.state.from over ?plan
     '/app/parcel/1029',
   );
 
-  // Valid ?plan= routes to billing settings when no safe explicit return exists
+  // Valid ?plan=, ?plan=&cycle=, and ?pack= route to billing settings when no safe explicit return exists
   assert.equal(
     resolvePostAuthDestination(undefined, '?plan=pro'),
     '/app/settings?tab=billing&plan=pro',
   );
   assert.equal(
+    resolvePostAuthDestination(undefined, '?plan=pro&cycle=annual'),
+    '/app/settings?tab=billing&plan=pro&cycle=annual',
+  );
+  assert.equal(
+    resolvePostAuthDestination(undefined, '?pack=pack_15'),
+    '/app/settings?tab=billing&pack=pack_15',
+  );
+  assert.equal(
     resolvePostAuthDestination({ pathname: '//evil.com' }, '?plan=enterprise'),
     '/app/settings?tab=billing&plan=enterprise',
   );
+  assert.equal(
+    resolvePostAuthDestination('/app/parcel/1029', '?pack=pack_15'),
+    '/app/parcel/1029',
+  );
 
-  // Invalid or free ?plan= falls back to /app/map
+  // Invalid or free ?plan=, invalid ?pack=, or standalone ?cycle= falls back to /app/map
   assert.equal(resolvePostAuthDestination(undefined, '?plan=free'), '/app/map');
   assert.equal(resolvePostAuthDestination(undefined, '?plan=bogus'), '/app/map');
+  assert.equal(resolvePostAuthDestination(undefined, '?pack=//evil.com'), '/app/map');
+  assert.equal(resolvePostAuthDestination(undefined, '?cycle=annual'), '/app/map');
   assert.equal(resolvePostAuthDestination({ pathname: '//evil.com' }, '?plan=free'), '/app/map');
   assert.equal(resolvePostAuthDestination(undefined, ''), '/app/map');
 });
@@ -541,7 +635,7 @@ test('resolvePostAuthNavigation never forwards from.state when destination falls
     { to: '/app/map' },
   );
 
-  // Missing from falling back to ?returnTo=, ?plan=, or /app/map
+  // Missing from falling back to ?returnTo=, ?plan=/&cycle=, ?pack=, or /app/map
   assert.deepEqual(
     resolvePostAuthNavigation(undefined, '?returnTo=%2Frates%3Fvalue%3D2500000'),
     { to: '/rates?value=2500000' },
@@ -549,6 +643,30 @@ test('resolvePostAuthNavigation never forwards from.state when destination falls
   assert.deepEqual(
     resolvePostAuthNavigation(undefined, '?plan=team'),
     { to: '/app/settings?tab=billing&plan=team' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?plan=pro&cycle=annual'),
+    { to: '/app/settings?tab=billing&plan=pro&cycle=annual' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?pack=pack_50'),
+    { to: '/app/settings?tab=billing&pack=pack_50' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation({ pathname: '//evil.com', state: leakedState }, '?pack=pack_5'),
+    { to: '/app/settings?tab=billing&pack=pack_5' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?returnTo=%2Fapp%2Fplanning&pack=pack_15&cycle=annual'),
+    { to: '/app/planning' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?cycle=annual'),
+    { to: '/app/map' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?pack=//evil.com'),
+    { to: '/app/map' },
   );
   assert.deepEqual(
     resolvePostAuthNavigation(undefined, ''),

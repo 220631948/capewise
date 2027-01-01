@@ -47,8 +47,16 @@ import type {
   AccessibilityMinutes,
   AccessibilityNetworkProvider,
   AccessibilityNetworkRequest,
+  FreightContourResult,
+  FreightContourSet,
+  FreightMinutes,
+  FreightNetworkRequest,
   NetworkContourResult,
-  NetworkContourSet
+  NetworkContourSet,
+  ValhallaCosting,
+  ValhallaMatrixEntry,
+  ValhallaMatrixRequest,
+  ValhallaMatrixResult,
 } from '../../types/accessibilityScorecard';
 
 export const DEFAULT_WESTERN_CAPE_NETWORK_VERSION = 'OSM_WESTERN_CAPE_2026_Q4';
@@ -102,7 +110,7 @@ function assertValidOrigin(origin: Wgs84Coord): void {
 
 function extractPolygonFeature(
   feature: GeoJSON.Feature,
-  minutes: AccessibilityMinutes,
+  minutes: number,
   networkVersion: string
 ): GeoJSON.Feature<GeoJSON.Polygon> | null {
   if (!feature || feature.type !== 'Feature' || !feature.geometry) return null;
@@ -186,6 +194,55 @@ function parseValhallaIsochrones(
   };
 }
 
+function parseValhallaFreightIsochrones(
+  payload: unknown,
+  costing: 'truck' | 'auto',
+  networkVersion: string
+): FreightContourSet | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const fc = payload as { type?: unknown; features?: unknown };
+  if (fc.type !== 'FeatureCollection' || !Array.isArray(fc.features)) {
+    return null;
+  }
+
+  const byMinutes = new Map<FreightMinutes, GeoJSON.Feature<GeoJSON.Polygon>>();
+  for (const rawFeature of fc.features) {
+    if (!rawFeature || typeof rawFeature !== 'object') continue;
+    const feature = rawFeature as GeoJSON.Feature;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const contourMinutes = Number(props.contour ?? props.minutes);
+    if (contourMinutes !== 15 && contourMinutes !== 30 && contourMinutes !== 45) {
+      continue;
+    }
+    const polygon = extractPolygonFeature(feature, contourMinutes, networkVersion);
+    if (polygon) {
+      byMinutes.set(contourMinutes, polygon);
+    }
+  }
+
+  const minutes15 = byMinutes.get(15);
+  const minutes30 = byMinutes.get(30);
+  const minutes45 = byMinutes.get(45);
+  if (!minutes15 || !minutes30 || !minutes45) {
+    return null;
+  }
+
+  return {
+    minutes15,
+    minutes30,
+    minutes45,
+    costing,
+    networkVersion
+  };
+}
+
+function resolveValhallaCosting(costing?: ValhallaCosting): ValhallaCosting {
+  if (costing === 'truck' || costing === 'auto' || costing === 'pedestrian') {
+    return costing;
+  }
+  return 'pedestrian';
+}
+
 export class ValhallaNetworkProvider implements AccessibilityNetworkProvider {
   private readonly baseUrl: URL;
   private readonly networkVersion: string;
@@ -252,6 +309,7 @@ export class ValhallaNetworkProvider implements AccessibilityNetworkProvider {
     assertValidOrigin(request.origin);
 
     const [lon, lat] = request.origin;
+    const costing = resolveValhallaCosting(request.costing);
     const isochroneUrl = new URL('/isochrone', this.baseUrl);
     const controller = new AbortController();
     let timedOut = false;
@@ -270,7 +328,7 @@ export class ValhallaNetworkProvider implements AccessibilityNetworkProvider {
         },
         body: JSON.stringify({
           locations: [{ lat, lon }],
-          costing: 'pedestrian',
+          costing,
           contours: request.minutes.map((time) => ({ time })),
           polygons: true,
           denoise: 0.5,
@@ -318,6 +376,203 @@ export class ValhallaNetworkProvider implements AccessibilityNetworkProvider {
       return {
         status: 'unavailable',
         reason: 'Internal routing engine is unreachable; no network contour was generated.',
+        networkVersion: this.networkVersion
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Queries Valhalla POST /isochrone for 15, 30, and 45 minute freight contours
+   * using `truck` or `auto` costing. Fails closed with `unavailable` or `timeout`
+   * without synthesizing radial fallback geometry.
+   */
+  public async getFreightContours(
+    request: FreightNetworkRequest
+  ): Promise<FreightContourResult> {
+    assertValidOrigin(request.origin);
+
+    const [lon, lat] = request.origin;
+    const costing: 'truck' | 'auto' = request.costing === 'auto' ? 'auto' : 'truck';
+    const contourMinutes: readonly FreightMinutes[] =
+      request.minutes && request.minutes.length > 0 ? request.minutes : [15, 30, 45];
+    const isochroneUrl = new URL('/isochrone', this.baseUrl);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutMs = Math.max(1, request.timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const response = await this.fetchImpl(isochroneUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          locations: [{ lat, lon }],
+          costing,
+          contours: contourMinutes.map((time) => ({ time })),
+          polygons: true,
+          denoise: 0.5,
+          generalize: 50
+        }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        return {
+          status: 'unavailable',
+          reason: `Freight routing engine returned HTTP ${response.status}.`,
+          networkVersion: this.networkVersion
+        };
+      }
+
+      const headerVersion = response.headers.get('x-network-version')?.trim();
+      const activeVersion = headerVersion || this.networkVersion;
+      const payload = await response.json();
+      const contours = parseValhallaFreightIsochrones(payload, costing, activeVersion);
+
+      if (!contours) {
+        return {
+          status: 'unavailable',
+          reason: 'Freight routing engine returned incomplete 15/30/45 minute contours.',
+          networkVersion: activeVersion
+        };
+      }
+
+      return {
+        status: 'available',
+        contours
+      };
+    } catch (error) {
+      const isAbort =
+        timedOut ||
+        (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'));
+      if (isAbort) {
+        return {
+          status: 'timeout',
+          reason: `Freight network routing exceeded the ${timeoutMs}ms bound.`,
+          networkVersion: this.networkVersion
+        };
+      }
+      return {
+        status: 'unavailable',
+        reason: 'Freight routing engine is unreachable; no drive-time contour was generated.',
+        networkVersion: this.networkVersion
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Queries Valhalla POST /sources_to_targets for truck or auto travel times
+   * from an origin parcel to one or more freight destinations.
+   */
+  public async getTravelMatrix(
+    request: ValhallaMatrixRequest
+  ): Promise<ValhallaMatrixResult> {
+    assertValidOrigin(request.origin);
+    for (const target of request.targets) {
+      assertValidOrigin(target.coordinates);
+    }
+
+    if (request.targets.length === 0) {
+      return {
+        status: 'available',
+        costing: request.costing === 'auto' ? 'auto' : 'truck',
+        networkVersion: this.networkVersion,
+        entries: []
+      };
+    }
+
+    const [lon, lat] = request.origin;
+    const costing: 'truck' | 'auto' = request.costing === 'auto' ? 'auto' : 'truck';
+    const matrixUrl = new URL('/sources_to_targets', this.baseUrl);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutMs = Math.max(1, request.timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const response = await this.fetchImpl(matrixUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          sources: [{ lat, lon }],
+          targets: request.targets.map((t) => ({ lat: t.coordinates[1], lon: t.coordinates[0] })),
+          costing,
+          units: 'kilometers'
+        }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        return {
+          status: 'unavailable',
+          reason: `Freight routing engine returned HTTP ${response.status}.`,
+          networkVersion: this.networkVersion
+        };
+      }
+
+      const headerVersion = response.headers.get('x-network-version')?.trim();
+      const activeVersion = headerVersion || this.networkVersion;
+      const payload = (await response.json()) as {
+        sources_to_targets?: Array<Array<{ time?: unknown; distance?: unknown }>>;
+      };
+
+      const row = payload?.sources_to_targets?.[0];
+      if (!Array.isArray(row) || row.length !== request.targets.length) {
+        return {
+          status: 'unavailable',
+          reason: 'Freight routing engine returned an incomplete travel-time matrix.',
+          networkVersion: activeVersion
+        };
+      }
+
+      const entries: ValhallaMatrixEntry[] = request.targets.map((target, idx) => {
+        const cell = row[idx] ?? {};
+        const rawSeconds = typeof cell.time === 'number' && Number.isFinite(cell.time) ? cell.time : null;
+        const rawDistance =
+          typeof cell.distance === 'number' && Number.isFinite(cell.distance) ? cell.distance : null;
+        return {
+          targetId: target.id,
+          durationMinutes: rawSeconds !== null && rawSeconds >= 0 ? Math.round((rawSeconds / 60) * 10) / 10 : null,
+          distanceKm: rawDistance !== null && rawDistance >= 0 ? Math.round(rawDistance * 100) / 100 : null,
+        };
+      });
+
+      return {
+        status: 'available',
+        costing,
+        networkVersion: activeVersion,
+        entries
+      };
+    } catch (error) {
+      const isAbort =
+        timedOut ||
+        (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'));
+      if (isAbort) {
+        return {
+          status: 'timeout',
+          reason: `Freight travel-time routing exceeded the ${timeoutMs}ms bound.`,
+          networkVersion: this.networkVersion
+        };
+      }
+      return {
+        status: 'unavailable',
+        reason: 'Freight routing engine is unreachable; drive times are unavailable.',
         networkVersion: this.networkVersion
       };
     } finally {
