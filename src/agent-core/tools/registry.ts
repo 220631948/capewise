@@ -70,7 +70,7 @@
  *   - 2027-01-01: Added infrastructure_siting_screen static inputSchema to
  *     TOOL_INPUT_SCHEMAS to maintain bidirectional parity with
  *     REGISTERED_TOOL_NAMES and createInfrastructureSitingTool, and synced
- *     coct_municipal_rates category.enum with agricultural gating.
+ *     coct_municipal_rates category.enum with agricultural/community/pbo gating.
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -450,9 +450,9 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
       },
       category: {
         type: 'string',
-        enum: ['residential', 'commercial', 'industrial', 'agricultural'],
+        enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
         description:
-          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
+          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory tariff verification).',
       },
       zoningCode: {
         type: 'string',
