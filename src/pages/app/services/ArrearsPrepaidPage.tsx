@@ -58,6 +58,9 @@
  * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
  *   flattened ArrearsBucketSeries rows for Recharts stacked bars, fixed
  *   tabular-nums typos, compact inline badges, and plain provenance copy.
+ * - 2027-01-01: Wrapped arrears and prepaid dataset panels in shared
+ *   TabsContent primitives inside Tabs so active and inactive TabsTrigger
+ *   aria-controls IDs resolve to matching role="tabpanel" elements.
  *
  * AI AGENT NOTES:
  * - Authenticated route (guard 'auth'); no surface-950 anywhere
@@ -103,6 +106,7 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
+  TabsContent,
 } from '@/components/ui';
 import {
   ThemedChartFrame,
@@ -980,13 +984,6 @@ function ArrearsPrepaidPage(): React.ReactElement {
     },
   ];
 
- const active = datasets.find((d) => d.key === tab)!;
- const rights = tab === 'arrears' ? arrearsRights : prepaidRights;
- const panelState = tab === 'arrears' ? arrearsPanel : prepaidPanel;
- const onRetry = tab === 'arrears' ? fetchArrears : fetchPrepaid;
-
- const notReleased = rights !== 'approved';
-
  return (
     <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-canvas">
       <header className="bg-canvas border-b border-border-default shrink-0">
@@ -1060,7 +1057,11 @@ function ArrearsPrepaidPage(): React.ReactElement {
           </Card>
 
           {/* Tabs */}
-          <Tabs value={tab} onValueChange={(value: string) => setTab(value as ActiveTab)}>
+          <Tabs
+            value={tab}
+            onValueChange={(value: string) => setTab(value as ActiveTab)}
+            className="space-y-6"
+          >
             <TabsList>
               {datasets.map((d) => (
                 <TabsTrigger key={d.key} value={d.key} className="min-h-[44px] px-4 text-xs font-medium">
@@ -1068,24 +1069,26 @@ function ArrearsPrepaidPage(): React.ReactElement {
                 </TabsTrigger>
               ))}
             </TabsList>
+
+            <Separator className="my-2" />
+
+            {/* Dataset panels */}
+            <TabsContent value="arrears" className="mt-0">
+              {arrearsRights !== 'approved' ? (
+                <RightsWithheldPanel dataset={datasets[0]} rights={arrearsRights} />
+              ) : arrearsResult ? (
+                <ArrearsPanel result={arrearsResult} panelState={arrearsPanel} onRetry={fetchArrears} />
+              ) : null}
+            </TabsContent>
+
+            <TabsContent value="prepaid" className="mt-0">
+              {prepaidRights !== 'approved' ? (
+                <RightsWithheldPanel dataset={datasets[1]} rights={prepaidRights} />
+              ) : prepaidResult ? (
+                <PrepaidPanel result={prepaidResult} panelState={prepaidPanel} onRetry={fetchPrepaid} />
+              ) : null}
+            </TabsContent>
           </Tabs>
-
-          <Separator className="my-2" />
-
-          {/* Dataset panel */}
-          {notReleased ? (
-            <RightsWithheldPanel dataset={active} rights={rights} />
-          ) : (
-            <>
-              {tab === 'arrears'
-                ? arrearsResult ? (
-                  <ArrearsPanel result={arrearsResult} panelState={panelState} onRetry={onRetry} />
-                ) : null
- : prepaidResult ? (
-                  <PrepaidPanel result={prepaidResult} panelState={panelState} onRetry={onRetry} />
-                ) : null}
-            </>
-          )}
 
           {/* Data source & provenance */}
           <Card className="border border-border-default">
