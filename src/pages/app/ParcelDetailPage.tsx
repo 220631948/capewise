@@ -43,6 +43,8 @@
  *   - 2027-01-01: Added 'pbsa_student' to validTabs and wired isAuthenticated
  *     plus useAuthRedirect onSignIn/onSignUp callbacks to PbsaStudentWorkbenchTab
  *     and EnergyWheelingSummaryPanel so return-URL login restores the active tab.
+ *   - 2026-12-31: Mounted lazy-loaded SignageEligibilityCard in the Zoning tab
+ *     for parcel-level CoCT Outdoor Advertising & Signage By-law screening.
  *   - 2026-12-30: Wired client-side Sentinel-2 NDVI and NASA FIRMS wildfire
  *     telemetry prefetch for provincial farm exports, routing authenticated
  *     requests through POST /api/planning/dossier/generate with registered seal
@@ -159,6 +161,11 @@ const ProvincialFarmComplianceCard = lazy(() =>
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
+);
+const SignageEligibilityCard = lazy(() =>
+  import('@/components/planning/SignageEligibilityCard').then((m) => ({
+    default: m.SignageEligibilityCard,
+  }))
 );
 const SocialUseCapacityScreenerCard = lazy(() =>
   import('@/components/property/SocialUseCapacityScreenerCard').then((m) => ({
@@ -1530,6 +1537,15 @@ const ParcelDetailPageContent = () => {
                 }
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
+
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+              <SignageEligibilityCard
+                parcelId={parcelId ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                lngLat={parcelData?.center ?? null}
               />
             </Suspense>
 
