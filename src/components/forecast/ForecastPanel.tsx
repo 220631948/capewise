@@ -56,7 +56,7 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
   return (
     <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
-        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
+        <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5">
           <TrendIcon className={cn("h-3 w-3", trendColor)} /> 5-Year Price Forecast
         </span>
         <ConfidenceScoreBadge 
@@ -67,15 +67,15 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
 
       <div className="grid grid-cols-3 gap-2 mb-4">
         <div className="bg-surface-50 border border-surface-100 rounded px-2.5 py-2 flex flex-col justify-center items-center">
-            <span className="text-caption font-bold text-surface-400 uppercase">1 Year</span>
+            <span className="text-caption font-bold text-fg-secondary uppercase">1 Year</span>
             <span className={cn("text-xs font-bold mt-0.5", trendColor)}>{formatCurrency(forecast.forecastValue1Year)}</span>
         </div>
         <div className="bg-surface-50 border border-surface-100 rounded px-2.5 py-2 flex flex-col justify-center items-center">
-            <span className="text-caption font-bold text-surface-400 uppercase">3 Years</span>
+            <span className="text-caption font-bold text-fg-secondary uppercase">3 Years</span>
             <span className={cn("text-xs font-bold mt-0.5", trendColor)}>{formatCurrency(forecast.forecastValue3Year)}</span>
         </div>
         <div className="bg-surface-50 border border-surface-100 rounded px-2.5 py-2 flex flex-col justify-center items-center">
-            <span className="text-caption font-bold text-surface-400 uppercase">5 Years</span>
+            <span className="text-caption font-bold text-fg-secondary uppercase">5 Years</span>
             <span className={cn("text-xs font-bold mt-0.5", trendColor)}>{formatCurrency(forecast.forecastValue5Year)}</span>
         </div>
       </div>
@@ -93,7 +93,7 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
       </div>
       
       <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-end items-center">
-         <span className="text-caption text-surface-400">{new Date(forecast.evaluatedAt).toLocaleString()}</span>
+         <span className="text-caption text-fg-secondary">{new Date(forecast.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );

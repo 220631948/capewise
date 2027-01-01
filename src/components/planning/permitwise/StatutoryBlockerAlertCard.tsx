@@ -124,7 +124,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
     switch (verdict) {
       case 'AUTHORITATIVE_FATAL_BLOCKER':
         return {
-          container: 'border-state-error/50 bg-state-error/10 dark:bg-state-error-bg text-state-error',
+          container: 'border-state-error-border bg-state-error-bg text-state-error',
           badgeBg: 'bg-state-error-solid text-white dark:bg-state-error-solid',
           badgeText: 'Authoritative Fatal Statutory Blocker',
           icon: <ShieldAlert className="w-4 h-4 text-state-error shrink-0" />,
@@ -132,7 +132,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
         };
       case 'PROVISIONAL_SCENARIO_CAP':
         return {
-          container: 'border-state-warning/50 bg-state-warning/10 dark:bg-state-warning-bg text-state-warning',
+          container: 'border-state-warning-border bg-state-warning-bg text-state-warning',
           badgeBg: 'bg-state-warning-solid text-white dark:bg-state-warning-solid',
           badgeText: 'Provisional Scenario Constraint',
           icon: <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />,
@@ -208,7 +208,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
       </div>
 
       {/* Summary Narrative */}
-      <p className="text-xs leading-relaxed opacity-90">
+      <p className="text-xs leading-relaxed">
         {style.summaryText}
       </p>
 
@@ -228,7 +228,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           {/* Active Findings List */}
           {activeFindings.length > 0 && (
             <div className="space-y-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-80 block">
+              <span className="text-[10px] font-bold uppercase tracking-wider block">
                 Active Statutory Constraints ({activeFindings.length})
               </span>
               <div className="space-y-1.5">
@@ -257,11 +257,11 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
                       </span>
                     </div>
 
-                    <p className="text-[11px] opacity-80 leading-snug">
+                    <p className="text-[11px] leading-snug">
                       {finding.reason}
                     </p>
 
-                    <div className="text-[10px] font-medium opacity-70 italic flex items-center gap-1 pt-0.5">
+                    <div className="text-[10px] font-medium italic flex items-center gap-1 pt-0.5">
                       <Scale className="w-3 h-3 shrink-0" />
                       <span>{finding.statute}</span>
                     </div>
@@ -274,15 +274,15 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           {/* Statutory Notices (e.g. NHRA §34 Province-Wide Advisory) */}
           {statutoryNotices.length > 0 && (
             <div className="space-y-1.5 pt-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-80 block">
+              <span className="text-[10px] font-bold uppercase tracking-wider block">
                 Statutory Regulatory Notices
               </span>
               {statutoryNotices.map((notice, idx) => (
                 <div
                   key={idx}
-                  className="p-2 rounded-lg bg-muted/80 border border-current/10 text-[11px] opacity-85 leading-relaxed flex items-start gap-1.5"
+                  className="p-2 rounded-lg bg-muted/80 border border-current/10 text-[11px] leading-relaxed flex items-start gap-1.5"
                 >
-                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 opacity-70" />
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{notice}</span>
                 </div>
               ))}
@@ -290,7 +290,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           )}
 
           {/* Legal Boundary Advisory Disclaimer (PRAR-X Pattern 2 Mandatory) */}
-          <div className="pt-1 text-[10px] opacity-70 leading-relaxed italic border-t border-current/10">
+          <div className="pt-1 text-[10px] leading-relaxed italic border-t border-current/10">
             {advisoryDisclaimer}
           </div>
         </div>

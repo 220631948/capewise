@@ -63,6 +63,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   onLoadAssembledParcels,
   onToggle3dEnvelope,
   is3dEnvelopeActive,
+  onOpenCommercialCheckout,
   className,
 }) => {
   return (
@@ -85,7 +86,10 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* Statutory Planning Controls & Scheme Envelopes */}
-      <ParcelPlanningTab feature={feature} />
+      <ParcelPlanningTab
+        feature={feature}
+        onOpenCommercialCheckout={onOpenCommercialCheckout}
+      />
 
       {/* Multi-Parcel Site Assembly Studio */}
       {assembledParcels.length > 0 && (

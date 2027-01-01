@@ -178,6 +178,7 @@ interface CompareContextType {
   ) => void;
   removeFromCompare: (id: string) => void;
   clearCompare: () => void;
+  restoreCompareItems: (items: CompareItem[]) => void;
   isComparing: (id: string) => boolean;
   hydrateItem: (
     id: string,
@@ -661,6 +662,20 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     setHydrationStatus({});
   }, [abortAllControllers]);
 
+  const restoreCompareItems = useCallback(
+    (items: CompareItem[]) => {
+      abortAllControllers();
+      inFlightRef.current.clear();
+      const normalized = normalizeCompareItems(items);
+      compareItemsRef.current = normalized;
+      setCompareItems(normalized);
+      setDossierEntries({});
+      setHydrationStatus({});
+      persistCompareItems(normalized);
+    },
+    [abortAllControllers]
+  );
+
   const isComparing = useCallback(
     (id: string) => {
       return compareItems.some((item) => item.id === id);
@@ -677,6 +692,7 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
       updateCompareItemData,
       removeFromCompare,
       clearCompare,
+      restoreCompareItems,
       isComparing,
       hydrateItem,
       hydrateAllItems,
@@ -689,6 +705,7 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
       updateCompareItemData,
       removeFromCompare,
       clearCompare,
+      restoreCompareItems,
       isComparing,
       hydrateItem,
       hydrateAllItems,

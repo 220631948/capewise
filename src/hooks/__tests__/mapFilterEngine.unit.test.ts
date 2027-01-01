@@ -145,9 +145,75 @@ describe('URL search parameter filter serialization', () => {
     assert.equal(cleared.get('zoning'), null);
     assert.equal(cleared.get('areaMax'), null);
   });
+
+  it('ignores malformed street or unrecognized location query params while preserving known Western Cape municipalities and suburbs', () => {
+    const parsedMalformed = parseFiltersFromSearchParams(
+      new URLSearchParams('location=12+Kloof+Street%2C+Gardens&location=Unknown+Place+123'),
+    );
+    assert.deepEqual(parsedMalformed.locations, []);
+
+    const parsedMixed = parseFiltersFromSearchParams(
+      new URLSearchParams('location=12+Kloof+Street%2C+Gardens&location=Claremont&location=Stellenbosch'),
+    );
+    assert.deepEqual(parsedMixed.locations, ['Claremont', 'Stellenbosch']);
+  });
+
+  it('parses legacy suburb query params as allotmentAreas fallback and deduplicates with allotmentArea precedence', () => {
+    const parsedAlias = parseFiltersFromSearchParams(
+      new URLSearchParams('suburb=Sea+Point&erf=12345&tab=planning'),
+    );
+    assert.deepEqual(parsedAlias.allotmentAreas, ['Sea Point']);
+
+    const parsedEmptySuburb = parseFiltersFromSearchParams(
+      new URLSearchParams('suburb=+++&suburb='),
+    );
+    assert.deepEqual(parsedEmptySuburb.allotmentAreas, []);
+
+    const parsedBoth = parseFiltersFromSearchParams(
+      new URLSearchParams('allotmentArea=Claremont&suburb=Claremont&suburb=Sea+Point'),
+    );
+    assert.deepEqual(parsedBoth.allotmentAreas, ['Claremont', 'Sea Point']);
+  });
+
+  it('strips legacy suburb query params on filter updates and clears while preserving non-filter params', () => {
+    const legacy = new URLSearchParams('erf=4567&tab=planning&view=map&suburb=Sea+Point');
+
+    const updated = applyFiltersToSearchParams(legacy, {
+      ...EMPTY_MAP_FILTERS,
+      allotmentAreas: ['Sea Point'],
+    });
+    assert.deepEqual(updated.getAll('allotmentArea'), ['Sea Point']);
+    assert.equal(updated.get('suburb'), null);
+    assert.equal(updated.get('erf'), '4567');
+    assert.equal(updated.get('tab'), 'planning');
+    assert.equal(updated.get('view'), 'map');
+
+    const cleared = clearFilterSearchParams(
+      new URLSearchParams('erf=4567&tab=planning&view=map&allotmentArea=Claremont&suburb=Sea+Point'),
+    );
+    assert.equal(cleared.get('allotmentArea'), null);
+    assert.equal(cleared.get('suburb'), null);
+    assert.equal(cleared.get('erf'), '4567');
+    assert.equal(cleared.get('tab'), 'planning');
+    assert.equal(cleared.get('view'), 'map');
+  });
 });
 
 describe('MapLibre filter compiler & original filter preservation', () => {
+  it('returns null instead of wiping out parcels when filters.locations only contains unrecognized street text', () => {
+    const expr = compileMapFilterExpression({
+      ...EMPTY_MAP_FILTERS,
+      locations: ['12 Kloof Street, Gardens', 'not a real municipality'],
+    });
+    assert.equal(expr, null);
+
+    const validSuburbExpr = compileMapFilterExpression({
+      ...EMPTY_MAP_FILTERS,
+      locations: ['Claremont'],
+    });
+    assert.ok(Array.isArray(validSuburbExpr));
+    assert.ok(JSON.stringify(validSuburbExpr).includes('claremont'));
+  });
   it('matches vector and PMTiles layer IDs while excluding cluster aggregates', () => {
     const ids = ['erf_boundaries', 'zoning_dms'];
     assert.equal(isFilterableMapLayer('layer-erf_boundaries-fill', ids), true);

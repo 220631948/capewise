@@ -24,13 +24,15 @@
  *   - RecoveryEmailRateLimiter
  *
  * DEPENDENCIES:
- *   - node:crypto, global fetch (Node 22+)
+ *   - node:crypto, src/services/email/outboundEmailTransport.ts
  *
  * DATA FLOW:
  *   Input: Verified buyer email, sealId, shortCode, server-constructed downloadUrl
  *   Output: Out-of-band email dispatch or support recovery queue record (never returned to HTTP caller)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Delegated webhook URL validation and Resend/webhook HTTP POST
+ *     dispatch to shared src/services/email/outboundEmailTransport.ts.
  *   - 2026-12-29: Added HTTPS and OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS validation
  *     before outbound webhook dispatch, falling back to support recovery queue on rejection.
  *   - 2026-12-28: Added purchase receipt email formatting/delivery, deterministic
@@ -41,6 +43,7 @@
  */
 
 import crypto from 'node:crypto';
+import { dispatchOutboundEmail } from '../email/outboundEmailTransport.ts';
 
 export const UNIFORM_RECOVERY_RESPONSE_MESSAGE =
   'If a completed purchase matches that email address and seal code, we will send a fresh download link to that email address.';
@@ -130,58 +133,6 @@ function sanitizeDocIdSegment(value: string): string {
 
 function sanitizeLogValue(value: string): string {
   return value.replace(/\n|\r/g, '').replace(/\t/g, ' ').slice(0, 160);
-}
-
-interface WebhookValidationResult {
-  valid: boolean;
-  reason?: string;
-}
-
-function validateOutboundEmailWebhookUrl(
-  rawUrl: string,
-  env: Record<string, string | undefined>
-): WebhookValidationResult {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return { valid: false, reason: 'malformed URL' };
-  }
-
-  if (parsed.username || parsed.password) {
-    return { valid: false, reason: 'embedded credentials are not permitted' };
-  }
-
-  const hostname = parsed.hostname.toLowerCase();
-  const allowLoopbackTest =
-    env.ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS === 'true' && hostname === '127.0.0.1';
-
-  if (parsed.protocol !== 'https:' && !(allowLoopbackTest && parsed.protocol === 'http:')) {
-    return { valid: false, reason: 'webhook URL must use https:' };
-  }
-
-  const allowedHosts = new Set(
-    (env.OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS ?? '')
-      .split(',')
-      .map((host) => host.trim().toLowerCase())
-      .filter(Boolean)
-  );
-
-  if (allowedHosts.size === 0) {
-    return {
-      valid: false,
-      reason: 'OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS must be configured',
-    };
-  }
-
-  if (!allowedHosts.has(hostname)) {
-    return {
-      valid: false,
-      reason: `host "${hostname}" is not in OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS`,
-    };
-  }
-
-  return { valid: true };
 }
 
 export class CommercialRecoveryEmailService {
@@ -355,19 +306,6 @@ export class CommercialRecoveryEmailService {
     }
   }
 
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    if (typeof timer.unref === 'function') {
-      timer.unref();
-    }
-    try {
-      return await this.fetchImpl(url, { ...init, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   private async dispatchEmail(params: {
     logPrefix: string;
     toEmail: string;
@@ -389,99 +327,53 @@ export class CommercialRecoveryEmailService {
       this.env.RECOVERY_EMAIL_FROM ||
       this.env.INVITE_EMAIL_FROM ||
       'no-reply@capewise.co.za';
-    const resendApiKey = this.env.RESEND_API_KEY;
-    const webhookUrl = (
-      this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL
-    )?.trim();
 
-    if (resendApiKey) {
-      try {
-        const response = await this.fetchWithTimeout('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${resendApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [params.toEmail],
-            subject: params.message.subject,
-            text: params.message.text,
-            html: params.message.html,
-          }),
-        });
-        if (response.ok) {
-          return { dispatched: true, channel: 'resend', fallbackQueued: false };
-        }
-        this.logger.error(
-          `${params.logPrefix} Resend delivery failed for seal=${params.sealId} status=${response.status}`
-        );
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(
-          `${params.logPrefix} Resend delivery threw for seal=${params.sealId}: ${msg}`
-        );
-      }
+    const transportResult = await dispatchOutboundEmail({
+      fromEmail,
+      toEmail: params.toEmail,
+      message: params.message,
+      env: this.env,
+      resendApiKey: this.env.RESEND_API_KEY,
+      webhookUrl: this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL,
+      webhookBody: params.webhookBody,
+      fetchImpl: this.fetchImpl,
+      timeoutMs: this.timeoutMs,
+    });
 
+    if (transportResult.status === 'sent') {
+      return { dispatched: true, channel: transportResult.channel, fallbackQueued: false };
+    }
+
+    if (transportResult.status === 'unconfigured') {
+      this.logger.warn(
+        `${params.logPrefix} Outbound email not configured; queueing support recovery for seal=${params.sealId}`
+      );
       const fallbackQueued = await this.enqueueSupportRecovery(
         params.fallbackRecord,
-        'email_delivery_failed'
+        'outbound_mail_unconfigured'
       );
       return { dispatched: false, channel: 'support_queue', fallbackQueued };
     }
 
-    if (webhookUrl) {
-      const validation = validateOutboundEmailWebhookUrl(webhookUrl, this.env);
-      if (!validation.valid) {
-        this.logger.error(
-          `${params.logPrefix} Rejected unsafe webhook URL for seal=${params.sealId}: ${validation.reason}`
-        );
-        const fallbackQueued = await this.enqueueSupportRecovery(
-          params.fallbackRecord,
-          'email_delivery_failed'
-        );
-        return { dispatched: false, channel: 'support_queue', fallbackQueued };
-      }
-
-      try {
-        const response = await this.fetchWithTimeout(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: params.toEmail,
-            subject: params.message.subject,
-            text: params.message.text,
-            html: params.message.html,
-            ...params.webhookBody,
-          }),
-        });
-        if (response.ok) {
-          return { dispatched: true, channel: 'webhook', fallbackQueued: false };
-        }
-        this.logger.error(
-          `${params.logPrefix} Webhook delivery failed for seal=${params.sealId} status=${response.status}`
-        );
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(
-          `${params.logPrefix} Webhook delivery threw for seal=${params.sealId}: ${msg}`
-        );
-      }
-
-      const fallbackQueued = await this.enqueueSupportRecovery(
-        params.fallbackRecord,
-        'email_delivery_failed'
+    if (transportResult.status === 'invalid_webhook_url') {
+      this.logger.error(
+        `${params.logPrefix} Rejected unsafe webhook URL for seal=${params.sealId}: ${transportResult.reason}`
       );
-      return { dispatched: false, channel: 'support_queue', fallbackQueued };
+    } else if (transportResult.status === 'http_error') {
+      const channelLabel = transportResult.channel === 'resend' ? 'Resend' : 'Webhook';
+      this.logger.error(
+        `${params.logPrefix} ${channelLabel} delivery failed for seal=${params.sealId} status=${transportResult.httpStatus}`
+      );
+    } else {
+      const channelLabel = transportResult.channel === 'resend' ? 'Resend' : 'Webhook';
+      this.logger.error(
+        `${params.logPrefix} ${channelLabel} delivery threw for seal=${params.sealId}: ${transportResult.message}`
+      );
     }
 
-    this.logger.warn(
-      `${params.logPrefix} Outbound email not configured; queueing support recovery for seal=${params.sealId}`
-    );
     const fallbackQueued = await this.enqueueSupportRecovery(
       params.fallbackRecord,
-      'outbound_mail_unconfigured'
+      'email_delivery_failed'
     );
     return { dispatched: false, channel: 'support_queue', fallbackQueued };
   }

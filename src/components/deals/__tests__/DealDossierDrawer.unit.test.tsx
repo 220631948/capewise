@@ -30,6 +30,10 @@
  *   Output: assertions on rendered buttons, toast notifications, and boolean return values
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added unit tests for executive summary hydration on open/switch,
+ *     persistence via onUpdateDeal after AI drafting and manual edits (including
+ *     clearing and legacy deals without evidenceDossier), flush on close and map
+ *     navigation, and error/read-only retention.
  *   - 2026-12-29: Added unit test for Draft Executive Summary button, editable
  *     summary rendering, and Gemini AI / Deterministic Fallback toast feedback.
  *   - 2026-12-25: Created unit tests for DealDossierDrawer stage mutation guards and single-owner toasts.
@@ -43,13 +47,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
 import { geminiService } from '@/services/geminiService';
+import { DataConfidenceTier } from '@/types/confidence';
 import type { DealRecord, DealStage } from '@/types/domain';
 
 function setupDom() {
@@ -66,6 +70,8 @@ function setupDom() {
     'NodeFilter',
     'HTMLElement',
     'HTMLFormElement',
+    'HTMLTextAreaElement',
+    'FocusEvent',
     'SVGElement',
     'Element',
     'Node',
@@ -90,6 +96,8 @@ function setupDom() {
   g.NodeFilter = dom.window.NodeFilter;
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
+  g.FocusEvent = dom.window.FocusEvent;
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
@@ -139,6 +147,7 @@ function findStageButtons(doc: Document) {
 
 test('DealDossierDrawer + DealsPage stage handler emits exactly one success toast and blocks duplicate clicks while in flight', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
   const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
@@ -242,6 +251,7 @@ test('DealDossierDrawer + DealsPage stage handler emits exactly one success toas
 
 test('DealDossierDrawer + DealsPage stage handler emits only destructive Update Failed toast when updateDealStage rejects', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
   const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
@@ -339,6 +349,7 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
 
 test('DealDossierDrawer Draft Executive Summary populates editable textarea with fallback and Gemini AI toasts', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
   const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
@@ -409,6 +420,407 @@ test('DealDossierDrawer Draft Executive Summary populates editable textarea with
     assert.equal(latestToasts[0]?.title, 'Executive Summary Drafted (Gemini AI)');
   } finally {
     geminiService.generateText = origGenerateText;
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+function setTextareaValue(dom: JSDOM, textarea: HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    dom.window.HTMLTextAreaElement.prototype,
+    'value',
+  )?.set;
+  assert.ok(setter, 'HTMLTextAreaElement value setter must exist');
+  setter.call(textarea, value);
+  textarea.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  textarea.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+}
+
+function blurElement(dom: JSDOM, el: HTMLElement) {
+  el.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }));
+}
+
+function makeDossierDeal(overrides: Partial<DealRecord> = {}): DealRecord {
+  return {
+    ...SAMPLE_DEAL,
+    id: 'deal-dossier-1',
+    projectName: 'Claremont Mixed-Use',
+    parcelId: 'Erf 101',
+    evidenceDossier: {
+      snapshotVersion: '1.0',
+      capturedAt: '2026-12-20T00:00:00.000Z',
+      capturedByUid: 'analyst-1',
+      parcelId: 'Erf 101',
+      statutoryUnderwriting: {
+        fiscalYear: 'FY2025/26',
+        valuationZar: 8200000,
+        valuationTier: DataConfidenceTier.VERIFIED,
+        taxableValuationZar: 8200000,
+        rebateDeductionZar: 0,
+        rateFactor: 0.006344,
+        monthlyRatesZar: 4335,
+        fixedWaterTariffZar: 500,
+        fixedElectricityServiceZar: 1200,
+        fixedRefuseChargeZar: 350,
+        totalMonthlyMunicipalCostZar: 6385,
+        formulaReference: 'CoCT FY2025/26 MPRA',
+      },
+      spatialFindings: [],
+      dueDiligenceChecklist: [],
+      executiveSummary: 'Persisted dossier executive summary for Claremont.',
+    },
+    ...overrides,
+  };
+}
+
+test('DealDossierDrawer hydrates persisted executiveSummary on open and deal switch', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
+  const root = createRoot(container);
+
+  const dossierDeal = makeDossierDeal();
+  const legacyDeal: DealRecord = {
+    ...SAMPLE_DEAL,
+    id: 'deal-legacy-2',
+    projectName: 'Legacy Deal Without Dossier',
+    executiveSummary: 'Legacy top-level executive summary.',
+  };
+  const emptyDeal: DealRecord = {
+    ...SAMPLE_DEAL,
+    id: 'deal-empty-3',
+    projectName: 'Fresh Deal',
+  };
+
+  let setCurrentDeal!: (next: DealRecord | null) => void;
+
+  function Harness() {
+    const [currentDeal, setDeal] = useState<DealRecord | null>(dossierDeal);
+    setCurrentDeal = setDeal;
+    return React.createElement(DealDossierDrawer, {
+      deal: currentDeal,
+      isOpen: Boolean(currentDeal),
+      onClose: () => setDeal(null),
+      onUpdateDeal: async () => {},
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    const getTextarea = () =>
+      dom.window.document.querySelector('textarea') as HTMLTextAreaElement | null;
+
+    assert.equal(getTextarea()?.value, 'Persisted dossier executive summary for Claremont.');
+    assert.match(dom.window.document.body.textContent ?? '', /Saved/);
+
+    // Switch to legacy deal without evidenceDossier
+    await act(async () => {
+      setCurrentDeal(legacyDeal);
+    });
+    assert.equal(getTextarea()?.value, 'Legacy top-level executive summary.');
+
+    // Switch to deal with no persisted summary
+    await act(async () => {
+      setCurrentDeal(emptyDeal);
+    });
+    assert.equal(getTextarea()?.value, '');
+
+    // Switch back to dossier deal — summary is restored
+    await act(async () => {
+      setCurrentDeal(dossierDeal);
+    });
+    assert.equal(getTextarea()?.value, 'Persisted dossier executive summary for Claremont.');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer persists AI-drafted and manually edited summaries (including clearing and legacy deals)', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
+  const root = createRoot(container);
+
+  const origGenerateText = geminiService.generateText;
+  const updateCalls: Array<{ id: string; updates: Partial<DealRecord> }> = [];
+  let setCurrentDeal!: (next: DealRecord) => void;
+
+  const baseDossier = makeDossierDeal();
+  const { executiveSummary: _omitted, ...dossierWithoutSummary } = baseDossier.evidenceDossier!;
+  void _omitted;
+  const initialDossierDeal = makeDossierDeal({
+    evidenceDossier: dossierWithoutSummary,
+  });
+
+  function Harness() {
+    const [currentDeal, setDeal] = useState<DealRecord>(initialDossierDeal);
+    setCurrentDeal = setDeal;
+    return React.createElement(DealDossierDrawer, {
+      deal: currentDeal,
+      isOpen: true,
+      onClose: () => {},
+      onUpdateDeal: async (id, updates) => {
+        updateCalls.push({ id, updates });
+        setDeal((prev) => ({ ...prev, ...updates }));
+      },
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    const draftBtn = Array.from<HTMLButtonElement>(
+      dom.window.document.querySelectorAll('button'),
+    ).find((b) => /Draft Executive Summary/i.test(b.textContent ?? ''));
+    const saveBtn = Array.from<HTMLButtonElement>(
+      dom.window.document.querySelectorAll('button'),
+    ).find((b) => /Save Summary/i.test(b.textContent ?? ''));
+    const textarea = dom.window.document.querySelector('textarea') as HTMLTextAreaElement;
+    assert.ok(draftBtn && saveBtn && textarea);
+
+    // 1. AI draft auto-saves into evidenceDossier.executiveSummary
+    geminiService.generateText = async () =>
+      'AI-drafted summary for Claremont Mixed-Use covering CoCT FY2025/26 statutory rates and pending DMS 2015 zoning verification.';
+    await act(async () => {
+      draftBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(updateCalls.length, 1);
+    assert.equal(updateCalls[0].id, initialDossierDeal.id);
+    assert.match(
+      updateCalls[0].updates.evidenceDossier?.executiveSummary ?? '',
+      /AI-drafted summary for Claremont/,
+    );
+    assert.match(dom.window.document.body.textContent ?? '', /Saved/);
+
+    // 2. Manual edit marks Unsaved changes and saves on blur
+    await act(async () => {
+      setTextareaValue(dom, textarea, 'Analyst edited summary.');
+    });
+    assert.match(dom.window.document.body.textContent ?? '', /Unsaved changes/);
+    assert.equal(saveBtn.disabled, false);
+
+    await act(async () => {
+      blurElement(dom, textarea);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(updateCalls.length, 2);
+    assert.equal(
+      updateCalls[1].updates.evidenceDossier?.executiveSummary,
+      'Analyst edited summary.',
+    );
+    assert.match(dom.window.document.body.textContent ?? '', /Saved/);
+
+    // 3. Clearing the textarea and clicking Save Summary persists empty string
+    await act(async () => {
+      setTextareaValue(dom, textarea, '');
+    });
+    await act(async () => {
+      saveBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(updateCalls.length, 3);
+    assert.equal(updateCalls[2].updates.evidenceDossier?.executiveSummary, '');
+
+    // 4. Legacy deal without evidenceDossier persists to top-level executiveSummary without fabricating dossier
+    await act(async () => {
+      setCurrentDeal(SAMPLE_DEAL);
+    });
+    const legacyTextarea = dom.window.document.querySelector('textarea') as HTMLTextAreaElement;
+    const legacySaveBtn = Array.from<HTMLButtonElement>(
+      dom.window.document.querySelectorAll('button'),
+    ).find((b) => /Save Summary/i.test(b.textContent ?? ''))!;
+
+    await act(async () => {
+      setTextareaValue(dom, legacyTextarea, 'Legacy deal summary text.');
+    });
+    await act(async () => {
+      legacySaveBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(updateCalls.length, 4);
+    assert.equal(updateCalls[3].id, SAMPLE_DEAL.id);
+    assert.equal(updateCalls[3].updates.executiveSummary, 'Legacy deal summary text.');
+    assert.equal(updateCalls[3].updates.evidenceDossier, undefined);
+  } finally {
+    geminiService.generateText = origGenerateText;
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer flushes pending executiveSummary edits before onClose and map navigation', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
+  const root = createRoot(container);
+
+  const events: string[] = [];
+  const deal = makeDossierDeal();
+
+  function Harness() {
+    return React.createElement(DealDossierDrawer, {
+      deal,
+      isOpen: true,
+      onClose: () => {
+        events.push('close');
+      },
+      onLocate: () => {
+        events.push('locate');
+      },
+      onUpdateDeal: async (_id, updates) => {
+        events.push(`save:${updates.evidenceDossier?.executiveSummary ?? updates.executiveSummary}`);
+      },
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    const textarea = dom.window.document.querySelector('textarea') as HTMLTextAreaElement;
+    const mapBtn = Array.from<HTMLButtonElement>(
+      dom.window.document.querySelectorAll('button'),
+    ).find((b) => /Map/i.test(b.textContent ?? '') && b.title === 'Inspect on Interactive Map');
+    const closeBtn = dom.window.document.querySelector(
+      'button[aria-label="Close dossier drawer"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(textarea && mapBtn && closeBtn);
+
+    // Edit and click Map without blurring first
+    await act(async () => {
+      setTextareaValue(dom, textarea, 'Flushed before map');
+    });
+    await act(async () => {
+      mapBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.deepEqual(events, ['save:Flushed before map', 'locate']);
+
+    // Edit again and click Close without blurring first
+    await act(async () => {
+      setTextareaValue(dom, textarea, 'Flushed before close');
+    });
+    await act(async () => {
+      closeBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.deepEqual(events, [
+      'save:Flushed before map',
+      'locate',
+      'save:Flushed before close',
+      'close',
+    ]);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer retains edits and shows destructive error toast when onUpdateDeal rejects', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
+  const root = createRoot(container);
+
+  let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
+  let dismissAll!: () => void;
+
+  function Harness() {
+    const { toasts, dismiss } = useToast();
+    latestToasts = toasts;
+    dismissAll = () => dismiss();
+    return React.createElement(DealDossierDrawer, {
+      deal: makeDossierDeal(),
+      isOpen: true,
+      onClose: () => {},
+      onUpdateDeal: async () => {
+        throw new Error('Network unavailable while saving');
+      },
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+    await act(async () => {
+      dismissAll();
+    });
+
+    const textarea = dom.window.document.querySelector('textarea') as HTMLTextAreaElement;
+    const saveBtn = Array.from<HTMLButtonElement>(
+      dom.window.document.querySelectorAll('button'),
+    ).find((b) => /Save Summary/i.test(b.textContent ?? ''))!;
+
+    await act(async () => {
+      setTextareaValue(dom, textarea, 'Unsaved analyst notes during outage');
+    });
+    await act(async () => {
+      saveBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(textarea.value, 'Unsaved analyst notes during outage');
+    assert.match(dom.window.document.body.textContent ?? '', /Save failed/);
+    assert.equal(saveBtn.disabled, false, 'Save Summary must remain enabled for retry after error');
+    assert.equal(latestToasts[0]?.title, 'Save Failed');
+    assert.equal(latestToasts[0]?.variant, 'destructive');
+    assert.match(String(latestToasts[0]?.description ?? ''), /Network unavailable while saving/);
+  } finally {
     await act(async () => {
       root.unmount();
     });

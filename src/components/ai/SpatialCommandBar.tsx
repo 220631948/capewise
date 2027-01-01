@@ -139,7 +139,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
              <button
                type="button"
                onClick={onClose}
-               className="min-h-[40px] min-w-[40px] p-2 rounded-full text-surface-400 hover:text-fg-secondary transition-colors flex items-center justify-center cursor-pointer"
+               className="min-h-[40px] min-w-[40px] p-2 rounded-full text-fg-secondary hover:text-fg-primary transition-colors flex items-center justify-center cursor-pointer"
                aria-label="Close spatial command bar"
                title="Close spatial command bar"
              >
@@ -167,7 +167,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
             className={cn(
               "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50",
               maskToProject 
-                ? "bg-primary-50 border-primary-200 text-primary-700 font-bold hover:bg-primary-100" 
+                ? "bg-primary-tint border-primary-tint text-fg-primary-tint font-bold hover:bg-primary-tint-strong" 
                 : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-50"
             )}
           >
