@@ -68,6 +68,8 @@
  *     permitwise_prescreen, parcel_potential_score) with query extractors and
  *     deterministic routing to coct_development_charges, permitwise_prescreen,
  *     and parcel_potential_score.
+ *   - 2026-12-31: Added corridor_screening intent, keyword rules, half-width
+ *     extractor, and deterministic plan builder for spatial_corridor_buffer.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -320,6 +322,22 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'multi-parcel comparison',
     'multi parcel comparison',
   ],
+  corridor_screening: [
+    'corridor',
+    'wayleave',
+    'trench',
+    'trenching',
+    'fiber alignment',
+    'fibre alignment',
+    'cable alignment',
+    'utility alignment',
+    'pipeline alignment',
+    'linear corridor',
+    'corridor buffer',
+    'corridor screening',
+    'centerline',
+    'centreline',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -345,6 +363,7 @@ export function classifyIntent(query: string): AgentIntent {
     valuation_estimate: 0,
     site_assembly: 0,
     parcel_comparison: 0,
+    corridor_screening: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -355,6 +374,10 @@ export function classifyIntent(query: string): AgentIntent {
         scores[intent] += 1;
       }
     }
+  }
+  // Linear corridor / wayleave screening outranks generic circular buffer matching.
+  if (scores.corridor_screening > 0) {
+    return 'corridor_screening';
   }
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
@@ -439,6 +462,15 @@ export function extractRadiusMeters(query: string): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function extractCorridorHalfWidthMeters(query: string): number | undefined {
+  const match = query.match(
+    /(?:half[- ]?width(?:\s+of)?|buffer(?:\s+by|\s+of)?|width(?:\s+of)?|corridor(?:\s+of)?)\s+(\d+(?:\.\d+)?)\s*(?:m|meters|metres)\b|\b(\d+(?:\.\d+)?)\s*(?:m|meters|metres)\s+(?:corridor|buffer|wayleave|trench|half[- ]?width)\b/i
+  );
+  if (!match) return undefined;
+  const value = Number(match[1] ?? match[2]);
+  return Number.isFinite(value) && value > 0 && value <= 5_000 ? value : undefined;
 }
 
 export function extractBylawHints(query: string): {
@@ -1390,6 +1422,38 @@ export function plan(request: RunRequest): AgentPlan {
         'valuation_estimate',
         'center coordinates or parcel area / municipal value are required'
       );
+    }
+  } else if (intent === 'corridor_screening') {
+    const corridorCoords =
+      request.corridorCoordinates ?? request.corridorLineString?.coordinates;
+    if (!Array.isArray(corridorCoords) || corridorCoords.length < 2) {
+      return fallback(
+        query,
+        'corridor_screening',
+        'corridor LineString coordinates (>= 2 vertices) are required'
+      );
+    }
+    const halfWidthMeters =
+      request.corridorHalfWidthMeters ?? extractCorridorHalfWidthMeters(query) ?? 15;
+    steps.push({
+      stepId: '1',
+      toolName: 'spatial_corridor_buffer',
+      input: {
+        coordinates: corridorCoords,
+        halfWidthMeters,
+      },
+      rationale: `Compute geodesic trench length and ${halfWidthMeters}m corridor buffer polygon around the drawn alignment.`,
+    });
+    if (/\b(parcel|parcels|erf|erven|intersect|screen|conflict|wayleave)\b/i.test(query)) {
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_parcels',
+        input: {
+          polygonJson: { $step: '1', field: 'geometry' },
+          maxFeatures: 50,
+        },
+        rationale: 'Screen intersecting Cape Town cadastral parcels along the buffered corridor.',
+      });
     }
   } else {
     return fallback(query, intent, undefined);

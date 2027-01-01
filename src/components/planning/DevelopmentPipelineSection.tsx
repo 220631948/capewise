@@ -96,7 +96,6 @@ function buildPipelineTeaserMetrics(
     },
   ];
 }
-
 export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProps> = ({
   feature,
   onSignIn,
@@ -104,8 +103,10 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
@@ -126,6 +127,10 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
       return;
     }
 
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
     const requestIdentity = { sg26, center: [lng, lat] as [number, number], parcelKey };
     const runId = ++runIdRef.current;
     const controller = new AbortController();
@@ -136,9 +141,16 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
       }
     }, SLOW_NETWORK_MS);
 
+    const resolvedGetToken =
+      clientDeps?.getToken ??
+      (authContext
+        ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+        : undefined);
+
     fetchDevelopmentPipeline(requestIdentity, radiusMeters, {
       ...clientDeps,
       signal: controller.signal,
+      getToken: resolvedGetToken,
     })
       .then((outcome) => {
         clearTimeout(slowTimer);
@@ -175,7 +187,7 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick, authUid, clientDeps]);
+  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick, authContext, authUser, authUid, authLoading, clientDeps]);
 
   if (state.kind === 'ready') {
     return (
@@ -251,7 +263,10 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
 
   if (state.kind === 'forbidden') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <div
+        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
+        data-testid="development-pipeline-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
           Your account does not have access to this parcel’s development pipeline.

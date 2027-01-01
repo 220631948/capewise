@@ -56,6 +56,8 @@
  *     underwriting intents and exported AGENT_INTENTS as the canonical list.
  *   - 2026-12-30: Added development_charges_estimate, permitwise_prescreen, and
  *     parcel_potential_score Tier-0 planning intents to AGENT_INTENTS.
+ *   - 2026-12-31: Added corridor_screening intent, PlannerFallbackInfo on AgentPlan,
+ *     and corridor geometry fields on RunRequest.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -104,6 +106,7 @@ export const AGENT_INTENTS = [
   'development_charges_estimate',
   'permitwise_prescreen',
   'parcel_potential_score',
+  'corridor_screening',
   'unknown',
 ] as const;
 
@@ -165,10 +168,25 @@ export interface AgentPlanStep {
   rationale: string;
 }
 
+export type PlannerFallbackCode =
+  | 'MISSING_API_KEY'
+  | 'EMPTY_RESPONSE'
+  | 'INVALID_JSON'
+  | 'INVALID_STEP_INPUT_JSON'
+  | 'DAG_VALIDATION_FAILED'
+  | 'LLM_REQUEST_FAILED';
+
+export interface PlannerFallbackInfo {
+  code: PlannerFallbackCode;
+  reason: string;
+  httpStatus?: number;
+}
+
 export interface AgentPlan {
   intent: AgentIntent;
   query: string;
   steps: AgentPlanStep[];
+  plannerFallback?: PlannerFallbackInfo;
 }
 
 export interface AgentStepResult {
@@ -270,6 +288,12 @@ export interface RunRequest {
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  corridorCoordinates?: LngLat[];
+  corridorLineString?: {
+    type: 'LineString';
+    coordinates: LngLat[];
+  };
+  corridorHalfWidthMeters?: number;
 }
 
 export type AgentStreamEvent =
