@@ -71,7 +71,14 @@ export { createCoctMunicipalRatesTool } from './tools/coctMunicipalRates';
 export { plan, classifyIntent, extractRadiusMeters, extractRatesInputs } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
-export { planWithLlm } from './planner/llmPlanner';
+export {
+  MAX_CORRIDOR_VERTICES,
+  MAX_CORRIDOR_HALF_WIDTH_METERS,
+  validateCorridorCoordinates,
+  parseCorridorInput,
+  type ParsedCorridorInput,
+} from './planner/spatialValidation';
+export { planWithLlm, buildPlannerResponseSchema } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
 export {
   createToolEgressFetch,
