@@ -7,9 +7,12 @@
  *   (/cad-preview).
  *
  * RESPONSIBILITIES:
- *   - Parse and validate erf, suburb, zone, mode, and sg26 query params
+ *   - Parse and validate erf, suburb, zone, mode, lo19, and sg26 query params
+ *   - Resolve municipal zoning strings strictly against DMS_ZONING_DATABASE via
+ *     resolveExactDmsZoningParams() (supporting compact codes and descriptive CoCT labels)
  *   - Reject malformed or disallowed inputs safely without throwing
- *   - Build canonical URLSearchParams and /cad-preview?... paths
+ *   - Build canonical URLSearchParams and /cad-preview?... paths (omitting zone when null
+ *     and lo19 when mode is not georeferenced_lo19)
  *
  * ARCHITECTURE ROLE:
  *   Pure leaf utility consumed by CadPreviewPage and its unit tests.
@@ -17,13 +20,15 @@
  *
  * KEY ELEMENTS:
  *   - CAD_PREVIEW_COORDINATE_MODES, CadPreviewCoordinateMode
+ *   - CAD_PREVIEW_LO19_ORIENTATIONS, CadPreviewLo19AxisOrientation
  *   - CAD_PREVIEW_ZONING_OPTIONS
- *   - parseCadPreviewCoordinateMode, parseCadPreviewZone, parseCadPreviewErf,
- *     parseCadPreviewSuburb, parseCadPreviewSg26
+ *   - parseCadPreviewCoordinateMode, parseCadPreviewLo19Orientation,
+ *     parseCadPreviewZone, parseCadPreviewErf, parseCadPreviewSuburb,
+ *     parseCadPreviewSg26
  *   - buildCadPreviewSearchParams, buildCadPreviewPath
  *
  * DEPENDENCIES:
- *   - None (pure TypeScript)
+ *   - @/services/ZoningEnvelopeMassingService (DMS_ZONING_DATABASE, resolveExactDmsZoningParams)
  *
  * DATA FLOW:
  *   Input: Raw query param strings or structured CadPreviewUrlState
@@ -31,8 +36,15 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for public /cad-preview route URL hydration.
+ *   - 2027-01-01: Replaced regex-only zoning parser with resolveExactDmsZoningParams()
+ *     verified against DMS_ZONING_DATABASE, and added lo19AxisOrientation URL support.
  * ============================================================
  */
+
+import {
+  DMS_ZONING_DATABASE,
+  resolveExactDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 
 export const CAD_PREVIEW_COORDINATE_MODES = [
   'local_metric',
@@ -41,6 +53,13 @@ export const CAD_PREVIEW_COORDINATE_MODES = [
 ] as const;
 
 export type CadPreviewCoordinateMode = (typeof CAD_PREVIEW_COORDINATE_MODES)[number];
+
+export const CAD_PREVIEW_LO19_ORIENTATIONS = [
+  'south_oriented',
+  'cad_right_handed',
+] as const;
+
+export type CadPreviewLo19AxisOrientation = (typeof CAD_PREVIEW_LO19_ORIENTATIONS)[number];
 
 export const CAD_PREVIEW_ZONING_OPTIONS = [
   { code: 'SR1', label: 'SR1 — Single Residential 1' },
@@ -55,7 +74,6 @@ export const CAD_PREVIEW_ZONING_OPTIONS = [
   { code: 'GI1', label: 'GI1 — General Industrial 1' },
 ] as const;
 
-const VALID_ZONE_RE = /^[A-Z]{2,4}[0-9]?$/;
 const VALID_ERF_RE = /^[A-Za-z0-9\-/ ]{1,32}$/;
 const VALID_SUBURB_RE = /^[A-Za-z0-9 '&.,\-()]{1,80}$/;
 const VALID_SG26_RE = /^[A-Z0-9]{10,32}$/;
@@ -71,11 +89,24 @@ export function parseCadPreviewCoordinateMode(
   return undefined;
 }
 
+export function parseCadPreviewLo19Orientation(
+  raw: string | null | undefined,
+): CadPreviewLo19AxisOrientation | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if ((CAD_PREVIEW_LO19_ORIENTATIONS as readonly string[]).includes(normalized)) {
+    return normalized as CadPreviewLo19AxisOrientation;
+  }
+  return undefined;
+}
+
 export function parseCadPreviewZone(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
-  const normalized = raw.trim().toUpperCase();
-  if (!normalized || !VALID_ZONE_RE.test(normalized)) return undefined;
-  return normalized;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const matched = resolveExactDmsZoningParams(trimmed);
+  if (!matched || !DMS_ZONING_DATABASE[matched.code]) return undefined;
+  return matched.code;
 }
 
 export function parseCadPreviewErf(raw: string | null | undefined): string | undefined {
@@ -104,6 +135,7 @@ export interface CadPreviewUrlState {
   suburb?: string | null;
   zone?: string | null;
   mode?: CadPreviewCoordinateMode | string | null;
+  lo19?: CadPreviewLo19AxisOrientation | string | null;
   sg26?: string | null;
 }
 
@@ -113,12 +145,14 @@ export function buildCadPreviewSearchParams(state: CadPreviewUrlState): URLSearc
   const suburb = parseCadPreviewSuburb(state.suburb);
   const zone = parseCadPreviewZone(state.zone);
   const mode = parseCadPreviewCoordinateMode(state.mode);
+  const lo19 = parseCadPreviewLo19Orientation(state.lo19);
   const sg26 = parseCadPreviewSg26(state.sg26);
 
   if (erf) params.set('erf', erf);
   if (suburb) params.set('suburb', suburb);
   if (zone) params.set('zone', zone);
   if (mode) params.set('mode', mode);
+  if (mode === 'georeferenced_lo19' && lo19) params.set('lo19', lo19);
   if (sg26) params.set('sg26', sg26);
 
   return params;
