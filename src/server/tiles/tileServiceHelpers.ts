@@ -23,9 +23,9 @@
  *
  * KEY ELEMENTS:
  *   - BoundedTtlLruCache, CacheStats
- *   - KeyedFeature, GeoJsonVtIndexLike, CachedBucket, TileIndexOptions
+ *   - KeyedFeature, GeoJsonVtIndexLike, GeoJsonVtFactory, CachedBucket, TileIndexOptions
  *   - isIndexNotReadyError, deduplicateKeyedFeatures, appendFeatureToBuckets
- *   - createTileIndex, loadCachedBucket, resolveTileIndexForBuckets
+ *   - createSafeTileIndex, createTileIndex, loadCachedBucket, resolveTileIndexForBuckets
  *
  * DEPENDENCIES:
  *   - geojson-vt (geojsonvt)
@@ -175,6 +175,11 @@ export interface GeoJsonVtIndexLike {
   getTile(z: number, x: number, y: number): unknown;
 }
 
+export type GeoJsonVtFactory = (
+  geojson: GeoJSON.FeatureCollection,
+  options: { maxZoom: number; indexMaxZoom: number },
+) => GeoJsonVtIndexLike;
+
 export interface CachedBucket {
   keyedFeatures: KeyedFeature[];
   tileIndex: GeoJsonVtIndexLike;
@@ -184,6 +189,8 @@ export interface TileIndexOptions {
   maxZoom: number;
   indexMaxZoom: number;
   isValidGeometry?: (geometry: unknown) => boolean;
+  logger?: Pick<Console, 'warn'>;
+  factory?: GeoJsonVtFactory;
 }
 
 export interface LoadCachedBucketOptions {
@@ -238,22 +245,76 @@ export function appendFeatureToBuckets(
   }
 }
 
+const defaultGeoJsonVtFactory: GeoJsonVtFactory = (geojson, options) =>
+  new geojsonvt(geojson, options) as unknown as GeoJsonVtIndexLike;
+
+/**
+ * Builds a geojson-vt index with per-feature failure isolation so a single
+ * corrupt feature never triggers an HTTP 500 for valid features in the bucket.
+ */
+export function createSafeTileIndex(
+  features: GeoJSON.Feature[],
+  options: { maxZoom?: number; indexMaxZoom?: number } = {},
+  logger: Pick<Console, 'warn'> = console,
+  factory: GeoJsonVtFactory = defaultGeoJsonVtFactory,
+): GeoJsonVtIndexLike {
+  const vtOptions = {
+    maxZoom: options.maxZoom ?? 22,
+    indexMaxZoom: options.indexMaxZoom ?? 5,
+  };
+  const geojson: GeoJSON.FeatureCollection = {
+    type: 'FeatureCollection',
+    features,
+  };
+
+  try {
+    return factory(geojson, vtOptions);
+  } catch (batchErr: unknown) {
+    logger.warn(
+      `[TILES] geojson-vt batch indexing failed (${features.length} features); isolating bad features:`,
+      batchErr instanceof Error ? batchErr.message : batchErr,
+    );
+
+    const validFeatures: GeoJSON.Feature[] = [];
+    for (const feature of features) {
+      try {
+        factory({ type: 'FeatureCollection', features: [feature] }, vtOptions);
+        validFeatures.push(feature);
+      } catch (featureErr: unknown) {
+        const featureId =
+          feature.properties &&
+          typeof feature.properties === 'object' &&
+          'id' in feature.properties
+            ? String((feature.properties as Record<string, unknown>).id)
+            : 'unknown';
+        logger.warn(
+          `[TILES] Dropping feature "${featureId}" after geojson-vt indexing failure:`,
+          featureErr instanceof Error ? featureErr.message : featureErr,
+        );
+      }
+    }
+
+    try {
+      return factory({ type: 'FeatureCollection', features: validFeatures }, vtOptions);
+    } catch (finalErr: unknown) {
+      logger.warn(
+        '[TILES] Final geojson-vt indexing failed after isolation; returning empty tile index:',
+        finalErr instanceof Error ? finalErr.message : finalErr,
+      );
+      return { getTile: () => null };
+    }
+  }
+}
+
 export function createTileIndex(
   features: GeoJSON.Feature[],
   options: TileIndexOptions,
 ): GeoJsonVtIndexLike {
-  const { maxZoom, indexMaxZoom, isValidGeometry } = options;
+  const { maxZoom, indexMaxZoom, isValidGeometry, logger, factory } = options;
   const filteredFeatures = isValidGeometry
     ? features.filter((feature) => Boolean(feature) && isValidGeometry(feature.geometry))
     : features;
-  const geojson: GeoJSON.FeatureCollection = {
-    type: 'FeatureCollection',
-    features: filteredFeatures,
-  };
-  return new geojsonvt(geojson, {
-    maxZoom,
-    indexMaxZoom,
-  }) as unknown as GeoJsonVtIndexLike;
+  return createSafeTileIndex(filteredFeatures, { maxZoom, indexMaxZoom }, logger, factory);
 }
 
 export async function loadCachedBucket(

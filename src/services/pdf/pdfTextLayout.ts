@@ -44,6 +44,8 @@
  *     checkmarks, emoji stripping) and overlong-token splitting.
  *   - 2026-12-28: Parameterized sanitizePdfText, truncateText, and wrapTextLines
  *     so all five PDF modules delegate to this single implementation.
+ *   - 2026-12-30: Added 1e-6 pt IEEE-754 floating-point epsilon tolerance in
+ *     truncateText so sub-ULP rounding deltas do not trigger ellipsis truncation.
  *
  * AI AGENT NOTES:
  *   - Keep pdf-lib imports strictly `import type` so vendor-pdf never leaks
@@ -168,9 +170,11 @@ export function sanitizePdfText(
   return trim ? cleaned.trim() : cleaned;
 }
 
+const TEXT_WIDTH_EPSILON_PT = 1e-6;
+
 /**
  * Truncates text with `...` so its rendered width in `font` at `fontSize`
- * never exceeds `maxWidth` points.
+ * never exceeds `maxWidth` points (within 1e-6 pt IEEE-754 tolerance).
  */
 export function truncateText(
   text: string,
@@ -184,17 +188,18 @@ export function truncateText(
   if (!clean) return '';
   if (minWidth <= 0 && maxWidth <= 0) return '';
   const safeMaxWidth = minWidth <= 0 ? maxWidth : Math.max(minWidth, maxWidth);
-  if (font.widthOfTextAtSize(clean, fontSize) <= safeMaxWidth) {
+  const effectiveLimit = safeMaxWidth + TEXT_WIDTH_EPSILON_PT;
+  if (font.widthOfTextAtSize(clean, fontSize) <= effectiveLimit) {
     return clean;
   }
   const ellipsis = '...';
-  if (font.widthOfTextAtSize(ellipsis, fontSize) > safeMaxWidth) {
+  if (font.widthOfTextAtSize(ellipsis, fontSize) > effectiveLimit) {
     return '';
   }
   let end = clean.length;
   while (end > 0) {
     const candidate = `${clean.slice(0, end).trimEnd()}${ellipsis}`;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= safeMaxWidth) {
+    if (font.widthOfTextAtSize(candidate, fontSize) <= effectiveLimit) {
       return candidate;
     }
     end -= 1;
