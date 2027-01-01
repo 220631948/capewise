@@ -32,8 +32,7 @@
  *
  * DEPENDENCIES:
  *   - ./corridorWayleaveService (types, validateCorridorLineString, CORRIDOR_WAYLEAVE_DISCLAIMER)
- *   - ../../config/complianceFlags (COCT_COMMERCIAL_CLEARANCE_APPROVED)
- *   - ../billing/planCatalog (PLAN_CATALOG, formatZar)
+ *   - ../billing/planCatalog (PLAN_CATALOG)
  *   - pdf-lib (dynamic import inside generateCorridorAnalyticalPdf only)
  *
  * DATA FLOW:
@@ -43,6 +42,9 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Initial implementation for public /wayleave-screener and paid
  *     analytical dossier checkout exports.
+ *   - 2026-12-31: Replaced compile-time-constant COCT_COMMERCIAL_CLEARANCE_APPROVED
+ *     ternaries with explicit analytical-only export status labels to resolve CodeQL
+ *     useless-conditional warnings.
  *
  * AI AGENT NOTES:
  *   - Never embed raw City of Cape Town vector geometries or municipal parcel layers
@@ -52,7 +54,6 @@
  * ============================================================
  */
 
-import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
 import { PLAN_CATALOG, type PaidPlanTier } from '../billing/planCatalog';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
@@ -314,7 +315,7 @@ export function buildCorridorBoqCsv(
   const rows: Array<Array<string | number | null>> = [
     ['CapeWise Analytical Wayleave Conflict & Homes-Passed BoQ'],
     ['Disclaimer', CORRIDOR_WAYLEAVE_DISCLAIMER],
-    ['Commercial Vector Redistribution Cleared', COCT_COMMERCIAL_CLEARANCE_APPROVED ? 'Yes' : 'No (Analytical Summary Only — No Raw Municipal Vectors)'],
+    ['Commercial Vector Redistribution Cleared', 'No (Analytical Summary Only — No Raw Municipal Vectors)'],
     ['Generated At (UTC)', generatedAt],
     ['Screened At (UTC)', result.retrievedAt],
     ...(options?.sealShortCode ? [['Reference Code', options.sealShortCode]] : []),
@@ -514,9 +515,7 @@ export async function generateCorridorAnalyticalPdf(
     ],
     [
       'Municipal Vector Export Status',
-      COCT_COMMERCIAL_CLEARANCE_APPROVED
-        ? 'Commercial clearance approved'
-        : 'Analytical summary only (no raw CoCT vector geometries or parcel layers included)',
+      'Analytical summary only (no raw CoCT vector geometries or parcel layers included)',
     ],
   ];
 
