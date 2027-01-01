@@ -49,6 +49,7 @@ import {
   type PbsaParkingSchedule,
   type PbsaParkingUseCategory,
 } from '../planning/DevelopmentRightsService';
+import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from '../statutoryCitationConstants';
 
 export type PbsaParkingZone = 'Standard' | 'PT1' | 'PT2';
 
@@ -85,7 +86,7 @@ export interface PbsaComplianceEvaluation {
 }
 
 export const PBSA_STATUTORY_SAFE_HARBOR_NOTICE =
-  'Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal Section 13 zoning certificate or professional town planning advice. Verify restrictive title deed conditions, heritage overlays, and municipal land-use scheme provisions (including Stellenbosch Municipal Land Use Planning By-Law where applicable) before acquiring or developing.';
+  `Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal ${OFFICIAL_ZONING_CERTIFICATE_LOWER} or professional town planning advice. Verify restrictive title deed conditions, heritage overlays, and municipal land-use scheme provisions (including Stellenbosch Municipal Land Use Planning By-Law where applicable) before acquiring or developing.`;
 
 function mapUseCategoryToParkingKey(
   category: Exclude<PbsaApplicableUseCategory, 'None'>
