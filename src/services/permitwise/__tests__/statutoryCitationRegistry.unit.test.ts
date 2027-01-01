@@ -112,6 +112,30 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(beetle.fullCitation.includes('Western Cape'));
   });
 
+  test('contains primary-source-verified Western Cape Liquor Act (Act 4 of 2008) entries', () => {
+    const expectedWcla: Array<[StatutoryCitationKey, string]> = [
+      ['WCLA_SECTION_34_1_A_PUBLIC_INTEREST', 'Section 34(1)(a)'],
+      ['WCLA_SECTION_34_1_E_PROTECTED_GROUPS', 'Section 34(1)(e)'],
+      ['WCLA_SECTION_34_1_E_I_RESIDENTS', 'Section 34(1)(e)(i)'],
+      ['WCLA_SECTION_34_1_E_II_AGED_CARE', 'Section 34(1)(e)(ii)'],
+      ['WCLA_SECTION_34_1_E_III_SCHOOLS', 'Section 34(1)(e)(iii)'],
+      ['WCLA_SECTION_34_1_E_IV_REHABILITATION', 'Section 34(1)(e)(iv)'],
+      ['WCLA_SECTION_34_1_E_V_WORSHIP', 'Section 34(1)(e)(v)'],
+      ['WCLA_SECTION_36_1_B_ZONING', 'Section 36(1)(b)'],
+      ['WCLA_SECTION_59_1_TRADING_HOURS', 'Section 59(1)'],
+      ['WCLA_REGULATIONS_2011', 'Regulations, 2011'],
+    ];
+
+    for (const [key, expectedRef] of expectedWcla) {
+      const entry = getStatutoryCitation(key);
+      assert.ok(
+        entry.fullCitation.includes(expectedRef),
+        `${key} fullCitation must include "${expectedRef}", got "${entry.fullCitation}"`,
+      );
+      assert.deepStrictEqual(entry.mpblSections, []);
+    }
+  });
+
   test('registry contains zero banned statutory citations or false claims', () => {
     const serialized = JSON.stringify(listStatutoryCitations());
     for (const banned of [
@@ -123,6 +147,11 @@ describe('statutoryCitationRegistry', () => {
       'MPBL §42(e)',
       'MPBL s39',
       'MPBL 2015 s38',
+      '36(1)(b)-(c)',
+      '36(1)(c)',
+      '59(1)-(2)',
+      '59(2)',
+      'Section 34(e)',
     ]) {
       assert.ok(!serialized.includes(banned), `Registry must not contain banned string "${banned}"`);
     }
