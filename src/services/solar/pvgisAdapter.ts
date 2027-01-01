@@ -29,7 +29,7 @@
  * ============================================================
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeParameterHash, type PvgisCache } from './pvgisCache.ts';
@@ -335,19 +335,48 @@ const GOLDEN_COORDINATES = [
   { name: 'somerset_west', lat: -34.0757, lon: 18.8433 },
 ];
 
-function resolveGoldenFixture(lat: number, lon: number, customFixturesDir?: string): any | null {
+const goldenFixtureCache = new Map<string, Promise<unknown>>();
+
+/**
+ * Clears the in-memory golden fixture memoization cache (useful in tests).
+ */
+export function clearGoldenFixtureCache(): void {
+  goldenFixtureCache.clear();
+}
+
+function loadGoldenFixtureFile(filePath: string): Promise<unknown> {
+  const cached = goldenFixtureCache.get(filePath);
+  if (cached) {
+    return cached;
+  }
+
+  const pending: Promise<unknown> = readFile(filePath, 'utf8')
+    .then((raw) => JSON.parse(raw) as unknown)
+    .catch(() => {
+      if (goldenFixtureCache.get(filePath) === pending) {
+        goldenFixtureCache.delete(filePath);
+      }
+      return null;
+    });
+
+  goldenFixtureCache.set(filePath, pending);
+  return pending;
+}
+
+async function resolveGoldenFixture(
+  lat: number,
+  lon: number,
+  customFixturesDir?: string
+): Promise<unknown> {
   const baseDir = customFixturesDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../fixtures/pvgis');
   for (const item of GOLDEN_COORDINATES) {
     const latDiff = Math.abs(lat - item.lat);
     const lonDiff = Math.abs(lon - item.lon);
     if (latDiff <= 0.005 && lonDiff <= 0.005) {
       const filePath = resolve(baseDir, `${item.name}.json`);
-      if (existsSync(filePath)) {
-        try {
-          return JSON.parse(readFileSync(filePath, 'utf8'));
-        } catch {
-          return null;
-        }
+      const parsed = await loadGoldenFixtureFile(filePath);
+      if (parsed !== null) {
+        return parsed;
       }
     }
   }
@@ -378,7 +407,7 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
 
   // 1. Check parameter-hash cache
   if (cache) {
-    const cachedData = cache.get(parameterHash);
+    const cachedData = await cache.get(parameterHash);
     if (cachedData) {
       return {
         ...cachedData,
@@ -393,7 +422,7 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
 
   // 2. If offline-only, attempt golden fixture resolution
   if (offlineOnly) {
-    const fixtureData = resolveGoldenFixture(lat, lon, fixturesDir);
+    const fixtureData = await resolveGoldenFixture(lat, lon, fixturesDir);
     if (fixtureData) {
       const dataset = parsePvgisTmyResponse(fixtureData, {
         lat,
@@ -403,14 +432,14 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
         cached: false,
       });
       if (cache) {
-        cache.set(parameterHash, dataset);
+        await cache.set(parameterHash, dataset);
       }
       return dataset;
     }
 
     // Check last-known-good in cache before failing
     if (cache) {
-      const lastKnown = cache.getLastKnownGood(parameterHash);
+      const lastKnown = await cache.getLastKnownGood(parameterHash);
       if (lastKnown) {
         return {
           ...lastKnown,
@@ -454,14 +483,14 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
     });
 
     if (cache) {
-      cache.set(parameterHash, dataset);
+      await cache.set(parameterHash, dataset);
     }
 
     return dataset;
   } catch (error: any) {
     // Upstream network or timeout failure: check last-known-good cache fallback (Decision D-21)
     if (cache) {
-      const fallback = cache.getLastKnownGood(parameterHash);
+      const fallback = await cache.getLastKnownGood(parameterHash);
       if (fallback) {
         return {
           ...fallback,
@@ -475,7 +504,7 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
     }
 
     // Also check golden fixture before failing
-    const fixtureData = resolveGoldenFixture(lat, lon, fixturesDir);
+    const fixtureData = await resolveGoldenFixture(lat, lon, fixturesDir);
     if (fixtureData) {
       const dataset = parsePvgisTmyResponse(fixtureData, {
         lat,
@@ -485,7 +514,7 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
         cached: false,
       });
       if (cache) {
-        cache.set(parameterHash, dataset);
+        await cache.set(parameterHash, dataset);
       }
       return dataset;
     }

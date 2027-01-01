@@ -24,13 +24,13 @@
  *
  * DEPENDENCIES:
  *   - node:crypto (createHash)
- *   - node:fs (existsSync, readFileSync, writeFileSync, mkdirSync)
+ *   - node:fs/promises (readFile, writeFile, mkdir)
  *   - node:path (join)
  * ============================================================
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const PVGIS_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days default (Decision D-36)
@@ -92,7 +92,7 @@ export class PvgisCache<T = any> {
    * Retrieves an active (unexpired) entry.
    * Returns null if missing or expired.
    */
-  get(key: string, nowMs = Date.now()): T | null {
+  async get(key: string, nowMs = Date.now()): Promise<T | null> {
     // 1. Check in-memory store
     const memEntry = this.memoryStore.get(key);
     if (memEntry) {
@@ -107,7 +107,7 @@ export class PvgisCache<T = any> {
 
     // 2. Check disk store if enabled
     if (this.persistToDisk && this.cacheDir) {
-      const diskEntry = this.readFromDisk(key);
+      const diskEntry = await this.readFromDisk(key);
       if (diskEntry) {
         this.memoryStore.set(key, diskEntry);
         this.stats.inMemorySize = this.memoryStore.size;
@@ -129,14 +129,14 @@ export class PvgisCache<T = any> {
    * Returns the cached data regardless of whether TTL has expired.
    * Essential for Decision D-21 & D-36: last-known-good fallback when upstream API is down.
    */
-  getLastKnownGood(key: string): T | null {
+  async getLastKnownGood(key: string): Promise<T | null> {
     const memEntry = this.memoryStore.get(key);
     if (memEntry) {
       return memEntry.data;
     }
 
     if (this.persistToDisk && this.cacheDir) {
-      const diskEntry = this.readFromDisk(key);
+      const diskEntry = await this.readFromDisk(key);
       if (diskEntry) {
         this.memoryStore.set(key, diskEntry);
         this.stats.inMemorySize = this.memoryStore.size;
@@ -150,7 +150,7 @@ export class PvgisCache<T = any> {
   /**
    * Stores entry in memory and optionally writes to disk.
    */
-  set(key: string, data: T, nowMs = Date.now()): void {
+  async set(key: string, data: T, nowMs = Date.now()): Promise<void> {
     const entry: CacheEntry<T> = {
       key,
       data,
@@ -163,20 +163,20 @@ export class PvgisCache<T = any> {
     this.stats.inMemorySize = this.memoryStore.size;
 
     if (this.persistToDisk && this.cacheDir) {
-      this.writeToDisk(key, entry);
+      await this.writeToDisk(key, entry);
     }
   }
 
   /**
    * Checks if a valid, unexpired entry exists for the key without incrementing hit stats.
    */
-  has(key: string, nowMs = Date.now()): boolean {
+  async has(key: string, nowMs = Date.now()): Promise<boolean> {
     const memEntry = this.memoryStore.get(key);
     if (memEntry) {
       return nowMs < memEntry.expiresAtMs;
     }
     if (this.persistToDisk && this.cacheDir) {
-      const diskEntry = this.readFromDisk(key);
+      const diskEntry = await this.readFromDisk(key);
       if (diskEntry) {
         return nowMs < diskEntry.expiresAtMs;
       }
@@ -207,26 +207,23 @@ export class PvgisCache<T = any> {
     };
   }
 
-  private readFromDisk(key: string): CacheEntry<T> | null {
+  private async readFromDisk(key: string): Promise<CacheEntry<T> | null> {
     if (!this.cacheDir) return null;
     const filePath = join(this.cacheDir, `${key}.json`);
     try {
-      if (!existsSync(filePath)) return null;
-      const raw = readFileSync(filePath, 'utf8');
+      const raw = await readFile(filePath, 'utf8');
       return JSON.parse(raw) as CacheEntry<T>;
     } catch {
       return null;
     }
   }
 
-  private writeToDisk(key: string, entry: CacheEntry<T>): void {
+  private async writeToDisk(key: string, entry: CacheEntry<T>): Promise<void> {
     if (!this.cacheDir) return;
     try {
-      if (!existsSync(this.cacheDir)) {
-        mkdirSync(this.cacheDir, { recursive: true });
-      }
+      await mkdir(this.cacheDir, { recursive: true });
       const filePath = join(this.cacheDir, `${key}.json`);
-      writeFileSync(filePath, JSON.stringify(entry), 'utf8');
+      await writeFile(filePath, JSON.stringify(entry), 'utf8');
     } catch {
       // Gracefully continue if disk write fails
     }

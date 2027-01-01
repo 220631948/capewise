@@ -12,7 +12,9 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, rmSync } from 'node:fs';
+import fs, { existsSync, rmSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +29,7 @@ import {
   buildPvgisTmyUrl,
   parsePvgisTmyResponse,
   fetchPvgisTmy,
+  clearGoldenFixtureCache,
   CAPE_TOWN_BOUNDS,
   PROVENANCE_TAG,
 } from '../src/services/solar/pvgisAdapter.ts';
@@ -60,68 +63,98 @@ describe('PBI-047: Deterministic Parameter Hash Generation', () => {
 });
 
 describe('PBI-047: Parameter-Hash Cache (Decisions D-20, D-21, D-36)', () => {
-  it('records cache miss on empty cache', () => {
+  it('records cache miss on empty cache', async () => {
     const cache = new PvgisCache();
-    const result = cache.get('non_existent_key');
+    const result = await cache.get('non_existent_key');
     assert.equal(result, null);
     const stats = cache.getStats();
     assert.equal(stats.hits, 0);
     assert.equal(stats.misses, 1);
   });
 
-  it('stores and retrieves cached entries before TTL expiration', () => {
+  it('stores and retrieves cached entries before TTL expiration', async () => {
     const cache = new PvgisCache();
     const key = 'test_key';
     const data = { yield: 1885 };
 
-    cache.set(key, data);
-    assert.equal(cache.has(key), true);
+    await cache.set(key, data);
+    assert.equal(await cache.has(key), true);
 
-    const retrieved = cache.get(key);
+    const retrieved = await cache.get(key);
     assert.deepEqual(retrieved, data);
     assert.equal(cache.getStats().hits, 1);
   });
 
-  it('expires entries after TTL elapsed, while preserving last-known-good fallback', () => {
+  it('expires entries after TTL elapsed, while preserving last-known-good fallback', async () => {
     const ttlMs = 1000;
     const cache = new PvgisCache({ ttlMs });
     const key = 'expiring_key';
     const payload = { yield: 1910 };
 
     const t0 = 100000;
-    cache.set(key, payload, t0);
+    await cache.set(key, payload, t0);
 
     // Active access at t0 + 500ms
-    assert.equal(cache.has(key, t0 + 500), true);
-    assert.deepEqual(cache.get(key, t0 + 500), payload);
+    assert.equal(await cache.has(key, t0 + 500), true);
+    assert.deepEqual(await cache.get(key, t0 + 500), payload);
 
     // Expired access at t0 + 1500ms
-    assert.equal(cache.has(key, t0 + 1500), false);
-    assert.equal(cache.get(key, t0 + 1500), null);
+    assert.equal(await cache.has(key, t0 + 1500), false);
+    assert.equal(await cache.get(key, t0 + 1500), null);
 
     // Decision D-21: getLastKnownGood recovers expired payload
-    const fallback = cache.getLastKnownGood(key);
+    const fallback = await cache.getLastKnownGood(key);
     assert.deepEqual(fallback, payload);
   });
 
-  it('supports filesystem persistence and recovery', () => {
+  it('supports filesystem persistence and recovery using async I/O with zero sync fs calls', async () => {
     const tempCacheDir = resolve(__dirname, '.temp_pvgis_cache_test');
     if (existsSync(tempCacheDir)) {
       rmSync(tempCacheDir, { recursive: true, force: true });
     }
 
+    const origExistsSync = fs.existsSync;
+    const origReadFileSync = fs.readFileSync;
+    const origMkdirSync = fs.mkdirSync;
+    const origWriteFileSync = fs.writeFileSync;
+    let syncFsCalls = 0;
+
+    fs.existsSync = ((...args: Parameters<typeof fs.existsSync>) => {
+      syncFsCalls++;
+      return origExistsSync(...args);
+    }) as typeof fs.existsSync;
+    fs.readFileSync = ((...args: Parameters<typeof fs.readFileSync>) => {
+      syncFsCalls++;
+      return (origReadFileSync as (...a: unknown[]) => unknown)(...args);
+    }) as typeof fs.readFileSync;
+    fs.mkdirSync = ((...args: Parameters<typeof fs.mkdirSync>) => {
+      syncFsCalls++;
+      return (origMkdirSync as (...a: unknown[]) => unknown)(...args);
+    }) as typeof fs.mkdirSync;
+    fs.writeFileSync = ((...args: Parameters<typeof fs.writeFileSync>) => {
+      syncFsCalls++;
+      return (origWriteFileSync as (...a: unknown[]) => unknown)(...args);
+    }) as typeof fs.writeFileSync;
+    syncBuiltinESMExports();
+
     try {
       const diskCache = new PvgisCache({ cacheDir: tempCacheDir, persistToDisk: true });
       const key = 'disk_persisted_key';
-      diskCache.set(key, { kwh: 1935 });
+      await diskCache.set(key, { kwh: 1935 });
 
       // Create new cache instance pointing to same directory
       const freshCache = new PvgisCache({ cacheDir: tempCacheDir, persistToDisk: true });
-      assert.equal(freshCache.has(key), true);
-      const recovered = freshCache.get(key);
+      assert.equal(await freshCache.has(key), true);
+      const recovered = await freshCache.get(key);
       assert.deepEqual(recovered, { kwh: 1935 });
       assert.equal(freshCache.getStats().diskHits, 1);
+      assert.equal(syncFsCalls, 0, 'PvgisCache disk persistence must not invoke synchronous fs APIs');
     } finally {
+      fs.existsSync = origExistsSync;
+      fs.readFileSync = origReadFileSync;
+      fs.mkdirSync = origMkdirSync;
+      fs.writeFileSync = origWriteFileSync;
+      syncBuiltinESMExports();
       if (existsSync(tempCacheDir)) {
         rmSync(tempCacheDir, { recursive: true, force: true });
       }
@@ -239,6 +272,62 @@ describe('PBI-047: Golden Benchmark Fixtures & Solar Profile Accuracy', () => {
     // Temperature profile: Summer warm (~21.6°C), winter cool (~13.5°C)
     assert.ok(jan.avgT2m >= 20.0 && jan.avgT2m <= 23.0);
     assert.ok(jun.avgT2m >= 12.0 && jun.avgT2m <= 15.0);
+  });
+
+  it('memoizes parsed golden fixtures across concurrent reads and does not cache read failures', async () => {
+    clearGoldenFixtureCache();
+    const origReadFile = fsPromises.readFile;
+    let readFileCalls = 0;
+
+    fsPromises.readFile = ((...args: Parameters<typeof fsPromises.readFile>) => {
+      readFileCalls++;
+      return (origReadFile as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as typeof fsPromises.readFile;
+    syncBuiltinESMExports();
+
+    try {
+      // 5 concurrent lookups for the same fixture file should trigger only 1 disk read
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          fetchPvgisTmy({
+            lat: -33.9249,
+            lon: 18.4241,
+            offlineOnly: true,
+            fixturesDir: FIXTURES_DIR,
+          })
+        )
+      );
+      assert.equal(results.length, 5);
+      assert.ok(results.every((d) => d.annualGhKwhM2 === 1885.0));
+      assert.equal(readFileCalls, 1, 'Expected single memoized async readFile for concurrent golden fixture lookups');
+
+      // Missing/unreadable fixture must not be cached (subsequent attempt tries disk again)
+      await assert.rejects(
+        () =>
+          fetchPvgisTmy({
+            lat: -33.9249,
+            lon: 18.4241,
+            offlineOnly: true,
+            fixturesDir: '/dev/null',
+          }),
+        /NO_METEOROLOGICAL_DATA/
+      );
+      const callsAfterFirstMiss = readFileCalls;
+      await assert.rejects(
+        () =>
+          fetchPvgisTmy({
+            lat: -33.9249,
+            lon: 18.4241,
+            offlineOnly: true,
+            fixturesDir: '/dev/null',
+          }),
+        /NO_METEOROLOGICAL_DATA/
+      );
+      assert.equal(readFileCalls, callsAfterFirstMiss + 1, 'Unreadable fixture failures must be evicted rather than cached');
+    } finally {
+      fsPromises.readFile = origReadFile;
+      syncBuiltinESMExports();
+    }
   });
 });
 

@@ -34,7 +34,7 @@
  *   - OQ1 pending: PMTiles vs vector tiles format decision.
  */
 
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type express from 'express';
 import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
@@ -94,11 +94,20 @@ const CAPE_TOWN_SUBURB_CENTROIDS: readonly SuburbCentroidEntry[] = [
 const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
 const TILE_VERSION = '2026-11-12-v1';
 
-let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
+const SUBURB_FETCH_CONCURRENCY = 4;
 
-function resolveFixturesDir(): string | undefined {
+let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
+let inFlightScreeningSnapshot: Promise<ScreeningMetricsSnapshot> | null = null;
+let screeningCacheGeneration = 0;
+
+async function resolveFixturesDir(): Promise<string | undefined> {
   const cwdFixtures = resolve(process.cwd(), 'fixtures/pvgis');
-  return existsSync(cwdFixtures) ? cwdFixtures : undefined;
+  try {
+    await access(cwdFixtures);
+    return cwdFixtures;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -191,10 +200,10 @@ function computeSuburbOpportunityScore(
  */
 async function fetchSuburbTmy(
   suburb: SuburbCentroidEntry,
-  options: { offlineOnly: boolean }
+  options: { offlineOnly: boolean },
+  fixturesDir: string | undefined
 ): Promise<TmyDataset | null> {
   resolveSolarProviderKey(process.env);
-  const fixturesDir = resolveFixturesDir();
   const [lon, lat] = suburb.centroid;
 
   try {
@@ -229,34 +238,65 @@ async function computeAllSuburbMetrics(options: { offlineOnly: boolean }): Promi
   pvgisCalls: number;
   pvgisCacheHits: number;
 }> {
+  const fixturesDir = await resolveFixturesDir();
+  const totalSuburbs = CAPE_TOWN_SUBURB_CENTROIDS.length;
+  const perSuburbResults: Array<{
+    metrics: SuburbSolarMetric[];
+    cacheHit: boolean;
+  }> = new Array(totalSuburbs);
+
+  let nextIndex = 0;
+  const workerCount = Math.min(SUBURB_FETCH_CONCURRENCY, totalSuburbs);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = nextIndex++;
+        if (index >= totalSuburbs) {
+          return;
+        }
+        const suburb = CAPE_TOWN_SUBURB_CENTROIDS[index];
+        const tmy = await fetchSuburbTmy(suburb, options, fixturesDir);
+
+        if (tmy) {
+          perSuburbResults[index] = {
+            metrics: computeSuburbOpportunityScore(suburb, tmy),
+            cacheHit: true,
+          };
+        } else {
+          // PVGIS unavailable — emit Unavailable metrics
+          const unavailableMetrics = (['roi', 'capacity', 'payback', 'co2'] as const).map(
+            (metric) => ({
+              suburbId: suburb.suburbId,
+              suburbName: suburb.suburbName,
+              centroid: suburb.centroid,
+              metric,
+              value: 0,
+              unit: metric === 'co2' ? 't/yr' : metric === 'capacity' ? 'kWp' : metric === 'payback' ? 'years' : 'ZAR/yr',
+              provenance: 'Unavailable',
+              sourceCitation: 'PVGIS TMY unavailable — no modelled data',
+              tileVersion: TILE_VERSION,
+            }) as SuburbSolarMetric
+          );
+          perSuburbResults[index] = {
+            metrics: unavailableMetrics,
+            cacheHit: false,
+          };
+        }
+      }
+    })
+  );
+
   const metrics: SuburbSolarMetric[] = [];
   let pvgisCalls = 0;
   let pvgisCacheHits = 0;
 
-  for (const suburb of CAPE_TOWN_SUBURB_CENTROIDS) {
-    const tmy = await fetchSuburbTmy(suburb, options);
+  for (const result of perSuburbResults) {
     pvgisCalls++;
-
-    if (tmy) {
+    if (result.cacheHit) {
       pvgisCacheHits++;
-      metrics.push(...computeSuburbOpportunityScore(suburb, tmy));
-    } else {
-      // PVGIS unavailable — emit Unavailable metrics
-      const unavailableMetrics = (['roi', 'capacity', 'payback', 'co2'] as const).map(
-        (metric) => ({
-          suburbId: suburb.suburbId,
-          suburbName: suburb.suburbName,
-          centroid: suburb.centroid,
-          metric,
-          value: 0,
-          unit: metric === 'co2' ? 't/yr' : metric === 'capacity' ? 'kWp' : metric === 'payback' ? 'years' : 'ZAR/yr',
-          provenance: 'Unavailable',
-          sourceCitation: 'PVGIS TMY unavailable — no modelled data',
-          tileVersion: TILE_VERSION,
-        }) as SuburbSolarMetric
-      );
-      metrics.push(...unavailableMetrics);
     }
+    metrics.push(...result.metrics);
   }
 
   return { metrics, pvgisCalls, pvgisCacheHits };
@@ -278,6 +318,8 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
     offlineOnly: options?.offlineOnly ?? false,
   });
 
+  screeningCacheGeneration++;
+  inFlightScreeningSnapshot = null;
   cachedScreeningSnapshot = {
     metrics,
     tileVersion: TILE_VERSION,
@@ -313,25 +355,43 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
 export async function getCachedScreeningMetrics(options?: {
   metric?: ScreeningMetricType;
 }): Promise<ScreeningMetricsSnapshot> {
-  if (!cachedScreeningSnapshot) {
-    const { metrics } = await computeAllSuburbMetrics({ offlineOnly: true });
-    cachedScreeningSnapshot = {
-      metrics,
-      tileVersion: TILE_VERSION,
-      generatedAt: new Date().toISOString(),
-      suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
-    };
+  let snapshot = cachedScreeningSnapshot;
+  if (!snapshot) {
+    if (!inFlightScreeningSnapshot) {
+      const generation = screeningCacheGeneration;
+      const pending: Promise<ScreeningMetricsSnapshot> = (async () => {
+        try {
+          const { metrics } = await computeAllSuburbMetrics({ offlineOnly: true });
+          const computed: ScreeningMetricsSnapshot = {
+            metrics,
+            tileVersion: TILE_VERSION,
+            generatedAt: new Date().toISOString(),
+            suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
+          };
+          if (screeningCacheGeneration === generation) {
+            cachedScreeningSnapshot = computed;
+          }
+          return computed;
+        } finally {
+          if (inFlightScreeningSnapshot === pending) {
+            inFlightScreeningSnapshot = null;
+          }
+        }
+      })();
+      inFlightScreeningSnapshot = pending;
+    }
+    snapshot = await inFlightScreeningSnapshot;
   }
 
   const filtered = options?.metric
-    ? cachedScreeningSnapshot.metrics.filter((item) => item.metric === options.metric)
-    : cachedScreeningSnapshot.metrics;
+    ? snapshot.metrics.filter((item) => item.metric === options.metric)
+    : snapshot.metrics;
 
   return {
     metrics: filtered,
-    tileVersion: cachedScreeningSnapshot.tileVersion,
-    generatedAt: cachedScreeningSnapshot.generatedAt,
-    suburbCount: cachedScreeningSnapshot.suburbCount,
+    tileVersion: snapshot.tileVersion,
+    generatedAt: snapshot.generatedAt,
+    suburbCount: snapshot.suburbCount,
   };
 }
 
@@ -339,7 +399,9 @@ export async function getCachedScreeningMetrics(options?: {
  * Clears the in-memory screening metrics cache (useful in tests).
  */
 export function clearScreeningMetricsCache(): void {
+  screeningCacheGeneration++;
   cachedScreeningSnapshot = null;
+  inFlightScreeningSnapshot = null;
 }
 
 /**
