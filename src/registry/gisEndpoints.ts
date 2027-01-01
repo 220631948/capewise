@@ -67,6 +67,12 @@ export interface ArcGisLayerEndpoint {
   readonly url: string;
 }
 
+export interface ArcGisMapServerExportEndpoint {
+  readonly serviceUrl: string;
+  readonly layerIds: readonly number[];
+  readonly exportUrlTemplate: string;
+}
+
 /** City of Cape Town ArcGIS Online organization FeatureServer base. */
 export const COCT_AGOL_ORG_BASE =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services';
@@ -674,6 +680,18 @@ function makeLayerEndpoint(serviceUrl: string, layerId: number): ArcGisLayerEndp
   });
 }
 
+function makeMapServerExportEndpoint(
+  serviceUrl: string,
+  layerIds: readonly number[],
+): ArcGisMapServerExportEndpoint {
+  const frozenIds = Object.freeze([...layerIds]);
+  return Object.freeze({
+    serviceUrl,
+    layerIds: frozenIds,
+    exportUrlTemplate: `${serviceUrl}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:${frozenIds.join(',')}&size=256,256&format=png32&transparent=true&f=image`,
+  });
+}
+
 /** Canonical CoCT ArcGIS Online FeatureServer roots. */
 export const COCT_AGOL_SERVICES = Object.freeze({
   property: coctAgolFeatureServer('Property'),
@@ -743,6 +761,13 @@ export const COCT_ODP_LAYERS = Object.freeze({
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
 
+const WCG_ADMIN_BOUNDARIES_MAP_SERVER = wcgMapServer(
+  'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+);
+const WCG_PROVINCIAL_SDF_MAP_SERVER = wcgMapServer(
+  'DEADP/WC_Provincial_Spatial_Development_Frameworks',
+);
+
 /** Canonical Western Cape Government /server2/ endpoints. */
 export const WCG_SERVICES = Object.freeze({
   root: WCG_SERVER2_BASE,
@@ -751,10 +776,14 @@ export const WCG_SERVICES = Object.freeze({
     wcgMapServer('SpatialDataWarehouse/SG_PlanningCadastre'),
     2,
   ),
-  adminBoundariesMapServer: wcgMapServer(
-    'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+  adminBoundariesMapServer: WCG_ADMIN_BOUNDARIES_MAP_SERVER,
+  provincialSpatialDevelopmentFrameworksMapServer: WCG_PROVINCIAL_SDF_MAP_SERVER,
+  adminBoundaries: makeMapServerExportEndpoint(
+    WCG_ADMIN_BOUNDARIES_MAP_SERVER,
+    [16, 18],
   ),
-  provincialSpatialDevelopmentFrameworksMapServer: wcgMapServer(
-    'DEADP/WC_Provincial_Spatial_Development_Frameworks',
+  provincialSpatialDevelopmentFrameworks: makeMapServerExportEndpoint(
+    WCG_PROVINCIAL_SDF_MAP_SERVER,
+    [24, 26, 28, 32, 33, 34],
   ),
 });
