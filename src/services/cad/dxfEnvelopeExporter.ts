@@ -155,6 +155,16 @@ export const DXF_STATUTORY_DISCLAIMER =
 export const DXF_WAYLEAVE_DISCLAIMER =
   'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary linear corridor alignment derived from City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit or Professional Land Surveyor (PLS) certified plan.';
 
+export class DxfGeometryValidationError extends CadDxfInputError {
+  declare public readonly code: 'CAD_GEOMETRY_ERROR';
+
+  public constructor(message: string) {
+    super(message, 'CAD_GEOMETRY_ERROR');
+    this.name = 'DxfGeometryValidationError';
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 function sanitizeDxfText(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, ' ').trim();
 }
@@ -197,7 +207,14 @@ export function wgs84ToLo19Metric(
   axisOrientation: Lo19AxisOrientation = 'south_oriented',
 ): [number, number] {
   if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-    throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
+    throw new DxfGeometryValidationError(
+      `Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`,
+    );
+  }
+  if (Math.abs(lat) >= 89.5) {
+    throw new DxfGeometryValidationError(
+      `Latitude ${lat} outside Lo19 Transverse Mercator projection bounds.`,
+    );
   }
   const lo = wgs84ToLo19(lng, lat);
   if (axisOrientation === 'cad_right_handed') {
@@ -208,23 +225,16 @@ export function wgs84ToLo19Metric(
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
   if (!Array.isArray(rawRing) || rawRing.length < 3) {
-    throw new CadDxfInputError(
-      'Parcel polygon ring must contain at least 3 vertices.',
-      'CAD_GEOMETRY_ERROR',
-    );
+    throw new DxfGeometryValidationError('Parcel polygon ring must contain at least 3 vertices.');
   }
   const ring: [number, number][] = rawRing.map((pt) => {
     if (!Array.isArray(pt) || pt.length < 2) {
-      throw new CadDxfInputError(
-        'Each polygon vertex must be a [longitude, latitude] tuple.',
-        'CAD_GEOMETRY_ERROR',
-      );
+      throw new DxfGeometryValidationError('Each polygon vertex must be a [longitude, latitude] tuple.');
     }
     const [lng, lat] = pt;
     if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
-      throw new CadDxfInputError(
+      throw new DxfGeometryValidationError(
         `Rejected invalid or Null-Island vertex [${String(lng)}, ${String(lat)}].`,
-        'CAD_GEOMETRY_ERROR',
       );
     }
     return [lng, lat];
@@ -236,10 +246,7 @@ function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] 
     ring.push([first[0], first[1]]);
   }
   if (ring.length < 4) {
-    throw new CadDxfInputError(
-      'Closed parcel polygon ring must contain at least 4 coordinates.',
-      'CAD_GEOMETRY_ERROR',
-    );
+    throw new DxfGeometryValidationError('Closed parcel polygon ring must contain at least 4 coordinates.');
   }
   return ring;
 }
@@ -251,7 +258,12 @@ function projectRing(
   lo19AxisOrientation: Lo19AxisOrientation,
 ): [number, number][] {
   if (mode === 'utm_34s') {
-    return ring.map(([lng, lat]) => wgs84ToUtm(lng, lat, 32734));
+    return ring.map(([lng, lat]) => {
+      if (lat < -80 || lat > 84) {
+        throw new DxfGeometryValidationError(`Latitude ${lat} outside UTM 34S projection domain [-80, 84].`);
+      }
+      return wgs84ToUtm(lng, lat, 32734);
+    });
   }
   if (mode === 'georeferenced_lo19') {
     return ring.map(([lng, lat]) => wgs84ToLo19Metric(lng, lat, lo19AxisOrientation));
@@ -778,10 +790,7 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const polyFeature = turfPolygon([closedRing]);
   const parcelAreaM2 = Number(turfArea(polyFeature).toFixed(2));
   if (!Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-    throw new CadDxfInputError(
-      'Parcel polygon must have a positive geodesic area.',
-      'CAD_GEOMETRY_ERROR',
-    );
+    throw new DxfGeometryValidationError('Parcel polygon must have a positive geodesic area.');
   }
 
   const zoningCode = resolveStrictDmsZoningCode(input.zoningCode);
