@@ -36,6 +36,8 @@
  *   Output: Rendered industry capability breakdown with mini-map and pipeline
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added guest-reachable public screener and directory discovery links
+ *     (/second-dwelling, /str-screener, /app/suburbs, /app/heritage) below the persona showcase.
  *   - 2026-12-29: Switched from LandingMiniMap to zero-Turf ParcelSchematicPreview so
  *     CustomerSolutionsSection has no static or dynamic reference to vendor-turf.
  *   - 2026-10-09 truthfulness pass: removed all four unbenchmarked headline
@@ -479,6 +481,40 @@ export const CustomerSolutionsSection: React.FC = () => {
             </div>
           </motion.div>
         </AnimatePresence>
+
+        {/* Always-visible guest discovery strip for public screeners & directories */}
+        <div
+          aria-label="Free public screeners and directories"
+          className="mt-8 rounded-2xl border border-border-default bg-elevated/70 p-5 sm:p-6"
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-primary-400">
+                No Sign-In Required
+              </p>
+              <p className="mt-1 text-sm text-fg-secondary">
+                Launch advisory Cape Town screening tools and guest area directories directly:
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {[
+                { to: "/second-dwelling", label: "Second-Dwelling Screener" },
+                { to: "/str-screener", label: "STR Compliance Screener" },
+                { to: "/app/suburbs", label: "Suburb Directory" },
+                { to: "/app/heritage", label: "Heritage Studio" },
+              ].map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-default bg-canvas/80 px-4 py-2 text-xs font-semibold text-fg-primary transition-colors hover:border-primary-500/60 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <span>{item.label}</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );
