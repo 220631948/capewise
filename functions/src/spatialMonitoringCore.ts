@@ -94,6 +94,32 @@ export const CCT_PARCEL_OUT_FIELDS = [
   'LU_LGL_STS_DSCR',
 ] as const;
 
+export const WATCHLIST_MONITORING_SELECT_FIELDS = [
+  'ownerUid',
+  'alertsEnabled',
+  'monitoringCadence',
+  'spatialAoi',
+  'monitoredRegisters',
+  'filters',
+] as const;
+
+export const ERF_VALUATION_SELECT_FIELDS = [
+  'tenantId',
+  'erfNumber',
+  'allotmentArea',
+  'askingPrice',
+  'lastValuation',
+  'landValue',
+  'geometry',
+  'location',
+  'centroid',
+  'coordinates',
+  'lng',
+  'lat',
+  'longitude',
+  'latitude',
+] as const;
+
 export const MAX_RESULT_RECORD_COUNT = 200;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
@@ -200,6 +226,22 @@ export interface WatchlistEvaluationOverrides {
   externalRegisters?: unknown;
 }
 
+export interface PollErfValuationsPreloaded {
+  ownerExists: boolean;
+  ownerTenantId: string | null;
+  erfDocs?: SpatialErfDoc[];
+}
+
+export interface SpatialMonitoringOwnerInfo {
+  exists: boolean;
+  tenantId: string | null;
+}
+
+export interface SpatialMonitoringRunCache {
+  getOwnerInfo: (ownerUid: string) => Promise<SpatialMonitoringOwnerInfo>;
+  getTenantErfs: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
+}
+
 export interface WatchlistEvaluationOptions {
   mode: 'manual' | 'scheduled' | 'batch';
   adapter: SpatialMonitoringDbAdapter;
@@ -210,6 +252,7 @@ export interface WatchlistEvaluationOptions {
   erfPageSize?: number;
   endpoints: typeof COCT_MONITORING_ENDPOINTS;
   overrides?: WatchlistEvaluationOverrides;
+  runCache?: SpatialMonitoringRunCache;
 }
 
 export interface WatchlistEvaluationResult {
@@ -797,20 +840,105 @@ function erfIntersectsAoi(erfData: Record<string, unknown>, aoi: SpatialAoi): bo
   return false;
 }
 
+export function createSpatialMonitoringRunCache(
+  adapter: SpatialMonitoringDbAdapter,
+  erfPageSize = DEFAULT_ERFS_PAGE_SIZE
+): SpatialMonitoringRunCache {
+  const ownerInfoCache = new Map<string, Promise<SpatialMonitoringOwnerInfo>>();
+  const tenantErfsCache = new Map<string, Promise<SpatialErfDoc[]>>();
+  const pageSize = Math.max(1, Math.floor(erfPageSize));
+
+  const getOwnerInfo = (ownerUid: string): Promise<SpatialMonitoringOwnerInfo> => {
+    const existing = ownerInfoCache.get(ownerUid);
+    if (existing) return existing;
+    const promise = adapter
+      .getUserDoc(ownerUid)
+      .then((userSnap) => {
+        if (!userSnap || !userSnap.exists) {
+          return { exists: false, tenantId: null };
+        }
+        const rawTenant = userSnap.data()?.tenantId;
+        const tenantId =
+          typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
+        return { exists: true, tenantId };
+      })
+      .catch((err: unknown) => {
+        ownerInfoCache.delete(ownerUid);
+        throw err;
+      });
+    ownerInfoCache.set(ownerUid, promise);
+    return promise;
+  };
+
+  const getTenantErfs = (tenantId: string | null): Promise<SpatialErfDoc[]> => {
+    const cacheKey = tenantId === null ? 'null:' : `tenant:${tenantId}`;
+    const existing = tenantErfsCache.get(cacheKey);
+    if (existing) return existing;
+
+    const loadAllErfs = async (): Promise<SpatialErfDoc[]> => {
+      if (adapter.listErfsForTenantPage) {
+        const docs: SpatialErfDoc[] = [];
+        let cursor: string | undefined;
+        const seenCursors = new Set<string>();
+        do {
+          const page = await adapter.listErfsForTenantPage(tenantId, pageSize, cursor);
+          docs.push(...page.docs);
+          if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
+            break;
+          }
+          seenCursors.add(page.nextCursor);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return docs;
+      }
+      if (adapter.getErfsForTenant) {
+        return adapter.getErfsForTenant(tenantId);
+      }
+      return [];
+    };
+
+    const promise = loadAllErfs().catch((err: unknown) => {
+      tenantErfsCache.delete(cacheKey);
+      throw err;
+    });
+    tenantErfsCache.set(cacheKey, promise);
+    return promise;
+  };
+
+  return { getOwnerInfo, getTenantErfs };
+}
+
 export async function pollErfValuations(
   aoi: SpatialAoi,
   ownerUid: string,
   adapter: SpatialMonitoringDbAdapter,
-  erfPageSize = DEFAULT_ERFS_PAGE_SIZE
+  erfPageSizeOrPreloaded: number | PollErfValuationsPreloaded = DEFAULT_ERFS_PAGE_SIZE,
+  preloadedArg?: PollErfValuationsPreloaded
 ): Promise<{ records: Record<string, NormalizedRegisterRecord>; ownerTenantId: string | null }> {
-  const userSnap = await adapter.getUserDoc(ownerUid);
-  if (!userSnap || !userSnap.exists) {
-    // Fail closed when owner user document is missing
-    return { records: {}, ownerTenantId: null };
-  }
+  const preloaded =
+    typeof erfPageSizeOrPreloaded === 'object' && erfPageSizeOrPreloaded !== null
+      ? erfPageSizeOrPreloaded
+      : preloadedArg;
+  const erfPageSize =
+    typeof erfPageSizeOrPreloaded === 'number' ? erfPageSizeOrPreloaded : DEFAULT_ERFS_PAGE_SIZE;
 
-  const rawTenant = userSnap.data()?.tenantId;
-  const ownerTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+  let ownerTenantId: string | null;
+  if (preloaded) {
+    if (!preloaded.ownerExists) {
+      // Fail closed when owner user document is missing
+      return { records: {}, ownerTenantId: null };
+    }
+    ownerTenantId = preloaded.ownerTenantId;
+  } else {
+    const userSnap = await adapter.getUserDoc(ownerUid);
+    if (!userSnap || !userSnap.exists) {
+      // Fail closed when owner user document is missing
+      return { records: {}, ownerTenantId: null };
+    }
+
+    const rawTenant = userSnap.data()?.tenantId;
+    ownerTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+  }
 
   const records: Record<string, NormalizedRegisterRecord> = {};
   const pageSize = Math.max(1, Math.floor(erfPageSize));
@@ -855,7 +983,9 @@ export async function pollErfValuations(
     }
   };
 
-  if (adapter.listErfsForTenantPage) {
+  if (preloaded?.erfDocs) {
+    processErfDocs(preloaded.erfDocs);
+  } else if (adapter.listErfsForTenantPage) {
     let cursor: string | undefined;
     const seenCursors = new Set<string>();
     do {
@@ -1076,151 +1206,172 @@ export async function evaluateWatchlistMonitoring(
 
   const aoi = aoiValidation.normalized;
   const nowIso = options.nowDate.toISOString();
-  const existingHashes = await options.adapter.getExistingChangeHashes(watchlistId);
-  const seenHashes = new Set<string>(existingHashes);
-  const newMatchLogs: Array<Record<string, unknown>> = [];
+  const runCache =
+    options.runCache ?? createSpatialMonitoringRunCache(options.adapter, options.erfPageSize);
+
+  const registerOutcomes = await Promise.all(
+    config.registers.map(async (register) => {
+      const snapshotId = buildSnapshotId(watchlistId, register);
+      const prevSnapshot = await options.adapter.getSnapshot(snapshotId);
+
+      if (
+        options.mode === 'scheduled' &&
+        !isWatchlistDue(config.cadence, prevSnapshot?.lastSuccessAt, options.nowDate)
+      ) {
+        return null;
+      }
+
+      try {
+        let currentRecords: Record<string, NormalizedRegisterRecord> = {};
+        let ownerTenantId: string | null = null;
+
+        if (register === 'building_plans') {
+          currentRecords = await pollBuildingPlans(aoi, {
+            fetchImpl: options.fetchImpl,
+            timeoutMs: options.timeoutMs,
+            maxRecordCount: options.maxRecordCount,
+            endpoint: options.endpoints.buildingPlans,
+            filters: config.filters,
+          });
+          ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
+        } else if (register === 'hpoz_gazette') {
+          currentRecords = await pollHpozRegister(aoi, {
+            fetchImpl: options.fetchImpl,
+            timeoutMs: options.timeoutMs,
+            maxRecordCount: options.maxRecordCount,
+            endpoint: options.endpoints.hpoz,
+          });
+          ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
+        } else if (register === 'coct_property_zoning') {
+          currentRecords = await pollCoctPropertyAndZoning(aoi, {
+            fetchImpl: options.fetchImpl,
+            timeoutMs: options.timeoutMs,
+            maxRecordCount: options.maxRecordCount,
+            propertyEndpoint: options.endpoints.property,
+            zoningEndpoint: options.endpoints.zoning,
+            filters: config.filters,
+          });
+          ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
+        } else if (register === 'erf_valuations') {
+          const ownerInfo = await runCache.getOwnerInfo(config.ownerUid);
+          const erfDocs = ownerInfo.exists
+            ? await runCache.getTenantErfs(ownerInfo.tenantId)
+            : [];
+          const result = await pollErfValuations(aoi, config.ownerUid, options.adapter, {
+            ownerExists: ownerInfo.exists,
+            ownerTenantId: ownerInfo.tenantId,
+            erfDocs,
+          });
+          currentRecords = result.records;
+          ownerTenantId = result.ownerTenantId;
+        }
+
+        const diffs = computeRegisterDiff(
+          watchlistId,
+          register,
+          prevSnapshot?.records ?? {},
+          currentRecords,
+          nowIso
+        );
+
+        const nextSnapshot: MonitorSnapshotDoc = {
+          watchlistId,
+          ownerUid: config.ownerUid,
+          ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
+          register,
+          records: currentRecords,
+          lastRunAt: nowIso,
+          lastSuccessAt: nowIso,
+          lastError: null,
+          status: 'ok',
+        };
+        await options.adapter.saveSnapshot(snapshotId, nextSnapshot);
+
+        return {
+          register,
+          baselineInitialized: !prevSnapshot,
+          ownerTenantId,
+          diffs,
+          upstreamError: null as string | null,
+        };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Upstream register polling failed';
+        // Preserve prior baseline snapshot records and lastSuccessAt on failure and emit zero false alerts
+        const preservedSnapshot: MonitorSnapshotDoc = {
+          watchlistId,
+          ownerUid: config.ownerUid,
+          ...(prevSnapshot?.tenantId ? { tenantId: prevSnapshot.tenantId } : {}),
+          register,
+          records: prevSnapshot?.records ?? {},
+          lastRunAt: nowIso,
+          ...(prevSnapshot?.lastSuccessAt ? { lastSuccessAt: prevSnapshot.lastSuccessAt } : {}),
+          lastError: message,
+          status: 'error',
+        };
+        await options.adapter.saveSnapshot(snapshotId, preservedSnapshot);
+
+        return {
+          register,
+          baselineInitialized: false,
+          ownerTenantId: null as string | null,
+          diffs: [] as RegisterDiffItem[],
+          upstreamError: `${register}: ${message}`,
+        };
+      }
+    })
+  );
+
   const registersChecked: MonitoredRegister[] = [];
   const upstreamErrors: string[] = [];
   let baselineInitialized = false;
+  const candidateEntries: Array<{ diff: RegisterDiffItem; ownerTenantId: string | null }> = [];
 
-  let cachedOwnerTenantId: string | null | undefined;
-  const resolveOwnerTenantId = async (): Promise<string | null> => {
-    if (cachedOwnerTenantId !== undefined) return cachedOwnerTenantId;
-    const userSnap = await options.adapter.getUserDoc(config.ownerUid);
-    if (!userSnap || !userSnap.exists) {
-      cachedOwnerTenantId = null;
-      return null;
+  for (const outcome of registerOutcomes) {
+    if (!outcome) continue;
+    registersChecked.push(outcome.register);
+    if (outcome.baselineInitialized) {
+      baselineInitialized = true;
     }
-    const rawTenant = userSnap.data()?.tenantId;
-    cachedOwnerTenantId =
-      typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
-    return cachedOwnerTenantId;
-  };
-
-  for (const register of config.registers) {
-    const snapshotId = buildSnapshotId(watchlistId, register);
-    const prevSnapshot = await options.adapter.getSnapshot(snapshotId);
-
-    if (
-      options.mode === 'scheduled' &&
-      !isWatchlistDue(config.cadence, prevSnapshot?.lastSuccessAt, options.nowDate)
-    ) {
+    if (outcome.upstreamError) {
+      upstreamErrors.push(outcome.upstreamError);
       continue;
     }
-
-    registersChecked.push(register);
-
-    try {
-      let currentRecords: Record<string, NormalizedRegisterRecord> = {};
-      let ownerTenantId: string | null = null;
-
-      if (register === 'building_plans') {
-        currentRecords = await pollBuildingPlans(aoi, {
-          fetchImpl: options.fetchImpl,
-          timeoutMs: options.timeoutMs,
-          maxRecordCount: options.maxRecordCount,
-          endpoint: options.endpoints.buildingPlans,
-          filters: config.filters,
-        });
-        ownerTenantId = await resolveOwnerTenantId();
-      } else if (register === 'hpoz_gazette') {
-        currentRecords = await pollHpozRegister(aoi, {
-          fetchImpl: options.fetchImpl,
-          timeoutMs: options.timeoutMs,
-          maxRecordCount: options.maxRecordCount,
-          endpoint: options.endpoints.hpoz,
-        });
-        ownerTenantId = await resolveOwnerTenantId();
-      } else if (register === 'coct_property_zoning') {
-        currentRecords = await pollCoctPropertyAndZoning(aoi, {
-          fetchImpl: options.fetchImpl,
-          timeoutMs: options.timeoutMs,
-          maxRecordCount: options.maxRecordCount,
-          propertyEndpoint: options.endpoints.property,
-          zoningEndpoint: options.endpoints.zoning,
-          filters: config.filters,
-        });
-        ownerTenantId = await resolveOwnerTenantId();
-      } else if (register === 'erf_valuations') {
-        const result = await pollErfValuations(
-          aoi,
-          config.ownerUid,
-          options.adapter,
-          options.erfPageSize
-        );
-        currentRecords = result.records;
-        ownerTenantId = result.ownerTenantId;
-        cachedOwnerTenantId = ownerTenantId;
-      }
-
-      if (!prevSnapshot) {
-        baselineInitialized = true;
-      }
-
-      const diffs = computeRegisterDiff(
-        watchlistId,
-        register,
-        prevSnapshot?.records ?? {},
-        currentRecords,
-        nowIso
-      );
-
-      for (const diff of diffs) {
-        if (seenHashes.has(diff.changeHash)) {
-          continue;
-        }
-        seenHashes.add(diff.changeHash);
-        const entry: Record<string, unknown> = {
-          watchlistId,
-          ownerUid: config.ownerUid,
-          erfNumber: diff.erfNumber,
-          allotmentArea: diff.allotmentArea,
-          matchedAt: nowIso,
-          read: false,
-          sourceRegister: diff.sourceRegister,
-          changeSummary: diff.changeSummary,
-          changeHash: diff.changeHash,
-          retrievedAt: diff.retrievedAt,
-        };
-        if (ownerTenantId) {
-          entry.tenantId = ownerTenantId;
-        }
-        newMatchLogs.push(entry);
-      }
-
-      const nextSnapshot: MonitorSnapshotDoc = {
-        watchlistId,
-        ownerUid: config.ownerUid,
-        ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
-        register,
-        records: currentRecords,
-        lastRunAt: nowIso,
-        lastSuccessAt: nowIso,
-        lastError: null,
-        status: 'ok',
-      };
-      await options.adapter.saveSnapshot(snapshotId, nextSnapshot);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Upstream register polling failed';
-      upstreamErrors.push(`${register}: ${message}`);
-      // Preserve prior baseline snapshot records and lastSuccessAt on failure and emit zero false alerts
-      const preservedSnapshot: MonitorSnapshotDoc = {
-        watchlistId,
-        ownerUid: config.ownerUid,
-        ...(prevSnapshot?.tenantId ? { tenantId: prevSnapshot.tenantId } : {}),
-        register,
-        records: prevSnapshot?.records ?? {},
-        lastRunAt: nowIso,
-        ...(prevSnapshot?.lastSuccessAt ? { lastSuccessAt: prevSnapshot.lastSuccessAt } : {}),
-        lastError: message,
-        status: 'error',
-      };
-      await options.adapter.saveSnapshot(snapshotId, preservedSnapshot);
+    for (const diff of outcome.diffs) {
+      candidateEntries.push({ diff, ownerTenantId: outcome.ownerTenantId });
     }
   }
 
-  if (newMatchLogs.length > 0) {
-    await options.adapter.commitMatchLogs(newMatchLogs);
+  const newMatchLogs: Array<Record<string, unknown>> = [];
+  if (candidateEntries.length > 0) {
+    const existingHashes = await options.adapter.getExistingChangeHashes(watchlistId);
+    const seenHashes = new Set<string>(existingHashes);
+
+    for (const { diff, ownerTenantId } of candidateEntries) {
+      if (seenHashes.has(diff.changeHash)) {
+        continue;
+      }
+      seenHashes.add(diff.changeHash);
+      const entry: Record<string, unknown> = {
+        watchlistId,
+        ownerUid: config.ownerUid,
+        erfNumber: diff.erfNumber,
+        allotmentArea: diff.allotmentArea,
+        matchedAt: nowIso,
+        read: false,
+        sourceRegister: diff.sourceRegister,
+        changeSummary: diff.changeSummary,
+        changeHash: diff.changeHash,
+        retrievedAt: diff.retrievedAt,
+      };
+      if (ownerTenantId) {
+        entry.tenantId = ownerTenantId;
+      }
+      newMatchLogs.push(entry);
+    }
+
+    if (newMatchLogs.length > 0) {
+      await options.adapter.commitMatchLogs(newMatchLogs);
+    }
   }
 
   return {
