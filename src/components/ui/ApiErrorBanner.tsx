@@ -36,8 +36,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Migrated 401 Sign in CTA to SPA useAuthRedirect inside Router
- *     context and plain ReturnLocationLike payload in buildSessionExpiredSignInUrl
- *     fallback (preserving returnTo while resolving CodeQL js/user-controlled-bypass).
+ *     context and combined saveCurrentWindowReturnContext with plain ReturnLocationLike
+ *     payload in buildSessionExpiredSignInUrl fallback (preserving returnTo and
+ *     sessionStorage context while resolving CodeQL js/user-controlled-bypass).
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -51,7 +52,10 @@ import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
-import { useAuthRedirect } from '@/hooks/useAuthRedirect';
+import {
+  saveCurrentWindowReturnContext,
+  useAuthRedirect,
+} from '@/hooks/useAuthRedirect';
 import { buildAuthRouteUrl, type ReturnLocationLike } from '@/utils/returnPath';
 
 export function buildSessionExpiredSignInUrl(loc: ReturnLocationLike): string {
@@ -127,6 +131,7 @@ export const ApiErrorBanner: React.FC = () => {
               variant="outline"
               onClick={() => {
                 dismiss();
+                saveCurrentWindowReturnContext();
                 const target =
                   typeof window !== 'undefined'
                     ? buildSessionExpiredSignInUrl({
