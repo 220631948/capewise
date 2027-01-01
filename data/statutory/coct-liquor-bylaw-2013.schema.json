@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://capewise.co.za/schemas/statutory/coct-liquor-bylaw-2013.schema.json",
+  "title": "City of Cape Town Control of Undertakings that Sell Liquor to the Public By-law, 2013 (as amended 2014) Statutory Schedule",
+  "description": "Strict JSON Schema for the canonical CoCT 2013 Liquor By-law trading-hours schedule covering Categories 1 to 6, premises-type rows, off-consumption rules, Section 6 rules, and 27-zone mappings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "version",
+    "effectiveDate",
+    "municipality",
+    "bylawTitle",
+    "gazetteReference",
+    "offConsumption",
+    "sectionRules",
+    "categories",
+    "zoneToCategory",
+    "venueSubtypeMappings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effectiveDate": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "municipality": {
+      "type": "string",
+      "const": "City of Cape Town"
+    },
+    "bylawTitle": {
+      "type": "string",
+      "minLength": 10
+    },
+    "gazetteReference": {
+      "type": "string",
+      "minLength": 5
+    },
+    "offConsumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "standardTradingDays",
+        "standardOpeningTime",
+        "standardClosingTime",
+        "standardOpeningHour24",
+        "standardClosingHour24",
+        "extendedHoursEligible",
+        "maxExtendedClosingTime",
+        "maxExtendedClosingHour24",
+        "sundayDefaultPermitted",
+        "sundaySection6Eligible",
+        "sundayOpeningTime",
+        "sundayClosingTime",
+        "sundayHoursWindow",
+        "standardHoursCitation",
+        "extendedHoursCitation",
+        "sundayTradingCitation"
+      ],
+      "properties": {
+        "standardTradingDays": { "type": "string", "minLength": 5 },
+        "standardOpeningTime": { "type": "string", "const": "09:00" },
+        "standardClosingTime": { "type": "string", "const": "18:00" },
+        "standardOpeningHour24": { "type": "integer", "const": 9 },
+        "standardClosingHour24": { "type": "integer", "const": 18 },
+        "extendedHoursEligible": { "type": "boolean", "const": true },
+        "maxExtendedClosingTime": { "type": "string", "const": "20:00" },
+        "maxExtendedClosingHour24": { "type": "integer", "const": 20 },
+        "sundayDefaultPermitted": { "type": "boolean", "const": false },
+        "sundaySection6Eligible": { "type": "boolean", "const": true },
+        "sundayOpeningTime": { "type": "string", "const": "11:00" },
+        "sundayClosingTime": { "type": "string", "const": "18:00" },
+        "sundayHoursWindow": { "type": "string", "minLength": 5 },
+        "standardHoursCitation": { "type": "string", "minLength": 5 },
+        "extendedHoursCitation": { "type": "string", "minLength": 5 },
+        "sundayTradingCitation": { "type": "string", "minLength": 5 }
+      }
+    },
+    "sectionRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "section5",
+        "section6_5",
+        "section6_6_a",
+        "section6_6_b",
+        "section6_7",
+        "section6_9"
+      ],
+      "properties": {
+        "section5": { "$ref": "#/$defs/sectionRule" },
+        "section6_5": { "$ref": "#/$defs/sectionRule" },
+        "section6_6_a": { "$ref": "#/$defs/sectionRule" },
+        "section6_6_b": { "$ref": "#/$defs/sectionRule" },
+        "section6_7": { "$ref": "#/$defs/sectionRule" },
+        "section6_9": { "$ref": "#/$defs/sectionRule" }
+      }
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "CATEGORY_1",
+        "CATEGORY_2",
+        "CATEGORY_3",
+        "CATEGORY_4",
+        "CATEGORY_5",
+        "CATEGORY_6"
+      ],
+      "properties": {
+        "CATEGORY_1": { "$ref": "#/$defs/categoryRule" },
+        "CATEGORY_2": { "$ref": "#/$defs/categoryRule" },
+        "CATEGORY_3": { "$ref": "#/$defs/categoryRule" },
+        "CATEGORY_4": { "$ref": "#/$defs/categoryRule" },
+        "CATEGORY_5": { "$ref": "#/$defs/categoryRule" },
+        "CATEGORY_6": { "$ref": "#/$defs/categoryRule" }
+      }
+    },
+    "zoneToCategory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "SR1", "SR2",
+        "GR1", "GR2", "GR3", "GR4", "GR5", "GR6",
+        "GB1", "GB2", "GB3", "GB4", "GB5", "GB6", "GB7",
+        "MU1", "MU2", "MU3",
+        "GI1", "GI2",
+        "LB1", "LB2",
+        "OS1", "OS2", "OS3",
+        "CO1", "CO2"
+      ],
+      "properties": {
+        "SR1": { "$ref": "#/$defs/categoryId" },
+        "SR2": { "$ref": "#/$defs/categoryId" },
+        "GR1": { "$ref": "#/$defs/categoryId" },
+        "GR2": { "$ref": "#/$defs/categoryId" },
+        "GR3": { "$ref": "#/$defs/categoryId" },
+        "GR4": { "$ref": "#/$defs/categoryId" },
+        "GR5": { "$ref": "#/$defs/categoryId" },
+        "GR6": { "$ref": "#/$defs/categoryId" },
+        "GB1": { "$ref": "#/$defs/categoryId" },
+        "GB2": { "$ref": "#/$defs/categoryId" },
+        "GB3": { "$ref": "#/$defs/categoryId" },
+        "GB4": { "$ref": "#/$defs/categoryId" },
+        "GB5": { "$ref": "#/$defs/categoryId" },
+        "GB6": { "$ref": "#/$defs/categoryId" },
+        "GB7": { "$ref": "#/$defs/categoryId" },
+        "MU1": { "$ref": "#/$defs/categoryId" },
+        "MU2": { "$ref": "#/$defs/categoryId" },
+        "MU3": { "$ref": "#/$defs/categoryId" },
+        "GI1": { "$ref": "#/$defs/categoryId" },
+        "GI2": { "$ref": "#/$defs/categoryId" },
+        "LB1": { "$ref": "#/$defs/categoryId" },
+        "LB2": { "$ref": "#/$defs/categoryId" },
+        "OS1": { "$ref": "#/$defs/categoryId" },
+        "OS2": { "$ref": "#/$defs/categoryId" },
+        "OS3": { "$ref": "#/$defs/categoryId" },
+        "CO1": { "$ref": "#/$defs/categoryId" },
+        "CO2": { "$ref": "#/$defs/categoryId" }
+      }
+    },
+    "venueSubtypeMappings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant_bar",
+        "hotel_lounge",
+        "place_of_entertainment",
+        "tavern",
+        "liquor_shop",
+        "micro_manufacturer_taproom"
+      ],
+      "properties": {
+        "restaurant_bar": { "$ref": "#/$defs/venueSubtypeMapping" },
+        "hotel_lounge": { "$ref": "#/$defs/venueSubtypeMapping" },
+        "place_of_entertainment": { "$ref": "#/$defs/venueSubtypeMapping" },
+        "tavern": { "$ref": "#/$defs/venueSubtypeMapping" },
+        "liquor_shop": { "$ref": "#/$defs/venueSubtypeMapping" },
+        "micro_manufacturer_taproom": { "$ref": "#/$defs/venueSubtypeMapping" }
+      }
+    }
+  },
+  "$defs": {
+    "categoryId": {
+      "type": "string",
+      "enum": ["CATEGORY_1", "CATEGORY_2", "CATEGORY_3", "CATEGORY_4", "CATEGORY_5", "CATEGORY_6"]
+    },
+    "sectionRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["citation", "summary"],
+      "properties": {
+        "citation": { "type": "string", "minLength": 5 },
+        "summary": { "type": "string", "minLength": 10 }
+      }
+    },
+    "premisesRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "openingTime", "closingTime", "openingHour24", "closingHour24"],
+      "properties": {
+        "label": { "type": "string", "minLength": 3 },
+        "openingTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "closingTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "openingHour24": { "type": "integer", "minimum": 0, "maximum": 24 },
+        "closingHour24": { "type": "integer", "minimum": 1, "maximum": 28 }
+      }
+    },
+    "categoryRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "categoryNumber",
+        "label",
+        "zoningScope",
+        "extendedHoursEligible",
+        "maxExtendedClosingTime",
+        "maxExtendedClosingHour24",
+        "section6Rule",
+        "section6Summary",
+        "premisesRows"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/categoryId" },
+        "categoryNumber": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "label": { "type": "string", "minLength": 5 },
+        "zoningScope": { "type": "string", "minLength": 5 },
+        "extendedHoursEligible": { "type": "boolean" },
+        "maxExtendedClosingTime": { "type": ["string", "null"] },
+        "maxExtendedClosingHour24": { "type": ["integer", "null"], "minimum": 24, "maximum": 28 },
+        "section6Rule": { "type": "string", "minLength": 5 },
+        "section6Summary": { "type": "string", "minLength": 10 },
+        "premisesRows": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["business_premises", "guest_accommodation", "hotel_casino"],
+          "properties": {
+            "business_premises": { "$ref": "#/$defs/premisesRow" },
+            "guest_accommodation": { "$ref": "#/$defs/premisesRow" },
+            "hotel_casino": { "$ref": "#/$defs/premisesRow" }
+          }
+        }
+      }
+    },
+    "venueSubtypeMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canonicalDmsUse", "schedulePremisesType", "explanatoryNote"],
+      "properties": {
+        "canonicalDmsUse": {
+          "type": "string",
+          "enum": ["Business premises", "Place of entertainment", "Sale of alcoholic beverages"]
+        },
+        "schedulePremisesType": {
+          "type": "string",
+          "enum": ["business_premises", "guest_accommodation", "hotel_casino"]
+        },
+        "explanatoryNote": { "type": "string", "minLength": 10 }
+      }
+    }
+  }
+}
