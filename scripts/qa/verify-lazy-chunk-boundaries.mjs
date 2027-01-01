@@ -121,6 +121,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
     sourcePrefix: 'StrScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
   },
+  {
+    sourcePrefix: 'WaterResilienceScreenerPage',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
+  },
 ];
 
 /**
