@@ -752,7 +752,10 @@ import {
   buildInvitePreviewResponse,
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
-import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServerWithDeps,
+  type McpActorContext,
+} from './src/mcp/capewiseMcpServer.ts';
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
@@ -6026,7 +6029,25 @@ async function startServer() {
         }
       };
 
-      const mcpServer = createCapewiseMcpServer(actorContext);
+      const mcpServer = createCapewiseMcpServerWithDeps(actorContext, {
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin: Boolean(actorContext?.isSuperAdmin),
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+      });
       await mcpServer.connect(currentTransport);
       await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
