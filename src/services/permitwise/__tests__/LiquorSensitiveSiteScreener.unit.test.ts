@@ -90,6 +90,50 @@ describe('OsmSensitiveSiteProvider — classification, failover, and Null Island
     assert.equal(governed.data.counts.agedCare, 1);
     assert.ok(governed.data.sites[0].distanceMeters <= governed.data.sites[1].distanceMeters);
   });
+
+  it('enforces timeoutMs as a total budget across multiple hanging mirrors without DataGovernor retry multiplication', async () => {
+    const abortableHangFetch: typeof fetch = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        // Keep the Node event loop ref'd while waiting for AbortSignal.timeout (which is unref'd in Node).
+        const keepAlive = setTimeout(() => {
+          reject(new Error('Safety timeout reached before AbortSignal fired'));
+        }, 2_000);
+        const onAbort = () => {
+          clearTimeout(keepAlive);
+          const err = new Error('The operation was aborted due to timeout');
+          err.name = 'TimeoutError';
+          reject(err);
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const provider = new OsmSensitiveSiteProvider({
+      mirrors: [
+        'https://mirror-1.example/api',
+        'https://mirror-2.example/api',
+        'https://mirror-3.example/api',
+      ],
+      timeoutMs: 180,
+      fetchFn: abortableHangFetch,
+    });
+
+    // Test through DataGovernor (bypassCache: false) with a unique coordinate to verify maxRetries: 0
+    const started = Date.now();
+    const governed = await provider.getSensitiveSitesNearParcel([18.4912, -33.9812], 500);
+    const elapsedMs = Date.now() - started;
+    assert.equal(governed.data, null);
+    assert.equal(governed.state, 'UNAVAILABLE');
+    assert.match(governed.error || '', /Overpass sensitive-site query failed across all mirrors/i);
+    assert.ok(
+      elapsedMs < 400,
+      `Expected total multi-mirror governed timeout to stay within budget (~180ms), took ${elapsedMs}ms`,
+    );
+  });
 });
 
 describe('LiquorSensitiveSiteScreener — 500m spatial buffer, ward resolution & fail-closed attestations', () => {
