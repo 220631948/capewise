@@ -414,10 +414,14 @@ export const CommercialSuccessPage: React.FC = () => {
             setStatus('pending');
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (!isMountedRef.current) return;
         setStatus('error');
-        setErrorMessage(err?.message || 'Unable to verify payment status right now. Please retry.');
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Unable to verify payment status right now. Please retry.'
+        );
       }
     },
     [queryErfNumber, querySuburb, rawQueryProfile]
@@ -489,9 +493,13 @@ export const CommercialSuccessPage: React.FC = () => {
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to download your PDF dossier. Please try again.'
+      );
     }
   };
 
@@ -522,9 +530,11 @@ export const CommercialSuccessPage: React.FC = () => {
 
       const blob = await response.blob();
       downloadBlob(blob, `capewise-tax-invoice-${entitlement.shortCode}.pdf`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setInvoiceError(
-        err?.message || 'Unable to download your PDF tax invoice right now. Please try again.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to download your PDF tax invoice right now. Please try again.'
       );
     } finally {
       setDownloadingInvoice(false);

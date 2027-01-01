@@ -49,10 +49,28 @@ import {
 } from '../../services/billing/TaxInvoicePdfService.ts';
 import type { PaymentTransactionRecord } from '../../services/billing/types.ts';
 
+export interface TaxInvoiceFirestoreLike {
+  collection: (name: string) => {
+    doc: (id: string) => {
+      get: () => Promise<{ exists?: boolean; data: () => unknown } | null | undefined>;
+      set?: (data: PaymentTransactionRecord) => Promise<unknown>;
+    };
+    where: (
+      field: string,
+      op: '==',
+      val: unknown
+    ) => {
+      limit: (count: number) => {
+        get: () => Promise<{ empty: boolean; docs: Array<{ data: () => unknown }> }>;
+      };
+    };
+  };
+}
+
 export interface BillingInvoicePdfRouteDeps {
-  getDb: () => any;
+  getDb: () => TaxInvoiceFirestoreLike | null | undefined;
   getAuthorizedTenantId: (res: Response) => string;
-  sendSafeError: (res: Response, err: unknown, opts?: { message?: string }) => any;
+  sendSafeError: (res: Response, err: unknown, opts?: { message?: string }) => unknown;
   env?: Record<string, string | undefined>;
 }
 
@@ -64,11 +82,11 @@ export interface EntitlementTokenVerification {
 }
 
 export interface CommercialOrderInvoicePdfRouteDeps {
-  getDb: () => any;
+  getDb: () => TaxInvoiceFirestoreLike | null | undefined;
   getPaymentGateway: () => {
     verifyEntitlementToken: (token: string) => EntitlementTokenVerification;
   } | null;
-  planningError: (res: Response, err: unknown) => any;
+  planningError: (res: Response, err: unknown) => unknown;
   env?: Record<string, string | undefined>;
 }
 
@@ -138,11 +156,11 @@ export function createBillingInvoicePdfHandler(
       }
 
       // Load tenant billing profile (legal entity name, VAT number, billing address)
-      let tenantData: Record<string, any> | null = null;
+      let tenantData: Record<string, unknown> | null = null;
       try {
         const tenantSnap = await db.collection('tenants').doc(tenantId).get();
         if (tenantSnap?.exists) {
-          tenantData = (tenantSnap.data() as Record<string, any>) || null;
+          tenantData = (tenantSnap.data() as Record<string, unknown>) || null;
         }
       } catch {
         tenantData = null;
@@ -248,7 +266,7 @@ export function createCommercialOrderInvoicePdfHandler(
       }
 
       const txCollection = db.collection('commercial_transactions');
-      let txData: Record<string, any> | null = null;
+      let txData: Record<string, unknown> | null = null;
 
       // Primary lookup by high-entropy sessionId
       const bySession = await txCollection
@@ -256,14 +274,14 @@ export function createCommercialOrderInvoicePdfHandler(
         .limit(1)
         .get();
       if (bySession && !bySession.empty && bySession.docs?.length > 0) {
-        txData = bySession.docs[0].data() as Record<string, any>;
+        txData = bySession.docs[0].data() as Record<string, unknown>;
       }
 
       // Secondary lookup by orderId / document ID (safe because token is already cryptographically verified)
       if (!txData && typeof txCollection.doc === 'function') {
         const directSnap = await txCollection.doc(reference).get();
         if (directSnap?.exists) {
-          txData = directSnap.data() as Record<string, any>;
+          txData = directSnap.data() as Record<string, unknown>;
         }
       }
 

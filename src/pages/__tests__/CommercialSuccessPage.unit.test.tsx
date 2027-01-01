@@ -542,8 +542,8 @@ describe('CommercialSuccessPage', () => {
         dom.window.URL.createObjectURL = () => 'blob:mock-invoice';
         dom.window.URL.revokeObjectURL = () => {};
         const prevGlobalUrl = globalThis.URL;
-        (globalThis as any).URL = dom.window.URL;
-        dom.window.document.createElement = ((tag: string, options?: any) => {
+        (globalThis as unknown as { URL: typeof dom.window.URL }).URL = dom.window.URL;
+        dom.window.document.createElement = ((tag: string, options?: ElementCreationOptions) => {
           const el = origCreateElement(tag, options);
           if (tag.toLowerCase() === 'a') {
             el.click = () => {
@@ -568,7 +568,7 @@ describe('CommercialSuccessPage', () => {
           );
           assert.equal(downloadedName, 'capewise-tax-invoice-CW-PAID450.pdf');
         } finally {
-          (globalThis as any).URL = prevGlobalUrl;
+          (globalThis as unknown as { URL: typeof prevGlobalUrl }).URL = prevGlobalUrl;
         }
       }
     );

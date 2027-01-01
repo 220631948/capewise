@@ -11,6 +11,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Request, Response } from 'express';
 import {
   createBillingInvoicePdfHandler,
   createCommercialOrderInvoicePdfHandler,
@@ -27,7 +28,7 @@ function createMockRes() {
   const headers: Record<string, string> = {};
   const state: {
     statusCode: number;
-    jsonBody: any;
+    jsonBody: Record<string, unknown> | null;
     rawBody: Buffer | null;
     headers: Record<string, string>;
   } = {
@@ -37,33 +38,33 @@ function createMockRes() {
     headers,
   };
 
-  const res: any = {
+  const mockRes = {
     setHeader(key: string, val: string) {
       headers[key.toLowerCase()] = val;
     },
     status(code: number) {
       state.statusCode = code;
-      return res;
+      return mockRes;
     },
-    json(body: any) {
+    json(body: Record<string, unknown>) {
       state.jsonBody = body;
-      return res;
+      return mockRes;
     },
-    send(body: any) {
+    send(body: Buffer | string) {
       state.rawBody = Buffer.isBuffer(body) ? body : Buffer.from(body);
-      return res;
+      return mockRes;
     },
   };
 
-  return { res, state };
+  return { res: mockRes as unknown as Response, state };
 }
 
 function createFakeDb(seed: {
-  transactions?: Record<string, Record<string, any>>;
-  tenants?: Record<string, Record<string, any>>;
-  commercial_transactions?: Record<string, Record<string, any>>;
+  transactions?: Record<string, Record<string, unknown>>;
+  tenants?: Record<string, Record<string, unknown>>;
+  commercial_transactions?: Record<string, Record<string, unknown>>;
 }) {
-  const collections: Record<string, Record<string, Record<string, any>>> = {
+  const collections: Record<string, Record<string, Record<string, unknown>>> = {
     transactions: seed.transactions ?? {},
     tenants: seed.tenants ?? {},
     commercial_transactions: seed.commercial_transactions ?? {},
@@ -84,7 +85,7 @@ function createFakeDb(seed: {
             },
           };
         },
-        where(field: string, _op: string, value: any) {
+        where(field: string, _op: string, value: unknown) {
           return {
             limit(_n: number) {
               return {
@@ -138,7 +139,7 @@ describe('GET /api/billing/invoices/:invoiceId/pdf', () => {
     });
 
     const { res, state } = createMockRes();
-    await handler({ params: { invoiceId: 'tx_001' } } as any, res, () => {});
+    await handler({ params: { invoiceId: 'tx_001' } } as unknown as Request, res, () => {});
 
     assert.equal(state.statusCode, 200);
     assert.equal(state.headers['content-type'], 'application/pdf');
@@ -172,7 +173,7 @@ describe('GET /api/billing/invoices/:invoiceId/pdf', () => {
     });
 
     const { res, state } = createMockRes();
-    await handler({ params: { invoiceId: 'tx_secret' } } as any, res, () => {});
+    await handler({ params: { invoiceId: 'tx_secret' } } as unknown as Request, res, () => {});
 
     assert.equal(state.statusCode, 404);
     assert.equal(state.jsonBody?.code, 'INVOICE_NOT_FOUND');
@@ -203,7 +204,7 @@ describe('GET /api/billing/invoices/:invoiceId/pdf', () => {
     });
 
     const { res, state } = createMockRes();
-    await handler({ params: { invoiceId: 'tx_001' } } as any, res, () => {});
+    await handler({ params: { invoiceId: 'tx_001' } } as unknown as Request, res, () => {});
 
     assert.equal(state.statusCode, 503);
     assert.equal(state.jsonBody?.code, 'SUPPLIER_VAT_NOT_CONFIGURED');
@@ -246,7 +247,7 @@ describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {
 
     const { res, state } = createMockRes();
     await handler(
-      { params: { reference: 'pf_ord_0123456789abcdef0123456789abcdef' }, query: {} } as any,
+      { params: { reference: 'pf_ord_0123456789abcdef0123456789abcdef' }, query: {} } as unknown as Request,
       res,
       () => {}
     );
@@ -271,7 +272,7 @@ describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {
       {
         params: { reference: 'pf_ord_0123456789abcdef0123456789abcdef' },
         query: { token: 'expired.sig' },
-      } as any,
+      } as unknown as Request,
       res,
       () => {}
     );
@@ -299,7 +300,7 @@ describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {
       {
         params: { reference: 'pf_ord_0123456789abcdef0123456789abcdef' },
         query: { token: 'valid.other' },
-      } as any,
+      } as unknown as Request,
       res,
       () => {}
     );
@@ -328,7 +329,7 @@ describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {
       {
         params: { reference: 'pf_ord_0123456789abcdef0123456789abcdef' },
         query: { token: 'valid.token' },
-      } as any,
+      } as unknown as Request,
       res,
       () => {}
     );
@@ -359,7 +360,7 @@ describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {
       {
         params: { reference: 'pf_ord_0123456789abcdef0123456789abcdef' },
         query: { token: 'valid.token' },
-      } as any,
+      } as unknown as Request,
       res,
       () => {}
     );

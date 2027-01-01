@@ -533,8 +533,8 @@ describe('BillingPlansTab UI states', () => {
         dom.window.URL.createObjectURL = () => 'blob:mock-pdf';
         dom.window.URL.revokeObjectURL = () => {};
         const prevGlobalUrl = globalThis.URL;
-        (globalThis as any).URL = dom.window.URL;
-        dom.window.document.createElement = ((tag: string, options?: any) => {
+        (globalThis as unknown as { URL: typeof dom.window.URL }).URL = dom.window.URL;
+        dom.window.document.createElement = ((tag: string, options?: ElementCreationOptions) => {
           const el = origCreateElement(tag, options);
           if (tag.toLowerCase() === 'a') {
             el.click = () => {
@@ -558,7 +558,7 @@ describe('BillingPlansTab UI states', () => {
           assert.equal(pdfCall.authHeader, 'Bearer mock-id-token');
           assert.equal(downloadedFilename, 'CW-2026-0777.pdf');
         } finally {
-          (globalThis as any).URL = prevGlobalUrl;
+          (globalThis as unknown as { URL: typeof prevGlobalUrl }).URL = prevGlobalUrl;
         }
       }
     );
