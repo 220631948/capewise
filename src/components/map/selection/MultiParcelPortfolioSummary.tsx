@@ -423,7 +423,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           <button
             type="button"
             onClick={onBulkExport}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 px-3 rounded-xl border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 px-3 rounded-xl border border-border-control bg-muted hover:bg-muted text-fg-primary text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             title="Export portfolio as CSV or GeoJSON"
           >
             <Download className="w-4 h-4" />

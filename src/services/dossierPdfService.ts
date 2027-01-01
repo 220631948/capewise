@@ -37,6 +37,8 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Passed dynamically imported pdf-lib clipOperators into PdfDocumentEngine
+ *     and enabled aspect-preserving `cover` fit mode in `drawMapFrame`.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
  *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
  *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
@@ -214,7 +216,17 @@ export async function buildDossierPdfFromPayload(
   payload: FeasibilityDossierPayload,
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const {
+    PDFDocument,
+    rgb,
+    StandardFonts,
+    degrees,
+    pushGraphicsState,
+    rectangle,
+    clip,
+    endPath,
+    popGraphicsState,
+  } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
@@ -255,6 +267,13 @@ export async function buildDossierPdfFromPayload(
     fontRegular,
     fontBold,
     rgb,
+    clipOperators: {
+      pushGraphicsState,
+      rectangle,
+      clip,
+      endPath,
+      popGraphicsState,
+    },
   });
 
   // =========================================================================
@@ -344,6 +363,7 @@ export async function buildDossierPdfFromPayload(
   engine.drawMapFrame({
     height: 104,
     embeddedImage: embeddedMapImage,
+    fit: 'cover',
     fallbackTitle: 'CADASTRAL SPATIAL BOUNDARY - EPSG:4326 WGS84',
     fallbackPrimaryLabel: `ERF ${payload.property.erfNumber}`,
     fallbackSecondaryLabel: `${payload.property.extentM2.toLocaleString()} m²`,
@@ -1162,17 +1182,9 @@ export async function buildProvincialFarmDossierPdf(
     { isProvincialFarm: true, municipality, district }
   );
 
-  const fallbackSeed = JSON.stringify({
-    jurisdictionMode: 'provincial_farm',
-    prclKey,
-    farmTitle,
-    portionNo,
-    coordinates: input.coordinates,
-    generatedAt,
-  });
-  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
-  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
-  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+  const shortCode = input.sealShortCode?.trim() || null;
+  const digestHex = input.sealDigestHex?.trim() || null;
+  const hasServerSeal = Boolean(shortCode && digestHex);
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizePdfText(`Western Cape Provincial Farm Due Diligence - ${farmTitle} (${portionNo})`));
@@ -1183,7 +1195,13 @@ export async function buildProvincialFarmDossierPdf(
         : 'CapeWise Spatial Intelligence Engine'
     )
   );
-  pdfDoc.setSubject(sanitizePdfText(`Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`));
+  pdfDoc.setSubject(
+    sanitizePdfText(
+      hasServerSeal
+        ? `Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`
+        : `Provincial Farm Due Diligence [UNSEALED DRAFT] - ${prclKey}`
+    )
+  );
   pdfDoc.setCreationDate(new Date(generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -1218,11 +1236,11 @@ export async function buildProvincialFarmDossierPdf(
     bottomGap: 14,
     logo: embeddedLogo,
     metaLines: [
-      {
-        text: isPreviewOnly ? 'STATUS: PREVIEW ONLY' : `SEAL CODE: ${shortCode}`,
-        bold: true,
-        size: 8.5,
-      },
+      isPreviewOnly
+        ? { text: 'STATUS: PREVIEW ONLY', bold: true, size: 8.5 }
+        : hasServerSeal
+          ? { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 }
+          : { text: 'UNSEALED DRAFT', bold: true, size: 8.5 },
       { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
     ],
   });
@@ -1481,7 +1499,9 @@ export async function buildProvincialFarmDossierPdf(
     noticeColor: palette.textMuted,
     verificationText: isPreviewOnly
       ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
-      : `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+      : hasServerSeal
+        ? `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`
+        : `UNSEALED DRAFT — NOT REGISTERED IN TRUST LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,

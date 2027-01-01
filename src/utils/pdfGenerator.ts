@@ -42,6 +42,9 @@
  *   - Image embedding is optional; street-view first, static-thumbnail second, placeholder last.
  *   - 2026-09-22 (CW-PAR-004-ENH): cadastral static-thumbnail fallback when WebGL/street
  *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
+ *   - 2026-12-30: Passed dynamically imported pdf-lib clipOperators into PdfDocumentEngine
+ *     and enabled aspect-preserving fit mode (`contain` for static cadastral thumbnails,
+ *     `cover` for Street View panoramas) in `drawMapFrame`.
  *   - 2026-12-28: Made lngLat nullable/optional so callers never fabricate CBD coordinates.
  *
  * AI AGENT NOTES:
@@ -136,7 +139,16 @@ export function buildIllustrativeTrajectory(
 export async function buildPropertyPDFReportBytes(
   data: PropertyPDFData
 ): Promise<{ pdfBytes: Uint8Array; filename: string; branding: ResolvedPdfBranding }> {
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const {
+    PDFDocument,
+    rgb,
+    StandardFonts,
+    pushGraphicsState,
+    rectangle,
+    clip,
+    endPath,
+    popGraphicsState,
+  } = await import('pdf-lib');
   const resolvedBranding =
     data.branding !== undefined
       ? resolvePdfBranding(data.branding)
@@ -156,6 +168,13 @@ export async function buildPropertyPDFReportBytes(
     fontRegular: fontHelvetica,
     fontBold: fontHelveticaBold,
     rgb,
+    clipOperators: {
+      pushGraphicsState,
+      rectangle,
+      clip,
+      endPath,
+      popGraphicsState,
+    },
     pageWidth: A4_PAGE_WIDTH,
     pageHeight: A4_PAGE_HEIGHT,
     marginX: 36,
@@ -444,6 +463,7 @@ export async function buildPropertyPDFReportBytes(
   engine.drawMapFrame({
     height: 136,
     embeddedImage,
+    fit: staticOverviewUsed ? 'contain' : 'cover',
     fallbackTitle: 'GROUND-LEVEL PARCEL FRONTAGE PANORAMA',
     fallbackPrimaryLabel: `ERF ${data.erfNumber}`,
     fallbackSecondaryLabel: coordsValid
