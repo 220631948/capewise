@@ -198,7 +198,7 @@ describe('DossierSealService', () => {
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
     });
-    const subStore = new SubscriptionStore({ db: db as unknown as ConstructorParameters<typeof SubscriptionStore>[0]['db'] });
+    const subStore = new SubscriptionStore({ db: db as unknown as NonNullable<ConstructorParameters<typeof SubscriptionStore>[0]>['db'] });
     const service = new DossierSealService();
 
     await assert.rejects(
@@ -233,7 +233,7 @@ describe('DossierSealService', () => {
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
     });
-    const subStore = new SubscriptionStore({ db: db as unknown as ConstructorParameters<typeof SubscriptionStore>[0]['db'] });
+    const subStore = new SubscriptionStore({ db: db as unknown as NonNullable<ConstructorParameters<typeof SubscriptionStore>[0]>['db'] });
     const service = new DossierSealService();
 
     await assert.rejects(
@@ -271,7 +271,7 @@ describe('DossierSealService', () => {
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
     });
-    const subStore = new SubscriptionStore({ db: db as unknown as ConstructorParameters<typeof SubscriptionStore>[0]['db'] });
+    const subStore = new SubscriptionStore({ db: db as unknown as NonNullable<ConstructorParameters<typeof SubscriptionStore>[0]>['db'] });
     const service = new DossierSealService();
 
     const runOne = (idx: number) =>
