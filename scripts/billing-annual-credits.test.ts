@@ -318,6 +318,7 @@ describe('CreditBalanceStore atomic ledger & cross-tenant isolation', () => {
       gatewayPaymentId: 'pf_pack_001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 495,
     });
     assert.strictEqual(first.success, true);
     assert.strictEqual(first.alreadyProcessed, false);
@@ -332,6 +333,7 @@ describe('CreditBalanceStore atomic ledger & cross-tenant isolation', () => {
       gatewayPaymentId: 'pf_pack_001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 495,
     });
     assert.strictEqual(replay.alreadyProcessed, true);
     assert.strictEqual(replay.creditBalance?.balance, 5);
@@ -352,6 +354,7 @@ describe('CreditBalanceStore atomic ledger & cross-tenant isolation', () => {
       gatewayPaymentId: 'pf_race_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 495,
     });
 
     // Reserve & consume 4 credits first so only 1 remains
@@ -419,6 +422,54 @@ describe('CreditBalanceStore atomic ledger & cross-tenant isolation', () => {
     assert.ok(types.includes('USAGE_RESERVED'));
     assert.ok(types.includes('USAGE_CONSUMED'));
     assert.ok(types.includes('USAGE_REVERSED'));
+  });
+
+  it('rejects underpaid, missing, zero, or negative amounts before writing to Firestore', async () => {
+    const db = createInMemoryFirestore();
+    const creditStore = new CreditBalanceStore({ db });
+
+    const invalidAmounts = [1.0, 2949.98, 0, -100, Number.NaN, Number.POSITIVE_INFINITY, undefined as unknown as number];
+    for (let i = 0; i < invalidAmounts.length; i++) {
+      const res = await creditStore.grantCreditsFromPayment({
+        tenantId: 'tenant-underpaid',
+        packId: 'pack_50',
+        gatewayPaymentId: `pf_underpaid_${i}`,
+        gatewayId: 'payfast',
+        status: 'COMPLETE',
+        amountZar: invalidAmounts[i],
+      });
+      assert.strictEqual(res.success, false, `Expected failure for amountZar=${String(invalidAmounts[i])}`);
+      assert.strictEqual(res.alreadyProcessed, false);
+      assert.strictEqual(res.message, 'AMOUNT_MISMATCH');
+    }
+
+    const balanceAfterReject = await creditStore.getBalance('tenant-underpaid');
+    assert.strictEqual(balanceAfterReject.balance, 0);
+    assert.strictEqual(balanceAfterReject.lifetimeGranted, 0);
+    assert.strictEqual((await creditStore.listUsageEvents('tenant-underpaid')).length, 0);
+
+    // Within 0.01 ZAR tolerance (2949.99) and exact catalog price (2950.00) must succeed
+    const withinTolerance = await creditStore.grantCreditsFromPayment({
+      tenantId: 'tenant-underpaid',
+      packId: 'pack_50',
+      gatewayPaymentId: 'pf_tol_ok',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 2949.99,
+    });
+    assert.strictEqual(withinTolerance.success, true);
+    assert.strictEqual(withinTolerance.creditsGranted, 50);
+
+    const exactPrice = await creditStore.grantCreditsFromPayment({
+      tenantId: 'tenant-exact',
+      packId: 'pack_50',
+      gatewayPaymentId: 'pf_exact_ok',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 2950.0,
+    });
+    assert.strictEqual(exactPrice.success, true);
+    assert.strictEqual(exactPrice.creditsGranted, 50);
   });
 });
 
@@ -505,6 +556,7 @@ describe('createPlanningDossierHandler prepaid credit lifecycle', () => {
       gatewayPaymentId: 'pf_dossier_ok',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 495,
     });
 
     const ledgerMap = new Map<string, any>();
@@ -552,6 +604,7 @@ describe('createPlanningDossierHandler prepaid credit lifecycle', () => {
       gatewayPaymentId: 'pf_dossier_fail',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 495,
     });
 
     const handler = createPlanningDossierHandler({

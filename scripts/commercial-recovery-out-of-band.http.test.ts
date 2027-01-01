@@ -1080,6 +1080,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const itnPayload: Record<string, string> = {
         m_payment_id: 'ord_receipt_live_001',
         pf_payment_id: 'pf_receipt_90001',
+        merchant_id: '10000100',
         payment_status: 'COMPLETE',
         amount_gross: '199.00',
         email_address: BUYER_EMAIL,
@@ -1162,6 +1163,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const itnPayload: Record<string, string> = {
         m_payment_id: 'ord_receipt_fail_002',
         pf_payment_id: 'pf_receipt_90002',
+        merchant_id: '10000100',
         payment_status: 'COMPLETE',
         amount_gross: '450.00',
         email_address: BUYER_EMAIL,
@@ -1220,6 +1222,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const itnPayload: Record<string, string> = {
         m_payment_id: 'ord_billing_single_001',
         pf_payment_id: '888001',
+        merchant_id: '10000100',
         payment_status: 'COMPLETE',
         amount_gross: '199.00',
         email_address: BUYER_EMAIL,
@@ -1343,6 +1346,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const itnPayload: Record<string, string> = {
         m_payment_id: 'ord_no_blob_001',
         pf_payment_id: '888099',
+        merchant_id: '10000100',
         payment_status: 'COMPLETE',
         amount_gross: '199.00',
         email_address: BUYER_EMAIL,

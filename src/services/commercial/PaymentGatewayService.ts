@@ -696,6 +696,14 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
     if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
+    const expectedMerchantId = this.config.merchantId?.trim();
+    if (!expectedMerchantId) return false;
+    const rawMerchantId = rawBody.merchant_id;
+    const providedMerchantId =
+      typeof rawMerchantId === 'string' || typeof rawMerchantId === 'number'
+        ? String(rawMerchantId).trim()
+        : '';
+    if (!providedMerchantId || providedMerchantId !== expectedMerchantId) return false;
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
