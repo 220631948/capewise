@@ -513,36 +513,6 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
   coct_development_charges: coctDevelopmentChargesTool.inputSchema,
   permitwise_prescreen: permitwisePrescreenTool.inputSchema,
   parcel_potential_score: parcelPotentialScoreTool.inputSchema,
-  infrastructure_siting_screen: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lng, lat] in EPSG:4326',
-      },
-      profile: {
-        type: 'string',
-        enum: ['5g_mast', 'ev_charging_hub', 'grid_scale_bess'],
-        description: 'Infrastructure asset profile to screen',
-      },
-      zoningCode: {
-        type: 'string',
-        description: 'Optional CoCT DMS 2015 zoning code (e.g. GB4, GI1, MU2, SR1)',
-      },
-      parcelSg26: {
-        type: 'string',
-        description: 'Optional 26-char SG code for provenance',
-      },
-      erfAreaSqm: {
-        type: 'number',
-        description: 'Optional parcel extent in square metres',
-      },
-    },
-    required: ['center', 'profile'],
-  },
 };
 
 function canonicalizeSchema(value: unknown): string {
