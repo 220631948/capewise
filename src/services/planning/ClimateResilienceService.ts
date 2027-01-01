@@ -171,7 +171,7 @@ export class ClimateResilienceService {
           },
           geometry: {
             type: rf.geometryType as 'Polygon',
-            coordinates: rf.coordinates as any
+            coordinates: rf.coordinates as GeoJSON.Position[][]
           }
         }));
 
