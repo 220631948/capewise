@@ -63,7 +63,9 @@
     "smoke:pmtiles": "tsx scripts/pmtiles-smoke-test.ts",
     "test:hooks": "tsx src/hooks/__tests__/useProjectEvidence.test.ts",
     "data:suburbs": "node scripts/data/generate-suburb-choropleth.mjs",
-    "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs"
+    "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs",
+    "verify:gis-catalog": "tsx scripts/verify-open-data-catalog.ts",
+    "verify:gis-catalog:update": "tsx scripts/verify-open-data-catalog.ts --write-snapshot"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.34.0",
