@@ -484,6 +484,10 @@ describe('useCadastreComparables pure engine', () => {
         (async (_input: RequestInfo | URL, init?: RequestInit) => {
           fallbackSignal = init?.signal ?? undefined;
           return await new Promise<Response>((_resolve, reject) => {
+            if (fallbackSignal?.aborted) {
+              reject(new DOMException('Aborted fallback', 'AbortError'));
+              return;
+            }
             fallbackSignal?.addEventListener(
               'abort',
               () => reject(new DOMException('Aborted fallback', 'AbortError')),
@@ -1097,6 +1101,10 @@ describe('queryFeatureServer AbortSignal propagation', () => {
       const mockFetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
         observedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
+          if (init?.signal?.aborted) {
+            reject(init.signal.reason ?? new Error('Aborted'));
+            return;
+          }
           init?.signal?.addEventListener(
             'abort',
             () => reject(init.signal?.reason ?? new Error('Aborted')),
