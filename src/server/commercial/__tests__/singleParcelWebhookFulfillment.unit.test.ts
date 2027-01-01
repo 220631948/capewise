@@ -440,4 +440,79 @@ describe('singleParcelWebhookFulfillment', () => {
     assert.equal(JSON.parse(sealDoc.canonicalJson).privacyMode, 'no_pi');
     assert.equal(blobStore.metadataBySealId.get(sealId)?.privacyMode, 'no_pi');
   });
+
+  test('fulfills TIER_3_LIQUOR_SITING webhook payment using stored session liquor metadata and persists liquor_siting_dossier seal', async () => {
+    const db = makeInMemoryDb();
+    const blobStore = makeInMemoryBlobStore();
+    const gateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: db as unknown as ConstructorParameters<typeof PaymentGatewayService>[0]['db'],
+      secretKey: 'unit-test-hmac-secret',
+    });
+
+    // Seed stored checkout session metadata (as persisted by createCheckoutSession)
+    await db.collection('commercial_checkout_sessions').doc('pf_ord_liquor_001').set({
+      sessionId: 'pf_ord_liquor_001',
+      profile: 'TIER_3_LIQUOR_SITING',
+      erfNumber: '1029',
+      suburb: 'Sea Point',
+      metadata: {
+        licenceType: 'on_consumption',
+        venueSubtype: 'restaurant_bar',
+        closingHour24: 23,
+        sundayTradingRequested: true,
+      },
+    });
+
+    const dispatchedEmails: DispatchReceiptEmailParams[] = [];
+    const result = await fulfillSingleParcelWebhookPayment(
+      {
+        payment_status: 'COMPLETE',
+        pf_payment_id: 'pf_liquor_001',
+        m_payment_id: 'ord_liquor_001',
+        amount_gross: '550.00',
+        email_address: 'operator@bistro.co.za',
+        custom_str1: '1029',
+        custom_str2: 'Sea Point',
+        custom_str3: 'TIER_3_LIQUOR_SITING',
+        custom_str4: 'C01600070000102900000',
+        custom_str5: 'uid_liquor_buyer',
+      },
+      {
+        db,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () =>
+          ({
+            status: 'found',
+            parcel: {
+              erfNumber: '1029',
+              suburb: 'Sea Point',
+              zoning: 'GB1',
+              extentM2: 450,
+              address: '100 Main Road, Sea Point',
+              coordinates: [18.3892, -33.9178],
+            },
+          }) as unknown as Awaited<
+            ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
+          >,
+        dispatchReceiptEmail: async (params) => {
+          dispatchedEmails.push(params);
+        },
+      },
+    );
+
+    assert.equal(result.status, 200);
+    assert.equal(result.body.success, true);
+    const sealId = String(result.body.sealId || '');
+    assert.ok(sealId.length > 0);
+    assert.ok(blobStore.blobs.has(sealId), 'sealed WCLA PDF must be uploaded to blob store');
+    const pdfHeader = blobStore.blobs.get(sealId)!.subarray(0, 5).toString('latin1');
+    assert.equal(pdfHeader, '%PDF-');
+
+    const sealDoc = db.docs.get(`report_seals/${sealId}`);
+    assert.ok(sealDoc, 'report_seals document must be persisted');
+    assert.equal(sealDoc.reportType, 'liquor_siting_dossier');
+    assert.equal(dispatchedEmails.length, 1);
+  });
 });
