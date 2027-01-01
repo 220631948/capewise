@@ -11,14 +11,20 @@
  *      requests with 401.
  *
  * RESPONSIBILITIES:
- *   - Spawn live Express server (server.ts) with MOCK_PAYFAST=true and loopback
- *     Firestore emulator host
+ *   - Spawn live Express server (server.ts) in production mode with sandbox
+ *     PayFast test credentials and loopback Firestore emulator host (avoiding
+ *     slow Vite dev middleware startup under parallel test:discover shards)
  *   - Assert anti-spoofing on POST /api/commercial/checkout/snapshot
  *   - Assert fail-closed auth on GET /api/commercial/orders/mine and
  *     POST /api/commercial/orders/:sealId/refresh-download
  *
  * ARCHITECTURE ROLE:
  *   HTTP integration test for commercial upgrade anti-spoofing and library order routes.
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Switched subprocess to NODE_ENV=production with sandbox PayFast test
+ *     config (matching pbi039.payment_safety.http.test.ts) so shard 1/4 does not time
+ *     out booting Vite dev middleware under parallel worker contention.
  * ============================================================
  */
 
@@ -49,9 +55,11 @@ async function startServer() {
     env: {
       ...process.env,
       PORT: String(port),
-      NODE_ENV: 'test',
-      APP_URL: base,
-      MOCK_PAYFAST: 'true',
+      NODE_ENV: 'production',
+      APP_BASE_URL: 'https://capewise.co.za',
+      PAYFAST_MERCHANT_ID: 'test-merchant',
+      PAYFAST_MERCHANT_KEY: 'test-key',
+      PAYFAST_SANDBOX: 'true',
       PAYMENT_HMAC_SECRET: STRONG_SECRET,
       AUDIT_IP_SALT: 'test-audit-ip-salt-commercial-upgrade',
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
@@ -64,10 +72,15 @@ async function startServer() {
   child.stdout?.on('data', (chunk) => logs.push(chunk.toString()));
   child.stderr?.on('data', (chunk) => logs.push(chunk.toString()));
 
-  const deadline = Date.now() + 25_000;
+  const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(
+        `Server exited before startup (${child.signalCode || child.exitCode}). Logs:\n${logs.join('')}`
+      );
+    }
     try {
-      const res = await fetch(`${base}/api/health`);
+      const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(500) });
       if (res.status < 500) {
         return {
           base,
@@ -100,8 +113,8 @@ describe('Commercial upgrade anti-spoofing and authenticated order routes (HTTP)
           sg26: 'C01600070000102900000',
           buyerEmail: 'spoof@example.com',
           priorPaidAmountZar: 199,
-          returnUrl: `${server.base}/commercial/success`,
-          cancelUrl: `${server.base}/commercial/cancel`,
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
         }),
       });
       assert.strictEqual(checkoutRes.status, 200);
