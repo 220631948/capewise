@@ -117,9 +117,33 @@ describe('supportTickets shared validation and URL helpers', () => {
       category: 'general_question',
       erfNumber: '',
       suburb: '',
+      route: '',
+      ref: '',
     });
     assert.strictEqual(parseSupportSearchParams('?category=bogus').category, 'general_question');
     assert.strictEqual(SUPPORT_TICKET_CATEGORIES.length, 4);
+  });
+
+  it('round-trips and sanitizes route and incident ref query parameters', () => {
+    const url = buildSupportUrl({
+      route: '/app/analytics\u0000\u0007',
+      ref: 'evt-9a8b7c6d\u001F',
+    });
+    assert.ok(url.startsWith('/support?'));
+    const parsed = parseSupportSearchParams(url.slice('/support'.length));
+    assert.strictEqual(parsed.route, '/app/analytics');
+    assert.strictEqual(parsed.ref, 'evt-9a8b7c6d');
+
+    const longRoute = '/' + 'a'.repeat(300);
+    const longRef = 'r'.repeat(120);
+    const cappedUrl = buildSupportUrl({ route: longRoute, ref: longRef });
+    const cappedParsed = parseSupportSearchParams(cappedUrl.slice('/support'.length));
+    assert.strictEqual(cappedParsed.route.length, 200);
+    assert.strictEqual(cappedParsed.ref.length, 64);
+
+    const parsedRaw = parseSupportSearchParams(`?route=${encodeURIComponent(longRoute + '\u0000')}&ref=${encodeURIComponent(longRef + '\u0007')}`);
+    assert.strictEqual(parsedRaw.route.length, 200);
+    assert.strictEqual(parsedRaw.ref.length, 64);
   });
 
   it('server.ts POST /api/support/tickets logs ticket ID and category without PII', () => {
