@@ -78,6 +78,14 @@ async function withDom(
       (globalThis as Record<string, unknown>)[key] = (dom.window as unknown as Record<string, unknown>)[key];
     }
   }
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = MockResizeObserver;
   const prevRAF = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCAF = (globalThis as Record<string, unknown>).cancelAnimationFrame;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -106,6 +114,7 @@ async function withDom(
     for (const key of domGlobalKeys) {
       (globalThis as Record<string, unknown>)[key] = prevGlobals.get(key);
     }
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRAF;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCAF;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
@@ -215,9 +224,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     };
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
-      const { ProvincialFarmComplianceCard } = await import(
-        '@/components/property/ProvincialFarmComplianceCard'
-      );
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -280,9 +287,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     });
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
-      const { ProvincialFarmComplianceCard } = await import(
-        '@/components/property/ProvincialFarmComplianceCard'
-      );
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -341,9 +346,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     setProvincialFarmSeedLoaderForTest(async () => SAMPLE_COLLECTION);
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
-      const { ProvincialFarmComplianceCard } = await import(
-        '@/components/property/ProvincialFarmComplianceCard'
-      );
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
