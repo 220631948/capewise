@@ -43,6 +43,8 @@
  *   Output: JSON preview or application/dxf binary/text attachment
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added lo19AxisOrientation to cadCorridorDxfRequestSchema and
+ *     forwarded it in handleCadCorridorDxfPreview and handleCadCorridorDxfDownload.
  *   - 2026-12-31: Run optional auth and entitlement token verification unconditionally before
  *     branching on sitePackToken, and mount a default express-rate-limit middleware on
  *     POST /api/cad/dxf/massing to resolve CodeQL alerts.
@@ -495,6 +497,9 @@ const cadCorridorDxfRequestSchema = z.object({
   coordinateMode: z
     .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
     .default('local_metric'),
+  lo19AxisOrientation: z
+    .enum(['south_oriented', 'cad_right_handed'])
+    .default('south_oriented'),
   homesPassedCount: z.number().nonnegative().nullable().optional(),
   homesPassedPerKm: z.number().nonnegative().nullable().optional(),
   conflicts: z.array(cadCorridorConflictMarkerSchema).max(200).optional(),
@@ -516,6 +521,7 @@ export function handleCadCorridorDxfPreview(req: Request, res: Response): Respon
       halfWidthMeters: parsed.data.halfWidthMeters,
       corridorName: parsed.data.corridorName ?? null,
       coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
       homesPassedCount: parsed.data.homesPassedCount ?? null,
       homesPassedPerKm: parsed.data.homesPassedPerKm ?? null,
       conflicts: (parsed.data.conflicts ?? []).map((c) => ({
@@ -557,6 +563,7 @@ export function handleCadCorridorDxfDownload(req: Request, res: Response): Respo
       halfWidthMeters: parsed.data.halfWidthMeters,
       corridorName: parsed.data.corridorName ?? null,
       coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
       homesPassedCount: parsed.data.homesPassedCount ?? null,
       homesPassedPerKm: parsed.data.homesPassedPerKm ?? null,
       conflicts: (parsed.data.conflicts ?? []).map((c) => ({

@@ -37,6 +37,8 @@
  *   Output: draw/rescreen/clear callbacks and projected DXF file download
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added Lo19 axis orientation selector (EPSG:2048 vs CAD North-Up)
+ *     when georeferenced_lo19 is selected and forwarded lo19AxisOrientation on export.
  *   - 2026-12-31: Added 'truncated' warning badge, partial-coverage conflict indicator,
  *     and minimum-count Homes Passed truncation warning.
  *   - 2026-12-30: Initial implementation using semantic theme tokens from src/index.css.
@@ -70,7 +72,10 @@ import {
   type CorridorWayleaveScreeningResult,
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
-import type { DxfCoordinateMode } from '@/services/cad/dxfEnvelopeExporter';
+import type {
+  DxfCoordinateMode,
+  Lo19AxisOrientation,
+} from '@/services/cad/dxfEnvelopeExporter';
 
 export interface CorridorWayleavePanelProps {
   coordinates: readonly CorridorLngLat[] | null;
@@ -87,6 +92,11 @@ export interface CorridorWayleavePanelProps {
 }
 
 const HALF_WIDTH_PRESETS = [5, 10, 15, 25, 50] as const;
+
+const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: string }> = [
+  { id: 'south_oriented', label: 'EPSG:2048 (+Y/+X)' },
+  { id: 'cad_right_handed', label: 'CAD North-Up (-Y/-X)' },
+];
 
 function StatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
   if (layer.status === 'conflict') {
@@ -147,6 +157,8 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
   onClose,
 }) => {
   const [coordinateMode, setCoordinateMode] = useState<DxfCoordinateMode>('local_metric');
+  const [lo19AxisOrientation, setLo19AxisOrientation] =
+    useState<Lo19AxisOrientation>('south_oriented');
   const [isExportingDxf, setIsExportingDxf] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -167,6 +179,7 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
           halfWidthMeters,
           corridorName: result?.corridorName ?? 'CapeWise Trench Corridor',
           coordinateMode,
+          lo19AxisOrientation,
           homesPassedCount: result?.homesPassedCount ?? null,
           homesPassedPerKm: result?.homesPassedPerKm ?? null,
           conflicts: (result?.conflictMarkers ?? []).map((m) => ({
@@ -470,6 +483,34 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                   <option value="utm_34s">UTM 34S (EPSG:32734)</option>
                 </select>
               </div>
+
+              {coordinateMode === 'georeferenced_lo19' && (
+                <div
+                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-muted border border-border-default"
+                  role="group"
+                  aria-label="Lo19 axis orientation"
+                >
+                  {LO19_ORIENTATION_LABELS.map((item) => {
+                    const active = lo19AxisOrientation === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setLo19AxisOrientation(item.id)}
+                        aria-pressed={active}
+                        className={cn(
+                          'min-h-[28px] rounded-md text-[10px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                          active
+                            ? 'bg-primary-fill text-fg-on-primary'
+                            : 'text-fg-secondary hover:text-fg-primary',
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <button
                 type="button"

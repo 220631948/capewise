@@ -51,6 +51,9 @@
  *           conflict checks, conflict markers, timestamps, and disclaimer
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added overlapping segment bbox chunking, deterministic
+ *     orderByFields pagination, bounded per-layer request budgets, and
+ *     cross-chunk/page feature deduplication.
  *   - 2026-12-31: Added bounded ArcGIS resultOffset pagination, CoCT failover via
  *     fetchWithCoctFailover, fail-closed 'truncated' statuses, and true polygon
  *     boundary distance calculation.
@@ -177,7 +180,11 @@ export interface CorridorScreeningDeps {
 export const DEFAULT_CORRIDOR_HALF_WIDTH_METERS = 15;
 export const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
 export const MAX_ARCGIS_PAGES_PER_LAYER = 5;
+export const CORRIDOR_CHUNK_TARGET_METERS = 1_200;
+export const MAX_CORRIDOR_QUERY_CHUNKS = 8;
+export const MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER = 16;
 const DEFAULT_TIMEOUT_MS = 8_000;
+const DEFAULT_ARCGIS_ORDER_BY_FIELDS = 'OBJECTID ASC';
 
 export const CORRIDOR_WAYLEAVE_DISCLAIMER =
   'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary GIS screening against City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit, utility clearance, or Professional Land Surveyor (PLS) certified plan.';
@@ -320,11 +327,187 @@ export function computeCorridorGeometry(
   };
 }
 
+function interpolatePosition(a: Position, b: Position, t: number): [number, number] {
+  const clamped = Math.min(1, Math.max(0, t));
+  return [a[0] + (b[0] - a[0]) * clamped, a[1] + (b[1] - a[1]) * clamped];
+}
+
+function expandCoordsToBbox(coords: readonly [number, number][], halfWidthMeters: number): Wgs84Bbox {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  for (const [lng, lat] of coords) {
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  const midLat = (minLat + maxLat) / 2;
+  const latPad = halfWidthMeters / 111_320;
+  const cosLat = Math.max(0.2, Math.cos((midLat * Math.PI) / 180));
+  const lngPad = halfWidthMeters / (111_320 * cosLat);
+  return [minLng - lngPad, minLat - latPad, maxLng + lngPad, maxLat + latPad];
+}
+
+function sliceLineByDistanceMeters(
+  coords: readonly Position[],
+  cumulativeMeters: readonly number[],
+  startMeters: number,
+  endMeters: number,
+): [number, number][] {
+  const result: [number, number][] = [];
+  const pushUnique = (pt: [number, number]) => {
+    const prev = result[result.length - 1];
+    if (!prev || Math.abs(prev[0] - pt[0]) > 1e-10 || Math.abs(prev[1] - pt[1]) > 1e-10) {
+      result.push(pt);
+    }
+  };
+
+  for (let i = 0; i < coords.length - 1; i += 1) {
+    const segStart = cumulativeMeters[i];
+    const segEnd = cumulativeMeters[i + 1];
+    const segLen = segEnd - segStart;
+    if (segLen <= 0) continue;
+    if (segEnd < startMeters) continue;
+    if (segStart > endMeters) break;
+
+    const localStart = Math.max(startMeters, segStart);
+    const localEnd = Math.min(endMeters, segEnd);
+    const t0 = (localStart - segStart) / segLen;
+    const t1 = (localEnd - segStart) / segLen;
+
+    pushUnique(interpolatePosition(coords[i], coords[i + 1], t0));
+    pushUnique(interpolatePosition(coords[i], coords[i + 1], t1));
+  }
+
+  return result;
+}
+
+/**
+ * Splits a corridor centerline into bounded, overlapping segment bounding boxes
+ * derived from `lineFeature` and `halfWidthMeters` so long or diagonal corridors
+ * do not query one oversized envelope.
+ */
+export function buildCorridorQueryBboxes(
+  lineFeature: Feature<LineString>,
+  halfWidthMeters: number,
+): Wgs84Bbox[] {
+  const coords = lineFeature.geometry.coordinates;
+  if (coords.length < 2) {
+    const raw = turfBbox(lineFeature);
+    return [[raw[0], raw[1], raw[2], raw[3]]];
+  }
+
+  const cumulativeMeters: number[] = [0];
+  let totalMeters = 0;
+  for (let i = 0; i < coords.length - 1; i += 1) {
+    const segKm = turfDistance(turfPoint(coords[i]), turfPoint(coords[i + 1]), {
+      units: 'kilometers',
+    });
+    totalMeters += Number.isFinite(segKm) && segKm > 0 ? segKm * 1000 : 0;
+    cumulativeMeters.push(totalMeters);
+  }
+
+  if (totalMeters <= CORRIDOR_CHUNK_TARGET_METERS) {
+    const buffered = turfBuffer(lineFeature, halfWidthMeters, { units: 'meters' });
+    if (buffered) {
+      const raw = turfBbox(buffered);
+      return [[raw[0], raw[1], raw[2], raw[3]]];
+    }
+    return [
+      expandCoordsToBbox(
+        coords.map((c) => [c[0], c[1]]),
+        halfWidthMeters,
+      ),
+    ];
+  }
+
+  const chunkCount = Math.min(
+    MAX_CORRIDOR_QUERY_CHUNKS,
+    Math.max(2, Math.ceil(totalMeters / CORRIDOR_CHUNK_TARGET_METERS)),
+  );
+  const chunkSpanMeters = totalMeters / chunkCount;
+  const overlapMeters = Math.max(halfWidthMeters, 25);
+
+  const bboxes: Wgs84Bbox[] = [];
+  for (let i = 0; i < chunkCount; i += 1) {
+    const startMeters = Math.max(0, i * chunkSpanMeters - overlapMeters);
+    const endMeters = Math.min(totalMeters, (i + 1) * chunkSpanMeters + overlapMeters);
+    const subCoords = sliceLineByDistanceMeters(coords, cumulativeMeters, startMeters, endMeters);
+    if (subCoords.length >= 2) {
+      const subBuffer = turfBuffer(turfLineString(subCoords), halfWidthMeters, {
+        units: 'meters',
+      });
+      if (subBuffer) {
+        const raw = turfBbox(subBuffer);
+        bboxes.push([raw[0], raw[1], raw[2], raw[3]]);
+        continue;
+      }
+    }
+    if (subCoords.length > 0) {
+      bboxes.push(expandCoordsToBbox(subCoords, halfWidthMeters));
+    }
+  }
+
+  if (bboxes.length === 0) {
+    const buffered = turfBuffer(lineFeature, halfWidthMeters, { units: 'meters' });
+    if (buffered) {
+      const raw = turfBbox(buffered);
+      return [[raw[0], raw[1], raw[2], raw[3]]];
+    }
+    return [
+      expandCoordsToBbox(
+        coords.map((c) => [c[0], c[1]]),
+        halfWidthMeters,
+      ),
+    ];
+  }
+
+  return bboxes;
+}
+
+function extractFeatureDedupId(feature: Feature<Geometry>): string | null {
+  if (feature.id !== undefined && feature.id !== null) {
+    const normalized = String(feature.id).trim();
+    if (normalized.length > 0) return `id:${normalized}`;
+  }
+  const props = feature.properties as Record<string, unknown> | null | undefined;
+  if (props) {
+    for (const key of ['OBJECTID', 'ObjectId', 'objectid', 'FID', 'fid']) {
+      const val = props[key];
+      if (val !== undefined && val !== null) {
+        const normalized = String(val).trim();
+        if (normalized.length > 0) return `id:${normalized}`;
+      }
+    }
+  }
+  return null;
+}
+
+function roundCoordsForKey(value: unknown): unknown {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : 0;
+  }
+  if (Array.isArray(value)) {
+    return value.map(roundCoordsForKey);
+  }
+  return value;
+}
+
+function buildGeometryFallbackKey(geometry: Geometry): string {
+  if (geometry.type === 'GeometryCollection') {
+    return `GeometryCollection:${geometry.geometries.map(buildGeometryFallbackKey).join('|')}`;
+  }
+  return `${geometry.type}:${JSON.stringify(roundCoordsForKey(geometry.coordinates))}`;
+}
+
 function buildArcGisBboxQueryUrl(
   layerUrl: string,
   bbox: Wgs84Bbox,
   resultRecordCount: number,
   resultOffset = 0,
+  orderByFields = DEFAULT_ARCGIS_ORDER_BY_FIELDS,
 ): string {
   const [minLng, minLat, maxLng, maxLat] = bbox;
   const params = new URLSearchParams({
@@ -339,6 +522,9 @@ function buildArcGisBboxQueryUrl(
     resultRecordCount: String(resultRecordCount),
     f: 'geojson',
   });
+  if (orderByFields.trim().length > 0) {
+    params.set('orderByFields', orderByFields.trim());
+  }
   if (resultOffset > 0) {
     params.set('resultOffset', String(resultOffset));
   }
@@ -358,7 +544,7 @@ type ArcGisGeoJsonLayerResult =
 
 async function fetchArcGisGeoJsonLayer(
   layerUrl: string,
-  bbox: Wgs84Bbox,
+  bboxes: readonly Wgs84Bbox[],
   maxRecords: number,
   deps: { fetchImpl: typeof fetch; useProxy: boolean; timeoutMs: number; nowMs: number },
 ): Promise<ArcGisGeoJsonLayerResult> {
@@ -377,54 +563,90 @@ async function fetchArcGisGeoJsonLayer(
 
   try {
     const allFeatures: Feature<Geometry>[] = [];
-    let offset = 0;
+    const seenIds = new Set<string>();
+    const seenCrossChunkGeomKeys = new Set<string>();
+    let totalRequests = 0;
     let truncated = false;
 
-    for (let page = 0; page < MAX_ARCGIS_PAGES_PER_LAYER; page += 1) {
-      const queryUrl = buildArcGisBboxQueryUrl(layerUrl, bbox, maxRecords, offset);
-      const response = await fetchWithCoctFailover(queryUrl, {
-        callerSignal: controller.signal,
-        fetchImpl: proxyAwareFetch,
-        nowMs: deps.nowMs,
-      });
-      if (!response.ok) {
-        return { ok: false, reason: `Upstream HTTP ${response.status}` };
-      }
-      const payload = (await response.json()) as Partial<FeatureCollection<Geometry>> & {
-        error?: { code?: number; message?: string };
-        exceededTransferLimit?: boolean;
-        properties?: { exceededTransferLimit?: boolean };
-      };
-      if (payload.error) {
-        return {
-          ok: false,
-          reason: payload.error.message || `ArcGIS error ${payload.error.code ?? 'unknown'}`,
-        };
-      }
-
-      const rawFeatures = Array.isArray(payload.features) ? payload.features : [];
-      const validFeatures = rawFeatures.filter((f): f is Feature<Geometry> =>
-        Boolean(f && f.geometry),
-      );
-      allFeatures.push(...validFeatures);
-
-      const exceededTransferLimit =
-        payload.exceededTransferLimit === true ||
-        payload.properties?.exceededTransferLimit === true;
-
-      if (!exceededTransferLimit) {
-        truncated = false;
-        break;
-      }
-
-      // Stop immediately if upstream returns 0 features despite exceededTransferLimit
-      // to prevent infinite pagination loops and fail closed as truncated.
-      if (rawFeatures.length === 0 || page === MAX_ARCGIS_PAGES_PER_LAYER - 1) {
+    for (let chunkIdx = 0; chunkIdx < bboxes.length; chunkIdx += 1) {
+      if (totalRequests >= MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER) {
         truncated = true;
         break;
       }
 
-      offset += rawFeatures.length;
+      const bbox = bboxes[chunkIdx];
+      const currentChunkGeomKeys = new Set<string>();
+      let offset = 0;
+
+      for (let page = 0; page < MAX_ARCGIS_PAGES_PER_LAYER; page += 1) {
+        if (totalRequests >= MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER) {
+          truncated = true;
+          break;
+        }
+        totalRequests += 1;
+
+        const queryUrl = buildArcGisBboxQueryUrl(layerUrl, bbox, maxRecords, offset);
+        const response = await fetchWithCoctFailover(queryUrl, {
+          callerSignal: controller.signal,
+          fetchImpl: proxyAwareFetch,
+          nowMs: deps.nowMs,
+        });
+        if (!response.ok) {
+          return { ok: false, reason: `Upstream HTTP ${response.status}` };
+        }
+        const payload = (await response.json()) as Partial<FeatureCollection<Geometry>> & {
+          error?: { code?: number; message?: string };
+          exceededTransferLimit?: boolean;
+          properties?: { exceededTransferLimit?: boolean };
+        };
+        if (payload.error) {
+          return {
+            ok: false,
+            reason: payload.error.message || `ArcGIS error ${payload.error.code ?? 'unknown'}`,
+          };
+        }
+
+        const rawFeatures = Array.isArray(payload.features) ? payload.features : [];
+        for (const f of rawFeatures) {
+          if (!f || !f.geometry) continue;
+          const dedupId = extractFeatureDedupId(f);
+          if (dedupId !== null) {
+            if (seenIds.has(dedupId)) continue;
+            seenIds.add(dedupId);
+            allFeatures.push(f);
+          } else {
+            const geomKey = buildGeometryFallbackKey(f.geometry);
+            if (chunkIdx > 0 && seenCrossChunkGeomKeys.has(geomKey)) continue;
+            currentChunkGeomKeys.add(geomKey);
+            allFeatures.push(f);
+          }
+        }
+
+        const exceededTransferLimit =
+          payload.exceededTransferLimit === true ||
+          payload.properties?.exceededTransferLimit === true;
+
+        if (!exceededTransferLimit) {
+          break;
+        }
+
+        // Stop immediately if upstream returns 0 features despite exceededTransferLimit
+        // to prevent infinite pagination loops and fail closed as truncated.
+        if (
+          rawFeatures.length === 0 ||
+          page === MAX_ARCGIS_PAGES_PER_LAYER - 1 ||
+          totalRequests >= MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER
+        ) {
+          truncated = true;
+          break;
+        }
+
+        offset += rawFeatures.length;
+      }
+
+      for (const geomKey of currentChunkGeomKeys) {
+        seenCrossChunkGeomKeys.add(geomKey);
+      }
     }
 
     return { ok: true, features: allFeatures, truncated };
@@ -627,12 +849,13 @@ export async function screenCorridorWayleave(
   const useProxy = deps.useProxy ?? (typeof window !== 'undefined' && !deps.fetchImpl);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const queryDeps = { fetchImpl, useProxy, timeoutMs, nowMs };
+  const queryBboxes = buildCorridorQueryBboxes(geometry.lineFeature, geometry.halfWidthMeters);
 
   const [addressRes, roadRes, ...conflictResults] = await Promise.all([
-    fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.addressPoints.url, geometry.bbox, 1000, queryDeps),
-    fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.roadCenterline.url, geometry.bbox, 500, queryDeps),
+    fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.addressPoints.url, queryBboxes, 1000, queryDeps),
+    fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.roadCenterline.url, queryBboxes, 500, queryDeps),
     ...WAYLEAVE_CONFLICT_LAYER_SPECS.map((spec) =>
-      fetchArcGisGeoJsonLayer(spec.url, geometry.bbox, spec.maxRecords, queryDeps),
+      fetchArcGisGeoJsonLayer(spec.url, queryBboxes, spec.maxRecords, queryDeps),
     ),
   ]);
 

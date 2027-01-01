@@ -900,7 +900,48 @@ describe('cadDxfRoutes handlers', () => {
     });
     assertValidR2000Structure(lo19.dxf);
     assert.equal(lo19.summary.epsg, 2048);
+    assert.equal(lo19.summary.lo19AxisOrientation, 'south_oriented');
+    assert.match(lo19.summary.crsConvention, /EPSG:2048.*South-Oriented/i);
     assert.ok(lo19.dxf.includes('EPSG:2048'));
+
+    const lo19NorthUp = exportCorridorDxfAlignment({
+      coordinates: line,
+      halfWidthMeters: 15,
+      coordinateMode: 'georeferenced_lo19',
+      lo19AxisOrientation: 'cad_right_handed',
+    });
+    assertValidR2000Structure(lo19NorthUp.dxf);
+    assert.equal(lo19NorthUp.summary.epsg, 2048);
+    assert.equal(lo19NorthUp.summary.lo19AxisOrientation, 'cad_right_handed');
+    assert.match(lo19NorthUp.summary.crsConvention, /CAD North-Up/i);
+    assert.ok(lo19NorthUp.dxf.includes('CAD Easting=-Y(Westing), Northing=-X(Southing)'));
+
+    // Verify negated Lo19 coordinates between south_oriented and cad_right_handed
+    const extractFirstCenterlineVertex = (dxf: string): [number, number] => {
+      const p = parseDxfPairs(dxf);
+      for (let i = 0; i < p.length; i += 1) {
+        if (p[i].code === 0 && p[i].value === 'LWPOLYLINE') {
+          let isCenterline = false;
+          let x: number | null = null;
+          let y: number | null = null;
+          for (let j = i + 1; j < p.length; j += 1) {
+            if (p[j].code === 0) break;
+            if (p[j].code === 8 && p[j].value === DXF_LAYER_TRENCH_CENTERLINE) isCenterline = true;
+            if (isCenterline && p[j].code === 10 && x === null) x = Number(p[j].value);
+            if (isCenterline && p[j].code === 20 && y === null) y = Number(p[j].value);
+          }
+          if (isCenterline && x !== null && y !== null) return [x, y];
+        }
+      }
+      throw new Error('Centerline vertex not found');
+    };
+    const [southX, southY] = extractFirstCenterlineVertex(lo19.dxf);
+    const [northUpX, northUpY] = extractFirstCenterlineVertex(lo19NorthUp.dxf);
+    assert.ok(Math.abs(southX + northUpX) < 0.01, `Expected negated X: ${southX} vs ${northUpX}`);
+    assert.ok(Math.abs(southY + northUpY) < 0.01, `Expected negated Y: ${southY} vs ${northUpY}`);
+
+    assert.equal(local.summary.lo19AxisOrientation, null);
+    assert.match(local.summary.crsConvention, /Local Metric/i);
 
     const utm = exportCorridorDxfAlignment({
       coordinates: line,
@@ -909,10 +950,12 @@ describe('cadDxfRoutes handlers', () => {
     });
     assertValidR2000Structure(utm.dxf);
     assert.equal(utm.summary.epsg, 32734);
+    assert.equal(utm.summary.lo19AxisOrientation, null);
+    assert.match(utm.summary.crsConvention, /EPSG:32734/i);
     assert.ok(utm.dxf.includes('EPSG:32734'));
   });
 
-  it('POST /api/cad/dxf/corridor/preview and /api/cad/dxf/corridor validate with Zod and reject Null-Island', () => {
+  it('POST /api/cad/dxf/corridor/preview and /api/cad/dxf/corridor validate with Zod, reject Null-Island, and forward lo19AxisOrientation', () => {
     const badMock = createMockRes();
     handleCadCorridorDxfPreview(
       { body: { coordinates: [[18.47, -33.96]], halfWidthMeters: 15 } } as unknown as Request,
@@ -935,6 +978,33 @@ describe('cadDxfRoutes handlers', () => {
     );
     assert.equal(nullIslandMock.getStatus(), 400);
 
+    const previewNorthUpMock = createMockRes();
+    handleCadCorridorDxfPreview(
+      {
+        body: {
+          coordinates: [
+            [18.4700, -33.9600],
+            [18.4700, -33.9650],
+          ],
+          halfWidthMeters: 20,
+          corridorName: 'Claremont Fibre',
+          coordinateMode: 'georeferenced_lo19',
+          lo19AxisOrientation: 'cad_right_handed',
+        },
+      } as unknown as Request,
+      previewNorthUpMock.res,
+    );
+    assert.equal(previewNorthUpMock.getStatus(), 200);
+    const previewBody = previewNorthUpMock.getBody() as {
+      data: {
+        dxf: string;
+        summary: { lo19AxisOrientation: string | null; crsConvention: string };
+      };
+    };
+    assert.equal(previewBody.data.summary.lo19AxisOrientation, 'cad_right_handed');
+    assert.match(previewBody.data.summary.crsConvention, /CAD North-Up/i);
+    assert.ok(previewBody.data.dxf.includes('CAD Easting=-Y(Westing), Northing=-X(Southing)'));
+
     const dlMock = createMockRes();
     handleCadCorridorDxfDownload(
       {
@@ -946,6 +1016,7 @@ describe('cadDxfRoutes handlers', () => {
           halfWidthMeters: 20,
           corridorName: 'Claremont Fibre',
           coordinateMode: 'georeferenced_lo19',
+          lo19AxisOrientation: 'cad_right_handed',
         },
       } as unknown as Request,
       dlMock.res,
@@ -954,5 +1025,6 @@ describe('cadDxfRoutes handlers', () => {
     assert.equal(dlMock.getHeader('content-type'), 'application/dxf; charset=utf-8');
     assert.ok(dlMock.getHeader('content-disposition')?.includes('capewise-corridor-Claremont-Fibre.dxf'));
     assert.ok(String(dlMock.getBody()).includes(DXF_LAYER_TRENCH_CENTERLINE));
+    assert.ok(String(dlMock.getBody()).includes('CAD Easting=-Y(Westing), Northing=-X(Southing)'));
   });
 });
