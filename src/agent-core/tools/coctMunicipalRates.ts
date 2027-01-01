@@ -198,7 +198,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         },
         category: {
           type: 'string',
-          enum: ['residential', 'commercial', 'industrial'],
+          enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
           description:
             'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
         },

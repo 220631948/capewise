@@ -81,10 +81,19 @@ import {
   loadSpatialAnalysisBus,
   peekSpatialAnalysisBus,
 } from '@/services/spatialAnalysisBusLoader';
+import type { Feature, Geometry, LineString, MultiPolygon, Point, Polygon } from 'geojson';
+import type { MapRightRailProps } from '@/components/map/rail/MapRightRail';
 import { SYSTEM_PRESETS } from '@/components/map/mapPresets';
 
-const asFeature = (geometry: unknown) => ({ type: 'Feature', properties: {}, geometry }) as any;
-const asPoint = (coordinates: [number, number]) => ({ type: 'Point', coordinates }) as any;
+type DrawingInput = Parameters<typeof buildDrawingAnnotationMarkers>[0][number];
+type LazyComponentShape = { $$typeof?: symbol };
+
+const asFeature = <G extends Geometry = Geometry>(geometry: unknown): Feature<G> => ({
+  type: 'Feature',
+  properties: {},
+  geometry: geometry as G,
+});
+const asPoint = (coordinates: [number, number]): Point => ({ type: 'Point', coordinates });
 
 /**
  * Concave "L" parcel in Cape Town, WGS84 [longitude, latitude].
@@ -134,7 +143,7 @@ const ENVELOPE_CORNER: [number, number] = [18.471, -33.919];
 
 /** The bbox-corner anchor commit 08f47c4 substituted for the centroid, reimplemented here
  *  only so the test can show what it produced. Not used by the implementation. */
-function envelopeCorner(geometry: any): [number, number] {
+function envelopeCorner(geometry: { coordinates: readonly (readonly (readonly number[])[])[] }): [number, number] {
   const coords = geometry.coordinates[0];
   let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
   for (let i = 1; i < coords.length; i++) {
@@ -148,10 +157,10 @@ function envelopeCorner(geometry: any): [number, number] {
 
 function markerFor(geometry: unknown, id = 'drawing-l-shape') {
   const fc = buildDrawingAnnotationMarkers([
-    { id, geometry, imageUrl: 'https://example.test/a.png', title: 'Annotation' },
-  ] as any);
+    { id, geometry, imageUrl: 'https://example.test/a.png', title: 'Annotation' } as unknown as DrawingInput,
+  ]);
   assert.equal(fc.features.length, 1, `expected exactly one annotation marker for ${id}`);
-  return fc.features[0] as any;
+  return fc.features[0];
 }
 
 test('1. concave L-shaped parcel anchors ON the lot — not the centroid, not the envelope corner', () => {
@@ -161,7 +170,7 @@ test('1. concave L-shaped parcel anchors ON the lot — not the centroid, not th
   // the previous contract and is measured here as NOT satisfying it, so this assertion
   // discriminates instead of restating the implementation.
   assert.equal(
-    booleanPointInPolygon(asPoint(coords), asFeature(L_SHAPED_POLYGON), { ignoreBoundary: false }),
+    booleanPointInPolygon(asPoint(coords), asFeature<Polygon>(L_SHAPED_POLYGON), { ignoreBoundary: false }),
     true,
     `marker anchor ${coords.join(',')} is not on its own parcel`,
   );
@@ -179,7 +188,7 @@ test('2. the shipped envelope-corner anchor sat off the lot and could not see th
   // (a) The envelope corner is NOT on this parcel: the annotation marker landed on the
   //     neighbouring erf. This is the user-visible misinformation the fix removes.
   assert.equal(
-    booleanPointInPolygon(asPoint(ENVELOPE_CORNER), L_SHAPED_POLYGON as any, { ignoreBoundary: true }),
+    booleanPointInPolygon(asPoint(ENVELOPE_CORNER), asFeature<Polygon>(L_SHAPED_POLYGON), { ignoreBoundary: true }),
     false,
     'the bbox corner of a concave parcel falls outside the parcel — this is the bug being pinned',
   );
@@ -202,7 +211,7 @@ test('2. the shipped envelope-corner anchor sat off the lot and could not see th
   //     for an uncomplicated erf both anchors are on the lot.
   const rectCoords: [number, number] = markerFor(BOUNDING_RECTANGLE, 'drawing-rect').geometry.coordinates;
   assert.equal(
-    booleanPointInPolygon(asPoint(rectCoords), BOUNDING_RECTANGLE as any, { ignoreBoundary: true }),
+    booleanPointInPolygon(asPoint(rectCoords), asFeature<Polygon>(BOUNDING_RECTANGLE), { ignoreBoundary: true }),
     true,
     'a convex parcel anchor stays on its own lot',
   );
@@ -222,14 +231,14 @@ test('3. every Drawing.geometryType yields a marker (Point / LineString / MultiP
   const lineGeom = { type: 'LineString', coordinates: [[18.47, -33.92], [18.472, -33.918]] };
   const lineAnchor = markerFor(lineGeom, 'drawing-line').geometry.coordinates as [number, number];
   assert.ok(
-    Math.abs(pointToLineDistance(asPoint(lineAnchor), asFeature(lineGeom) as any, { units: 'meters' })) < 1,
+    Math.abs(pointToLineDistance(asPoint(lineAnchor), asFeature<LineString>(lineGeom), { units: 'meters' })) < 1,
     `line anchor ${lineAnchor.join(',')} is not on the line it annotates`,
   );
 
   const multiGeom = { type: 'MultiPolygon', coordinates: [L_SHAPED_POLYGON.coordinates] };
   const multiAnchor = markerFor(multiGeom, 'drawing-multi').geometry.coordinates as [number, number];
   assert.equal(
-    booleanPointInPolygon(asPoint(multiAnchor), asFeature(multiGeom), { ignoreBoundary: false }),
+    booleanPointInPolygon(asPoint(multiAnchor), asFeature<MultiPolygon>(multiGeom), { ignoreBoundary: false }),
     true,
     `MultiPolygon anchor ${multiAnchor.join(',')} must sit on one of its parts, not between them`,
   );
@@ -259,13 +268,14 @@ test('5. a geometry resolving to Null Island is rejected, structured and loud', 
   });
 
   const fc = buildDrawingAnnotationMarkers([
-    { id: 'origin-point', geometry: { type: 'Point', coordinates: [0, 0] }, imageUrl: 'https://example.test/x.png', title: 'Origin' },
-  ] as any);
+    { id: 'origin-point', geometry: { type: 'Point', coordinates: [0, 0] }, imageUrl: 'https://example.test/x.png', title: 'Origin' } as unknown as DrawingInput,
+  ]);
 
   assert.equal(fc.features.length, 0, 'a Null-Island marker must be dropped, not rendered at [0,0]');
   assert.equal(spy.mock.calls.length, 1, 'the rejection must be logged, never swallowed by an empty catch');
-  assert.equal((logged[0][1] as any)?.code, 'NULL_ISLAND_REJECTED', 'structured, greppable failure code');
-  assert.equal((logged[0][1] as any)?.drawingId, 'origin-point', 'the failing drawing must be identifiable');
+  const loggedMeta = logged[0][1] as { code?: string; drawingId?: string } | undefined;
+  assert.equal(loggedMeta?.code, 'NULL_ISLAND_REJECTED', 'structured, greppable failure code');
+  assert.equal(loggedMeta?.drawingId, 'origin-point', 'the failing drawing must be identifiable');
 });
 
 test('6. malformed geometry fails loud and keeps every other marker', (t) => {
@@ -277,23 +287,24 @@ test('6. malformed geometry fails loud and keeps every other marker', (t) => {
   const fc = buildDrawingAnnotationMarkers([
     { id: 'broken', geometry: '{ not json', imageUrl: 'https://example.test/x.png', title: 'Broken' },
     { id: 'good', geometry: L_SHAPED_POLYGON, imageUrl: 'https://example.test/y.png', title: 'Good' },
-  ] as any);
+  ] as unknown as DrawingInput[]);
 
   assert.equal(fc.features.length, 1, 'one bad drawing must not evict the healthy marker');
-  assert.equal((fc.features[0] as any).properties.id, 'good');
+  assert.equal(fc.features[0].properties.id, 'good');
   assert.equal(spy.mock.calls.length, 1, 'the parse failure must be logged');
-  assert.equal((logged[0][1] as any)?.code, 'MARKER_GEOMETRY_UNUSABLE');
-  assert.equal((logged[0][1] as any)?.drawingId, 'broken');
+  const loggedMeta = logged[0][1] as { code?: string; drawingId?: string } | undefined;
+  assert.equal(loggedMeta?.code, 'MARKER_GEOMETRY_UNUSABLE');
+  assert.equal(loggedMeta?.drawingId, 'broken');
 });
 
 test('7. empty and image-less drawings short-circuit to an empty collection', () => {
-  assert.deepEqual(buildDrawingAnnotationMarkers([] as any), {
+  assert.deepEqual(buildDrawingAnnotationMarkers([]), {
     type: 'FeatureCollection',
     features: [],
   });
   const fc = buildDrawingAnnotationMarkers([
-    { id: 'no-image', geometry: L_SHAPED_POLYGON, imageUrl: null, title: 'No image' },
-  ] as any);
+    { id: 'no-image', geometry: L_SHAPED_POLYGON, imageUrl: null, title: 'No image' } as unknown as DrawingInput,
+  ]);
   assert.equal(fc.features.length, 0, 'only image-bearing annotations get a marker');
 });
 
@@ -332,14 +343,14 @@ test('8. the four deferred chrome components contribute NOTHING at first paint',
 
     // A boundary that is not a React.lazy type would render synchronously, i.e. still eager.
     assert.equal(
-      (Lazy as any)?.$$typeof,
+      (Lazy as unknown as LazyComponentShape)?.$$typeof,
       Symbol.for('react.lazy'),
       `${boundary.key} must be a lazy boundary, not an eagerly-parsed component`,
     );
 
     const fallback = React.createElement('div', { 'data-slot': boundary.key, className: 'animate-pulse' });
     const deferred = renderToStaticMarkup(
-      React.createElement(Suspense, { fallback }, React.createElement(Lazy as any, {})),
+      React.createElement(Suspense, { fallback }, React.createElement(Lazy as React.ComponentType<Record<string, never>>, {})),
     );
 
     // Comparing against the fallback's own markup means any leak from the component fails,
@@ -409,7 +420,8 @@ test('11. the activation gate loads them once, and they actually work', async ()
   const geojson = services.FifteenMinuteCityService.getIsochronesGeoJSON([18.4735, -34.0583]);
   assert.equal(geojson.type, 'FeatureCollection');
   assert.ok(geojson.features.length > 0, 'isochrone overlay must produce features');
-  const [lng, lat] = ((geojson.features[0] as any).geometry.coordinates as number[][])
+  const firstFeature = geojson.features[0] as Feature<Polygon>;
+  const [lng, lat] = (firstFeature.geometry.coordinates as unknown as number[][])
     .flat(2)
     .slice(0, 2) as [number, number];
   assert.ok(lng > 17 && lng < 19, `longitude stays in the CoCT envelope, got ${lng}`);
@@ -428,7 +440,7 @@ test('12. MapRightRail stays mounted only while visible, so its chunk waits for 
       showGisAgent: false,
       showMarketChat: false,
       onClose: () => {},
-    } as any),
+    } as unknown as MapRightRailProps),
   );
   assert.equal(html, '', 'hidden rail already rendered nothing, so gating its mount changes no output');
 });
@@ -477,7 +489,7 @@ const anchorFor = (geometry: unknown) => {
 };
 
 const isOnTheLot = (coordinate: [number, number], geometry: unknown) =>
-  booleanPointInPolygon(asPoint(coordinate), asFeature(geometry), { ignoreBoundary: false });
+  booleanPointInPolygon(asPoint(coordinate), asFeature<Polygon | MultiPolygon>(geometry), { ignoreBoundary: false });
 
 test('13. a concave U-shaped parcel anchors ON the lot, not in its notch', () => {
   const coordinate = anchorFor(U_SHAPED_PARCEL);
@@ -548,14 +560,14 @@ test('16. RailBookmarksPanel and RailProjectsPanel are lazy boundaries and not s
 
   for (const { key, Lazy } of railBoundaries) {
     assert.equal(
-      (Lazy as any)?.$$typeof,
+      (Lazy as unknown as LazyComponentShape)?.$$typeof,
       Symbol.for('react.lazy'),
       `${key} must be a React.lazy boundary in mapLazyChrome.ts`,
     );
 
     const fallback = React.createElement('div', { 'data-slot': key }, `Loading ${key}`);
     const deferred = renderToStaticMarkup(
-      React.createElement(Suspense, { fallback }, React.createElement(Lazy as any, {})),
+      React.createElement(Suspense, { fallback }, React.createElement(Lazy as unknown as React.ComponentType<Record<string, never>>, {})),
     );
     assert.equal(
       deferred,
