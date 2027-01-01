@@ -189,7 +189,6 @@ export class DossierSealService {
       reservationId = reservation.reservationId;
     }
 
-    let committed = false;
     try {
       const sealId = computeCanonicalPayloadDigest(canonicalPayload);
       const shortCode = deriveShortCode(sealId);
@@ -223,7 +222,6 @@ export class DossierSealService {
         await quotaOpts.subscriptionStore.commitExportReservation(tenantId, reservationId, {
           ...(quotaOpts.now !== undefined ? { now: quotaOpts.now } : {}),
         });
-        committed = true;
       }
 
       return {
@@ -232,7 +230,7 @@ export class DossierSealService {
         ...(reservationId ? { reservationId } : {}),
       };
     } catch (err) {
-      if (quotaOpts && reservationId && !committed) {
+      if (quotaOpts && reservationId) {
         try {
           await quotaOpts.subscriptionStore.releaseExportReservation(tenantId, reservationId, {
             ...(quotaOpts.now !== undefined ? { now: quotaOpts.now } : {}),
