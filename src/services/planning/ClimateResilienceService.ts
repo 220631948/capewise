@@ -77,6 +77,7 @@ import { COCT_AGOL_LAYERS } from '@/registry/gisEndpoints';
 import { evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
 export const MUSIP_IMPERVIOUS_THRESHOLD_M2 = 4000;
 export const CAPE_TOWN_DESIGN_RAINFALL_DEPTH_MM = 55;
@@ -691,19 +692,12 @@ async function querySentinelNdwiViaApi(
 }
 
 /**
- * Deterministic baseline drought & water-stress regulatory guidance exported for
- * pure/zero-I/O consumers (e.g., standalone `/water-resilience` screener).
- * Live parcel assessments in `ClimateResilienceService.assessParcelResilience`
- * use live CoCT suburb water billing + Sentinel-2 NDWI screening and fail closed.
+ * Deterministic baseline drought & water-stress regulatory guidance re-exported
+ * from `./droughtGuidance` for backward compatibility. Live parcel assessments
+ * in `ClimateResilienceService.assessParcelResilience` use live CoCT suburb
+ * water billing + Sentinel-2 NDWI screening and fail closed.
  */
-export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
-  hazard: 'drought_water_stress',
-  exposureRating: 'Moderate',
-  vulnerabilityScore: 50,
-  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
-  mitigationRequirement:
-    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
-});
+export { DROUGHT_WATER_STRESS_GUIDANCE };
 
 export class ClimateResilienceService {
   /**
