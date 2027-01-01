@@ -69,6 +69,7 @@ import {
   isProvincialFarmProperties,
 } from '@/services/provincialFarmService';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
+import { MusipWaterResilienceCard } from './MusipWaterResilienceCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AirQualityPanel } from '@/components/env/AirQualityPanel';
@@ -319,6 +320,9 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         elevationM={elevation}
         hazardAssessment={hazardAssessment}
       />
+
+      {/* CoCT Policy 21142 (MUSIP) SuDS Trigger & Water-Resilience Screener */}
+      <MusipWaterResilienceCard feature={feature} elevationM={elevation} />
 
       {/* 500m Geodesic Catchment Walking Buffer Scanner */}
       {setShowBuffer && (

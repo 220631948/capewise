@@ -397,7 +397,7 @@ describe('Self-hosted Cape Town pedestrian routing engine', () => {
       const availableProfile = await ParcelPotentialService.evaluateParcelPotential(
         parcel,
         'tenant-1',
-        { scorecardService }
+        { scorecardService, disableLiveClimateQueries: true }
       );
       assert.ok(availableProfile.scoreBreakdown.accessibilityScore > 0);
       assert.ok(availableProfile.fifteenMinuteAccessSummary.includes(ACTIVE_EXTRACT_VERSION));
@@ -405,7 +405,10 @@ describe('Self-hosted Cape Town pedestrian routing engine', () => {
       const unavailableProfile = await ParcelPotentialService.evaluateParcelPotential(
         parcel,
         'tenant-1',
-        { scorecardService: new AccessibilityScorecardService({ networkVersion: ACTIVE_EXTRACT_VERSION }) }
+        {
+          scorecardService: new AccessibilityScorecardService({ networkVersion: ACTIVE_EXTRACT_VERSION }),
+          disableLiveClimateQueries: true
+        }
       );
       assert.equal(unavailableProfile.scoreBreakdown.accessibilityScore, 0);
       assert.match(unavailableProfile.fifteenMinuteAccessSummary, /unavailable/i);

@@ -126,6 +126,8 @@ export interface PropertyEarthObservationSummary {
     cloudCoverPercent: number;
   };
   ndvi: number | null;
+  ndwi?: number | null;
+  clearSkyPixels?: number | null;
   reflectanceRed: number | null;
   reflectanceNir: number | null;
   indexComputed?: boolean;
@@ -146,7 +148,7 @@ export type StacReflectanceSampler = (
   scene: StacSceneSummary,
   lon: number,
   lat: number
-) => Promise<{ nir: number; red: number } | null>;
+) => Promise<{ nir: number; red: number; ndwi?: number | null; clearSkyPixels?: number | null } | null>;
 
 export interface StacParcelObservationOptions {
   bufferMeters?: number;
@@ -582,6 +584,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         let redReflectance: number | null = null;
         let nirReflectance: number | null = null;
         let ndvi: number | null = null;
+        let ndwi: number | null = null;
+        let clearSkyPixels: number | null = null;
         let indexComputed = false;
         let canopyRating: CanopyHealthRating | null = null;
         let canopyDescription =
@@ -604,6 +608,11 @@ export class StacSentinelProvider implements GeospatialDataProvider {
             redReflectance = sampled.red;
             nirReflectance = sampled.nir;
             ndvi = computeNdvi(nirReflectance, redReflectance);
+            ndwi = typeof sampled.ndwi === 'number' && Number.isFinite(sampled.ndwi) ? sampled.ndwi : null;
+            clearSkyPixels =
+              typeof sampled.clearSkyPixels === 'number' && Number.isFinite(sampled.clearSkyPixels)
+                ? sampled.clearSkyPixels
+                : null;
             indexComputed = true;
 
             const currentMonth = new Date().getMonth() + 1;
@@ -632,6 +641,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           fallbackDaysAgo: fallbackApplied ? daysAgo : undefined,
           originalScene: originalSceneInfo,
           ndvi,
+          ndwi,
+          clearSkyPixels,
           reflectanceRed: redReflectance,
           reflectanceNir: nirReflectance,
           indexComputed,

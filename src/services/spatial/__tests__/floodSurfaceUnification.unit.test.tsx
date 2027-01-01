@@ -227,7 +227,9 @@ describe('4. ClimateResilienceService spatial hazard scoring', () => {
       suburb: 'Observatory',
       center: { lng: 18.475, lat: -33.935 },
     } as unknown as ErfRecord;
-    const prof50 = await ClimateResilienceService.assessParcelResilience(flood50Parcel);
+    const prof50 = await ClimateResilienceService.assessParcelResilience(flood50Parcel, {
+      disableLiveExternalQueries: true,
+    });
     const riverine50 = prof50.hazards.find((h) => h.hazard === 'riverine_flood');
     assert.equal(riverine50?.exposureRating, 'Critical');
     assert.ok(prof50.compositeClimateRiskScore >= 75);
@@ -239,7 +241,9 @@ describe('4. ClimateResilienceService spatial hazard scoring', () => {
       suburb: 'Milnerton',
       center: { lng: 18.4912, lat: -33.9249 },
     } as unknown as ErfRecord;
-    const prof100 = await ClimateResilienceService.assessParcelResilience(flood100Parcel);
+    const prof100 = await ClimateResilienceService.assessParcelResilience(flood100Parcel, {
+      disableLiveExternalQueries: true,
+    });
     assert.ok(prof100.compositeClimateRiskScore >= 75);
     assert.equal(prof100.resilienceRating, 'Critical Exposure');
   });
@@ -251,7 +255,9 @@ describe('4. ClimateResilienceService spatial hazard scoring', () => {
       suburb: 'Muizenberg',
       center: { lng: 18.475, lat: -34.105 },
     } as unknown as ErfRecord;
-    const prof25 = await ClimateResilienceService.assessParcelResilience(coastal25Parcel);
+    const prof25 = await ClimateResilienceService.assessParcelResilience(coastal25Parcel, {
+      disableLiveExternalQueries: true,
+    });
     const coastal25 = prof25.hazards.find((h) => h.hazard === 'coastal_storm_surge');
     assert.equal(coastal25?.exposureRating, 'Critical');
     assert.ok(prof25.compositeClimateRiskScore >= 75);
@@ -263,7 +269,9 @@ describe('4. ClimateResilienceService spatial hazard scoring', () => {
       suburb: 'Sea Point',
       center: { lng: 18.382, lat: -33.915 },
     } as unknown as ErfRecord;
-    const prof100 = await ClimateResilienceService.assessParcelResilience(coastal100Parcel);
+    const prof100 = await ClimateResilienceService.assessParcelResilience(coastal100Parcel, {
+      disableLiveExternalQueries: true,
+    });
     const coastal100 = prof100.hazards.find((h) => h.hazard === 'coastal_storm_surge');
     assert.equal(coastal100?.exposureRating, 'Severe');
     assert.ok(prof100.compositeClimateRiskScore >= 55);

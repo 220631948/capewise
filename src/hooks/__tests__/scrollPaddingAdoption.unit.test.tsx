@@ -90,6 +90,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     HTMLElement: g.HTMLElement,
     SVGElement: g.SVGElement,
     Element: g.Element,
+    DocumentFragment: g.DocumentFragment,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
     MutationObserver: g.MutationObserver,
@@ -125,6 +126,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.HTMLElement = dom.window.HTMLElement;
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
   g.MutationObserver = dom.window.MutationObserver;
@@ -169,6 +171,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.HTMLElement = prev.HTMLElement;
     g.SVGElement = prev.SVGElement;
     g.Element = prev.Element;
+    g.DocumentFragment = prev.DocumentFragment;
     g.Node = prev.Node;
     g.NodeFilter = prev.NodeFilter;
     g.MutationObserver = prev.MutationObserver;
